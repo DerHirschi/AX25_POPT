@@ -163,6 +163,7 @@ class CompareCase(unittest.TestCase):
     LINE_S = 0.0
     ROLE = ''           # '' / 'admin': the full comparison; 'operator' / 'viewer': B32, see ROLE_RATCHET
     OPEN_QUERY = ''     # B32 SOLL counter check only: queries the test station opens for every role
+    ENV = {}            # value comparison (test_gui_compare_values_p176): GC_SEED=values for the station
 
     @classmethod
     def setUpClass(cls):
@@ -170,7 +171,7 @@ class CompareCase(unittest.TestCase):
         cls.pair = None
         if not only(cls.KEYS):
             raise unittest.SkipTest('no window of POPT_FUNK_GC_ONLY here')
-        cls.pair = Pair(cls.LINE_S, role=cls.ROLE, open_query=cls.OPEN_QUERY)
+        cls.pair = Pair(cls.LINE_S, role=cls.ROLE, open_query=cls.OPEN_QUERY, env=cls.ENV)
         cls.pair.start()
 
     @classmethod

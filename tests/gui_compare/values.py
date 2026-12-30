@@ -1,0 +1,281 @@
+"""
+PRIO 176 value comparison (KOORDINATION, user 30.12.): the seed "every field off its default" (GC_SEED=values).
+
+The test core (station.py) starts with a config in which every field of the seeded sections differs from its factory
+value, built from the factory functions (POPT_CFG._default_cfg_tab, getNew_*), not field by field by hand - a new
+field comes along by itself:
+
+    bool            turned over
+    int / float     moved inside its limits: the (default, low, high) or (low, high) tables of the imported cfg.* and
+                    core.* modules (CHECK_LIMITS, FLAP_DAMP_LIMITS, PARAM_LIMITS, ...), matched by field name (a
+                    3-tuple table only where its default is the factory value); without a table +STEP_FREE
+    str             a text field (TEXT_KEYS in its name) gets 'gcv <name>'; other strings stay (modes, calls,
+                    addresses: their values are checked lists)
+    list / dict     an empty one stays (no item schema to build from); filled ones are walked
+
+Not seeded (SKIP_KEYS: by name, SKIP_SECTIONS: whole sections) - each with its reason, printed by the test
+(GCV-SKIP lines). After the core has taken the config, effective() reads it back: a field the normalizer set back to
+its default is reported as GCV-BACK (not seeded in effect, no finding).
+
+Runtime states (seed_runtime): the route check gets ways (suspect, dead, probation) with events, used budget bytes
+and flap damping entries over the engine's own objects, once the routing worker runs.
+The remote GUI (remote.py) never calls any of this: its computer has the factory config only.
+"""
+import copy
+import os
+import re
+import sys
+import time
+
+STEP_FREE = 3           # an int without a limits table: default + 3
+TEXT_KEYS = ('text', 'info', 'comment', 'title', 'descr', 'note', 'sign', 'greet', 'hostname', 'qth', 'motd')
+
+# sections seeded (grows window by window - KOORDINATION 30.12.: one window at a time); 'all' = every section of the
+# factory table outside SKIP_SECTIONS
+SECTIONS = ('routing',)
+
+SKIP_SECTIONS = {
+    'stat_cfgs': 'station records: seed.seed_cfg builds the one station (calls, CLI type must stay valid)',
+    'port_cfgs': 'port records: the AXIP port of the seed must bind (address, port)',
+    'security': 'the gui listener and the test logins depend on it',
+    'web': 'opens listeners (ports) - local only',
+    'mqtt_cfg': 'connects to a broker',
+    'aprs_igate': 'connects to APRS-IS (internet)',
+    'aprs_srv': 'opens a listener',
+    'bbs_mail_servers': 'opens listeners',
+    'db_cfg': 'database backend: another backend would not start',
+    'notify': 'sends notifications',
+    'ext_process': 'starts programs',
+    'gpio_cfg': 'hardware', '1wire_cfg': 'hardware', 'printer_cfg': 'hardware',
+    'log_cfg': 'log files of the test', 'sd_mode_cfg': 'write behaviour of the test core',
+    'shutdown_cfg': 'end of the test core',
+    'gui_main_parm': 'GUI area: each computer its own', 'gui_channel_vars': 'GUI area', 'gui_pacman': 'GUI area',
+    'netplan': 'GUI area', 'net_live_edges': 'runtime', 'conn_history': 'runtime',
+    'unit_cfg': 'GUI area (units of this computer)',
+    'first_setup': 'setup wizard would start',
+    'cli_rights': 'migration state', 'glb_rights': 'rights of the test logins', 'right_level_tab': 'rights',
+}
+_SKIP_NAME = re.compile(
+    r'(^|_)(enabled?|active|autostart|auto_start|host|hosts|addr|address|ip|ips|port|ports|port_id|server|servers|url|'
+    r'path|dir|folder|file|files|call|calls|node_call|alias|lang|language|pass|password|pw|key|secret|token|user|'
+    r'version|rev|params_rev|cli_rights|migrated_from|mode|typ|type|id)($|_)', re.I)
+SKIP_KEYS_WHY = 'name looks like a switch that starts a service, an address/port, a call, a secret, an enum or a ' \
+                'version (_SKIP_NAME) - seeding it would stop the start or connect outward'
+
+
+def _limit_tables():
+    """ {field: [(low, high, default or None)]} from the module level tables of the imported cfg.* / core.* modules """
+    out = {}
+    for name, mod in list(sys.modules.items()):
+        if mod is None or not (name.startswith('cfg.') or name.startswith('core.')):
+            continue
+        for var, table in list(vars(mod).items()):
+            if not var.isupper() or not isinstance(table, dict) or not table:
+                continue
+            got = {}
+            for key, spec in table.items():
+                if not isinstance(key, str) or not isinstance(spec, tuple) or len(spec) not in (2, 3) \
+                        or not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in spec):
+                    got = None
+                    break
+                got[key] = (spec[-2], spec[-1], spec[0] if len(spec) == 3 else None)
+            for key, spec in (got or {}).items():
+                if spec not in out.setdefault(key, []):
+                    out[key].append(spec)
+    return out
+
+
+def _move_num(value, limits):
+    """ value moved inside one fitting limit (low, high, default): about a seventh of the span, else +-1; of several
+        fitting tables (a name in more than one) the narrowest """
+    for low, high, default in sorted(limits, key=lambda t: (t[2] is None, t[1] - t[0])):
+        if default is not None and default != value:
+            continue
+        if not low <= value <= high:
+            continue
+        step = max(1, (high - low) // 7) if isinstance(value, int) else (high - low) / 7.0
+        for new in (value + step, value - step, value + 1, value - 1):
+            if low <= new <= high and new != value:
+                return type(value)(new) if isinstance(value, int) else round(new, 3)
+        return None
+    if limits:
+        return None            # a table names the field but none fits: leave it (no guess outside its range)
+    if isinstance(value, int):
+        return value + STEP_FREE
+    return round(value + 0.5, 3)
+
+
+def perturb(value, default, path, limits, skipped, seeded):
+    """ the seeded value of one config value (its factory value beside it) """
+    name = path.rsplit('.', 1)[-1]
+    if isinstance(value, dict):
+        out = {}
+        for key, item in value.items():
+            sub = f'{path}.{key}'
+            if isinstance(key, str) and _SKIP_NAME.search(key) and not isinstance(item, (dict, list)):
+                skipped[sub] = SKIP_KEYS_WHY
+                out[key] = item
+                continue
+            out[key] = perturb(item, default.get(key) if isinstance(default, dict) else None, sub, limits, skipped,
+                               seeded)
+        return out
+    if isinstance(value, list):
+        if not value:
+            skipped[path] = 'empty list: no item schema to fill it from'
+        return value
+    if isinstance(value, bool):
+        seeded[path] = (value, not value)
+        return not value
+    if isinstance(value, (int, float)):
+        new = _move_num(value, limits.get(name, []))
+        if new is None:
+            skipped[path] = f'number without room in its limits {limits.get(name)}'
+            return value
+        seeded[path] = (value, new)
+        return new
+    if isinstance(value, str):
+        if any(t in name.lower() for t in TEXT_KEYS):
+            new = f'gcv {name}'[:20]
+            seeded[path] = (value, new)
+            return new
+        skipped[path] = 'string that is no text field (mode, call, address, choice)'
+        return value
+    skipped[path] = f'type {type(value).__name__}'
+    return value
+
+
+def seed_values(cfg=None, sections=None) -> dict:
+    """ before PoPTCore: every field of the seeded sections off its default; returns {'seeded', 'skipped'} and writes
+    it to <GC_OUT>/seed_values.json (the test prints it) """
+    if cfg is None:
+        from cfg.popt_config import POPT_CFG as cfg
+    limits = _limit_tables()
+    seeded, skipped = {}, {}
+    wanted = sections or SECTIONS
+    for key in list(cfg._default_cfg_tab):
+        if key in SKIP_SECTIONS:
+            skipped[key] = SKIP_SECTIONS[key]
+            continue
+        if wanted != 'all' and key not in wanted:
+            continue
+        current = copy.deepcopy(cfg.get_CFG_by_key(key))
+        new = perturb(current, cfg.get_default_CFG_by_key(key), key, limits, skipped, seeded)
+        setter = getattr(cfg, f'set_{key}_cfg', None) if key == 'routing' else None
+        if setter is not None:
+            setter(new)
+        else:
+            cfg.set_CFG_by_key(key, new)
+    cfg.save_MAIN_CFG_to_file()
+    _write({'seeded': {p: list(v) for p, v in seeded.items()}, 'skipped': skipped})
+    return {'seeded': seeded, 'skipped': skipped}
+
+
+def _get(cfg, path):
+    parts = path.split('.')
+    value = cfg.get_CFG_by_key(parts[0])
+    for part in parts[1:]:
+        if not isinstance(value, dict) or part not in value:
+            return '<gone>'
+        value = value[part]
+    return value
+
+
+def effective(cfg=None) -> dict:
+    """ after the core started: {path: value} of the seeded fields that are back at their default (GCV-BACK) """
+    if cfg is None:
+        from cfg.popt_config import POPT_CFG as cfg
+    data = _read()
+    back = {}
+    for path, (default, new) in data.get('seeded', {}).items():
+        got = _get(cfg, path)
+        if got != new:
+            back[path] = [default, new, got]
+    data['back'] = back
+    _write(data)
+    return back
+
+
+def _out():
+    return os.path.join(os.environ.get('GC_OUT', '.'), 'seed_values.json')
+
+
+def _write(data):
+    import json
+    with open(_out() + '.tmp', 'w', encoding='utf-8') as fh:
+        json.dump(data, fh, indent=1, default=str)
+    os.replace(_out() + '.tmp', _out())
+
+
+def _read() -> dict:
+    import json
+    try:
+        with open(_out(), encoding='utf-8') as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {}
+
+
+# ---- runtime states (after the start) -------------------------------------------------------------------------
+# live form (KOORDINATION 30.12.: the live station had 23 ways): 24 ways, each with the full event history
+# (route_check.MAX_EVENTS) - so the 'check' part has its live size over the wire (PRIO 131 _net_form)
+_STATES = ('suspect', 'dead', 'probation')
+CHECK_WAYS = tuple((f'MD{i % 10}D{chr(65 + i)}', f'MD{(i + 3) % 10}N{chr(65 + i % 4)}', _STATES[i % 3])
+                   for i in range(24))
+
+
+def _engine(core):
+    get = getattr(core, 'get_routing_engine', None)
+    return get() if callable(get) else None
+
+
+def seed_runtime(core, after, n=0):
+    """ the route check with ways, budget bytes and flap entries (only where the engine has them; a failure is noted
+    in seed_values.json 'runtime', never fatal). after: the Tk after of the main window """
+    data = _read()
+    try:
+        eng = _engine(core)
+        check = getattr(eng, 'check', None)
+        if check is None:
+            if n < 50:
+                after(200, lambda: seed_runtime(core, after, n + 1))
+                return
+            data['runtime'] = 'no routing engine with a route check'
+            _write(data)
+            return
+        import threading
+        threading.Thread(target=_fill_check, args=(eng, check), daemon=True, name='gcv-seed').start()
+        return
+    except Exception as ex:          # noqa: BLE001 - noted, the comparison goes on
+        data['runtime'] = f'route check not seeded: {ex!r}'
+    _write(data)
+
+
+def _fill_check(eng, check):
+    """ in a thread of its own: the engine's lock never waits in the Tk thread """
+    data = _read()
+    try:
+        from core.routing import route_check as rc
+        now = time.time()
+        done = []
+        with eng.db.lock:
+            for dest, nbr, state in CHECK_WAYS:
+                pair = rc.PairState(dest, nbr)
+                pair.state = getattr(rc, state.upper())
+                pair.since = pair.last = pair.last_check = now - 600
+                for k in range(rc.MAX_EVENTS):
+                    pair.events.append((now - 600 + k, k % 4 == 0, 'auto',
+                                        f'NRR {dest} via {nbr}: no answer within 120 s (gcv {state} {k})'))
+                if state == 'dead':
+                    pair.lock = 3600
+                if state == 'probation':
+                    pair.factor, pair.step_since = 4, now - 60
+                check.pairs[(dest, nbr)] = pair
+                done.append(f'{dest}/{nbr}/{state}')
+            check.budget.append((now - 60, 1234))
+            check.manual_budget.append((now - 60, 321))
+            check.sent.update(auto=7, manual=3)
+        data['runtime'] = done
+    except Exception as ex:          # noqa: BLE001 - noted, the comparison goes on
+        data['runtime'] = f'route check not seeded: {ex!r}'
+    _write(data)
+

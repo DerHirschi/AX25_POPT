@@ -19,6 +19,9 @@ from cfg.popt_config import POPT_CFG  # noqa: E402
 POPT_CFG.set_first_setup(True)
 from gui_compare import seed  # noqa: E402
 seed.seed_cfg()
+if os.environ.get('GC_SEED') == 'values':      # PRIO 176 value comparison: every field off its default
+    from gui_compare import values  # noqa: E402
+    values.seed_values()
 if os.environ.get('GC_SEED_GPIO'):          # CORE-257: gpio_cfg with one pin (that test only)
     seed.seed_gpio()
 from core.popt_core import PoPTCore  # noqa: E402
@@ -29,7 +32,16 @@ if os.environ.get('GC_OPEN_QUERY'):
     from core.ui_port.queries import QUERIES  # noqa: E402
     for _name in os.environ['GC_OPEN_QUERY'].split(','):
         QUERIES[_name].role, QUERIES[_name].local_only = 'viewer', False
-seed.seed_mh(core)
+if os.environ.get('GC_BLOAT'):     # value comparison, load form: the live forms x GC_BLOAT (tests/tw_bloat_p147.py)
+    import tw_bloat_p147 as _bl  # noqa: E402
+    _f = int(os.environ['GC_BLOAT'])
+    _bl.attach_mh(core, _bl.BASE['mh'] * _f)
+    from UserDB.UserDBmain import USER_DB as _udb  # noqa: E402
+    for _i in range(_bl.BASE['userdb'] * _f):
+        _e = _udb.get_entry(_bl.call(_i, ssid=False), add_new=True)
+        _e.Name, _e.QTH, _e.LOC = f'Name{_i % 97}', _bl.SHAPE['qth'], 'JO40AB'
+else:
+    seed.seed_mh(core)
 seed.seed_netrep()
 MODE = os.environ.get('GC_MODE', 'windows')
 if MODE == 'iface':
@@ -105,6 +117,9 @@ def _mainloop(self, n=0):
     if GUI and not getattr(self, '_gc_started', False):
         self._gc_started = True
         seed.seed_security(core, GUI[0].main_win.after)
+        if os.environ.get('GC_SEED') == 'values':
+            values.effective()
+            values.seed_runtime(core, GUI[0].main_win.after)
         if MODE == 'iface':
             with open(os.path.join(OUT, 'catalog.json'), encoding='utf-8') as fh:
                 iface.IfaceDrive(GUI[0], 'local', OUT, json.load(fh), _end).start()

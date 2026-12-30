@@ -33,7 +33,7 @@ class Pair:
     """ both processes in serve mode for a whole test class (KOORDINATION>TESTWACHE-132): ask(key) opens one
     window on both sides and returns (local take, remote take, seconds); stop() ends both """
 
-    def __init__(self, line_s: float = 0.0, role: str = '', open_query: str = ''):
+    def __init__(self, line_s: float = 0.0, role: str = '', open_query: str = '', env: dict = None):
         self.base = tempfile.mkdtemp(prefix='gc176_')
         self.out = os.environ.get('GC_OUT') or os.path.join(self.base, 'out')
         os.makedirs(os.path.join(self.out, 'cmd'), exist_ok=True)
@@ -44,6 +44,7 @@ class Pair:
             self.env['GC_ROLE'] = role
         if open_query:          # B32 SOLL counter check: station.py opens these queries for every role
             self.env['GC_OPEN_QUERY'] = open_query
+        self.env.update(env or {})      # value comparison: GC_SEED=values, GC_BLOAT
         self.clear_net = bool(os.environ.get('GC_CLEAR_NET'))   # station.py: the listener as clear_net (N199)
         self.n = 0
         self.broken = ''

@@ -1,0 +1,219 @@
+"""
+PRIO 176 value comparison (KOORDINATION 30.12., user): the window comparison with a test core whose config differs
+from the factory values in every seeded field (gui_compare/values.py, GC_SEED=values) - so a remote window that shows
+factory values instead of the core's (routing > network > check showed every switch off, budget 0) is a difference.
+Before, the core of the comparison held the factory values and such a window looked equal.
+
+Per window / page (KEYS, grows window by window):
+    value     every widget value local (the core's own GUI) against the remote GUI, as the P176 comparison
+    default   a second pair with the factory seed (REF): a remote value equal to the factory-seed local value while
+              the seeded local value differs is marked "shows default" in the finding text
+    KNOWN     reported findings (window key, widget path) -> text; red is only a new difference, a KNOWN one that is
+              gone is red too (the list only shrinks)
+    times     GCVT lines: host, window, load, build ms local / remote (drive 'built_ms': the take that first showed
+              the end state), factor - a report, never red; over BUILD_MAX_S remote or BUILD_FACTOR x local is
+              printed as GCVT-SLOW
+
+Switches (pi_suite passes POPT_FUNK_* only): POPT_FUNK_GC_ONLY (as P176), POPT_FUNK_GC_HOST (host column, default the
+host name), POPT_FUNK_GC_REF (code ref column), POPT_FUNK_GC_NOREF=1 (no factory pair: half the processes).
+"""
+import os
+import socket
+import sys
+import threading
+import time
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from gui_compare import snap  # noqa: E402
+from gui_compare.cases import CompareCase, SHOWN, classify, only  # noqa: E402
+from gui_compare.run import Pair  # noqa: E402
+from gui_compare.windows import VOLATILE  # noqa: E402
+
+BUILD_MAX_S = 5.0
+BUILD_FACTOR = 10.0
+HOST = os.environ.get('POPT_FUNK_GC_HOST') or socket.gethostname()
+REF = os.environ.get('POPT_FUNK_GC_REF', '-')
+BLOAT = os.environ.get('POPT_FUNK_GC_BLOAT', '')
+
+# (window key, widget path or '*' for every value of the window) -> finding text as reported to the coordination
+# (only shrinks)
+KNOWN = {
+    ('rpage:network.check', '*'): 'GCV-1 (30.12.): route check with 24 ways in live form - remote every switch off, '
+                                  'limits at their defaults, budget "0 B of 0 B", no ways; core/routing/'
+                                  'routing_ui_port._net_form empties a part over 1/8 of the budget (parts_cut: '
+                                  "'check' ~ 50 KB) and the tab draws the empty part as factory values",
+}
+
+
+def known(key, path) -> bool:
+    return (key, path) in KNOWN or (key, '*') in KNOWN
+
+
+def _rows(take, key):
+    return {r[0]: [r[1], r[2]] for r in snap.drop_volatile(take.get('rows', []), VOLATILE.get(key, ()))}
+
+
+def value_diffs(key, local, remote, ref_local=None):
+    """ [(path, text)] of the values that differ; with the factory-seed take: 'shows default' where remote ==
+        factory-local != seeded-local """
+    a, b = _rows(local, key), _rows(remote, key)
+    d = ref_local and _rows(ref_local, key)
+    out = []
+    for path in sorted(set(a) | set(b)):
+        if a.get(path) == b.get(path):
+            continue
+        text = snap.explain((path, a.get(path), b.get(path)))
+        if d and path in d and b.get(path) == d[path] != a.get(path):
+            text = 'shows default: ' + text
+        out.append((path, text))
+    return out
+
+
+def _values(rows):
+    out = set()
+    for _path, kind, value in rows:
+        if kind == 'tree':
+            for r in value['rows']:
+                out.update(str(v) for v in r[2])
+                out.add(str(r[1]))
+        elif kind == 'check':
+            out.add(f'{value[0]}={value[1]}')
+        elif isinstance(value, list):
+            out.update(str(v) for v in value)
+        else:
+            out.add(str(value))
+    return out
+
+
+def seed_seen(seed, take):
+    """ {field: value} of the seeded numbers / texts whose seeded value (not the default) is a widget value of the
+        take - a rough look whether the window shows the seed at all (bools cannot be matched by value) """
+    shown = _values(take.get('rows', []))
+    got = {}
+    for path, (default, new) in (seed or {}).get('seeded', {}).items():
+        if isinstance(new, bool) or str(new) == str(default):
+            continue
+        if str(new) in shown:
+            got[path] = new
+    return got
+
+
+def _ask_both(pairs, key):
+    got = {}
+
+    def one(name, pair):
+        got[name] = pair.ask(key)
+    threads = [threading.Thread(target=one, args=(n, p)) for n, p in pairs.items()]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    return got
+
+
+class ValuesCase(CompareCase):
+    ENV = {'GC_SEED': 'values'}
+
+    @classmethod
+    def setUpClass(cls):
+        if BLOAT:
+            cls.ENV = dict(cls.ENV, GC_BLOAT=BLOAT)
+        super().setUpClass()
+        cls.ref = None
+        cls.times = []
+        if os.environ.get('POPT_FUNK_GC_NOREF') != '1':
+            cls.ref = Pair(cls.LINE_S, role=cls.ROLE, env={'GC_BLOAT': BLOAT} if BLOAT else {})
+            cls.ref.start()
+        cls._seed_report()
+
+    @classmethod
+    def _seed_report(cls):
+        import json
+        path = os.path.join(cls.pair.out, 'seed_values.json')
+        end = time.monotonic() + 30
+        data = {}
+        while time.monotonic() < end:
+            try:
+                with open(path, encoding='utf-8') as fh:
+                    data = json.load(fh)
+                if 'back' in data:
+                    break
+            except (OSError, ValueError):
+                pass
+            time.sleep(0.5)
+        cls.seed = data
+        print(f"\nGCV-SEED {len(data.get('seeded', {}))} fields seeded, {len(data.get('skipped', {}))} left out, "
+              f"{len(data.get('back', {}))} back at their default; runtime: {data.get('runtime')}", file=sys.stderr)
+        for p, why in sorted(data.get('skipped', {}).items()):
+            print(f'GCV-SKIP {p}: {why}', file=sys.stderr)
+        for p, v in sorted(data.get('back', {}).items()):
+            print(f'GCV-BACK {p}: default {v[0]!r}, seeded {v[1]!r}, core holds {v[2]!r}', file=sys.stderr)
+
+    @classmethod
+    def tearDownClass(cls):
+        if getattr(cls, 'ref', None) is not None:
+            cls.ref.stop()
+            import shutil
+            shutil.rmtree(cls.ref.base, ignore_errors=True)
+        load = 'x' + BLOAT if BLOAT else 'none'
+        for key, lm, rm in getattr(cls, 'times', []):
+            factor = round(rm / lm, 1) if lm else 0.0
+            print(f'GCVT\t{time.strftime("%Y-%m-%d")}\t{REF}\t{HOST}\t{key}\t{load}\t{lm}\t{rm}\t{factor}',
+                  file=sys.stderr)
+            if rm > 1000 * BUILD_MAX_S or (lm and rm > BUILD_FACTOR * lm):
+                print(f'GCVT-SLOW {HOST} {key} load {load}: remote {rm} ms, local {lm} ms', file=sys.stderr)
+        super().tearDownClass()
+
+    def check(self, key):
+        if key not in only([key]):
+            self.skipTest('not in POPT_FUNK_GC_ONLY')
+        pairs = {'values': self.pair}
+        if self.ref is not None:
+            pairs['ref'] = self.ref
+        got = _ask_both(pairs, key)
+        local, remote, sec = got['values']
+        ref_local = got['ref'][0] if 'ref' in got else None
+        type(self).times.append((key, local.get('built_ms', 0), remote.get('built_ms', 0)))
+        found = classify(key, local, remote, getattr(self.pair, 'clear_net', True))
+        type(self).results[key] = (found, sec)
+        diffs = value_diffs(key, local, remote, ref_local)
+        for what in ('error', 'leak', 'empty'):
+            for item in found.get(what, [])[:SHOWN]:
+                print(f'GCV {key} {what}: {str(item)[:600]}', file=sys.stderr)
+        for path, text in diffs:
+            print(f"GCV {key} {'known' if known(key, path) else 'diff'}: {text[:600]}", file=sys.stderr)
+        for side, take in (('station', local), ('remote', remote)):
+            if take.get('missing'):
+                print(f'GCV {key} {side}.log (tail):\n' + self.pair.log(side)[-3000:], file=sys.stderr)
+        if os.environ.get('POPT_FUNK_GC_VDUMP') == '1':
+            import json
+            for side, take in (('local', local), ('remote', remote), ('ref', ref_local or {})):
+                print(f'GCVJ {key} {side} ' + json.dumps(take.get('rows', []), default=str)[:20000], file=sys.stderr)
+        seen_l, seen_r = seed_seen(self.seed, local), seed_seen(self.seed, remote)
+        print(f'GCV {key} seed values shown: local {len(seen_l)}, remote {len(seen_r)}; only local '
+              f'{sorted(set(seen_l) - set(seen_r))[:20]}', file=sys.stderr)
+        new = [t for p, t in diffs if not known(key, p)]
+        bad = {w: found[w][:SHOWN] for w in ('error', 'leak', 'empty') if found.get(w)}
+        self.assertEqual(({}, []), (bad, new[:SHOWN]), f'{key}: remote values differ from the core (value seed)')
+        paths = {p for p, _t in diffs}
+        gone = sorted(p for (k, p) in KNOWN if k == key and (p not in paths if p != '*' else not paths))
+        self.assertEqual([], gone, f'{key}: fixed - take it out of KNOWN (the list only shrinks)')
+
+
+def add_methods(cls):
+    import re
+    for key in cls.KEYS:
+        setattr(cls, 'test_' + re.sub(r'\W+', '_', key).strip('_'), lambda self, k=key: self.check(k))
+    return cls
+
+
+@add_methods
+class TestValues(ValuesCase):
+    KEYS = ('rpage:network.check',)
+    LINE_S = 0.0
+
+
+if __name__ == '__main__':
+    unittest.main()

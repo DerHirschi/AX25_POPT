@@ -244,11 +244,14 @@ class Drive:
             rows = [['.', 'error', repr(ex)]]
         age = time.monotonic() - t0
         stable = stable + 1 if rows == last else 0
+        if rows != last:            # build time (value comparison, 30.12.): the take that first showed the end state
+            self._built = age
         busy = getattr(win, 'busy', None)
         if callable(busy) and busy():   # GUI-300: a dialog still waiting for its answer (remote: a later round)
             stable = 0
         if (age >= SETTLE_MIN_S and stable >= STABLE - 1) or age >= SETTLE_MAX_S:
             self._write(key, {'rows': rows, 'settle_s': round(age, 1), 'found': part is not None,
+                              'built_ms': int(1000 * getattr(self, '_built', age)),
                               'title': win.title() if win is not None and _alive(win) else ''})
             for w in new or ([win] if win is not None else []):
                 _close(w)

@@ -217,6 +217,30 @@ PANES = {
 WINDOWS.update({key: (fnc, None) for key, fnc in PANES.items()})
 
 
+ROUTING_PAGES = ('operation.overview', 'operation.links', 'operation.nodes', 'operation.circuits', 'operation.heard',
+                 'network.net', 'network.trace', 'network.check', 'ip.ip', 'diag.monitor', 'diag.changes',
+                 'diag.counters', 'diag.traffic', 'diag.stats', 'diag.debug', 'config.config')
+
+
+def _routing_page(gui):
+    """ value comparison (PRIO 176, 30.12.): the routing window with one tab as its page ('rpage:<area>.<tab>') - the
+        Toplevel gets show_tab / page for drive._target (the driver takes only that tab, closes the window) """
+    tm = _tm(gui)
+    tm.open_RoutingTab_win()
+    win = tm.routingTab_win
+    if not hasattr(win, 'show'):                # the module hidden: no window
+        return None
+    top = win.window
+
+    def show_tab(page):
+        win.show(*page.split('.'))
+
+    def page(page):
+        return win._tabs.get(tuple(page.split('.')))
+    top.show_tab, top.page = show_tab, page
+    return top
+
+
 def opener(key: str):
     """ (open, page) of a key: the table above, 'window:K' (open_window), 'settings:K' (SETTINGS_WINDOWS; for a
     page of the settings window K is the page key), 'sett:K' (a settings window as a whole) """
@@ -225,6 +249,8 @@ def opener(key: str):
     kind, _, name = key.partition(':')
     if kind == 'window':
         return (lambda gui: _tm(gui).open_window(name)), None
+    if kind == 'rpage':
+        return _routing_page, name
     if kind == 'sett':
         return (lambda gui: _tm(gui).open_settings_window(name)), None
     if kind == 'settings':
@@ -235,7 +261,7 @@ def opener(key: str):
 def all_keys(root: str) -> list:
     """ every window and settings page of the register, read from the source (no Tk): FRAME first """
     import sys
-    sys.path[:0] = [root, root + '/tests']
+    sys.path[:0] = [root, root + '.tests']
     import test_gui_modules
     import test_gui_settings_pages_fit
     wins, setts = test_gui_modules.window_keys()
