@@ -80,7 +80,8 @@ class TestGuard(unittest.TestCase):
             exists = lambda: bool(root.tk.getboolean(root.tk.call('info', 'exists', name)))   # noqa: E731
             self.assertTrue(exists())                           # not touched from the other thread
             g._LATER.append(('var', object(), 'gc_other_interp', ()))    # CORE>GUI-59: of another interpreter
-            self.assertGreaterEqual(g.drain(), 2)               # dropped without a call (a call would fail here)
+            self.assertEqual(g.drain(), 1)                      # the other one dropped without a call
+            self.assertEqual(len(g._LATER), 0)
             self.assertFalse(exists())
         finally:
             g.stop()
