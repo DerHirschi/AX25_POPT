@@ -42,6 +42,10 @@ def int_from_var(var, old):
             pass
         return old
 
+MAP_RETRY_MS = 1000         # USERDB-137: first new ask after a failed map_points, doubled up to
+MAP_RETRY_MAX_MS = 30000    # this
+
+
 class UserDB(tk.Toplevel):
     def __init__(self, root, ent_key=''):
         tk.Toplevel.__init__(self, master=root.main_win)
@@ -97,6 +101,9 @@ class UserDB(tk.Toplevel):
         # self.user_db = root.ax25_port_handler.user_db
         #
         self._own_lat, self._own_lon = UserDbAccess(root).own_position()
+        self._map_ask       = 0     # USERDB-137: number of the newest map_points ask (older answers are dropped)
+        self._map_retry     = None  # after id of the next ask after a failed one
+        self._map_fails     = 0
         self._markers       = {}  # {call: {'marker': MarkerObj, 'lat': float, 'lon': float}}
         self._paths         = []  # Liste von Path-Objekten für Verbindungslinien
         self._current_path  = None
@@ -460,8 +467,48 @@ class UserDB(tk.Toplevel):
         # Pi measurement (10 000 entries): every move of the map redraws every marker, a selection took 4.4 s.
         # At most the cap of the overview (same setting), the stations connected last first; the selected
         # station gets its marker in _draw_connection anyway. The core picks them (userdb.map_points).
+        # USERDB-137: asked without waiting in the Tk thread (QueryTimeout under load left the map empty without a
+        # word, and Tk stood still up to JOB_WAIT_S); the markers when the answer is there, a failed ask is asked
+        # again (backing off) while the window is open; only the newest ask draws.
+        self._map_fails = 0
+        self._ask_map_points()
+
+    def _ask_map_points(self):
+        self._map_retry_cancel()
+        if self._quit:
+            return
         limit = ovm.norm_map_max(POPT_CFG.get_guiPARM_main_param_by_key(ovm.MAP_MAX_KEY))
-        points, _total = self._user_db.map_points(limit)
+        self._map_ask += 1
+        ask = self._map_ask
+
+        def done(points, _total):
+            if ask == self._map_ask and not self._quit:
+                self._map_fails = 0
+                self._draw_map_points(points)
+
+        def failed(error):
+            if ask != self._map_ask or self._quit:
+                return
+            self._map_fails += 1
+            delay = min(MAP_RETRY_MAX_MS, MAP_RETRY_MS * 2 ** min(self._map_fails - 1, 5))
+            logger.info(f"User-DB window: map points not loaded ({error}), again in {delay} ms")
+            try:
+                self._map_retry = self.after(delay, self._ask_map_points)
+            except tk.TclError:
+                self._map_retry = None      # window already gone
+        if not self._user_db.map_points_async(limit, done, failed):
+            self._draw_map_points(self._user_db.map_points(limit)[0])     # no client that asks so (old way)
+
+    def _map_retry_cancel(self):
+        if self._map_retry is not None:
+            try:
+                self.after_cancel(self._map_retry)
+            except tk.TclError:
+                pass                        # window already gone: nothing to cancel
+            self._map_retry = None
+
+    def _draw_map_points(self, points):
+        """ adds the markers of points; the ones already there (the selected station of _draw_connection) stay """
         for call, lat, lon, stat_typ, symbol in points:
             if call in self._markers:
                 continue
@@ -1307,6 +1354,7 @@ class UserDB(tk.Toplevel):
         if self._quit:
             return
         self._quit = True
+        self._map_retry_cancel()
         self._on_close()
         if hasattr(self.NewUser_ent_win, 'destroy_win'):
             self.NewUser_ent_win.destroy_win()

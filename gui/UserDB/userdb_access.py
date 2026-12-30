@@ -203,14 +203,18 @@ class UserDbAccess:
             nxt = -1
         return [list(r) for r in got.get('rows') or []], nxt
 
-    def map_points_async(self, limit: int, done) -> int:
+    def map_points_async(self, limit: int, done, failed=None) -> int:
         """ R75 TW-P147-7: map_points without waiting in the Tk thread - done(points, total) in a later round of
-            the collector (not on a failure); 0 without a client that asks so (the caller asks map_points) """
+            the collector; on a failure (timeout, refused, no dict) failed(error) when given (USERDB-137: the
+            caller asks again instead of a silently empty map); 0 without a client that asks so (the caller asks
+            map_points) """
         from gui.guiMain import ui_access
 
-        def got(ok, _error, value):
+        def got(ok, error, value):
             if ok and isinstance(value, dict):
                 done([list(p) for p in value.get('points') or []], int(value.get('total') or 0))
+            elif failed is not None:
+                failed(error or 'no answer')
         return int(ui_access.core_query_async(self._owner, 'userdb.map_points', got, limit=int(limit)) or 0)
 
     def map_points(self, limit: int) -> tuple:
