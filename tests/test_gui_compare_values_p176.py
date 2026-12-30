@@ -85,8 +85,9 @@ KNOWN = {
         'GCV-12 (31.12.): x10 only - the remote GUI has no stations, no ports and the APRS factory values (stations / ports / aprs_ais not in its mirror)'),
     ('noapply_page_port', '*'): (
         ('klein', 'x1', 'x10'),
-        'GCV-13 (31.12.): settings > port, OK unchanged in the remote GUI (x10) - port_cfgs.0 parm_baud / '
-        'parm_kiss_is_on changed, port.apply_cfg reinit (and guestbook of GCV-9)'),
+        'GCV-13 (31.12., class C): settings > port, OK unchanged - the AXIP port\'s parm_baud / parm_kiss_is_on '
+        'normalized (local too, seed artefacts; a KISSTCP port keeps every field); GCV-19 (class B, remote only): '
+        'port.apply_cfg reinit + port.unblock_all after the unchanged OK (and guestbook of GCV-9)'),
     ('noapply_page_stat_settings', '*'): (
         ('klein', 'x1', 'x10'),
         'GCV-14 (31.12.): settings > stations, OK unchanged in the remote GUI - stat.texts_save with '
