@@ -82,6 +82,43 @@ class TestFilter(unittest.TestCase):
             self.assertNotIn(E, out)
 
 
+class TestC1Utf8(unittest.TestCase):
+    """ SECURITY>CORE-184 KANN: C1 controls written as UTF-8 (C2 80..C2 9F) go when the station's text is UTF-8;
+    in CP437 those bytes are letters and stay """
+    CSI8 = '\x9b31mred \x9d0;t\x9c©'.encode('utf-8')         # U+009B CSI, U+009D OSC, U+009C ST, U+00A9
+
+    def test_utf8_drops_c1_keeps_letters(self):
+        out = an.AnsiStrip(utf8=True).feed(self.CSI8)
+        self.assertEqual(out.decode('utf-8'), '31mred 0;t©')
+        for cp in range(0x80, 0xA0):
+            self.assertEqual(an.strip_ansi_bytes(('a' + chr(cp) + 'b').encode('utf-8'), utf8=True), b'ab', hex(cp))
+        self.assertEqual(an.strip_ansi_bytes('ä © ¢ é'.encode('utf-8'), utf8=True), 'ä © ¢ é'.encode('utf-8'))
+
+    def test_split_pair_and_lone_c2(self):
+        f = an.AnsiStrip(utf8=True)
+        self.assertEqual(f.feed(b'x\xc2'), b'x')
+        self.assertEqual(f.feed(b'\x9by'), b'y')
+        self.assertEqual(f.feed(b'z\xc2'), b'z')
+        self.assertEqual(f.feed(b'\xa9!'), '©!'.encode('utf-8'))
+        self.assertEqual(an.strip_ansi_bytes(b'end\xc2', utf8=True), b'end\xc2')
+
+    def test_cp437_and_default_keep_them(self):
+        data = b'\xc2\x9b\xc2\x80'
+        self.assertEqual(an.AnsiStrip().feed(data), data)
+        self.assertEqual(an.strip_ansi_bytes(data), data)
+
+    def test_conn_by_encoding(self):
+        utf = _conn('{TNN-1.79-4}')
+        utf.user_db_ent.Encoding = 'UTF-8'
+        self.assertEqual(an.conn_text_out(utf, 'a\x9bb'.encode('utf-8')), b'ab')
+        cp = _conn('{TNN-1.79-4}')
+        cp.user_db_ent.Encoding = 'CP437'
+        self.assertEqual(an.conn_text_out(cp, b'a\xc2\x9bb'), b'a\xc2\x9bb')
+        keep = _conn('{PoPT-2.127.83-4A}')
+        keep.user_db_ent.Encoding = 'UTF-8'
+        self.assertEqual(an.conn_text_out(keep, 'a\x9bb'.encode('utf-8')), 'a\x9bb'.encode('utf-8'))
+
+
 class TestDecision(unittest.TestCase):
     def test_table(self):
         p = an.peer_shows_ansi
@@ -216,10 +253,10 @@ class TestSendPaths(unittest.TestCase):
         task = bt.BeaconTask.__new__(bt.BeaconTask)
         task._port_handler = handler
         task._conf = {'port_id': 0, 'own_call': 'MD1AAA', 'dest_call': 'MD2BBB', 'via_calls': []}
-        task._text = 'CQ \x1b[5mblink\x1b[0m de MD1AAA'
+        task._text = 'CQ \x1b[5mblink\x1b[0m de MD1AAA \x9b2J©'
         with mock.patch.object(bt, 'replace_StringVARS', side_effect=lambda text, port=None: text):
             self.assertTrue(task._send_UI())
-        self.assertEqual(got[0]['text'], b'CQ blink de MD1AAA')
+        self.assertEqual(got[0]['text'], 'CQ blink de MD1AAA 2J©'.encode('utf-8'))     # beacons are UTF-8
 
 
 class _Bus:

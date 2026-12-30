@@ -145,6 +145,8 @@ A peer that does not show ANSI gets the text without ESC sequences:
 - a sequence cut between two texts (the end of one `send_data`, the start of the next): the filter of the
   connection keeps its unfinished start (at most 64 bytes) and removes it with its rest; a start that never ends
   within 64 bytes is dropped, the bytes after it are text again;
+- a station whose text goes as UTF-8 (user DB `Encoding`): also the C1 controls as UTF-8, `C2 80` … `C2 9F`
+  (U+0080..U+009F; SECURITY>CORE-184). In any other encoding those bytes are characters and stay;
 - kept: every other byte, also BEL, CR, LF, TAB, and the text between the sequences;
 - covered: all text of the connection: the pre-write window (QSO input), C text, info, news, CLI answers,
   macros and text sent from a file as text;

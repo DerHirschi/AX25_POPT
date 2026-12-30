@@ -165,7 +165,7 @@ class BeaconTask:
             'own_call': self._conf.get('own_call', 'NOCALL'),
             'add_str': add_str,
             # R82 (cli_station_ident_login.md 2.5): a beacon goes to all, no peer shows ANSI for sure
-            'text': strip_ansi_bytes(self._text.encode('UTF-8', 'ignore'))[:256],
+            'text': strip_ansi_bytes(self._text.encode('UTF-8', 'ignore'), utf8=True)[:256],
             'cmd_poll': self._conf.get('cmd_poll', (False, False)),
             'pid': self._conf.get('pid', 0xF0)
         }

@@ -8,10 +8,12 @@ decoder (gui/gui_classes/ansi_model, which reads text), it never touches them.
 
     AnsiStrip().feed(data) -> bytes      one per connection: a sequence cut between two texts is held (PENDING_MAX)
                                          and removed with its rest; .removed tells whether a feed dropped anything
-    strip_ansi_bytes(data) -> bytes      one text on its own (beacons): a sequence cut off at its end goes too
+    strip_ansi_bytes(data, utf8) -> bytes   one text on its own (beacons): a sequence cut off at its end goes too
     peer_shows_ansi(user_ansi, ident, stored)   the decision of 2.5 (user DB 'ansi', this link's ID, software_str)
     announce_peer_ansi(conn, events)     once per link: event peer_ansi when the peer has A or user DB 'yes'
 
+With utf8=True (the station's user DB Encoding is UTF-8) the C1 controls as UTF-8 (C2 80..C2 9F) go too
+(SECURITY>CORE-184 KANN); in another encoding those bytes are characters and stay.
 Removed: CSI  ESC [ params intermediates final,  OSC  ESC ] ... BEL or ESC \\,  DCS/SOS/PM/APC  ESC P|X|^|_ ... ESC \\,
 the other escapes ESC intermediates final, and a single ESC. A CSI or two-byte escape broken by another byte (CR,
 LF, a letter outside the grammar) ends there: the ESC part goes, the byte stays. Kept: every other byte (BEL, CR,
@@ -24,14 +26,15 @@ PENDING_MAX = 64        # an unfinished sequence held between two texts; longer:
 SW_IDS = ('PoPT', 'PoPTNode', 'PoPT-Conv')      # = cfg.constant.COMP_OFFER_SW_IDS (A only from these, like C)
 ANSI_VALUES = ('auto', 'yes', 'no')
 
-_NORMAL, _ESC, _CSI, _STR, _STR_ESC = range(5)
+_NORMAL, _ESC, _CSI, _STR, _STR_ESC, _C2 = range(6)
 _STR_INTRO = (ord(']'), ord('P'), ord('X'), ord('^'), ord('_'))
 
 
 class AnsiStrip:
     """ the send filter of one connection (state survives between feeds) """
 
-    def __init__(self):
+    def __init__(self, utf8: bool = False):
+        self._utf8 = bool(utf8)  # SECURITY>CORE-184 KANN: the text is UTF-8 - C1 as C2 80..9F goes too
         self._state = _NORMAL
         self._osc = False
         self._held = 0          # bytes of the unfinished sequence so far
@@ -51,7 +54,7 @@ class AnsiStrip:
                     self._begin()
                 else:
                     out.append(b)
-        self.removed = dropped or self._state != _NORMAL
+        self.removed = dropped or self._state not in (_NORMAL, _C2)
         return bytes(out)
 
     def flush(self) -> bytes:
@@ -71,8 +74,17 @@ class AnsiStrip:
             if b == ESC:
                 self._begin()
                 return True, True
+            if b == 0xC2 and self._utf8:
+                self._state, self._held = _C2, 1        # maybe U+0080..U+009F (C1): wait for the next byte
+                return True, False
             out.append(b)
             return True, False
+        if st == _C2:
+            self._state, self._held = _NORMAL, 0
+            if 0x80 <= b <= 0x9F:
+                return True, True                       # a C1 control in UTF-8: both bytes go
+            out.append(0xC2)                            # another character (U+00A0..): as it was
+            return self._step(b, out)
         self._held += 1
         if self._held > PENDING_MAX:
             return False, True                          # too long: dropped, this byte is text again
@@ -109,11 +121,15 @@ class AnsiStrip:
         return self._step(b, out)
 
 
-def strip_ansi_bytes(data) -> bytes:
-    """ one text on its own: without ESC sequences, a sequence cut off at its end included """
-    if ESC not in bytes(data):
-        return bytes(data)
-    return AnsiStrip().feed(data)
+def strip_ansi_bytes(data, utf8: bool = False) -> bytes:
+    """ one text on its own: without ESC sequences, a sequence cut off at its end included (utf8: also C1 as
+    C2 80..9F; a lone C2 at the very end stays) """
+    data = bytes(data)
+    if ESC not in data and not (utf8 and b'\xc2' in data):
+        return data
+    filt = AnsiStrip(utf8=utf8)
+    out = filt.feed(data)
+    return out + b'\xc2' if filt._state == _C2 else out
 
 
 def _ident_has_a(ident) -> bool:
@@ -147,6 +163,11 @@ def _peer_ident(conn) -> str:
     return str(getattr(ident, 'id_str', '') or '') if ident is not None else ''
 
 
+def _utf8(ue) -> bool:
+    """ the station's text goes as UTF-8 (user DB Encoding; none or another: no - CP437 has letters there) """
+    return str(getattr(ue, 'Encoding', '') or '').upper().replace('_', '-') in ('UTF-8', 'UTF8')
+
+
 def conn_text_out(conn, data) -> bytes:
     """ send_data of a connection (AX.25 and NET/ROM L4), text only (not file_trans): its own text without ESC
     sequences for a peer that shows no ANSI (2.5). A link that carries other stations' bytes (digi/node link,
@@ -159,14 +180,14 @@ def conn_text_out(conn, data) -> bytes:
                 getattr(conn, 'bbs_connection', None) is not None or d.get('app_bind') is not None:
             return data
         filt = d.get('_ansi_strip')
-        if filt is None and ESC not in data:
-            return data                                 # the common case: nothing to look at
         ue = getattr(conn, 'user_db_ent', None)
+        if filt is None and ESC not in data and not (_utf8(ue) and b'\xc2' in data):
+            return data                                 # the common case: nothing to look at
         if peer_shows_ansi(getattr(ue, 'ansi', 'auto'), _peer_ident(conn), getattr(ue, 'software_str', '')):
             d.pop('_ansi_strip', None)
             return data
-        if filt is None:
-            filt = d['_ansi_strip'] = AnsiStrip()
+        if filt is None or filt._utf8 != _utf8(ue):
+            filt = d['_ansi_strip'] = AnsiStrip(utf8=_utf8(ue))
     except Exception:   # noqa: BLE001  a broken stub or entry: filter all the same (fail closed)
         return strip_ansi_bytes(data)
     out = filt.feed(data)
