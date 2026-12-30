@@ -29,7 +29,7 @@ from gui.guiMain import incoming_mode, sound_access
 from gui.guiMain.incoming_mode import MODE_ALLOW, MODE_REJECT
 from gui.guiMain.ui_access import core_call_result, core_call_then, snapshot
 from gui.routing.common import Tooltip
-from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 # compact rows: the themes pad check buttons differently (clam ~30 px a row) - the tab has ~130 px at 1280x720
 CHECK_STYLE = 'SideGlobal.TCheckbutton'

@@ -20,7 +20,7 @@ from UserDB.userdb_fields import ANSI_MODES
 from gui.UserDB import overview_model as ovm
 from gui.guiMsgBoxes import AskMsg, InfoMsg, WarningMsg
 from gui.gui_classes.guiCL_row_menu import RowMenu, remote_gpio_entry, station_monitor_entry
-from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 
 def udb_heading_font(widget):

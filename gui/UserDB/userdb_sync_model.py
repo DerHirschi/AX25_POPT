@@ -11,7 +11,7 @@ kept, not logged. Texts come from tr(key) (cfg/string_tab_userdb.py, sync_win_*)
 """
 import time
 from collections.abc import Mapping, Sequence
-from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 PAGE = 15                       # rows of the table (no scroll bar: paging)
 POLL_S = 1.0                    # link state is asked again every second ...

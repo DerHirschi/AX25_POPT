@@ -17,7 +17,7 @@ from gui.guiMain.ui_access import core_call, core_query, core_query_async, snaps
 from gui.routing.common import Tooltip
 from gui.gui_classes.guiCL_status_icons import STATE_ICON_DEF_COLOR_DISABLED, STAT_FRAME_DEF_STAT_KEY, \
     STAT_FRAME_DEF_VAL_NO_ALARM, StatusFrame
-from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 # PRIO 53 DX mode line in the bar: bright on the dark bar, bold; the text carries the meaning
 DX_BG = '#313336'

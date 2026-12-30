@@ -13,7 +13,7 @@ KOORDINATION>GUI-281 (R80): the GUI share of BBS T3/T4/T6 - Tk-free texts and ro
 import re
 import time
 from typing import Callable, Dict, Iterable, List, Optional
-from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 MARK = '↻'                      # the flag column of a row with a reroute note
 CALLS_MAX = 100                 # bbs.wp_ask_start takes at most 100 calls / patterns

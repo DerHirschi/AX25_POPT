@@ -35,7 +35,7 @@ from gui.route_audit.model import (NEIGHBOUR_EXPORT, OVERVIEW, PERIODS, ROUTES_T
                                    path_text, port_filter, route_hops, stab_cell, stab_tip)
 from gui.routing.common import SortableTree, palette
 from gui.netmap.open import NET_AREAS, frame_class
-from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 POLL_MS = 100
 EXPORT = object()                   # inbox marker: result of a CSV export (not a hub generation)

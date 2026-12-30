@@ -9,7 +9,7 @@ import math
 from datetime import datetime
 
 import cfg.units as units
-from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 UNIT_FMT = {
     'distance': units.fmt_distance,

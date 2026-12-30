@@ -17,7 +17,7 @@ from fnc.str_fnc import get_strTab
 from gui import FigureCanvasTkAgg
 from gui.plots.compact_toolbar import CompactToolbar
 from gui.routing.common import SortableTree, palette, theme_background, is_dark, fmt_bytes
-from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 RANGES = (1, 7, 30, 90)
 VIEWS = ('timeline', 'profile', 'heatmap')

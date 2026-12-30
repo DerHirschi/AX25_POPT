@@ -23,7 +23,7 @@ from core.security.stats import EVENT_GROUPS, GROUP_IDS, KIND_GROUP, group_of  #
 from core.security.stats import RANGES, hour_buckets, load_stats, top_counts  # noqa: F401,E402
 from core.security.traffic import split_key  # noqa: E402
 from fnc.str_fnc import get_strTab
-from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 # Event groups of the watch strip and the statistics (kinds: core/security/stats.py): symbol, stipple
 _GROUP_LOOK = {'garbage': ('░', 'gray50'), 'probe': ('◇', 'gray75'), 'login': ('✕', ''), 'flood': ('≋', 'gray25'),

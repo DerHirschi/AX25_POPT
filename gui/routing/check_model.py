@@ -10,7 +10,7 @@ from __future__ import annotations
 import time
 
 from core.routing.config import CHECK_LIMITS
-from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 SWITCHES = ('passive', 'on_demand', 'cyclic', 'alternatives', 'effect', 'history')
 # recheck_min comes with the DEV-NetRom core aed52a32: only shown where the core knows the key

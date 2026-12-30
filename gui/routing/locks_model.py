@@ -9,7 +9,7 @@ import time
 
 from core.routing.locks import (ALL, EXPORT, FLAP, PENALTY, ROUTE, SRC_AUTO, SRC_CHECK, SRC_FLAP, SRC_LINK_CFG,
                                 SRC_MANUAL, SRC_PROBATION, TRANSIT, for_dest, for_link)
-from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 SOURCE_KEYS = {
     SRC_LINK_CFG: 'rtl_src_link_cfg',

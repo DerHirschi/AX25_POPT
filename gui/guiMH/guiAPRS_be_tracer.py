@@ -8,7 +8,7 @@ from cfg.popt_config import POPT_CFG
 from fnc.ax25_fnc import get_list_fm_viaStr
 from fnc.str_fnc import get_strTab
 from gui.aprs import aprs_ui
-from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 
 class BeaconTracer(ttk.Frame):

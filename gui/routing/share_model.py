@@ -13,7 +13,7 @@ import time
 
 from core.routing.config import AXIP_SHARE_ALLOW_MAX, AXIP_SHARE_LIMITS, AXIP_SHARE_SWITCHES, \
     norm_share_addr, normalize_axip_share_cfg
-from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 SWITCHES = ('enabled', 'lock', 'lock_fixed')
 VALUES = ('anomalies', 'window', 'recheck_1', 'recheck_2', 'recheck_3')

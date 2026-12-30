@@ -30,7 +30,7 @@ from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from gui.guiMain import ui_access
 from gui.guiMain.ui_access import snapshot_version   # S3.4a: the version from the event stream
-from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 HELP_TOPIC = 'attachments'  # data/help/<lang>/topics/attachments.txt: both windows (send and receive)
 FILES = 'bbs.attach_files'

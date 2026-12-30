@@ -23,7 +23,7 @@ import time
 
 from ax25.ax25_ft.ft_fmt import fmt_size
 from cfg.ft_cfg import MAX_CALLS, PB_MAX_DEST, PB_MAX_TYPES, RANGES, base_call, dest_entries, normalize_ft_cfg, tx_path
-from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 BAR_CELLS = 10
 STATE_KEYS = {'provisional': 'ft_pb_st_provisional', 'active': 'ft_pb_st_active'}

@@ -5,7 +5,7 @@ turns the order round. Numbers sort as numbers, '%d.%m.%y %H:%M:%S' as date and 
 empty cells go last.
 """
 from datetime import datetime
-from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 DATE_FMT = '%d.%m.%y %H:%M:%S'
 

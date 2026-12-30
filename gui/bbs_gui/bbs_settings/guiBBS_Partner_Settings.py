@@ -41,7 +41,7 @@ from gui.settings.port_settings.common import STATE_SYMBOL, show_state
 from gui.settings.settings_base import SettingsTab
 from gui.planner.schedule_dialog import PoPT_Set_Scheduler
 from schedule.sched_defaults import getNew_schedule_config   # pure (IMPORT_PURE), the same object
-from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 REFRESH_MS = 2000
 FWD_MODES = ('AUTO', 'FBB', 'W0RLI')

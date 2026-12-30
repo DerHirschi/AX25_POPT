@@ -32,7 +32,7 @@ from gui.plots.statistic.model import (AUDIT, COMPARE_MODES, ENTITY_PANEL, FIXED
 from gui.plots.statistic.entity_picker import EntityPicker, summary
 from gui.plots.statistic.panels import AuditPanel, ChartPanel, EventsPanel, KpiTiles, TablePanel
 from gui.routing.common import palette, theme_background
-from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 REFRESH_MS = 30000          # preset periods follow the clock
 PENDING_MAX_S = 600.0       # a load still running holds the refresh back at most this long (a lost answer)

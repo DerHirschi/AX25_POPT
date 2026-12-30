@@ -18,7 +18,7 @@ from gui.bbs_gui.guiBBS_fwd_start import StartWatch, partner_rows_soon, pick_cal
 from gui.gui_classes.guiCL_popup import popup_menu
 from gui.guiMain import ui_access
 from gui.gui_classes.guiCL_row_menu import bind_menu
-from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 # R46 (PRIO 28): the connection history table keeps the newest rows only - it grew for as long as the window
 # was open (days in live operation), and every sort moved all rows

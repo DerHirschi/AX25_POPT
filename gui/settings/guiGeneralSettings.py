@@ -176,7 +176,7 @@ class GeneralSettings(SettingsTab):
             row=1, column=1, sticky='w', pady=2)
         # PRIO 184 (rest d): date format of the GUI, each choice shown as an example date
         self._label(frame, 2, 'gui_date_fmt')
-        from fnc import date_fmt
+        import fnc.date_fmt as date_fmt
         sample = datetime.date(2026, 12, 31)
         self._date_texts = [date_fmt.strftime_in(name, '%d.%m.%y', sample) + f' ({name.upper()})' for name in DATE_FMTS]
         date_text = self._date_texts[DATE_FMTS.index(form['date_fmt'])]
@@ -426,7 +426,7 @@ class GeneralSettings(SettingsTab):
                 paths[f'{key}.{sub}'] = value
         date = paths.get('unit_cfg.date_fmt')
         if date is not None:                # PRIO 184 (rest d): this GUI shows the new format at once
-            from fnc import date_fmt
+            import fnc.date_fmt as date_fmt
             date_fmt.set_style(date)
         return paths, []
 
@@ -449,7 +449,7 @@ class GeneralSettings(SettingsTab):
                 tx.on_done(lambda _failed: self._apply_gui(details))    # they read the stored values
             if 'unit' in parts:
                 tx.set_unit_cfg(result['unit'])
-                from fnc import date_fmt
+                import fnc.date_fmt as date_fmt
                 date_fmt.set_style(result['unit'].get('date_fmt'))     # PRIO 184 (rest d): new dates at once
             if 'log' in parts:
                 tx.set_logging_cfg(result['log'])

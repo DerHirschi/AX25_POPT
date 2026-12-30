@@ -1252,7 +1252,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         """ PRIO 184 (rest d): the date format of the station's config (unit_cfg; a remote GUI: of the core it is
         logged in to, through its mirror) - what the GUI shows from now on """
         from cfg.units import get_unit_cfg
-        from fnc import date_fmt
+        import fnc.date_fmt as date_fmt
         from gui.guiMain.ui_access import mirror_of
         try:
             date_fmt.set_style(get_unit_cfg(mirror_of(self)).get('date_fmt'))

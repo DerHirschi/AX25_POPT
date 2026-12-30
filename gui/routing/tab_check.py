@@ -23,7 +23,7 @@ from gui.gui_classes.guiCL_info import info_icon
 from gui.routing.check_model import FILTERS, FILTER_DEFAULT, FILTER_CFG_KEY, norm_filter, pair_shown, lock_line
 from gui.routing.check_model import SWITCHES, LIMITS, LOCK_SWITCHES, LOCK_LIMITS, state_text, state_tag, recheck_text, \
     until_of, verify_due, fmt_until, collect_limits
-from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 # R49 (KOORDINATION, old finding of DEV-NetRom): the top band (switches | limits | lock) was up to 1690 px wide
 # (RU, +10 %) for 1268 px at 1280x720. Long texts wrap now instead of widening the band: no inner tabs.

@@ -30,7 +30,7 @@ from gui.guiMain.ask_again import AskAgain
 from gui.netmap import model, styles
 from gui.netmap.canvas import LegendBox, NetCanvas
 from gui.netmap.map_view import NetMap
-from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 TICK_MS = 2000              # look for a new version
 MIN_ASK_S = 15.0            # net.graph is slow (JobRunner): not more often than this

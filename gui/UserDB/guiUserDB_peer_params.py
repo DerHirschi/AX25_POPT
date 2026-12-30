@@ -23,7 +23,7 @@ from fnc.str_fnc import get_strTab
 from gui.gui_classes.guiCL_tooltip import Tooltip
 import UserDB.peer_params_view as pv      # pure (IMPORT_PURE), named by its module
 from gui.UserDB import peer_rx_view as rxv
-from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 COLUMNS = ('param', 'value', 'range', 'level', 'n', 'last')
 COLUMN_KEYS = ('pp_col_param', 'pp_col_value', 'pp_col_range', 'pp_col_level', 'pp_col_n', 'pp_col_last')

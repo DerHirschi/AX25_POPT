@@ -23,7 +23,7 @@ from gui.guiMain.frames import text_font, text_wrap
 from gui.guiMain.frames.qso_timestamp import Stamper
 from gui.guiMain.frames import qso_colours
 from gui.guiMain.ui_access import channel_snap, channel_state, core_query, mirror_of, snapshot
-from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 
 

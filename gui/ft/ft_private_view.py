@@ -13,7 +13,7 @@ private file (ft.private_discard), the list of ft.private. Tk-free: the window f
 import time
 
 from gui.ft import ft_view
-from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 VIEWS = ('quar', 'priv')
 

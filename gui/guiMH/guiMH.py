@@ -30,7 +30,7 @@ from gui.gui_classes.guiCL_tooltip import HeadingTip
 from gui.ft.ft_rowtip import RowTip
 from gui.guiMH import rxq_column as rxc
 from gui.guiMain import ui_access
-from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 
 def _dama_own(root_win, mh=None) -> dict:

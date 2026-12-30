@@ -8,7 +8,7 @@ import time
 from collections.abc import Mapping
 
 from cfg.log_helpers import safe_text
-from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 SW_MAX = 40
 FEATURE_KEYS = {'7': 'udb_mail_hint_f_7', 'N': 'udb_mail_hint_f_n'}     # = bbs_mail_footer.FEATURES

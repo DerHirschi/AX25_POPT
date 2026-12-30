@@ -29,7 +29,7 @@ from gui.plots.compact_toolbar import CompactToolbar
 from gui.plots.statistic import fmt
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.routing.common import SortableTree, is_dark, palette, theme_background
-from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 TIME_SERIES = ('timeseries', 'stacked', 'bar')
 PIE_TOP = 6

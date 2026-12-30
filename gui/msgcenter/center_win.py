@@ -38,7 +38,7 @@ from gui.msgcenter import way_model as wy
 from gui.msgcenter import write_model as wm
 from gui.settings.port_settings.common import text_colors
 from gui import fonts
-from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 WIN_SIZE = (1220, 660)          # fits 1280x720 with the window frame (user rule: no window scroll)
 TREE_WIDTH = 230

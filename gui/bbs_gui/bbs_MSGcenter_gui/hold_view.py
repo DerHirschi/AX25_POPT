@@ -16,7 +16,7 @@ from bbs.bbs_hold import REASON_RULE
 from cfg.logger_config import logger
 from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import ENC_AUTO, decode_body
 from gui import fonts
-from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 POLL_MS     = 100           # Tk thread: deliver finished jobs while one is running
 REAP_TRIES  = 600           # after stop(widget): take back late jobs for up to 60 s (a slow DB call)

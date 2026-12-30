@@ -35,7 +35,7 @@ from .common import TabBase, KeyValueGrid, ASK_ABOVE_SECONDS
 from .logs_fetch_view import LogFetchView
 from .theme import tr, palette, fmt_bytes, fmt_duration
 from . import row_menu as rmenu
-from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 # base64 im JSON, danach LZHUF: grob 1,15 x Dateigröße auf dem Band, bis ein Teil gemessen ist
 WIRE_FACTOR_GUESS = 1.15

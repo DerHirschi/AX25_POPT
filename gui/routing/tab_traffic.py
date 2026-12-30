@@ -13,7 +13,7 @@ from cfg.popt_config import POPT_CFG
 from core.routing.traffic import KINDS
 from fnc.str_fnc import get_strTab
 from gui.routing.common import SortableTree, fmt_bytes, palette, theme_background, is_dark
-from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 PORT_COLUMNS = [('port', 'rt_col_port', 50, tk.CENTER), ('name', 'rt_col_name', 110),
                 ('baud', 'rt_col_baud', 60, tk.E), ('load', 'rt_col_load_last', 80, tk.E),
