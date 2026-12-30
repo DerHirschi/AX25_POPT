@@ -125,5 +125,79 @@ class TestRemoteCopy(unittest.TestCase):
         self.assertTrue(copy_.read_since(('port_cfgs', 'gui'), asked))
 
 
+class _Versions:
+    def __init__(self):
+        self.epoch, self.v = None, {}
+
+    def get(self, area):
+        return self.v.get(area, 0)
+
+    def put(self, area, version):
+        self.v[area] = int(version)
+
+
+class _Client:
+    """ cfg.get answers from answers (list, first first); hold: blocks the get until released (CORE>GUI-2-18) """
+    def __init__(self, answers, hold=None):
+        self.answers, self.hold, self.started = list(answers), hold, __import__('threading').Event()
+
+    def query(self, name, area):
+        self.started.set()
+        if self.hold is not None:
+            self.hold.wait(5)
+        return self.answers.pop(0)
+
+
+def _copy(client):
+    import itertools
+    import queue
+    import threading
+    from cfg.cfg_remote_copy import RemoteCopy
+    c = object.__new__(RemoteCopy)
+    c.__dict__.update(_client=client, _gui_areas=frozenset(), _areas=('port_cfgs',), _closed=False, failed={},
+                      wire={}, loaded=set(), stand_in=set(), tainted={}, on_loaded=None, _loaded_at={},
+                      _queue=queue.PriorityQueue(), _n=itertools.count(), _from_wire=lambda v: v,
+                      _factory_lock=threading.Lock(), _factory_came=[])
+    c.cfg = SimpleNamespace(versions=_Versions(), _cfg_lock=threading.RLock(), _config={})
+    return c
+
+
+class TestLateOldAnswer(unittest.TestCase):
+    """ CORE>GUI-2-18: a cfg.get asked before the write and answered after read_back is no read back """
+
+    def test_get_asked_before_is_no_read_back(self):
+        import threading
+        hold = threading.Event()
+        old = {'value': {'0': {'parm_T3': 180}}, 'version': 4, 'epoch': 'e1'}
+        client = _Client([old], hold)
+        c = _copy(client)
+        loader = threading.Thread(target=c.load_now, args=('port_cfgs',))
+        loader.start()
+        self.assertTrue(client.started.wait(5))          # the get is out, the core still has the old value
+        with mock.patch.object(type(c), '_ensure_thread'):
+            asked = c.read_back(('port_cfgs',))         # the core answered the patch meanwhile
+        hold.set()
+        loader.join(5)
+        self.assertEqual(c.cfg._config['port_cfgs'], {'0': {'parm_T3': 180}})
+        self.assertFalse(c.read_since(('port_cfgs',), asked), 'the old answer counted as read back')
+        client.hold, client.answers = None, [{'value': {'0': {'parm_T3': 190}}, 'version': 5, 'epoch': 'e1'}]
+        self.assertTrue(c.load_now('port_cfgs'))        # the queued rank-0 read
+        self.assertTrue(c.read_since(('port_cfgs',), asked))
+        self.assertEqual(c.wire['port_cfgs'], {'0': {'parm_T3': 190}})
+
+    def test_late_older_version_replaces_nothing(self):
+        c = _copy(_Client([{'value': {'t3': 190}, 'version': 5, 'epoch': 'e1'},
+                           {'value': {'t3': 180}, 'version': 4, 'epoch': 'e1'},
+                           {'value': {'t3': 170}, 'version': 1, 'epoch': 'e2'}]))
+        self.assertTrue(c.load_now('port_cfgs'))
+        stamp = c._loaded_at['port_cfgs']
+        self.assertTrue(c._take('port_cfgs', c._client.answers.pop(0), sent=stamp - 1.0))     # late, older
+        self.assertEqual((c.wire['port_cfgs'], c.cfg.versions.get('port_cfgs')), ({'t3': 190}, 5))
+        self.assertEqual(c._loaded_at['port_cfgs'], stamp)                  # the stamp never goes back
+        with mock.patch.object(type(c), 'prefetch'):
+            self.assertTrue(c.load_now('port_cfgs'))    # station started again: its count starts anew
+        self.assertEqual((c.wire['port_cfgs'], c.cfg.versions.get('port_cfgs')), ({'t3': 170}, 1))
+
+
 if __name__ == '__main__':
     unittest.main()

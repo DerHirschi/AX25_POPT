@@ -300,6 +300,7 @@ class RemoteCopy:
             return False
         end = time.monotonic() + wait
         while True:
+            sent = time.monotonic()     # CORE>GUI-2-18: the stamp is when it was asked, not when the answer came
             try:
                 answer = self._client.query('cfg.get', area=area)
                 break
@@ -310,9 +311,12 @@ class RemoteCopy:
                     continue
                 logger.debug(f'Remote config: {area} not read ({self.failed[area]})')
                 return False
-        return self._take(area, answer)
+        return self._take(area, answer, sent)
 
-    def _take(self, area, answer) -> bool:
+    def _take(self, area, answer, sent: float = None) -> bool:
+        """ sent: monotonic time the cfg.get went out (None: now). An answer counts as read at sent - one asked
+            before a write and come after it is no read back (F4, CORE>GUI-2-18); the stamp only goes up, and in the
+            same epoch an older version than the one held does not replace it (a late answer of an earlier get) """
         if not isinstance(answer, dict) or 'value' not in answer:
             self.failed[area] = 'no answer'
             return False
@@ -320,15 +324,21 @@ class RemoteCopy:
         versions = self.cfg.versions
         renew = isinstance(epoch, str) and versions.epoch is not None and epoch != versions.epoch
         value = self._from_wire(copy.deepcopy(answer['value']))
+        version = int(answer.get('version') or 0)
+        sent = time.monotonic() if sent is None else sent
         with self.cfg._cfg_lock:
+            if not renew and area in self.loaded and version < versions.get(area):
+                self._loaded_at[area] = max(self._loaded_at.get(area, -1.0), sent)
+                self.failed.pop(area, None)
+                return True             # a newer version is held already: this late answer changes nothing
             if isinstance(epoch, str):
                 versions.epoch = epoch
             self.cfg._config[area] = value
             self.wire[area] = answer['value']
-            versions.put(area, int(answer.get('version') or 0))
+            versions.put(area, version)
             self.loaded.add(area)
             self.stand_in.discard(area)
-            self._loaded_at[area] = time.monotonic()
+            self._loaded_at[area] = max(self._loaded_at.get(area, -1.0), sent)
         self.failed.pop(area, None)
         if renew:
             logger.info('Remote config: the station started again, every area is read again')
