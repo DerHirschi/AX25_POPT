@@ -37,6 +37,9 @@ from gui_compare.windows import ROUTING_PAGES, VOLATILE, all_keys  # noqa: E402
 
 BUILD_MAX_S = 5.0
 BUILD_FACTOR = 10.0
+# a take not before this (drive SETTLE_MIN_S): a late answer (a count asked after the window's first answer) must be
+# in - with 1 s (P176 without line delay) bbs:themes was taken before its counts came (GCV-10 withdrawn)
+SETTLE_MIN_S = os.environ.get('POPT_FUNK_GC_SETTLE_MIN_S', '4')
 LATE_S = 4.0         # a write of the core that comes late (a loaded core: x1 / x10) still counts
 HOST = os.environ.get('POPT_FUNK_GC_HOST') or socket.gethostname()
 REF = os.environ.get('POPT_FUNK_GC_REF', '-')
@@ -76,6 +79,8 @@ KNOWN = {
         ('klein', 'x1', 'x10'),
         'GCV-9 (30.12.): settings window, OK unchanged in the remote GUI before every page was shown - cfg.patch '
         'guestbook, 4 guestbook values back to their defaults'),
+    ('window:remote_gpio', '*'): (
+        ('klein', 'x1', 'x10'), 'no finding: local-only window, the remote one shows a hint (cases.ALLOWED)'),
     # 'Apply' without a change (check_noapply, key 'noapply_<target>'): GCV-3 (remote Apply wrote the shown factory
     # values) and GCV-5 (Apply unchanged saved the config) fixed by the GUI guard 88264aadc - the lists are as on the
     # integration head e78b10b5b
@@ -172,12 +177,12 @@ class ValuesCase(CompareCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.ENV = dict(cls.ENV, GC_FORM=FORM)
+        cls.ENV = dict(cls.ENV, GC_FORM=FORM, GC_SETTLE_MIN_S=SETTLE_MIN_S)
         super().setUpClass()
         cls.ref = None
         cls.times = []
         if os.environ.get('POPT_FUNK_GC_NOREF') != '1':
-            cls.ref = Pair(cls.LINE_S, role=cls.ROLE, env={'GC_FORM': FORM})
+            cls.ref = Pair(cls.LINE_S, role=cls.ROLE, env={'GC_FORM': FORM, 'GC_SETTLE_MIN_S': SETTLE_MIN_S})
             cls.ref.start()
         cls._seed_report()
 
@@ -232,6 +237,12 @@ class ValuesCase(CompareCase):
         found = classify(key, local, remote, getattr(self.pair, 'clear_net', True))
         type(self).results[key] = (found, sec)
         diffs = value_diffs(key, local, remote, ref_local)
+        if 'ref' in got:            # the factory-seed pair: does the difference come with the seed at all
+            ref_d = value_diffs(key, got['ref'][0], got['ref'][1])
+            print(f'GCV {key} factory pair: {len(ref_d)} differences' + (f' ({ref_d[0][1][:300]})' if ref_d else ''),
+                  file=sys.stderr)
+        for item in found.get('log', [])[:SHOWN]:
+            print(f'GCV {key} log: {str(item)[:400]}', file=sys.stderr)
         for what in ('error', 'leak', 'empty'):
             for item in found.get(what, [])[:SHOWN]:
                 print(f'GCV {key} {what}: {str(item)[:600]}', file=sys.stderr)
