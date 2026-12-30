@@ -153,6 +153,25 @@ class TestFunctionRightsUnchanged(_SysLevel):
         self.assertFalse(self.sys_cell('basic', False).cli.is_sysop_login)
 
 
+class TestAliasTakenCall(_SysLevel):
+    """ KOORDINATION (CORE-475, N-SYS-ALIAS open): a call taken over by an alias or a 'reconnected to' line keeps
+    what it had - a correct SYS answer makes it the sysop when the call itself is admin; the E12.08 rule (the own
+    level) still holds, the default level of an unproven call is not used for the SYS login """
+
+    def test_unproven_admin_with_sys_is_sysop(self):
+        for level, sys_login, sysop in MATRIX:
+            with self.subTest(level=level, sys=sys_login):
+                cli_ = self.sys_cell(level, sys_login).cli
+                cli_.conn_call_unproven = lambda: True
+                self.assertIs(cli_.is_sysop_login, sysop)
+                self.assertIs(cli_.sec_allowed(), sysop)
+
+    def test_telnet_guest_level_never(self):
+        cli_ = self.sys_cell('admin', True).cli
+        cli_._connection.fixed_rights_level = 'telnet_guest'
+        self.assertFalse(cli_.is_sysop_login)
+
+
 class TestFailClosed(_SysLevel):
     def test_no_level_check_no_sysop(self):
         cli_ = self.sys_cell('admin', True).cli

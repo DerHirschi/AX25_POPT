@@ -756,14 +756,16 @@ class DefaultCLI(object):
 
     def _sys_login_sysop(self) -> bool:
         """ E12.08: the SYS login makes the station sysop only on the level admin or with custom 'all' rights
-            (rights_manager.sys_login_sysop; a fixed level of the connection never). No such check
-            or an error: False (fail closed). """
+            (rights_manager.sys_login_sysop; the fixed level of a telnet guest never). The level of the call
+            itself, also for a call taken over by an alias or a 'reconnected to' line (conn_call_unproven): a
+            correct SYS answer proves it as before - not the default level of _fixed_rights_level (KOORDINATION,
+            user question N-SYS-ALIAS open). No such check or an error: False (fail closed). """
         check = getattr(self.rights_manager, 'sys_login_sysop', None)
         if not callable(check):
             self._sysop_right_error('SYS', 'no sysop level check')
             return False
         try:
-            return check(self._connection.to_call_str, level=self._fixed_rights_level) is True
+            return check(self._connection.to_call_str, level=fixed_rights_level(self._connection)) is True
         except Exception as ex:
             self._sysop_right_error('SYS', ex)
             return False
