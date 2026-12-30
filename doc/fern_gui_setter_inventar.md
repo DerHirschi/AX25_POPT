@@ -20,6 +20,7 @@ Für alle gilt: Jeder Fern-Command bekommt eine Audit-Zeile mit Name und geschw�
 | STEP_UP_IF (SECURITY>CORE-173) | Mail-Zugang/-Passwort, Priv-Passwort, Converse (admin_needs_sys, Bann aufheben, Grenzen lockerer, Rolle dazu), FT rx_allow_calls, UDB GET | Prüfung des Commands | Prädikat über die geprüften Argumente; wirft es: 'always' | ja | nur beim Öffnen |
 | STEP_UP (CORE-173) | mcast.add_member/fetch, security.own_call_known, converse.console, ft.private_release, rights.level_clear/rename, udbsync.apply/partner_set | Prüfung des Commands | jeder Aufruf | ja (console: Zeile '***') | ja |
 | REMOTE_SYSTEM (CORE-173) | tncterm.attach, tncterm.send (Roh-TNC) | Token, Sitzung | nur mit gui.remote_system | ja, ohne Bytes | ja |
+| REMOTE_SYSTEM (GCV-4) | port.unblock_all, port.block_all | — | remote_system; Startsperre: confirm | ja | ja |
 | wizard.apply (CORE-173 (4)) | die Bereiche des Assistenten (aprs, beacon, bbs, fwd, converse, port, netrom, node, tnn) | die eigenen Prüfungen des Assistenten | Trockenlauf auf einer Konfig-Kopie (ohne laufende Teile, Sicherung, Textdateien), dann die Bereichsregeln von cfg.set; access: Step-up jedes Mal; unbekannt oder Fehler im Trockenlauf: abgelehnt | ja | beim Öffnen |
 
 ## Schreibt keinen Einstellungsbereich (`NOT_A_SETTER`, 89)

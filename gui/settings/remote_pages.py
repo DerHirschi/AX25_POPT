@@ -54,9 +54,11 @@ REMOTE_PAGES = {
     'port': _p('core', ('guiPortSettings.py', 'port_settings'),
                {'port.apply_cfg', 'port.delete', 'port.reinit', 'port.unblock_all', 'ext.release',
                 'ext.end_leftover', 'ext.timing_auto_undo'},
-               {'port_cfgs', 'ext_process'}, {'ext.release', 'ext.end_leftover', 'ext.timing_auto_undo'},
+               {'port_cfgs', 'ext_process'},
+               {'ext.release', 'ext.end_leftover', 'ext.timing_auto_undo', 'port.unblock_all'},
                note='Geräte (port_devices) und Direwolf (ext_process, ext.*) nur mit remote_system; der Dialog '
-                    'Timing-Automatik nur am Kernrechner'),
+                    'Timing-Automatik nur am Kernrechner; port.unblock_all nach einem Neustart der Ports sendet '
+                    'nur das Fenster der Station (GCV-4)'),
     'beacon_settings': _p('core', ('guiBeaconSettings.py',), {'beacon.reinit'}, {'beacon_tasks'},
                           note='Datei-Bake (text_filename) nur mit remote_system'),
     'Digipeater': _p('core', ('guiDigiSettings.py',), (), {'digi_cfg'}),

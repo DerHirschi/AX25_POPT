@@ -114,6 +114,12 @@ Started with --start-blocked, a restart starts the station locally and
 blocked as well; the switch to a remote session says so and does not end
 the station. Please write options out in full: --start alone is
 ambiguous (--start-blocked, --start-local), PoPT then stops with an error.
+A remote GUI never releases the station's ports by itself: neither at the
+login nor after saving the port settings. A station held closed by
+--start-blocked is released by the console (--release-ports) or by an
+admin while "Allow shell, computer and files remotely" is on at the
+station, and only expressly (confirmation); that is in the audit
+(ports_release_remote) and a notice at the station.
 In the main window the symbol ⌨ at the top of the icon bar shows the remote GUI
 access: grey = off, green = on, orange = at least one remote GUI logged in. The
 tooltip gives the number, for an admin also call, role and since when, at the

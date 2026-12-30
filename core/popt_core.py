@@ -556,6 +556,34 @@ class PoPTCore(object):
             logger.error(f"PH: release audit not written: {ex!r}")
         return True
 
+    def release_start_block_remote(self, rec) -> bool:
+        """ GCV-4 (KOORDINATION>CORE-270): the ports of --start-blocked released by a remote admin (ui_port
+            port.unblock_all with confirm, only with gui.remote_system) - as release_request_task, but its own audit
+            line 'ports_release_remote' and a notice (warn) at the core. True if the ports were released. """
+        if not self._start_block:
+            return False
+        from cfg.log_helpers import safe_text
+        account = safe_text(str(getattr(rec, 'account', '') or '?'), 12)
+        login = str(getattr(rec, 'id', '') or '')
+        self._start_block = False
+        self.port_manager.unblock_all_ports()
+        mode = '?'
+        try:
+            mode = str(self.get_security().incoming_mode())
+        except Exception as ex:     # noqa: the mode is only named
+            logger.error(f"PH: saved incoming mode unknown: {ex!r}")
+        logger.warning(f"PH: ports released remotely by {account} ({login}, remote GUI, --start-blocked); "
+                       f"saved incoming mode applies: {mode}")
+        try:
+            sec = self.get_security()
+            sec.audit('port', 'ports_release_remote', by=account, login=login, mode=mode, opened=(mode == 'allow'))
+            sec.notice('gui', 'ports_release_remote', severity='warn',
+                       text=f'Remote GUI: {account} released the ports held closed by --start-blocked '
+                            f'(incoming mode {mode})')
+        except Exception as ex:     # noqa: the audit never undoes the release
+            logger.error(f"PH: remote release audit not written: {ex!r}")
+        return True
+
     def request_restart(self, by: str = '', call: str = '') -> bool:
         """ Normal end (data saved) and a new start of PoPT afterwards (core/restart.py; as a systemd service the
             service manager starts it again). by: who asks ('prp', 'gui', ...), call: the station, for the audit.

@@ -65,6 +65,9 @@ REMOTE_SYSTEM = frozenset({
     # terminal, its bytes to the TNC (may change the TNC's own settings); send asks nothing more while the
     # step-up window runs; the audit keeps port and length, never the bytes (commands.AUDIT_REDACT)
     'tncterm.attach', 'tncterm.send',
+    # GCV-4 (KOORDINATION>CORE-270): opening / closing every port of the station; the release of --start-blocked
+    # asks confirm=True besides (actions._port_unblock_all) and is audited as the console's
+    'port.unblock_all', 'port.block_all',
 })
 
 # local_only entries the guard test would flag (argument path/file/cmd..., or dump/run/file... in the name) that
@@ -153,7 +156,9 @@ STEP_UP = frozenset({
     # KOORDINATION>CORE-232 (the user's decision 29.12., Security's proposal): releasing an AXIP address lock by
     # hand lets a peer that held it, or a new one, take the AXIP address - each call, as the other 22
     'routing.axip_unlock',
-}) | REMOTE_SYSTEM
+}) | (REMOTE_SYSTEM - frozenset({'port.unblock_all', 'port.block_all'}))
+# GCV-4 (KOORDINATION>CORE-270): the two port names of REMOTE_SYSTEM ask no step-up - the user's decision 29.12.
+# (no new step-up rules): the switch, confirm=True for --start-blocked, warning and audit instead
 
 
 # SECURITY>CORE-173 (2): a step-up 'switch' only when the call opens - name: predicate over the checked arguments

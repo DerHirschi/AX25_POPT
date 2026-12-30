@@ -463,8 +463,13 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         # LOOP LOOP LOOP
         self.main_win.after(GUI_TASKER_NOT_BURN_DELAY, self._GuiTasker.tasker)
         logger.info(self._logTag + 'Init Done')
-        logger.info(self._logTag + "Unblocking Ports")
-        core_call(self, 'port.unblock_all')                 # S2: runs in the first core round
+        if getattr(self.core_boot, 'closes_station', True):
+            logger.info(self._logTag + "Unblocking Ports")
+            core_call(self, 'port.unblock_all')             # S2: runs in the first core round
+        else:
+            # GCV-4 (KOORDINATION>CORE-270): a remote window never releases the station's ports by itself (nor the
+            # start block of --start-blocked) - that stays the station's (console --release-ports, its own GUI)
+            logger.info(self._logTag + "Remote window: ports of the station left as they are")
         logger.info(self._logTag + 'Start Tasker')
         self.main_win.mainloop()
 

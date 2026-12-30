@@ -119,6 +119,12 @@ Mit --start-blocked gestartet, startet auch ein Neustart die Station
 lokal und gesperrt; der Wechsel zur Fernsitzung sagt das und beendet die
 Station nicht. Optionen bitte ausschreiben: --start allein ist mehrdeutig
 (--start-blocked, --start-local), PoPT bricht dann mit einem Fehler ab.
+Eine Fern-GUI gibt die Ports der Station nie von selbst frei: weder beim
+Anmelden noch nach dem Speichern der Port-Einstellungen. Eine mit
+--start-blocked gesperrte Station gibt die Konsole frei (--release-ports)
+oder ein Admin, wenn an der Station „Shell, Rechner und Dateien fern
+erlauben“ an ist, und das nur ausdrücklich (Bestätigung); das steht im
+Audit (ports_release_remote) und als Hinweis an der Station.
 Im Hauptfenster zeigt das Symbol ⌨ oben in der Symbolleiste den
 Fern-GUI-Zugang: grau = aus, grün = an, orange = mindestens eine Fern-GUI
 angemeldet. Der Tooltip nennt die Anzahl, für einen Admin auch Rufzeichen,
