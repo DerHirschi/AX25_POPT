@@ -7,13 +7,15 @@
 | Owner | DEV-CLI |
 | Code | `cli/cli_main/cliMain.py` (`_get_own_identy_str`, input loop), `cli/cliStationIdent.py` (detection), `cfg/constant.py` (`STATION_ID_ENCODING`), `cli/cli_main/BaycomLoginServer.py` (SYS server), `cli/cli_main/login_pw.py` (`BPQ_LOGIN_CMD`, `is_bpq_prompt`, `is_login_ok`), `cli/cli_main/login_profile.py` (BPQ login values from the system profile), `cli/cli_main/BaycomLogin.py` (SYS client), `cli/cli_main/cliMain_StrCmds.py` (text control lines) |
 | Layer | AX.25 L7, text in I frames (PID 0xF0); same over NET/ROM L4 and Telnet |
-| Tests | `tests/test_cli_output_width.py`, `tests/test_login_pw.py`, `tests/test_login_bpq.py`, `tests/test_cli_ident_comp.py` |
+| Tests | `tests/test_cli_output_width.py`, `tests/test_login_pw.py`, `tests/test_login_bpq.py`, `tests/test_cli_ident_comp.py`, `tests/test_cli_ident_ansi_r82.py` (A flag, send filter) |
 
 ## Kurzfassung (Deutsch)
 
 Nach jedem Verbindungsaufbau schickt PoPT eine Kennzeile `{<Software>-<Version>-<Flags>}`. Sie sagt der
 Gegenstation, welcher Zeichensatz verwendet wird, ob DIDADIT-Dateien angenommen werden und ob PoPT die Station
-schon kennt. Die Mailbox sendet stattdessen eine BBS-SID `[PoPTBOX-…]`. Befehle enden mit CR, die
+schon kennt. Mit dem Schalter „ANSI darstellen“ kommt das Flag `A` dazu: PoPT zeigt ANSI-Farben an. Zu einer
+Station ohne `A` (und ohne „ANSI ja“ in der UserDB) entfernt PoPT beim Senden von Text die ESC-Sequenzen (§2.5).
+Die Mailbox sendet stattdessen eine BBS-SID `[PoPTBOX-…]`. Befehle enden mit CR, die
 Benutzer-CLI erwartet `//` vor Befehlen, die Node-CLI nicht, Converse `/`. Ausgaben sind höchstens 79 Zeichen
 breit. Der Sysop-Login `SYS` folgt dem BayCom-Verfahren (5 Zeichenpositionen des Passworts). Als Client
 beantwortet PoPT die Abfrage von OpenBCM, FBB, TNN und BPQ (Befehl `PASSWORD`), automatisch aber nur auf eigenen
@@ -40,7 +42,7 @@ output rules. The SYS procedure follows BayCom/TNN/OpenBCM/FBB conventions (desc
 ident   = "{" sw-id "-" version "-" flags "}" CR
 sw-id   = "PoPT" / "PoPTNode" / "PoPTMCast" / "PoPT-Conv"
 version = 1*(DIGIT / ".")                 ; PoPT VER, e.g. 2.127.41
-flags   = enc-digit [ "D" ] [ "C" ] [ "L" ] [ "?" ]
+flags   = enc-digit [ "D" ] [ "C" ] [ "L" ] [ "A" ] [ "?" ]
 ```
 
 | Flag | Meaning |
@@ -49,6 +51,7 @@ flags   = enc-digit [ "D" ] [ "C" ] [ "L" ] [ "?" ]
 | `D` | PoPT accepts DIDADIT files (only in `{…}`, never in a BBS SID) |
 | `C` | PoPT takes `//COMP` from this station (its own setting `comp_peer` in the user DB, else the global `comp_allow_peer`; see `comp.md` §7). Only in `{…}` and only from `PoPT`, `PoPTNode` and `PoPT-Conv`, never in a BBS SID and never from `PoPTMCast`. The offer is one-way: the called station sends it, the caller reads it. A `C` in a foreign `{…}` never counts |
 | `L` | PoPT understands the link request line `//POPT-LP-REQ` (PRIO 112, `linkprobe_lmin.md` 2.4). Only from `PoPT` and `PoPTNode`; it decides only whether a measuring station sends a request and never creates trust |
+| `A` | PoPT shows ANSI colours (R82, user decision 2026-12-30): the global switch `ansi_cfg.display` ("show ANSI", off by default) is on. Only in `{…}` and only from `PoPT`, `PoPTNode` and `PoPT-Conv` (`COMP_OFFER_SW_IDS`), never in a BBS SID and never from `PoPTMCast`. An `A` in a foreign `{…}` never counts. It decides only whether PoPT keeps ESC sequences in the text it sends to this station (§2.5) |
 | `?` | PoPT does not know the peer (no name in the user DB) |
 
 | SW-ID | Sent by |
@@ -63,7 +66,8 @@ Detection of a foreign identification (`cli/cliStationIdent.py`): a line in `{�
 separated by `-` and a known SW-ID is a node or user station; it is a node if the SW-ID is a node name or
 contains `NODE`. A line in `[…]` is a BBS SID. Inside `{…}` the flags are the last field and the version the one
 before; the SW-ID is the rest and may itself hold a `-` (`PoPT-Conv`). Flags are read as a set, so a reader
-that does not know `C` still reads charset, `D` and `?` of `{PoPT-2.127-4DC?}` right.
+that does not know `C` or `A` still reads charset, `D` and `?` of `{PoPT-2.127-4DCA?}` right (PoPT before R82
+reads `A` as unknown and ignores it).
 
 ### 2.2 Input lines
 
@@ -110,6 +114,42 @@ An unproven call (Telnet guest without login) never writes its user DB entry (`c
 Security: control lines only change the fields name, QTH and locator of the peer in the user DB and only send the
 own name, QTH and locator. The values are not checked and can be forged, like any callsign on air.
 
+### 2.5 ANSI on the line (R82)
+
+Code: `fnc/ansi_strip.py` (`strip_ansi`, moved from `gui/gui_classes/ansi_model.py`, Tk-free), the send path
+`AX25Conn.send_data` and its NET/ROM L4 counterpart, `cli/cliStationIdent.py` (reads `A`), the user DB field
+`ansi` (DEV-UserDB).
+
+Receiving is unchanged: PoPT shows ANSI in the QSO window of a channel if that channel's display switch is on;
+the global switch `ansi_cfg.display` is its start value for a new channel and sets the own `A`.
+
+Sending: before text goes out on a connection, PoPT decides once per connection whether the peer shows ANSI:
+
+| User DB `ansi` of the peer | Peer shows ANSI if |
+|---|---|
+| `yes` | always |
+| `no` | never |
+| `auto` (default) | its `{…}` of this connection has `A` from a PoPT name (§2.1); before that line came: the `software_str` last stored in the user DB for this call has it; neither: no |
+
+A peer that does not show ANSI gets the text without ESC sequences:
+
+- removed: CSI `ESC [` parameters … final byte (colours, cursor), OSC `ESC ]` … BEL or `ESC \`, the other
+  two-byte escapes `ESC <char>`, and a single `ESC` left over;
+- a sequence cut between two texts (the end of one `send_data`, the start of the next): the filter of the
+  connection keeps its unfinished start (at most 64 bytes) and removes it with its rest; a start that never ends
+  within 64 bytes is dropped, the bytes after it are text again;
+- kept: every other byte, also BEL, CR, LF, TAB, and the text between the sequences;
+- covered: all text of the connection: the pre-write window (QSO input), C text, info, news, CLI answers,
+  macros and text sent from a file as text;
+- not covered: file and binary transfers (`file_trans`, the file transfer object: 7plus, DIDADIT, YAPP, #BIN#),
+  PRP and COMP frames - they go out byte for byte;
+- beacons (UI frames to all, no peer, no identification): ESC sequences are always removed;
+- the first time a connection's text loses a sequence, the QSO window gets one note
+  ` *** ANSI removed: <call> shows no ANSI` (once per connection, not per line).
+
+A foreign station (TNN, BPQ, FBB, LinPac …) sends no `A`: with `auto` it gets no ANSI; the sysop sets `yes` in
+its user DB entry if it shows ANSI.
+
 ## 3. Procedures
 
 ### 3.1 Connect
@@ -123,6 +163,9 @@ MD1ABC <- MD2XYZ   UA
 MD1ABC <- MD2XYZ   {PoPTNode-2.127.41-4D?}     ; PoPT node, UTF-8, takes DIDADIT, does not know MD1ABC
 MD1ABC <- MD2XYZ   <C text / prompt>
 ```
+
+The C text goes out before the peer's `{…}`: whether it keeps its ANSI is decided by the stored `software_str`
+(§2.5).
 
 ### 3.2 SYS login, PoPT is the server
 
@@ -210,6 +253,7 @@ Client side: idle → command sent → question seen (prompt matches) → answer
 
 | PoPT | Change |
 |---|---|
+| 2.127.x (R82) | `A` flag (shows ANSI) and the send filter for peers without it (§2.5) |
 | 2.127.x (R42) | `C` flag (COMP offer); SW-ID with `-` (`PoPT-Conv`) read from the right |
 | 2.127.x | `D` and `?` flags; charset digit table; node multi-line frames (round 25); BPQ prompt `}` (round 25); rewrite instead of drop for missing characters |
 
@@ -219,11 +263,12 @@ The identification has no own version field; the PoPT version in it is the refer
 
 | System | Status | Notes |
 |---|---|---|
-| FBB | compatible | BBS SID in FBB style (mailbox); SYS client answers FBB's combined BayCom/MD5 line |
+| FBB | compatible | BBS SID in FBB style (mailbox); SYS client answers FBB's combined BayCom/MD5 line; the mailbox SID never carries `A` |
 | TNN | compatible | prompts `ALIAS:CALL>`/`CALL:ALIAS>`; TNN(-CB) asks in one line `ALIAS:CALL> n n n n n`, no MD5, success and failure without text; node multi-line frames for converse host links |
 | BPQ | compatible | prompt with `}` recognised; login with `PASSWORD`, answer `PASSWORD <5 chars>`, success `Ok` (built, `login_pw.py`; `tests/test_login_bpq.py`) |
 | OpenBCM | compatible | `CALL>` prompt, BayCom and MD5 |
 | XRouter | not supported | 5×5 matrix method |
+| all | compatible | none of them reads `{…}` flags of PoPT; `A` comes only with the switch on and changes nothing for a reader that does not know it. Without `A` and without user DB `yes` they get text without ESC sequences |
 | others | not supported | MD2, two-line prompt of some BCM nets (format unknown) |
 
 ## 9. Examples
@@ -231,6 +276,7 @@ The identification has no own version field; the PoPT version in it is the refer
 ```
 {PoPT-2.127.41-4}          ; user CLI, UTF-8, knows the peer, no DIDADIT
 {PoPTNode-2.127.41-0D?}    ; node CLI, CP437, accepts DIDADIT, peer unknown
+{PoPT-2.127.83-4DCLA}      ; user CLI, UTF-8, DIDADIT, COMP offer, link request, shows ANSI
 MD2XYZ> 12 4 33 7 20       ; BayCom question of an OpenBCM-like box (client side)
 MD2:MD2XYZ> 12 4 33 7 20   ; TNN style
 MD2:MD2XYZ} 12 4 33 7 20   ; BPQ style
