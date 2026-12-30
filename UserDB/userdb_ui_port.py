@@ -595,7 +595,8 @@ def _sysweb_access_set(core, call, role, password):
     """ System-Web role of call ('' removes role and password), with a new password if given; error key on
         refusal """
     from UserDB.rights_manager import set_gui_access
-    error = set_gui_access(_call(call), role, password or None, user_db=core.get_userDB())
+    # E12.78: the audit names the remote actor (as the other password setters here), not 'local'
+    error = set_gui_access(_call(call), role, password or None, user_db=core.get_userDB(), by=_by())
     if error:
         raise JobFailed(error)
 
@@ -604,7 +605,7 @@ def _sysweb_access_set(core, call, role, password):
 def _sysweb_password_clear(core, call):
     """ removes the own System-Web password of call; the role stays """
     from UserDB.rights_manager import clear_gui_password
-    error = clear_gui_password(_call(call), user_db=core.get_userDB())
+    error = clear_gui_password(_call(call), user_db=core.get_userDB(), by=_by())
     if error:
         raise JobFailed(error)
 

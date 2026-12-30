@@ -412,7 +412,7 @@ def get_gui_access(call_str: str, user_db=None) -> dict:
             'pw_set': bool(getattr(entry, 'gui_pw_hash', None)), 'pw_date': str(getattr(entry, 'gui_pw_set', '') or '')}
 
 
-def clear_gui_password(call_str: str, user_db=None) -> str:
+def clear_gui_password(call_str: str, user_db=None, by: str = 'local') -> str:
     """ Removes the own GUI password of the base call; the role stays (no System-Web login until a new
     password is set). '' = ok, else an error key. Local only (user DB window). """
     if user_db is None:
@@ -423,7 +423,7 @@ def clear_gui_password(call_str: str, user_db=None) -> str:
     entry.gui_pw_hash, entry.gui_pw_set = None, ''
     _save_change(user_db, revoke=True)     # a removal: at once (SECURITY>USERDB-21)
     logger.info(f"PoPT Rights: GUI password of {_base_call_of(call_str)} removed")
-    _audit_gui_access('gui_pw_removed', call_str, role=str(getattr(entry, 'gui_role', '') or '-'))
+    _audit_gui_access('gui_pw_removed', call_str, by=by, role=str(getattr(entry, 'gui_role', '') or '-'))
     return ''
 
 
