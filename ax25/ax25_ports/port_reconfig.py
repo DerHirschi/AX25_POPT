@@ -61,6 +61,8 @@ NEW_CONN_KEYS = frozenset((
 RESTART_KEYS = frozenset((
     'parm_PortNr', 'parm_PortTyp', 'parm_PortParm',
     'parm_serial_rts', 'parm_serial_dtr', 'parm_serial_xonxoff', 'parm_serial_apply_lines',
+    'parm_serial_bytesize', 'parm_serial_parity', 'parm_serial_stopbits', 'parm_serial_rtscts',  # B25: at the open
+    'parm_serial_write_timeout', 'parm_tcp_send_timeout', 'parm_kiss_banner_wait', 'parm_kiss_close_wait',
     'parm_kiss_is_on', 'parm_set_kiss_param', 'parm_kiss_send_init', 'parm_kiss_send_close',
     'parm_kiss_init_cmd', 'parm_kiss_end_cmd', 'parm_kiss_smack', 'parm_kiss_channel',
     'parm_kiss_TXD', 'parm_kiss_Pers', 'parm_kiss_Slot', 'parm_kiss_Tail', 'parm_kiss_F_Duplex',  # KISS: live
