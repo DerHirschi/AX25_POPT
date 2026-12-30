@@ -58,7 +58,7 @@ WINDOW_METHODS = tuple(sorted({m for pair in ALARM_METHODS.values() for m in pai
                              {m for ms in SNAPSHOT_METHODS.values() for m in ms} | {
     'sysMsg_to_qso', 'sysMsg_to_monitor', 'resetHome_LivePath_plot', 'add_LivePath_plot', 'set_port_block_warning',
     'get_ais_mon_gui', 'update_aprs_msg_win', 'add_save_all_data_task', 'init_popt_remote',
-    'remote_monitor_update_gui', 'prp_response_update'}))
+    'remote_monitor_update_gui', 'prp_response_update', 'set_peer_ansi'}))
 
 
 STATS_READY_METHOD = 'stats_ready'     # a window with stats_ready(kind, provider) asks stats.cached again
