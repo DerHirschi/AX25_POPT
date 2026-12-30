@@ -6,7 +6,7 @@ Tk-free, Python >= 3.8.
 """
 from datetime import datetime
 
-from fnc import date_fmt
+import fnc.date_fmt as date_fmt
 
 LIVE = ''                       # source: the commands since the start of PoPT (the core's ring)
 BBS = 'BOX'                     # cli of the BBS (cfg.constant.CLI_TYP_BOX): the filter 'only BBS'
