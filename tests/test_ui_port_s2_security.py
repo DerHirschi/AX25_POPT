@@ -46,7 +46,9 @@ NET_COMMANDS = {'alarm.reset', 'chan.bell_ack', 'chan.set_rnr',
                 # PRIO 184 rest b1 (DEV-GUI, Security release asked over the coordination): operator, as TEXT VAR
                 'text.variant_set',
                 'pre.set',              # A12 (PRIO 169): operator, net_chan + own connection, own bucket
-                'text.sysop_active'}    # PRIO 184 rest b2 (Security release asked): operator, idle reset only
+                'text.sysop_active',    # PRIO 184 rest b2 (Security release asked): operator, idle reset only
+                # PRIO 120 / R83 A6 (KOORDINATION>BBS-588/590, Security reads R84): admin, audited
+                'bbs.rx_error_delete', 'bbs.route_auto_undo'}
 NET_QUERIES = {'channels', 'ports', 'channel',
                'onewire.available', 'onewire.sensors',     # SECURITY>CONFIG-36: read only, operator
                'qso', 'chan.mine',                         # PRIO 108, as above (chan.mine: G1)
@@ -61,7 +63,9 @@ NET_QUERIES = {'channels', 'ports', 'channel',
                'stat.qso_colors',                          # GUI-315: viewer, calls and colours only
                'ext.txlock',                               # KOORDINATION DW-150 (R83 N2): admin
                'newconn.lists',                            # R83 user bug (KOORDINATION, Security R84): operator
-               'text.variants'}                            # PRIO 184 rest b1 (Security release asked): operator
+               'text.variants',                            # PRIO 184 rest b1 (Security release asked): operator
+               # PRIO 120 BBS window (KOORDINATION>BBS-588/590, Security reads R84): admin, read only
+               'bbs.hold_log', 'bbs.rx_errors', 'bbs.rx_error_read', 'bbs.fwdneg_log'}
 
 
 class Base(unittest.TestCase):

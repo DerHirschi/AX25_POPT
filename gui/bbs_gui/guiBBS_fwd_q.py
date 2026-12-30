@@ -89,6 +89,9 @@ def conn_hist_entry(packed) -> dict:
 # columns of the statistic asked 1240 px and made every tab of the window too wide. The count columns start at the
 # width of their heading (heading_widths), the stretch columns share what is left; the kB headings are short
 # ('M-kB-RX' = mail data, 'kB-RX' = all data of the sessions, 'Err-RX'): 'Mail-RX (kB)' made it 18 px too wide
+# (vps: the kB columns at a fixed 80 px made the German page 81 px too wide at +10 %; they start at their heading)
+# and every count heading is one letter + RX/TX (M mail, P personal, B bulletin, H held, R rejected, E error; C-E
+# connects with error), explained in the help of the BBS window: vps fonts made the page 55 px too wide at +10 %
 STAT_COUNT_W = 40
 HEAD_PAD = 16          # px around a heading text: the theme's padding and the separator (TESTWACHE-166)
 
@@ -317,25 +320,25 @@ class FwdQPanel:
         stat_scrollbar.pack(side='left', fill='y', expand=False)
 
         self._stat_tree.heading('BBS', text='BBS', command=lambda: self._sort_entry(self._stat_tree, 'BBS'))
-        self._stat_tree.heading('MAILRX', text='Mail-RX', command=lambda: self._sort_entry(self._stat_tree, 'MAILRX'))
-        self._stat_tree.heading('MAILTX', text='Mail-TX', command=lambda: self._sort_entry(self._stat_tree, 'MAILTX'))
+        self._stat_tree.heading('MAILRX', text='M-RX', command=lambda: self._sort_entry(self._stat_tree, 'MAILRX'))
+        self._stat_tree.heading('MAILTX', text='M-TX', command=lambda: self._sort_entry(self._stat_tree, 'MAILTX'))
         self._stat_tree.heading('PNRX', text='P-RX', command=lambda: self._sort_entry(self._stat_tree, 'PNRX'))
         self._stat_tree.heading('PNTX', text='P-TX', command=lambda: self._sort_entry(self._stat_tree, 'PNTX'))
         self._stat_tree.heading('BLRX', text='B-RX', command=lambda: self._sort_entry(self._stat_tree, 'BLRX'))
         self._stat_tree.heading('BLTX', text='B-TX', command=lambda: self._sort_entry(self._stat_tree, 'BLTX'))
         self._stat_tree.heading('HELDRX', text='H-RX', command=lambda: self._sort_entry(self._stat_tree, 'HELDRX'))
         self._stat_tree.heading('HELDTX', text='H-TX', command=lambda: self._sort_entry(self._stat_tree, 'HELDTX'))
-        self._stat_tree.heading('REJRX', text='REJ-RX', command=lambda: self._sort_entry(self._stat_tree, 'REJRX'))
-        self._stat_tree.heading('REJTX', text='REJ-TX', command=lambda: self._sort_entry(self._stat_tree, 'REJTX'))
-        self._stat_tree.heading('MERX', text='Err-RX', command=lambda: self._sort_entry(self._stat_tree, 'MERX'))
-        self._stat_tree.heading('METX', text='Err-TX', command=lambda: self._sort_entry(self._stat_tree, 'METX'))
+        self._stat_tree.heading('REJRX', text='R-RX', command=lambda: self._sort_entry(self._stat_tree, 'REJRX'))
+        self._stat_tree.heading('REJTX', text='R-TX', command=lambda: self._sort_entry(self._stat_tree, 'REJTX'))
+        self._stat_tree.heading('MERX', text='E-RX', command=lambda: self._sort_entry(self._stat_tree, 'MERX'))
+        self._stat_tree.heading('METX', text='E-TX', command=lambda: self._sort_entry(self._stat_tree, 'METX'))
 
         self._stat_tree.heading('MAILDATARX', text='M-kB-RX', command=lambda: self._sort_entry(self._stat_tree, 'MAILDATARX'))
         self._stat_tree.heading('MAILDATATX', text='M-kB-TX', command=lambda: self._sort_entry(self._stat_tree, 'MAILDATATX'))
         self._stat_tree.heading('DATARX', text='kB-RX', command=lambda: self._sort_entry(self._stat_tree, 'DATARX'))
         self._stat_tree.heading('DATATX', text='kB-TX', command=lambda: self._sort_entry(self._stat_tree, 'DATATX'))
         self._stat_tree.heading('CONN', text='Conn', command=lambda: self._sort_entry(self._stat_tree, 'CONN'))
-        self._stat_tree.heading('CONNE', text='Conn E', command=lambda: self._sort_entry(self._stat_tree, 'CONNE'))
+        self._stat_tree.heading('CONNE', text='C-E', command=lambda: self._sort_entry(self._stat_tree, 'CONNE'))
 
         self._stat_tree.column("BBS", anchor='w', stretch=tk.NO, width=80)
         self._stat_tree.column("MAILRX", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
@@ -351,10 +354,10 @@ class FwdQPanel:
         self._stat_tree.column("MERX", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
         self._stat_tree.column("METX", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
 
-        self._stat_tree.column("MAILDATARX", anchor='w', stretch=tk.YES, width=80)
-        self._stat_tree.column("MAILDATATX", anchor='w', stretch=tk.YES, width=80)
-        self._stat_tree.column("DATARX", anchor='w', stretch=tk.YES, width=80)
-        self._stat_tree.column("DATATX", anchor='w', stretch=tk.YES, width=80)
+        self._stat_tree.column("MAILDATARX", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
+        self._stat_tree.column("MAILDATATX", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
+        self._stat_tree.column("DATARX", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
+        self._stat_tree.column("DATATX", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
         self._stat_tree.column("CONN", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
         self._stat_tree.column("CONNE", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
         heading_widths(self._stat_tree)       # no heading cut; the counts start narrow (see STAT_COUNT_W)

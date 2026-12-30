@@ -389,7 +389,8 @@ the sysop gets a private mail.
   `bbs_fwd_q_reoffer`); then, in the core round, their counters end and a given-up memory entry goes, so the next
   queue build loads the row. Other flags are never touched. Result: the rows changed.
 - GUI: forward queue (BBS window and the queue window), filter `given up` lists the `EL` / `EO` / `EE` rows; the
-  button "Offer again" sends the chosen rows of these flags only.
+  button "Offer again" in a bar under the list (the button column has no room at 1280x720; a row menu may not
+  send, GUI rule N5) sends the chosen rows of these flags only.
 - A short `=` (the partner receives that mail from another box right now) is over in minutes and never reaches
   either limit.
 - PoPT as **receiver** (why a PoPT never answers `=` for good): `=` comes when the BID is in

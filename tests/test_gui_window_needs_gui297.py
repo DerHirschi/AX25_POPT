@@ -15,7 +15,8 @@ BASE = {'mh.list', 'port.list', 'cfg.get'}
 ROLES = {
     'viewer': frozenset(BASE),
     'operator': frozenset(BASE | {'bbs.rubrics'}),
-    'admin': frozenset(BASE | {'bbs.msg_list', 'bbs.fwd_q_state', 'bbs.rubrics', 'cmdlog.page'}),   # P184 c
+    # P184 c; PRIO 120: bbs.events for the BBS window, open to a remote admin with the names of KOORDINATION BBS-590
+    'admin': frozenset(BASE | {'bbs.msg_list', 'bbs.fwd_q_state', 'bbs.rubrics', 'cmdlog.page', 'bbs.events'}),
 }
 
 

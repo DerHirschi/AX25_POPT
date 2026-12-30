@@ -22,6 +22,9 @@ Operation > Partner: choose port and partner; port block, counters, the
   partner's details and the view Next-Q / FWD-Q / connections.
 Operation > Statistics: per partner or the connection history (BOX/FWD).
   "Delete statistics ..." asks first.
+  Columns, each RX/TX: M mails, P personal, B bulletins, H held, R rejected,
+  E faulty; M-kB mail data, kB all data of the sessions; Conn connects,
+  C-E of them with an error.
 Diagnostics > Events: the event log of the box (forward, error, block,
   hold, release, reject, passive forward, import), the newest 2000. Filter
   by kind, partner and level; "Pause" stops the list, "Clear" hides what

@@ -108,6 +108,8 @@ def via_list(vias) -> list:
 
 
 class BeaconTask:
+    _wrap = False       # E13.11 default (set per kind in __init__); a task built without __init__ wraps nothing
+
     def __init__(self, porthandler, beacon_conf: dict):
         """
         :param beacon_conf:

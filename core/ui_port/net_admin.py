@@ -551,6 +551,7 @@ NOT_A_SETTER = {    # writes no config area: running state, a reload of the stor
     'aprs.wx_delete_call': 'deletes the stored WX packets of one call',
     'bbs.action': 'forward block / unblock of a partner in memory (the stored partner unchanged)',
     'bbs.fwd_q_delete': 'deletes forward queue entries (BBS data)',
+    'bbs.fwd_q_reoffer': 'offers given-up forward queue entries again (BBS data, R83 user finding)',
     'bbs.fwd_queue_load': 'reads the forward queue',
     'bbs.fwd_start': 'starts an outgoing forward connect to a stored partner',
     'bbs.fwdneg_code': 'a one-time code; it reaches the net only through the secret_read gate (421)',

@@ -66,6 +66,11 @@ NET_NAMES = frozenset((
     # PRIO 184 rest b2 (sketch answer 2: a remote operator or admin counts as there; Security release asked): no
     # arguments, ends an AFK text variant
     'text.sysop_active',
+    # PRIO 120 BBS window (cut 1-3, KOORDINATION>BBS-588/590, Security reads R84) and R83 A6: admin, the diagnose
+    # tables over the net (hold log, receive errors, FWDNEG steps); deleting a receive error file and undoing an
+    # automatic route change audited
+    'bbs.hold_log', 'bbs.rx_errors', 'bbs.rx_error_read', 'bbs.rx_error_delete', 'bbs.fwdneg_log',
+    'bbs.route_auto_undo',
 ))
 LINKPROBE = tuple(n for n in NET_NAMES if n.startswith('linkprobe.'))
 PRIO108 = ('chan.send', 'chan.disconnect', 'chan.disconnect_all', 'chan.linkholder', 'chan.cli_remote')
@@ -81,7 +86,9 @@ NET_ROLES = {'alarm.reset': 'operator', 'chan.bell_ack': 'operator', 'chan.set_r
              'stat.qso_colors': 'viewer', 'text.variants': 'operator', 'text.variant_set': 'operator',
              'ext.txlock': 'admin', 'ext.txlock_set': 'admin',     # KOORDINATION DW-150 (R83 N2)
              **{n: 'operator' for n in NET_NAMES if n.startswith('newconn.')},
-             'text.sysop_active': 'operator'}
+             'text.sysop_active': 'operator',
+             **{n: 'admin' for n in NET_NAMES if n.startswith(('bbs.hold_log', 'bbs.rx_error', 'bbs.fwdneg_log',
+                                                               'bbs.route_auto_undo'))}}
 
 
 def _load_registry():

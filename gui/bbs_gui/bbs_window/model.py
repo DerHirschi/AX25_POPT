@@ -7,6 +7,7 @@ Severity is never colour alone: the level column has its word, the tag only colo
 import time
 
 from bbs.bbs_events_const import KINDS, SEVERITIES
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 # Operation tab key -> tab of the forward queue panel (FwdQPanel)
 FWDQ_TABS = {'queue': 'queue', 'partner': 'routes', 'statistic': 'statistic'}
@@ -27,7 +28,8 @@ TIME_FMT = '%d.%m. %H:%M:%S'
 
 def fmt_ts(ts) -> str:
     try:
-        return time.strftime(TIME_FMT, time.localtime(float(ts))) if ts else ''
+        # PRIO 184: the date style of the settings (DE / ISO / US) over the helper
+        return date_fmt.strftime(TIME_FMT, time.localtime(float(ts))) if ts else ''
     except (TypeError, ValueError, OverflowError, OSError):
         return ''
 
