@@ -11,7 +11,7 @@ from gui.guiMain.incoming_mode import MENU_MODES
 from gui.guiMain.guiMain_ViewMode import ACCEL_FULLSCREEN, ACCEL_MENUBAR
 from gui.guiMain import menubar_model as mb
 from gui import gui_modules
-from gui.guiMain.frames import text_font
+from gui.guiMain.frames import text_font, text_wrap
 from gui.guiMain.ui_access import core_call, core_query, mirror_of, remote, snapshot
 
 
@@ -303,8 +303,25 @@ class GuiUtilities:
         """ the BooleanVar of a checkbutton entry (mb.CHECK_ACTIONS), kept over a rebuild of the menu bar """
         held = self.__dict__.setdefault('_menu_check_vars', {})
         if action not in held:
-            held[action] = tk.BooleanVar(self._main_win, value=bool(self._start_store().setting('start_choice')))
+            if action in self._WRAP_KEYS:
+                value = text_wrap.is_on(self._WRAP_KEYS[action])
+            else:
+                value = bool(self._start_store().setting('start_choice'))
+            held[action] = tk.BooleanVar(self._main_win, value=value)
         return held[action]
+
+    _WRAP_KEYS = {mb.QSO_WRAP: text_wrap.QSO_KEY, mb.MON_WRAP: text_wrap.MON_KEY}
+
+    def _wrap_toggled(self, action):
+        """ PRIO 184 (rest a): the menu switch of the QSO / monitor line wrap """
+        text_wrap.set_on(self._root_cl, self._WRAP_KEYS[action], self._check_var(action).get())
+
+    def wrap_vars_follow(self):
+        """ the menu switches show the values after the settings page saved them """
+        for action, key in self._WRAP_KEYS.items():
+            var = self.__dict__.get('_menu_check_vars', {}).get(action)
+            if var is not None:
+                var.set(text_wrap.is_on(key))
 
     @staticmethod
     def _start_store():
@@ -403,6 +420,8 @@ class GuiUtilities:
             mb.REMOTE_SWITCH:        self._remote_switch,                       # N200
             mb.REMOTE_BACK:          self._remote_back_local,                   # N200
             mb.START_SHOW:           self._start_show_toggled,                  # N200
+            mb.QSO_WRAP:             lambda: self._wrap_toggled(mb.QSO_WRAP),   # PRIO 184 (rest a)
+            mb.MON_WRAP:             lambda: self._wrap_toggled(mb.MON_WRAP),
             'copy':                  self._copy_select,
             'paste':                 self._clipboard_past,
             'paste_from_file':       self._insert_fm_file,

@@ -887,6 +887,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
 
         self.monFrame.pack(fill='both', expand=True)
         self.mon_tree_frame.pack(fill='both', expand=True)
+        self.apply_text_wrap()      # PRIO 184 (rest a): the line wrap switches of this GUI
 
         self._mon_pw.add(self.monFrame, weight=1)
         self._mon_pw.add(self.mon_tree_frame, weight=0)
@@ -1245,6 +1246,16 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         bar = getattr(self, 'AX25StatusBar', None)
         if bar is not None and hasattr(bar, 'set_details_enabled'):
             bar.set_details_enabled(bool(self.setting_ax25_details.get()))
+
+    def apply_text_wrap(self):
+        """ PRIO 184 (rest a): QSO and monitor take the line wrap switches (start, settings saved); the menu shows
+        them """
+        from gui.guiMain.frames import text_wrap
+        text_wrap.load(self)
+        text_wrap.apply(self)
+        follow = getattr(getattr(self, '_guiUtils', None), 'wrap_vars_follow', None)
+        if follow is not None:
+            follow()
 
     def apply_text_font(self):
         """ sketch 22.12.: the text windows take the font of the GUI settings at once """

@@ -8,7 +8,7 @@ from tkinter import font as tkfont
 
 from cfg.constant import DEF_QSO_SYSMSG_BG, DEF_QSO_SYSMSG_FG, DEF_STAT_QSO_TX_COL, DEF_STAT_QSO_BG_COL, \
     DEF_STAT_QSO_RX_COL, TAG_QSO_PRP_STATUS_TX, CLR_QSO_PRP_STATUS_TX, CLR_QSO_PRP_STATUS_BG, TAG_QSO_PRP_STATUS_RX, \
-    CLR_QSO_PRP_STATUS_RX, PARAM_MAX_QSO_LEN, PARAM_MAX_MON_WIDTH
+    CLR_QSO_PRP_STATUS_RX, PARAM_MAX_QSO_LEN
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
@@ -17,9 +17,9 @@ from gui.gui_classes.guiCL_autoscroll import AutoScroll
 from gui.gui_classes.autoscroll_model import count_lines
 from gui.gui_classes.ansi_model import (AnsiDecoder, parse_style_tag, tag_options, wrap_segments, TagBudget, TAG_SEP,
                                         BOLD, ITALIC)
-from fnc.str_fnc import tk_filter_bad_chars, get_strTab, conv_time_DE_str, zeilenumbruch_lines, find_eol_in_str
+from fnc.str_fnc import tk_filter_bad_chars, get_strTab, conv_time_DE_str, find_eol_in_str
 from gui.boxmail.hook import feed as boxmail_feed
-from gui.guiMain.frames import text_font
+from gui.guiMain.frames import text_font, text_wrap
 from gui.guiMain.frames.qso_timestamp import Stamper
 from gui.guiMain.frames import qso_colours
 from gui.guiMain.ui_access import channel_snap, channel_state, core_query, mirror_of, snapshot
@@ -393,7 +393,7 @@ class QsoFrame(ttk.Frame):
         if self._gui_root.channel_index == conn.ch_index:
             # Max wide
             eol = find_eol_in_str(inp, default='\n')
-            inp = zeilenumbruch_lines(inp, PARAM_MAX_MON_WIDTH, eol)
+            inp = text_wrap.hard_wrap(inp, eol)             # PRIO 184 (rest a): 100 characters or none
             if any(style is not None for _seg, style in segments):     # plain text (also stamped): one insert
                 segments = wrap_segments(segments, inp, eol)
             else:
@@ -425,7 +425,7 @@ class QsoFrame(ttk.Frame):
                     Ch_var.new_tags.append(
                         (self._ansi_budget.tag(tag_name_tx, style), len(seg))
                     )
-            limit_ch_vars_output(Ch_var, PARAM_MAX_QSO_LEN)
+            limit_ch_vars_output(Ch_var, PARAM_MAX_QSO_LEN, text_wrap.width())
 
     def _tag_call(self, conn, ch_var, my_call_str: str, my_call: str) -> str:
         """ call of the colour tag of this connection's own call; not a station call (e.g. a local link uplink on
@@ -483,7 +483,7 @@ class QsoFrame(ttk.Frame):
 
             # Max wide
             eol = find_eol_in_str(out, default='\n')
-            out = zeilenumbruch_lines(out, PARAM_MAX_MON_WIDTH, eol)
+            out = text_wrap.hard_wrap(out, eol)
             if any(style is not None for _seg, style in segments):     # plain text (also stamped): one insert
                 segments = wrap_segments(segments, out, eol)
             else:
@@ -527,7 +527,7 @@ class QsoFrame(ttk.Frame):
                     Ch_var.new_tags.append(
                         (self._ansi_budget.tag(tag_name_rx, style), len(seg))
                     )
-            limit_ch_vars_output(Ch_var, PARAM_MAX_QSO_LEN)
+            limit_ch_vars_output(Ch_var, PARAM_MAX_QSO_LEN, text_wrap.width())
         Ch_var.rx_beep_tr = True
 
     # ================================
@@ -595,7 +595,7 @@ class QsoFrame(ttk.Frame):
             ch_vars.new_tags.append(
                 (tag_name, len(data))
             )
-            limit_ch_vars_output(ch_vars, PARAM_MAX_QSO_LEN)
+            limit_ch_vars_output(ch_vars, PARAM_MAX_QSO_LEN, text_wrap.width())
             ch_vars.new_data_tr = True
         ch_vars.rx_beep_tr = True
         self._gui_root.ch_status_update()
@@ -610,7 +610,7 @@ class QsoFrame(ttk.Frame):
         if self._gui_root.channel_index == ch_index:
             # Max wide
             eol = find_eol_in_str(data, default='\n')
-            data = zeilenumbruch_lines(data, PARAM_MAX_MON_WIDTH, eol)
+            data = text_wrap.hard_wrap(data, eol)
 
             was_at_end = self._scroller.at_end()
             self._qso_txt.configure(state="normal")
@@ -630,7 +630,7 @@ class QsoFrame(ttk.Frame):
             ch_vars.new_tags.append(
                 (tag_name, len(data))
             )
-            limit_ch_vars_output(ch_vars, PARAM_MAX_QSO_LEN)
+            limit_ch_vars_output(ch_vars, PARAM_MAX_QSO_LEN, text_wrap.width())
             ch_vars.new_data_tr = True
         ch_vars.rx_beep_tr = True
         self._gui_root.ch_status_update()

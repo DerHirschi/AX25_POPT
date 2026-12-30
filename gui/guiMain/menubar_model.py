@@ -25,7 +25,10 @@ START_SHOW = 'remote_start_show'
 GUI_ONLY = 'gui_only_close'
 LOCAL_WINDOW_ONLY = (REMOTE_SWITCH, GUI_ONLY)
 REMOTE_WINDOW_ONLY = (REMOTE_BACK,)
-CHECK_ACTIONS = (START_SHOW,)
+# PRIO 184 (rest a): the line wrap of QSO and monitor (gui/guiMain/frames/text_wrap), checkbuttons in View
+QSO_WRAP = 'qso_wrap'
+MON_WRAP = 'mon_wrap'
+CHECK_ACTIONS = (START_SHOW, QSO_WRAP, MON_WRAP)
 
 # accelerators: text only; the bindings are in GuiUtilities.set_keybinds() and ViewMode.bind_keys()
 ACCEL_NEW_CONN   = 'Esc / Alt+C'
@@ -76,6 +79,9 @@ MENUBAR = (
         ('mb_monitor', 'show_monitor', ACCEL_MONITOR),
         ('monf_menu', 'monitor_filter'),
         CHECK_VIEW,
+        SEP,
+        ('cfg_gen_qso_wrap', QSO_WRAP),
+        ('cfg_gen_mon_wrap', MON_WRAP),
         SEP,
         ('mb_font_bigger', 'font_bigger', ACCEL_FONT_UP),
         ('mb_font_smaller', 'font_smaller', ACCEL_FONT_DOWN),

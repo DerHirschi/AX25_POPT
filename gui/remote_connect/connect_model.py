@@ -237,8 +237,15 @@ def _countdown_s(value) -> int:
 
 # N200: settings of this computer as client in remote_gui.json (not the station config: a client-only computer
 # may have no station, and a remote admin never changes them over cfg.set). name -> normaliser (value or None)
+def _on_unless_false(value) -> bool:
+    """ PRIO 184 (rest a): the line wrap switches of a remote window (gui/guiMain/frames/text_wrap) - on unless
+    stored off """
+    return value is not False
+
+
 SETTINGS = {'start_choice': _start_choice_on, 'start_countdown_s': _countdown_s,
-            'start_pick': start_pick}          # PRIO 160 (user F3): 'headless' - the countdown starts without GUI
+            'start_pick': start_pick,          # PRIO 160 (user F3): 'headless' - the countdown starts without GUI
+            'qso_wrap': _on_unless_false, 'mon_wrap': _on_unless_false}
 
 
 class ProfileStore:

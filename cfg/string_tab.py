@@ -7049,6 +7049,9 @@ STR_TABLE.update(STR_TABLE_CONFIG)
 # DEV-GUI R82 texts outside the config area (KOORDINATION>GUI-302)
 from cfg.string_tab_gui_r82 import STR_TABLE_GUI_R82  # noqa: E402
 STR_TABLE.update(STR_TABLE_GUI_R82)
+# DEV-GUI R83 texts outside the config area (PRIO 184 rest), see cfg/string_tab_gui_r83.py
+from cfg.string_tab_gui_r83 import STR_TABLE_GUI_R83  # noqa: E402
+STR_TABLE.update(STR_TABLE_GUI_R83)
 # DEV-GUI-2 R82 dialog 'Guestbook entries' (KOORDINATION>GUI-2-160), see cfg/string_tab_guestbook.py
 from cfg.string_tab_guestbook import STR_TABLE_GUESTBOOK  # noqa: E402
 STR_TABLE.update(STR_TABLE_GUESTBOOK)

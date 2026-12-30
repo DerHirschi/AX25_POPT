@@ -188,7 +188,11 @@ class GeneralSettings(SettingsTab):
         ttk.Combobox(frame, textvariable=self._var('style', form['style']), values=styles, state='readonly',
                      width=max(len(t) for t in styles) + 1).grid(row=1, column=1, sticky='w', pady=2)
         self._build_text_font(frame, 2, form)
-        self._hint(frame, 3, 'cfg_gen_restart_hint')
+        for row, (field, key) in enumerate((('qso_wrap', 'cfg_gen_qso_wrap'), ('mon_wrap', 'cfg_gen_mon_wrap')), 3):
+            box = ttk.Checkbutton(frame, text=self._get(key), variable=self._var(field, form[field], tk.BooleanVar))
+            box.grid(row=row, column=0, columnspan=2, sticky='w', pady=(2, 0))     # PRIO 184 (rest a)
+            Tooltip(box, self._get(key + '_tip'))
+        self._hint(frame, 5, 'cfg_gen_restart_hint')
 
     def _build_text_font(self, frame, row, form):
         """ font of the text windows (sketch 22.12.): automatic (the first installed of a Unicode monospace chain)
@@ -442,6 +446,7 @@ class GeneralSettings(SettingsTab):
         self._apply_autosave()
         self._apply_stat_bars()
         self._apply_text_font()
+        self._apply_text_wrap()
         self._apply_ax25_details(ax25_details)
 
     def _apply_stat_bars(self):
@@ -455,6 +460,13 @@ class GeneralSettings(SettingsTab):
         """ the text windows of the main window take the new font at once """
         get_main = getattr(self._root_win, 'get_root_gui', None)
         apply = getattr(get_main() if get_main else None, 'apply_text_font', None)
+        if apply is not None:
+            apply()
+
+    def _apply_text_wrap(self):
+        """ PRIO 184 (rest a): QSO and monitor take the line wrap switches at once """
+        get_main = getattr(self._root_win, 'get_root_gui', None)
+        apply = getattr(get_main() if get_main else None, 'apply_text_wrap', None)
         if apply is not None:
             apply()
 

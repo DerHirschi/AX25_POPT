@@ -62,6 +62,7 @@ OWNER = {
         'copy': 'term', 'paste': 'term', 'paste_from_file': 'term', 'save_qso': 'term', 'qso_export': 'term',
         'save_monitor': 'term', 'clear_qso': 'term', 'clear_monitor': 'term', 'clear_all_qso': 'term',
         'show_monitor': 'term', 'monitor_filter': 'term', 'font_bigger': 'term', 'font_smaller': 'term',
+        'qso_wrap': 'term', 'mon_wrap': 'term',     # PRIO 184 (rest a): line wrap switches
         'mh': 'term', 'user_db': 'term', 'user_db_tree': 'term', 'locator_calc': 'term',
         'settings': 'term', 'setup_center': 'term', 'wizard_port': 'term', 'wizard_beacon': 'term',
         'keybinds': 'term', 'about': 'term', 'coffee': 'term', 'modules': 'term',

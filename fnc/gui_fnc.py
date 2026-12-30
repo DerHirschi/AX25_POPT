@@ -393,7 +393,8 @@ def delete_tree(tree: ttk.Treeview):
 
 #################################
 # Text Widgets
-def limit_ch_vars_output(ch_vars, max_lines=5000):
+def limit_ch_vars_output(ch_vars, max_lines=5000, width=PARAM_MAX_MON_WIDTH):
+    """ width: the QSO line break (PRIO 184 rest a: 0 = none, the QSO wrap switch off) """
     text = ch_vars.output_win
     if not text:
         return
@@ -404,10 +405,9 @@ def limit_ch_vars_output(ch_vars, max_lines=5000):
     # line on ws. Now the lines are split and only the long ones wrapped (after the first cut the stored text is
     # wrapped already), the cut is the length of the first lines - the same text and tags as before.
     lines = text.split(eol)
-    if max(map(len, lines)) > PARAM_MAX_MON_WIDTH:
+    if width and max(map(len, lines)) > width:
         lines = [part for line in lines for part in
-                 (zeilenumbruch(line, PARAM_MAX_MON_WIDTH, eol).split(eol) if len(line) > PARAM_MAX_MON_WIDTH
-                  else (line,))]
+                 (zeilenumbruch(line, width, eol).split(eol) if len(line) > width else (line,))]
         text = eol.join(lines)
     tk_lines = len(lines) - 1 if text.endswith(eol) else len(lines)
 

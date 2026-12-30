@@ -730,6 +730,8 @@ def getNew_maniGUI_parm():
         # found), extended upper status bar with protocol details (setting, GUI>CONFIG-23), the details open
         # (window state, saved on close)
         gui_parm_text_font          = '',
+        gui_parm_qso_wrap           = True,     # PRIO 184 (rest a): QSO lines break after 100 characters
+        gui_parm_mon_wrap           = True,     # PRIO 184 (rest a): the monitor wraps at the window width
         gui_parm_ax25_details       = True,
         gui_parm_ax25_details_open  = False,
         # settings window (DEV-GUI-2, R41): the page shown last, kept over a restart (window state; '' = the
