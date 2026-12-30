@@ -38,7 +38,7 @@ class TestCheck(unittest.TestCase):
     def test_bad_new_values(self):
         self.assertEqual(sw.check_swap_rule(rule(to_call='A', new_to='TOO-LONG-X')), 'bbs_err_swap_new_to')
         self.assertEqual(sw.check_swap_rule(rule(to_call='A', new_via='MD2BBS..EU')), 'bbs_err_swap_new_via')
-        self.assertEqual(sw.check_swap_rule(rule(to_call='A', new_to='AL\rLE')), 'bbs_err_swap_new_to')
+        self.assertEqual(sw.check_swap_rule(rule(to_call='A', new_to='AL\rLE')), 'bbs_err_swap_control')
         self.assertEqual(sw.check_swap_rule(rule(msg_typ='T', to_call='A', new_to='B')), 'bbs_err_swap_typ')
         self.assertEqual(sw.check_swap_rule('x'), 'bbs_err_swap_rule')
 

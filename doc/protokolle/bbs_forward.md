@@ -1632,7 +1632,10 @@ before, a new partner gets `on` written; store bounds (3 per origin, 2000 origin
   also matches the first part of a hierarchical address. Upper and lower case are the same.
 - **Invalid rules never apply** and are not saved (`bbs_cfg_check`, keys `bbs_err_swap_*`): `*` alone or inside a
   word, no new value, a new value that is no call / distribution / address, or a rule without any condition (it
-  would rewrite all traffic).
+  would rewrite all traffic), and a control sign anywhere in a rule (also a CR/LF at the end).
+- **Conditions on From / the origin BBS are not proven** (SECURITY>BBS-144): the sender of a proposal is what
+  the partner says. A forged From that matches a rule only sends the mail where the sysop's rule wants it - no
+  gain for the forger. Only the sysop sets rules (config); a partner can only trigger them.
 - **The first valid matching rule wins**; a mail is swapped **once** (the ping-pong of two rules cannot loop); a
   result equal to the original is no swap.
 - **Only receiver and recipient BBS change.** The BID, the sender, the subject and the R: lines stay; the next

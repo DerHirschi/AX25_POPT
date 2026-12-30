@@ -50,10 +50,17 @@ def _pattern_ok(value: str, kind: str) -> bool:
     return not value or bool(_PATTERN_RX[kind].fullmatch(value))
 
 
+def _has_control(value) -> bool:
+    return any(ord(ch) < 32 or ord(ch) == 127 for ch in str(value or ''))
+
+
 def check_swap_rule(rule) -> str:
-    """ '' if the rule can apply, else the key of the first fault (bbs_err_swap_*) """
+    """ '' if the rule can apply, else the key of the first fault (bbs_err_swap_*). A control sign anywhere (also
+        a CR/LF at the end, that _norm would cut) makes it invalid: never a second header line (SECURITY>BBS-144) """
     if not isinstance(rule, dict):
         return 'bbs_err_swap_rule'
+    if any(_has_control(rule.get(f)) for f in ('msg_typ', 'from_call', 'to_call', 'via', 'new_to', 'new_via')):
+        return 'bbs_err_swap_control'
     if _norm(rule.get('msg_typ')) not in SWAP_TYPES:
         return 'bbs_err_swap_typ'
     for field, kind in (('from_call', 'from'), ('to_call', 'to'), ('via', 'via')):
