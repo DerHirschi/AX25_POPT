@@ -51,16 +51,18 @@ class TestSwitches(_Values, unittest.TestCase):
         for stored, want in ((None, True), (True, True), (False, False)):
             cfg = {} if stored is None else {text_wrap.QSO_KEY: stored, text_wrap.MON_KEY: stored}
             with self.subTest(stored=stored), \
-                    mock.patch('cfg.popt_config.POPT_CFG.load_guiPARM_main', return_value=cfg):
+                    mock.patch('gui.guiMain.ui_access.mirror_of', return_value=FakeMirror(cfg)):
                 text_wrap.load(main)
                 self.assertEqual((text_wrap.is_on(text_wrap.QSO_KEY), text_wrap.is_on(text_wrap.MON_KEY)),
                                  (want, want))
 
     def test_local_switch_stored_in_the_gui_config(self):
         main = SimpleNamespace(ui_client=None)
-        with mock.patch('cfg.popt_config.POPT_CFG.set_guiPARM_main') as stored:
+        mirror = FakeMirror({text_wrap.QSO_KEY: True, 'gui_parm_other': 1})
+        with mock.patch('gui.guiMain.ui_access.mirror_of', return_value=mirror):
             self.assertTrue(text_wrap.set_on(main, text_wrap.MON_KEY, False))
-        stored.assert_called_once_with({text_wrap.MON_KEY: False})
+        self.assertEqual(mirror.sets, [(text_wrap.AREA, {text_wrap.QSO_KEY: True, 'gui_parm_other': 1,
+                                                         text_wrap.MON_KEY: False})])
         self.assertFalse(text_wrap.is_on(text_wrap.MON_KEY))
 
     def test_remote_window_uses_remote_gui_json(self):
@@ -68,7 +70,7 @@ class TestSwitches(_Values, unittest.TestCase):
         store.setting.side_effect = {'qso_wrap': False, 'mon_wrap': True}.get
         with mock.patch.object(text_wrap, '_is_remote', return_value=True), \
                 mock.patch.object(text_wrap, '_store', return_value=store), \
-                mock.patch('cfg.popt_config.POPT_CFG.set_guiPARM_main') as local:
+                mock.patch('gui.guiMain.ui_access.mirror_of') as local:
             text_wrap.load(SimpleNamespace())
             self.assertFalse(text_wrap.is_on(text_wrap.QSO_KEY))
             self.assertTrue(text_wrap.set_on(SimpleNamespace(), text_wrap.QSO_KEY, True))
@@ -82,10 +84,24 @@ class TestSwitches(_Values, unittest.TestCase):
             self.assertEqual((norm(None), norm(True), norm(False), norm('x')), (True, True, False, True))
 
     def test_store_failure_keeps_it_for_this_run(self):
-        with mock.patch('cfg.popt_config.POPT_CFG.set_guiPARM_main', side_effect=OSError), \
+        with mock.patch('gui.guiMain.ui_access.mirror_of', return_value=FakeMirror({}, fail=OSError)), \
                 self.assertLogs('PoPT', 'WARNING'):
             self.assertFalse(text_wrap.set_on(SimpleNamespace(ui_client=None), text_wrap.QSO_KEY, False))
         self.assertFalse(text_wrap.is_on(text_wrap.QSO_KEY))
+
+
+class FakeMirror:
+    """ the GUI's config mirror (cfg/cfg_mirror.CfgMirror): get_CFG_by_key / set_gui """
+    def __init__(self, area, fail=None):
+        self.area, self.fail, self.sets = dict(area), fail, []
+
+    def get_CFG_by_key(self, key):
+        return dict(self.area) if key == text_wrap.AREA else None
+
+    def set_gui(self, key, value):
+        if self.fail:
+            raise self.fail('disk')
+        self.sets.append((key, value))
 
 
 class TestBackgroundChannel(unittest.TestCase):

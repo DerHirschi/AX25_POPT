@@ -34,6 +34,9 @@ REMOTE_NAMES = {QSO_KEY: 'qso_wrap', MON_KEY: 'mon_wrap'}       # their names in
 _values = {}
 
 
+AREA = 'gui_main_parm'          # the GUI's own config area of both switches (never sent to the core)
+
+
 def _is_remote(main) -> bool:
     try:
         from gui.guiMain import ui_access
@@ -54,8 +57,8 @@ def _read(main) -> dict:
     if _is_remote(main):
         store = _store()
         return {key: store.setting(name) for key, name in REMOTE_NAMES.items()}
-    from cfg.popt_config import POPT_CFG
-    cfg = POPT_CFG.load_guiPARM_main()
+    from gui.guiMain.ui_access import mirror_of
+    cfg = mirror_of(main).get_CFG_by_key(AREA) or {}      # the GUI's own area, over the mirror (S2 guard)
     return {key: cfg.get(key) is not False for key in KEYS}
 
 
@@ -94,8 +97,11 @@ def set_on(main, key, on: bool) -> bool:
             store.set_setting(REMOTE_NAMES[key], on)
             store.save()
         else:
-            from cfg.popt_config import POPT_CFG
-            POPT_CFG.set_guiPARM_main({key: on})
+            from gui.guiMain.ui_access import mirror_of
+            mirror = mirror_of(main)
+            current = dict(mirror.get_CFG_by_key(AREA) or {})      # a copy; an older area gets the key
+            current[key] = on
+            mirror.set_gui(AREA, current)
     except Exception as ex:     # noqa: BLE001 - kept for this run only
         logger.warning(f'GUI: line wrap setting not stored ({type(ex).__name__})')
         return False
