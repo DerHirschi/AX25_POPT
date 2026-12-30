@@ -89,6 +89,34 @@ class TestHintFits(unittest.TestCase):
                         hint.destroy()
 
 
+class TestLongTick(unittest.TestCase):
+    """ KOORDINATION>GUI-305: a module name wider than its column breaks into two lines (ttk.Checkbutton has no
+        wraplength); one that fits stays as it is """
+    def setUp(self):
+        import tkinter as tk
+        try:
+            self.root = tk.Tk()
+        except tk.TclError:
+            self.skipTest('Tk not available')
+        self.addCleanup(_destroy, self.root)
+
+    def _box(self, text, room):
+        from tkinter import ttk
+        from gui.wizard.modules_app import _fit_tick
+        box = ttk.Checkbutton(self.root, text=text)
+        _fit_tick(box, room)
+        return box.cget('text')
+
+    def test_breaks_at_the_slash(self):
+        self.assertEqual(self._box('Planificador / automatización', 60), 'Planificador /\nautomatización')
+
+    def test_breaks_at_a_space(self):
+        self.assertEqual(self._box('Gestión remota PRP', 40), 'Gestión\nremota PRP')
+
+    def test_fits_stays(self):
+        self.assertEqual(self._box('Planificador / automatización', 2000), 'Planificador / automatización')
+
+
 class TestWindowFits(unittest.TestCase):
     """ 'Modules …' with every profile tile and tick, both screen sizes, every theme, every language, x1.0 / x1.1 """
 
