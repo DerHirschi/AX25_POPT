@@ -827,7 +827,22 @@ class AdminConfigModule(PRPAdminModuleBase):
                 log_throttled(logger, logging.WARNING, ('prp_admin_reset', key),
                               f"PRP Admin: reset {key} failed: {ex!r}")
                 return json.dumps({"status": "error", "reason": f"reset fehlgeschlagen: {ex}"}).encode('utf-8')
+            self._audit_reset(key)
             return json.dumps({"status": "ok", "reset": key, "dropped": dropped}).encode('utf-8')
         POPT_CFG._config[key] = POPT_CFG.get_default_CFG_by_key(key)
         POPT_CFG.save_MAIN_CFG_to_file()
+        self._audit_reset(key)
         return json.dumps({"status": "ok", "reset": key}).encode('utf-8')
+
+    def _audit_reset(self, key: str):
+        """ SECURITY>KOORDINATION-873 (audit without gaps): a RESET of a runtime record over PRP gives one audit
+        line like a SET - service cfg, action reset, the key, way prp.reset, by 'prp:<the sysop's call>'; never a
+        value. Only after the reset went through (a refusal or a failure returns before). Never raises """
+        try:
+            from cfg.log_helpers import safe_text
+            from core.security import get_security
+            get_security().audit('cfg', 'reset', by=f'prp:{self._stat_text_sender()}'[:40],
+                                 key=safe_text(key, 40), way='prp.reset')
+        except Exception as ex:     # noqa: BLE001  the record is reset; a lost audit line is logged, never raised
+            log_throttled(logger, logging.WARNING, ('prp_admin_reset_audit', key), f"PRP Admin: reset {key}: "
+                          f"audit line lost ({ex!r})")
