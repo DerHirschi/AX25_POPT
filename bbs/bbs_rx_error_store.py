@@ -5,6 +5,9 @@ The partner already got '+' for such a mail and will not send it again: the raw 
 written to data/bbs/rx_error/ (one file per mail, size limited) and the sysop gets a PN.
 The directory is capped (number of files and bytes): the oldest files go first.
 
+P120 (bbs.rx_errors / bbs.rx_error_read / bbs.rx_error_delete): list_rx_errors, read_rx_error, delete_rx_error -
+only a file name of the directory as save_rx_error wrote it (NAME_RE, never a path); a read is cut at READ_MAX.
+
 No Tk; stdlib plus the BBS logger (Python >= 3.8).
 """
 import os
@@ -73,3 +76,79 @@ def save_rx_error(raw: bytes, bid: str, partner: str, reason: str, path=RX_ERROR
         # BBS-13: the mail is written, a failing clean-up must not hide its file name
         BBS_LOG.warning(f'RX error store: clean-up of {path} failed: {ex!r}')
     return file
+
+
+# ------------------------------------------------------------------------------------------- P120: the diagnose tab
+NAME_RE = re.compile(r'^[0-9]{8}-[0-9]{6}_[A-Za-z0-9_-]{1,10}_[A-Za-z0-9_-]{1,24}(?:_[0-9]{1,4})?\.mail\Z')
+HEAD_MAX = 1024                 # bytes read for the X-PoPT head of one file in the list
+READ_MAX = 64 * 1024            # bytes of a file read for the window (bbs.rx_error_read)
+_HEAD_KEYS = {'X-PoPT-RX-Error': 'reason', 'X-PoPT-From-BBS': 'partner', 'X-PoPT-BID': 'bid',
+              'X-PoPT-Time': 'time'}
+
+
+def _file(name: str, path: str):
+    """ the full name of a file of the directory, None for anything else (no path, no other name form) """
+    name = str(name or '')
+    if not NAME_RE.match(name) or os.path.basename(name) != name:
+        return None
+    file = os.path.join(path, name)
+    return file if os.path.isfile(file) and not os.path.islink(file) else None
+
+
+def _head(data: bytes) -> dict:
+    out = {}
+    for line in data.split(b'\r\r', 1)[0].split(b'\r')[:8]:
+        key, _sep, value = line.decode('latin-1', 'replace').partition(': ')
+        if key in _HEAD_KEYS:
+            out[_HEAD_KEYS[key]] = ''.join(c if ' ' <= c <= '~' else '?' for c in value)[:120]
+    return out
+
+
+def list_rx_errors(path=RX_ERROR_DIR) -> list:
+    """ [{name, size, mtime, reason, partner, bid, time}] newest first, without the mail text """
+    try:
+        names = [n for n in os.listdir(path) if NAME_RE.match(n)]
+    except OSError:
+        return []
+    out = []
+    for name in names:
+        file = _file(name, path)
+        if file is None:
+            continue
+        try:
+            with open(file, 'rb') as f:
+                head = _head(f.read(HEAD_MAX))
+            st = os.stat(file)
+        except OSError:
+            continue
+        out.append(dict({'reason': '', 'partner': '', 'bid': '', 'time': ''}, name=name, size=st.st_size,
+                        mtime=st.st_mtime, **head))
+    return sorted(out, key=lambda e: (-e['mtime'], e['name']))[:RX_ERROR_MAX_FILES]
+
+
+def read_rx_error(name: str, path=RX_ERROR_DIR, limit: int = READ_MAX):
+    """ {name, size, text, cut} - the text latin-1, CR as line end, at most limit bytes; None: no such file """
+    file = _file(name, path)
+    if file is None:
+        return None
+    try:
+        size = os.path.getsize(file)
+        with open(file, 'rb') as f:
+            data = f.read(limit)
+    except OSError:
+        return None
+    text = data.replace(b'\r\n', b'\r').replace(b'\n', b'\r').decode('latin-1', 'replace').replace('\r', '\n')
+    return {'name': name, 'size': size, 'text': text, 'cut': size > limit}
+
+
+def delete_rx_error(name: str, path=RX_ERROR_DIR) -> bool:
+    file = _file(name, path)
+    if file is None:
+        return False
+    try:
+        os.remove(file)
+    except OSError as ex:
+        BBS_LOG.warning(f'RX error store: {name} not deleted: {ex!r}')
+        return False
+    BBS_LOG.info(f'RX error store: {name} deleted by the sysop')
+    return True

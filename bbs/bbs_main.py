@@ -2431,6 +2431,48 @@ class BBS:
         shared = self._fwdneg_shared()
         with shared['lock']:
             shared.setdefault('running', {})[(call, side)] = neg
+        neg.on_log = lambda text, c=call, s=side: self._fwdneg_step(c, s, text)
+
+    FWDNEG_STEPS = 200          # P120 (bbs.fwdneg_log): step lines of the running and last runs, memory only
+
+    def _fwdneg_step(self, call: str, side: str, text):
+        """ one step line (log_lines of bbs_fwdneg: never the answer or a code) into the ring of bbs.fwdneg_log """
+        shared = self._fwdneg_shared()
+        with shared['lock']:
+            seq = shared['step_seq'] = shared.get('step_seq', 0) + 1
+            ring = shared.setdefault('steps', [])
+            ring.append({'seq': seq, 'ts': time.time(), 'call': call, 'side': side,
+                         'text': ''.join(ch if ' ' <= ch <= '~' else '?' for ch in str(text))[:200]})
+            del ring[:-self.FWDNEG_STEPS]
+
+    HOLD_LOG_PAGE = 100
+    HOLD_LOG_MAX = 1000         # the DB gives at most HOLD_LIST_MAX rows: pages past it stay empty
+
+    def get_hold_log(self, offset: int = 0, limit: int = HOLD_LOG_PAGE) -> dict:
+        """ P120: a page of pms_hold_log, newest first - {rows [{ts, bid, msgid, action, reason, reason_key,
+            reason_arg, reason_text, by_call, via}], offset, next (offset or None)} """
+        from bbs import bbs_hold
+        offset = max(0, min(int(offset), self.HOLD_LOG_MAX))
+        limit = max(1, min(int(limit), self.HOLD_LOG_PAGE))
+        db = self.get_db()
+        rows = list(db.bbs_hold_log_list(min(offset + limit + 1, self.HOLD_LOG_MAX)) or ()) if db else []
+        out = []
+        for ts, bid, msgid, action, reason, by_call, via in rows[offset:offset + limit]:
+            key, arg = bbs_hold.reason_parts(reason)
+            out.append({'ts': float(ts or 0), 'bid': str(bid or ''), 'msgid': msgid, 'action': str(action or ''),
+                        'reason': str(reason or ''), 'reason_key': key, 'reason_arg': arg,
+                        'reason_text': bbs_hold.reason_words(reason), 'by_call': str(by_call or ''),
+                        'via': str(via or '')})
+        more = len(rows) > offset + limit
+        return {'rows': out, 'offset': offset, 'next': offset + limit if more else None}
+
+    def get_fwdneg_log(self, since_seq: int = 0) -> dict:
+        """ P120: {steps [{seq, ts, call, side, text}] oldest first after since_seq, last_seq} """
+        shared = self._fwdneg_shared()
+        with shared['lock']:
+            steps = [dict(s) for s in shared.get('steps', []) if s['seq'] > since_seq]
+            last = shared.get('step_seq', 0)
+        return {'steps': steps, 'last_seq': last}
 
     def fwdneg_end(self, neg, side: str, lost: bool = False) -> str:
         """ a negotiation ended (or its link went): the result kept (file, status), one BBS log line and one

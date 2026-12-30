@@ -22,6 +22,7 @@ S2 facade of the BBS (core/ui_port/REGISTRIEREN.md), PRIO 88 stage 4: the 7PLUS 
     bbs.hk_status       query     A7 housekeeping: settings in force, last run and its numbers (admin)
     bbs.hk_confirm      command   A7: ends the dry run once (admin; step-up from the network, SECURITY>BBS-127)
     bbs.hk_run_now      command   A7: one housekeeping run now, in portions (slow; admin)
+    bbs.hold_log / bbs.rx_errors / bbs.rx_error_read / bbs.rx_error_delete / bbs.fwdneg_log   P120 diagnose (admin, net)
 
 The attachments are operator (sender calls are QSO content); state and action are admin (hold count, error
 reasons with addresses, sysop actions). All local only: paths on the PoPT computer never leave it; a network
@@ -31,6 +32,7 @@ Tk-free, imports only core.ui_port, the BBS facade and the standard library.
 """
 import base64
 import json
+import logging
 import itertools
 import os
 import stat
@@ -229,6 +231,71 @@ def _events(core, kinds=(), partner='', severity='', since_seq=0, before_seq=0, 
     res['events'] = keep
     res['first_seq'] = keep[0]['seq'] if keep else 0
     return res
+
+
+# ---------------------------------------------------------------- P120: the diagnose tabs of the BBS window
+RX_READ_BYTES = 160 * 1024      # P120: the wire text of one rx_error read stays well under 256 KiB
+# KOORDINATION>BBS-588 (Security reads it in R84): the five names are open to a network admin (N172: a remote admin
+# may all); reading and deleting a kept mail is audited with its file name only, never with its content
+
+
+def _rx_audit(action: str, name) -> None:
+    try:
+        from core.security import get_security
+        get_security().audit('bbs', action, name=str(name or '')[:80])
+    except Exception as ex:      # noqa: BLE001 - the audit never breaks the read
+        logging.getLogger('PoPT').warning(f"BBS UI-Port: {action}: audit not written ({ex!r})")
+
+
+@query('bbs.hold_log', role='admin', local_only=False, args={'offset': (int, 0), 'limit': (int, 100)})
+def _hold_log(core, offset=0, limit=100):
+    """ P120: a page of the hold log (pms_hold_log, newest first, 100 a page, the newest 1000): {rows [{ts, bid,
+        msgid, action, reason, reason_key, reason_arg, reason_text, by_call, via}], offset, next} """
+    bbs = _bbs(core)
+    if bbs is None:
+        raise JobFailed(OFF)
+    return bbs.get_hold_log(offset=offset, limit=limit)
+
+
+@query('bbs.rx_errors', role='admin', local_only=False)
+def _rx_errors(core):
+    """ P120: the mails kept in data/bbs/rx_error/ (stored '+' but not storable), without their text: [{name, size,
+        mtime, reason, partner, bid, time}] newest first, at most 200 """
+    from bbs import bbs_rx_error_store as rx
+    return rx.list_rx_errors(rx.RX_ERROR_DIR)
+
+
+@query('bbs.rx_error_read', role='admin', local_only=False, args={'name': str})
+def _rx_error_read(core, name):
+    """ P120: one of them, the text cut at 64 KiB: {name, size, text, cut}; only a name of bbs.rx_errors """
+    from bbs import bbs_rx_error_store as rx
+    got = rx.read_rx_error(name, rx.RX_ERROR_DIR)
+    if got is None:
+        raise ValueError('name: not a file of bbs.rx_errors')
+    _rx_audit('bbs_rx_error_read', got.get('name', name))
+    while len(json.dumps(got['text'])) > RX_READ_BYTES:     # latin-1 escapes: up to 6 bytes a character (P147)
+        got['text'], got['cut'] = got['text'][:len(got['text']) * 4 // 5], True
+    return got
+
+
+@command('bbs.rx_error_delete', role='admin', local_only=False, result=True, args={'name': str})
+def _rx_error_delete(core, name):
+    """ P120: deletes one of them (the window asks first); False: no such file """
+    from bbs import bbs_rx_error_store as rx
+    done = rx.delete_rx_error(name, rx.RX_ERROR_DIR)
+    if done:
+        _rx_audit('bbs_rx_error_delete', name)
+    return done
+
+
+@query('bbs.fwdneg_log', role='admin', local_only=False, args={'since_seq': (int, 0)})
+def _fwdneg_log(core, since_seq=0):
+    """ P120: the step lines of the running and last FWDNEG runs (memory, 200; never an answer or a code):
+        {steps [{seq, ts, call, side, text}] oldest first after since_seq, last_seq}. Polling: since_seq = last_seq """
+    bbs = _bbs(core)
+    if bbs is None:
+        raise JobFailed(OFF)
+    return bbs.get_fwdneg_log(since_seq=since_seq)
 
 
 @command('bbs.action', role='admin', local_only=True, args={'action': str, 'call': str})

@@ -74,7 +74,7 @@ class FwdNegLink:
             return
         self._ended = True
         if not self.neg.done:
-            self.neg.log_lines.append('connection lost')
+            self.neg._log('connection lost')        # P120: also in the step log
         self._flush_log()
         self._end(lost=True)
         release = getattr(self._bbs, '_fwdneg_a_release', None)
