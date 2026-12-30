@@ -1335,6 +1335,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "core.ui_port.text_variant_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "core.wizard.access_wizard"
     },
     {
