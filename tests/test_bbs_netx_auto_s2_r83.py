@@ -563,6 +563,114 @@ class Box(unittest.TestCase):
         self.b.send_sysop_msg.assert_not_called()
 
 
+class ReviewFixes(Box):
+    """ the review of A6 stage 2 (F1 to F8): every finding with its counter test """
+    def test_f1_saved_stage_wins_over_the_box_copy(self):
+        self.seen_for()
+        self.cfg.cfg = dict(self.cfg.cfg, route_auto=0)                  # saved 0, the box copy still says 2
+        self.assertEqual(run.saved_stage(), 0)
+        self.assertEqual(self.b.netx_auto_stage(), 2)
+        self.assertEqual(self.check(), 0)                                 # a stale stage 2 sets nothing
+        self.assertEqual(self.rules(), [])
+        self.assertEqual(self.state().data().get('refused', {}), {})      # not a refusal of the target
+
+    def test_f1_task_reads_the_saved_stage(self):
+        self.made()
+        self.cfg.cfg = dict(self.cfg.cfg, route_auto=0)
+        self.b._netx_auto_next = 0
+        with mock.patch.object(na, 'working', return_value=lambda call: True):
+            self.assertEqual(self.b._netx_auto_task(NOW + H), 1)          # switched off: taken back at once
+        self.assertEqual(self.rules(), [])
+
+    def test_f2_by_hand_pauses_the_target(self):
+        self.made()
+        self.cfg.cfg['fwd_bbs_cfg'][P]['pn_fwd_bbs_out'] = []
+        with mock.patch.object(run, '_candidates', return_value=([], [])):
+            self.check(NOW + H)
+        self.assertGreater(self.state().data()['pauses'][T], NOW + 29 * DAY)
+        cands = [dict(_sug(), own_min=4)]
+        data = self.state().data()
+        data['seen'] = {na.seen_key(T, P): NOW - 9 * DAY}
+        self.state().update(data)
+        with mock.patch.object(run, '_candidates', return_value=(cands, [])):
+            self.assertEqual(self.check(NOW + 8 * DAY), 0)                # not set again a week later
+        self.assertEqual(self.rules(), [])
+
+    def test_f3_no_change_when_the_state_cannot_be_saved(self):
+        self.seen_for()
+        with mock.patch.object(type(self.state()), 'save', return_value=False):
+            self.assertEqual(self.check(), 0)
+            self.check(NOW + H)
+        self.assertEqual(self.rules(), [])
+        topics = [c[0][0] for c in self.b.send_sysop_msg.call_args_list]
+        self.assertEqual(topics, ['NETX: state not saved'])               # once a day
+
+    def test_f3_a_failure_after_the_write_keeps_the_change(self):
+        self.seen_for()
+        with mock.patch.object(self.reach, 'tried', side_effect=RuntimeError('db locked')):
+            self.assertEqual(self.check(), 1)
+        c = self.state().data()['changes'][-1]
+        self.assertEqual((c['target'], c['state'], c['base']), (T, 'active', None))
+        self.assertEqual(self.rules(), [T])
+        with mock.patch.object(run, '_self_checks', return_value=[]), \
+                mock.patch.object(run, '_candidates', side_effect=RuntimeError('db locked')):
+            self.state().update(dict(self.state().data(), pauses={T2: NOW + DAY}))
+            with self.assertRaises(RuntimeError):
+                self.check(NOW + H)
+        self.assertEqual(self.state().data()['changes'][-1]['id'], c['id'])   # still in the list after a raise
+
+    def test_f4_parallel_saves_leave_one_good_file(self):
+        import json
+        import os
+        import tempfile
+        import threading
+        folder = tempfile.mkdtemp()
+        self.addCleanup(__import__('shutil').rmtree, folder, True)
+        st = na.AutoState(folder)
+        threads = [threading.Thread(target=lambda i=i: [st.set('pn_ts', NOW + i) or st.save() for _ in range(20)])
+                   for i in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(sorted(os.listdir(folder)), [na.FILE_NAME])
+        with open(os.path.join(folder, na.FILE_NAME), encoding='utf-8') as f:
+            self.assertIn('pn_ts', json.load(f))
+        self.assertEqual(oct(os.stat(os.path.join(folder, na.FILE_NAME)).st_mode & 0o777), '0o600')
+
+    def test_f5_failed_undo_told_once_a_day(self):
+        self.made()
+        self.b.send_sysop_msg.reset_mock()
+        with mock.patch('bbs.bbs_cfg_check.prepare', return_value=(False, ['port'], [], None)):
+            self.check(NOW + H, stage=0)
+            self.check(NOW + 2 * H, stage=0)
+            self.check(NOW + H + DAY + 1, stage=0)
+        topics = [c[0][0] for c in self.b.send_sysop_msg.call_args_list]
+        self.assertEqual(topics, ['NETX: routes not taken back'] * 2)
+        self.assertIn(f'{T} over {P}', self.b.send_sysop_msg.call_args[0][1])
+        self.assertEqual(self.rules(), [T])
+        self.check(NOW + 2 * DAY, stage=0)                                # the save path works again
+        self.assertEqual(self.rules(), [])
+
+    def test_f6_wp_note_under_the_save_lock(self):
+        from bbs import bbs_wp_link
+        lock = mock.Mock()
+        lock.acquire.return_value = True
+        bbs_wp_link._save_note(lock)
+        lock.acquire.assert_called_once()
+        lock.release.assert_called_once()
+        self.assertIs(self.cfg.cfg[bbs_wp_link.NOTE_KEY], True)
+        busy = mock.Mock()
+        busy.acquire.return_value = False
+        with self.assertLogs(na.BBS_LOG, 'WARNING'):
+            bbs_wp_link._save_note(busy)
+        busy.release.assert_not_called()
+
+    def test_f8_zero_hops_never_count(self):
+        self.assertIsNone(na.basis(_sug(hops=0), _rep(), _paths(), _fwd(), OWN, NOW))
+        self.assertIsNotNone(na.basis(_sug(), _rep(), _paths(), _fwd(), OWN, NOW))
+
+
 class ImportRule(unittest.TestCase):
     def test_int_rule(self):
         from cfg.cfg_transfer import _route_auto_never_applied

@@ -599,7 +599,8 @@ it in R84.
   - T is not paused (30 days after an undo of T, `PAUSE_DAYS`) and has no stored change in state active or kept;
   - limits over **rolling** windows: at most **1 change in 24 h** and **3 in 7 days** (`MAX_DAY`, `MAX_WEEK`; all
     changes made, undone ones too), at most **10 changes active + kept** (`MAX_ACTIVE`) and at most **3 per
-    partner P** (`MAX_PER_PARTNER`). One change per check; the B11 order (fewest hops, then the call) picks.
+    partner P** (`MAX_PER_PARTNER`). One change per check; the B11 order picks: fewest reported hops, then the
+    target call, then the partner call. A reported hop count below 1 never counts.
   - **Clock:** a stored time in the future (clock moved back) counts as now for the limits (fail closed) and
     resets a first seen time; the 7 days are measured on the wall clock and a jump forward of more than 2 h counts
     as a gap.
@@ -608,7 +609,8 @@ it in R84.
   Housekeeping > Exchange / reroute > Automatic changes ...). Stored: `{id, ts, target, partner, state, base}`;
   at most 50 stored, the oldest finished (undone / by_hand) ones go first.
 - **Still there:** every hour each active / kept change is checked against the config: T no longer in P's list,
-  or T now in the list of another partner -> `state 'by_hand'` (the sysop changed it; never touched again).
+  or T now in the list of another partner -> `state 'by_hand'` (the sysop changed it; that change is never touched
+  again, and T pauses for 30 days like after an undo - it is not proposed and set again a week later).
 - **Self-check** (KOORDINATION>BBS-587 F2, constants, in the handbook):
   - `base` at the change: the failed share of P's tried hours in the 7 days before (`bbs_fwd_reach`, every way;
     a connect P makes to us counts as reached - the check sees whether P is reached, not what P does with a mail).
@@ -629,15 +631,24 @@ it in R84.
   for 30 days (every way). Answer `{ok, state, error}`, error `unknown` / `not_open` / `by_hand` / `failed`.
 - **Switching off:** when `route_auto` leaves 2 (to 0 or 1, by the GUI, the remote GUI, the CLI or an import), the
   next check (at once after a settings save, else within the hour) takes back every active and kept change,
-  newest first, as above (by `switch_off`), one sysop PN with the list. A stored value the version does not know
+  newest first, as above (by `switch_off`), one sysop PN with the list. The stage is read from the saved config
+  (not the copy of the box, which follows at the next reinit), and the change itself checks again under the lock
+  that the saved value is 2: a switch-off between the check and the save sets nothing. An undo the config refuses
+  (the whole BBS config does not pass its check) is tried again every hour, with one sysop PN a day "NETX: routes
+  not taken back" naming them. A stored value the version does not know
   (a downgrade reads 2 as 0) takes nothing back: the handbook says so.
 - **Restart:** the state file keeps the changes, the first seen times, the pauses and the counters. A missing file
   while stage 2 is on, or a broken one (set aside as `.bad`), starts stage 2 empty and sends one sysop PN: the list
   of automatic changes is lost, the rules of the partners show them (the audit lines `bbs_route_auto_set` name
-  them). Atomic write, 0600.
+  them). Atomic write (a temp file of its own, fsync, replace; one writer at a time), 0600. The state is saved
+  before a change is made: a box that cannot write it changes no route (one sysop PN a day "NETX: state not
+  saved"); whatever fails after a config write, the state of that moment is still saved (no change unknown to the
+  list). Change ids start at 1 again after a lost file; the audit lines carry their time.
 - **Import:** an imported config never switches stage 2 on: a file with `route_auto 2` gives `1` unless the local
   value is 2 already; values 0 and 1 of the file are taken (it may lower it). Own rule in `cfg/cfg_transfer.py`
   for this int key (the bool rule of `IMPORT_NEVER_SWITCHED_ON` would turn 2 into `False`), with its warning.
+- **A run built from a delta** (3.2.1) counts as signed only when its base and the delta are signed and came
+  over the same partner; a signed delta on an unsigned base, or on a base of another way, is stored unsigned.
 - **What a peer can do:** only a configured, enabled forward partner P with a valid UDS1 signature can make the box
   route T over P itself - never over a third box, never a new partner, never away from a rule the sysop set. It
   needs two signed runs of its own, received 7 days apart, and 7 more days of the suggestion, and the box's own

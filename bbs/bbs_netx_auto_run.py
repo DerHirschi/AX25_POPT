@@ -18,7 +18,7 @@ TAG = na.LOG_TAG
 _CREATE = threading.Lock()
 
 
-def _lock(bbs):
+def lock(bbs):
     with _CREATE:
         lock = bbs.__dict__.get('_netx_auto_lock')
         if lock is None:
@@ -44,6 +44,29 @@ def _pn(bbs, topic: str, text: str):
 def _cfg_now() -> dict:
     from cfg.popt_config import POPT_CFG
     return POPT_CFG.get_BBS_cfg() or {}
+
+
+def saved_stage(cfg: dict = None) -> int:
+    """ route_auto of the saved config (review F1: the box copy _pms_cfg follows only at the reinit) """
+    from bbs.bbs_cfg_compat import new_key
+    return na.stage(new_key(_cfg_now() if cfg is None else (cfg or {}), 'route_auto'))
+
+
+def _pn_daily(bbs, key: str, topic: str, text: str, now: float):
+    """ a sysop PN at most once a day per key (failed undo, state not saved: review F3/F5) """
+    told = bbs.__dict__.setdefault('_netx_auto_told', {})
+    last = told.get(key)
+    if last is not None and 0 <= now - last < na.DAY:
+        return
+    told[key] = now
+    _pn(bbs, topic, text)
+
+
+def _by_hand(c: dict, data: dict, now: float):
+    """ the sysop changed the rule: the change ends, and its target waits like after an undo (review F2: not
+        proposed and set again a week later) """
+    c.update(state='by_hand', reason='by_hand')
+    data.setdefault('pauses', {})[c['target']] = now + na.PAUSE_DAYS * na.DAY
 
 
 def dry_partner(bbs, cfg: dict, target: str) -> str:
@@ -83,7 +106,7 @@ def _undo_one(bbs, c: dict, data: dict, by: str, reason: str, now: float) -> str
         return na.with_target(old, target, call, add=False), ''
     ok, errors, _pending, note = bbs.apply_cfg_change(change, way='bbs.route_auto_undo')
     if note == 'by_hand':
-        c.update(state='by_hand', reason='by_hand')
+        _by_hand(c, data, now)
         BBS_LOG.info(TAG + f'change {c["id"]} ({target} over {call}) changed by hand, left as it is')
         return 'by_hand'
     if not ok:
@@ -97,15 +120,20 @@ def _undo_one(bbs, c: dict, data: dict, by: str, reason: str, now: float) -> str
 
 
 def _switch_off(bbs, data: dict, now: float) -> int:
-    rows = []
+    rows, failed = [], []
     for c in sorted([c for c in data.get('changes', ()) if c['state'] in na.OPEN_STATES],
                     key=lambda c: (-c['ts'], -c['id'])):
-        if _undo_one(bbs, c, data, 'switch_off', 'switch_off', now) == 'undone':
+        got = _undo_one(bbs, c, data, 'switch_off', 'switch_off', now)
+        if got == 'undone':
             rows.append(c)
+        elif got == 'failed':
+            failed.append(c)
     data.update(s2_on=False, seen={})
     data.pop('check_ts', None)
     if rows:
         _pn(bbs, 'NETX: routes taken back', na.undo_pn(rows, 'switch_off'))
+    if failed:          # review F5: retried every hour, told once a day
+        _pn_daily(bbs, 'undo_failed', 'NETX: routes not taken back', na.undo_failed_pn(failed), now)
     return len(rows)
 
 
@@ -136,6 +164,8 @@ def _apply(bbs, c: dict, data: dict, rep, now: float) -> bool:
     target, call = c['dest'], c['via']
 
     def change(old):
+        if saved_stage(old) != 2:
+            return None, 'stage'            # review F1: switched off in between - nothing is set
         fwd = (old or {}).get('fwd_bbs_cfg') or {}
         p_cfg = fwd.get(call)
         if not isinstance(p_cfg, dict) or target in na.ruled_targets(fwd):
@@ -148,16 +178,23 @@ def _apply(bbs, c: dict, data: dict, rep, now: float) -> bool:
             return None, f'route {got or "none"}'
         return new, ''
     ok, errors, pending, note = bbs.apply_cfg_change(change, way='bbs.route_auto')
+    if not ok and note == 'stage':
+        return False
     if not ok:
         _refused(data, target, note or ', '.join(str(e) for e in errors)[:80] or 'refused', now)
         return False
-    tried = bbs.get_fwd_reach().tried(call, now - 7 * na.DAY, now, now=now)
+    # review F3: the change goes into the list first - nothing after the config write may lose it
     cid = max([data.get('next_id', 1)] + [x['id'] + 1 for x in data.get('changes', ())])
     data['next_id'] = cid + 1
-    data.setdefault('changes', []).append({'id': cid, 'ts': now, 'target': target, 'partner': call,
-                                           'state': 'active', 'base': na.failed_share(tried)[1], 'reason': 'b11'})
+    entry = {'id': cid, 'ts': now, 'target': target, 'partner': call, 'state': 'active', 'base': None,
+             'reason': 'b11'}
+    data.setdefault('changes', []).append(entry)
     data['changes'] = na.trim(data['changes'])
     data.get('refused', {}).pop(target, None)
+    try:
+        entry['base'] = na.failed_share(bbs.get_fwd_reach().tried(call, now - 7 * na.DAY, now, now=now))[1]
+    except Exception as ex:      # noqa: BLE001 - no base: the self-check compares with 0 (strict)
+        BBS_LOG.warning(TAG + f'change {cid}: reach of {call} not read ({ex!r}), no base')
     _audit('bbs_route_auto_set', id=cid, target=target, partner=call)
     BBS_LOG.info(TAG + f'change {cid}: mail to {target} now over {call} (B11, stage 2)'
                  + (' - saved, the reinit waits for the forward session' if pending else ''))
@@ -170,7 +207,7 @@ def _self_checks(bbs, data: dict, fwd: dict, now: float, elapsed: float) -> list
     reach, undone = bbs.get_fwd_reach(), []
     for c in [c for c in data.get('changes', ()) if c['state'] in na.OPEN_STATES]:
         if not na.rule_still(fwd, c['target'], c['partner']):
-            c.update(state='by_hand', reason='by_hand')
+            _by_hand(c, data, now)
             BBS_LOG.info(TAG + f'change {c["id"]} ({c["target"]} over {c["partner"]}) changed by hand')
             continue
         if c['state'] != 'active':
@@ -207,7 +244,7 @@ def _candidates(bbs, fwd: dict, now: float) -> tuple:
 def check(bbs, stage: int, now: float = None) -> int:
     """ the stage 2 step of the hourly task -> changes made or undone """
     now = time.time() if now is None else now
-    with _lock(bbs):
+    with lock(bbs):
         state = bbs.get_netx_auto_state()
         data = state.data()
         if state.load_status != 'ok' and not bbs.__dict__.get('_netx_auto_lost_told'):
@@ -215,35 +252,49 @@ def check(bbs, stage: int, now: float = None) -> int:
             if stage == 2:
                 _pn(bbs, 'NETX: automatic changes lost', na.lost_pn(state.load_status == 'broken'))
         open_ = [c for c in data.get('changes', ()) if c['state'] in na.OPEN_STATES]
-        if stage != 2:
-            if not data.get('s2_on') and not open_:
-                return 0
-            done = _switch_off(bbs, data, now)
+        if stage != 2 and not data.get('s2_on') and not open_:
+            return 0
+        try:
+            return _switch_off(bbs, data, now) if stage != 2 else _check_s2(bbs, state, data, now)
+        finally:
+            # review F3: whatever raised after a config write, the state of this moment is kept and saved
             state.update(data)
-            state.save()
-            return done
-        fwd = _cfg_now().get('fwd_bbs_cfg') or {}
-        last = data.get('check_ts')
-        elapsed = min(now - last, na.GAP_S) if data.get('s2_on') and na._ts_ok(last) and last <= now else 0.0
-        undone = _self_checks(bbs, data, fwd, now, elapsed)
-        if undone:
-            _pn(bbs, 'NETX: route taken back', na.undo_pn(undone, 'self_check'))
-        cands, rep = _candidates(bbs, fwd, now)
-        seen = na.seen_update(data.get('seen'), [na.seen_key(c['dest'], c['via']) for c in cands], now, last,
-                              bool(data.get('s2_on')))
-        choice = na.pick(cands, seen, data.get('changes'), data.get('pauses'), now)
-        data.update(seen=seen, check_ts=now, s2_on=True)
-        made = _apply(bbs, choice, data, rep, now) if choice else False
-        data['pauses'] = {k: v for k, v in (data.get('pauses') or {}).items() if v > now}
+            _save(bbs, state, now)
+
+
+def _save(bbs, state, now: float) -> bool:
+    if state.save():
+        return True
+    _pn_daily(bbs, 'save_failed', 'NETX: state not saved', na.save_failed_pn(), now)
+    return False
+
+
+def _check_s2(bbs, state, data: dict, now: float) -> int:
+    fwd = _cfg_now().get('fwd_bbs_cfg') or {}
+    last = data.get('check_ts')
+    elapsed = min(now - last, na.GAP_S) if data.get('s2_on') and na._ts_ok(last) and last <= now else 0.0
+    undone = _self_checks(bbs, data, fwd, now, elapsed)
+    if undone:
+        _pn(bbs, 'NETX: route taken back', na.undo_pn(undone, 'self_check'))
+    cands, rep = _candidates(bbs, fwd, now)
+    seen = na.seen_update(data.get('seen'), [na.seen_key(c['dest'], c['via']) for c in cands], now, last,
+                          bool(data.get('s2_on')))
+    choice = na.pick(cands, seen, data.get('changes'), data.get('pauses'), now)
+    data.update(seen=seen, check_ts=now, s2_on=True)
+    data['pauses'] = {k: v for k, v in (data.get('pauses') or {}).items() if v > now}
+    made = False
+    if choice:
+        # review F3: the state is written before a change - a box that cannot keep it never changes a route
         state.update(data)
-        state.save()
-        return len(undone) + int(made)
+        if _save(bbs, state, now):
+            made = _apply(bbs, choice, data, rep, now)
+    return len(undone) + int(made)
 
 
 def undo(bbs, cid, now: float = None) -> dict:
     """ bbs.route_auto_undo: {ok, state, error ('' / 'unknown' / 'not_open' / 'by_hand' / 'failed')} """
     now = time.time() if now is None else now
-    with _lock(bbs):
+    with lock(bbs):
         state = bbs.get_netx_auto_state()
         data = state.data()
         c = next((x for x in data.get('changes', ()) if x['id'] == cid), None)
@@ -251,7 +302,9 @@ def undo(bbs, cid, now: float = None) -> dict:
             return {'ok': False, 'state': '', 'error': 'unknown'}
         if c['state'] not in na.OPEN_STATES:
             return {'ok': False, 'state': c['state'], 'error': 'not_open'}
-        got = _undo_one(bbs, c, data, 'sysop', 'sysop', now)
-        state.update(data)
-        state.save()
+        try:
+            got = _undo_one(bbs, c, data, 'sysop', 'sysop', now)
+        finally:
+            state.update(data)
+            _save(bbs, state, now)
         return {'ok': got == 'undone', 'state': c['state'], 'error': '' if got == 'undone' else got}

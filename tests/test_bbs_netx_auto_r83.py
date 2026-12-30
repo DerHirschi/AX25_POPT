@@ -201,6 +201,10 @@ class BbsSide(unittest.TestCase):
         b = BBS.__new__(BBS)
         b._pms_cfg = {} if stage is None else {'route_auto': stage}
         b._fwd_cfg = {P: {}, Q: {}}
+        # the task reads the stage of the saved config (review of A6 stage 2, F1): the same dict here
+        saved = mock.patch('cfg.popt_config.POPT_CFG.get_BBS_cfg', return_value=b._pms_cfg)
+        saved.start()
+        self.addCleanup(saved.stop)
         b._service_persist = False
         b.send_sysop_msg = mock.Mock()
         return b

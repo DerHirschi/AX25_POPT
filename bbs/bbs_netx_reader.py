@@ -244,6 +244,11 @@ class Reader:
             rows.pop(ident, None)               # 3.2.1: a gone row the base has not is ignored
         for row in data['rows']:
             rows[row[0]] = row
+        # review of A6 stage 2, F7: the whole run counts as signed only when the base and the delta are, both over
+        # the same partner (stage 2 takes signed runs of P only; a base row of another way is never "signed").
+        # via stays the delta partner: its limit of stations (store._limit_via) still counts the run
+        same_way = str(base.get('via') or '').strip().upper() == str(partner or '').strip().upper()
+        signed = bool(signed) and bool(base.get('signed')) and same_way
         whole = {'seq': seq, 'n': data['n'], 'parts': data['parts'], 'rows': sorted(rows.values()),
                  'gone': [], 'trunc': bool(base['data'].get('trunc')) or data['trunc'], 'delta': '',
                  'complete': True, 'base': data['delta']}

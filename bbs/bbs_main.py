@@ -1190,7 +1190,7 @@ class BBS:
         if now < self.__dict__.get('_netx_auto_next', 0):
             return 0
         self._netx_auto_next = now + self.NETX_AUTO_EVERY_S
-        stage = self.netx_auto_stage()
+        stage = bbs_netx_auto_run.saved_stage()      # review F1: the saved value, not the copy of the last reinit
         done = 0
         try:
             done = bbs_netx_auto_run.check(self, stage, now)
@@ -1200,11 +1200,12 @@ class BBS:
         if stage < 1:
             return done
         state = self.get_netx_auto_state()
-        if not bbs_netx_auto.pn_due(state.get('pn_ts'), now):
-            return done
+        with bbs_netx_auto_run.lock(self):         # review F4: not between the data() and update() of an undo
+            if not bbs_netx_auto.pn_due(state.get('pn_ts'), now):
+                return done
+            state.set('pn_ts', now)
+            state.save()
         s11, s12 = self.netx_auto_suggestions(now)
-        state.set('pn_ts', now)
-        state.save()
         text = bbs_netx_auto.pn_text(s11, s12, lambda ts: time.strftime('%Y-%m-%d', time.gmtime(ts)))
         if not text:
             return done
@@ -6832,6 +6833,8 @@ class BBS:
             self._pms_cfg = POPT_CFG.get_BBS_cfg()
         return dict(self._pms_cfg)
 
+    # not reentrant on purpose: nothing called under it saves the config (apply_cfg_change -> change(); the NETX
+    # dry run route_why_box with a trace never writes - review F10). A save path inside it would deadlock.
     _APPLY_LOCK = threading.Lock()
 
     # B39 (bbs_forward.md 3.27): the fixed route of the message center = the call / BBS rule of one partner

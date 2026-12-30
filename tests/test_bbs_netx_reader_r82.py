@@ -214,6 +214,23 @@ class TestDelta(_Base):
         del self.keys['MD2BBS']                 # key cleared on purpose: a delta must not change the signed base
         self.assertEqual(self.read(_head(seq='b', delta='a'), [('rx.1', 'MD4BBS')]), 'delta_no_base')
 
+    def test_signed_delta_on_unsigned_base_stays_unsigned(self):
+        """ review of A6 stage 2, F7: the key came after the base - the whole run is not signed """
+        self.base()
+        self.keys['MD2BBS'] = KEY
+        self.assertEqual(self.read(_head(seq='b', delta='a'), [('rx.1', 'MD4BBS')], key=KEY), 'delta_applied')
+        self.assertFalse(self.store.get('MD2BBS', 'netx_routes', '000b')['signed'])
+
+    def test_signed_delta_over_another_way_stays_unsigned(self):
+        self.keys['MD2BBS'] = KEY
+        rec = _record(nx.build(_head(seq='a'), [_route(1, 'MD3BBS')], key=KEY))
+        rec['partner'] = 'MD5BBS'                                       # the base came over another partner
+        self.assertEqual(self.reader.read(rec), 'stored')
+        self.assertTrue(self.store.get('MD2BBS', 'netx_routes', '000a')['signed'])
+        self.assertEqual(self.read(_head(seq='b', delta='a'), [('rx.1', 'MD4BBS')], key=KEY), 'delta_applied')
+        got = self.store.get('MD2BBS', 'netx_routes', '000b')
+        self.assertEqual((got['signed'], got['via']), (False, 'MD2BBS'))
+
     def test_gone_unknown_ignored(self):
         self.base()
         self.assertEqual(self.read(_head(seq='b', delta='a'), [('rx.1', 'MD8BBS')]), 'delta_applied')

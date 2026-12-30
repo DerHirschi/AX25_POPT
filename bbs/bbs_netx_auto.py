@@ -24,6 +24,7 @@ B12  the own way to T goes via P; P's newest links run (REPORT_DAYS) has T with 
 """
 import json
 import os
+import tempfile
 import threading
 import time
 
@@ -279,7 +280,7 @@ def basis(sug, rep, paths, fwd_cfg, own: str, now: float):
     if (fwd_cfg[call] or {}).get('noConnect'):
         return None
     hops_q = own_min_hops(paths, dest, call, now, {bbs_netx.base(c) for c in fwd_cfg})
-    if _num(hops_p) is None or hops_q is None or hops_q <= hops_p + 1:
+    if _num(hops_p) is None or hops_p < 1 or hops_q is None or hops_q <= hops_p + 1:     # review F8: 0 hops
         return None
     return dict(sug, own_min=hops_q)
 
@@ -425,6 +426,22 @@ def lost_pn(broken: bool) -> str:
         "lines 'bbs_route_auto_set' name them). Check pn_fwd_bbs_out of the partners."])
 
 
+def undo_failed_pn(rows) -> str:
+    """ review F5: switched off, but the config refused the undo (the whole BBS config does not pass its check) """
+    lines = ['NETX automatic mode: stage 2 is off, but these automatic changes could not be taken back (the BBS '
+             'config does not pass its check). The box tries again every hour.', '']
+    lines += [f"{r['target']} over {r['partner']} (change {r['id']})" for r in rows]
+    lines += ['', 'Check the BBS settings, or take the targets out of pn_fwd_bbs_out of the partners by hand.']
+    return '\n'.join(lines)
+
+
+def save_failed_pn() -> str:
+    """ review F3: the state file could not be written - stage 2 changes no route until it can """
+    return '\n'.join([
+        f'NETX automatic mode, stage 2: the state file {FILE_NAME} could not be written (see the BBS log). Stage 2 '
+        'changes no route until it can be written again; the self-check and the undo keep running.'])
+
+
 # ---------------------------------------------------------------- state (data/netx_auto.json)
 def _ts_ok(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0
@@ -483,6 +500,7 @@ class AutoState:
         self._path = os.path.join(folder, FILE_NAME)
         self._persist = persist
         self._lock = threading.Lock()
+        self._save_lock = threading.Lock()          # review F4: one writer of the file at a time
         self._data = {}
         self.load_status = 'ok'     # 'missing' / 'broken' at the start (stage 2: one sysop PN, 3.6.2 Restart)
         if persist:
@@ -527,21 +545,28 @@ class AutoState:
     def save(self) -> bool:
         if not self._persist:
             return True
-        with self._lock:
-            text = json.dumps(dict(self._data, v=1), sort_keys=True)
-        tmp = self._path + '.tmp'
-        try:
-            os.makedirs(os.path.dirname(self._path) or '.', exist_ok=True)
-            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, FILE_MODE)
-            with os.fdopen(fd, 'w', encoding='utf-8') as f:
-                f.write(text)
-            os.chmod(tmp, FILE_MODE)
-            os.replace(tmp, self._path)
-            return True
-        except OSError as ex:
-            BBS_LOG.error(LOG_TAG + f'{FILE_NAME} not written: {ex!r}')
+        with self._save_lock:
+            # review F4: the newest state under one writer, a temp file of its own (mkstemp: 0600), fsync before
+            # the replace - two threads never write the same temp file, a power cut leaves the old or the new file
+            with self._lock:
+                text = json.dumps(dict(self._data, v=1), sort_keys=True)
+            folder = os.path.dirname(self._path) or '.'
+            tmp = ''
             try:
-                os.remove(tmp)
-            except OSError:
-                pass                        # nothing left to clean up: the old file stays as it was
-            return False
+                os.makedirs(folder, exist_ok=True)
+                fd, tmp = tempfile.mkstemp(prefix=FILE_NAME + '.', suffix='.tmp', dir=folder)
+                with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                    f.write(text)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.chmod(tmp, FILE_MODE)
+                os.replace(tmp, self._path)
+                return True
+            except OSError as ex:
+                BBS_LOG.error(LOG_TAG + f'{FILE_NAME} not written: {ex!r}')
+                try:
+                    if tmp:
+                        os.remove(tmp)
+                except OSError:
+                    pass                        # nothing left to clean up: the old file stays as it was
+                return False

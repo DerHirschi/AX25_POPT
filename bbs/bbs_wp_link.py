@@ -346,14 +346,22 @@ def need_take(bbs) -> list:
 
 
 # ---------------------------------------------------------------------------------------------------- the note
-def _save_note():
-    """ the mark into the BBS config, saved (as the 3.16 notes); an error: told again after a restart """
+def _save_note(apply_lock=None):
+    """ the mark into the BBS config, saved (as the 3.16 notes); an error: told again after a restart. Under the
+        save lock of the box (BBS._APPLY_LOCK): this read-modify-write never brings back a rule another path
+        (NETX stage 2 undo, a settings save) took out in between (review of A6 stage 2, F6) """
     try:
         from cfg.popt_config import POPT_CFG
-        cfg = dict(POPT_CFG.get_BBS_cfg() or {})
-        cfg[NOTE_KEY] = True
-        POPT_CFG.set_BBS_cfg(cfg)
-        POPT_CFG.request_save()
+        if apply_lock is not None and not apply_lock.acquire(timeout=10):
+            raise TimeoutError('BBS config save lock busy')
+        try:
+            cfg = dict(POPT_CFG.get_BBS_cfg() or {})
+            cfg[NOTE_KEY] = True
+            POPT_CFG.set_BBS_cfg(cfg)
+            POPT_CFG.request_save()
+        finally:
+            if apply_lock is not None:
+                apply_lock.release()
     except Exception as ex:     # noqa: BLE001
         log_throttled(BBS_LOG, logging.WARNING, 'wp_server_note_save', LOG_TAG + f'note mark: {ex!r}')
 
@@ -368,7 +376,7 @@ def server_note(bbs) -> bool:
     if 'wp_server' in pms or pms.get(NOTE_KEY):
         return False
     pms[NOTE_KEY] = True
-    _save_note()
+    _save_note(getattr(type(bbs), '_APPLY_LOCK', None))
     from bbs.bbs_sysop_text import spn
     text = spn('bbs_spn_wp_server_note')
     BBS_LOG.info(LOG_TAG + 'WP server available, off after the update: ' + LOG_PATH)
