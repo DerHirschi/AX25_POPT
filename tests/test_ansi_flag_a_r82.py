@@ -6,8 +6,14 @@ feat/core-r82-ansi-flag is in):
 - read: A counts only in {...} and only from PoPT, PoPTNode, PoPT-Conv (COMP_OFFER_SW_IDS); never from PoPTMCast,
   never in a BBS SID (FBB's own feature flag 'A' in [FBB-7.0.10-AB1FHMRX$] is not ANSI); the other flags of a line
   with A are read as before; captured forms of TNN, BPQ, FBB, WinSTOP and PoPT before R82 still parse unchanged;
-- filter (strip_ansi of fnc/ansi_strip.py, Tk-free): CSI, OSC (BEL or ESC \\), two-byte ESC <char> and a single
-  ESC are removed; BEL, CR, LF, TAB and all other text stay.
+- filter (fnc/ansi_strip.py, Tk-free, on the bytes that go out): CSI, OSC (BEL or ESC \\), two-byte ESC <char>
+  and a single ESC are removed; BEL, CR, LF, TAB and all other bytes stay (0x80-0x9f too: CP437 letters, UTF-8);
+  a sequence cut between two sends goes as a whole, an unfinished start is held at most PENDING_MAX = 64 bytes;
+- own ID: A only with ansi_cfg.display on, order digit D C L A ?, never from PoPTMCast;
+- decision per connection (peer_shows_ansi, conn_text_out): user DB ansi yes/no/auto; auto: the A of this
+  connection's {...}, before it the stored software_str, else filtered; one QSO note per connection;
+- not covered: file transfer (file_trans, ft_obj), links that carry other stations' bytes; beacons always filtered.
+Names from DEV-Core (CORE>TESTWACHE-20, code 8eab4a305); the tests follow the spec, not that code.
 Calls made up (MD<n>xxx).
 """
 import importlib
@@ -16,7 +22,7 @@ import unittest
 from cli import cliStationIdent as SI
 from cfg.constant import COMP_OFFER_SW_IDS
 
-READ_ATTR = 'shows_ansi'        # DefaultID: True if the peer's {...} has A from a PoPT name (name: DEV-Core)
+READ_ATTR = 'ansi'              # DefaultID.ansi: the peer's {...} has A from a PoPT name (CORE>TESTWACHE-20)
 
 
 def shows_ansi(sid):
@@ -114,9 +120,9 @@ class TestCapturedFormsUnchanged(unittest.TestCase):
 
 
 class TestStrip(unittest.TestCase):
-    """ 2.5 removed / kept, on whole texts (the split case is the filter object's, see TestSendFilter) """
+    """ 2.5 removed / kept, on one whole text (strip_ansi_bytes; the split case: TestSendFilter) """
     def strip(self, text):
-        return strip_mod().strip_ansi(text)
+        return strip_mod().strip_ansi_bytes(text.encode('utf-8')).decode('utf-8')
 
     def test_csi_colours_and_cursor(self):
         self.assertEqual(self.strip(f'{ESC}[1;31mrot{ESC}[0m normal'), 'rot normal')
@@ -148,6 +154,285 @@ class TestStrip(unittest.TestCase):
         src = open(mod.__file__, encoding='utf-8').read()
         self.assertNotIn('tkinter', src)
         self.assertIn('fnc.ansi_strip', sys.modules)
+
+
+E = b'\x1b'
+
+
+class TestSendFilter(unittest.TestCase):
+    """ 2.5: the filter object of one connection (AnsiStrip) - a sequence cut between two sends goes as a whole """
+    def filt(self):
+        return strip_mod().AnsiStrip()
+
+    def test_csi_split_over_two_sends(self):
+        f = self.filt()
+        self.assertEqual(f.feed(b'vor' + E + b'[1;3'), b'vor')
+        self.assertEqual(f.feed(b'1mrot' + E + b'[0m nach'), b'rot nach')
+
+    def test_split_right_after_esc_and_osc_split(self):
+        f = self.filt()
+        self.assertEqual(f.feed(b'a' + E), b'a')
+        self.assertEqual(f.feed(b'[2Jb'), b'b')
+        self.assertEqual(f.feed(b'c' + E + b']0;Ti'), b'c')
+        self.assertEqual(f.feed(b'tel\x07d'), b'd')
+        self.assertEqual(f.feed(E + b']8;;x' + E), b'')
+        self.assertEqual(f.feed(b'\\e'), b'e')
+
+    def test_unfinished_start_held_at_most_64_bytes(self):
+        mod = strip_mod()
+        self.assertEqual(mod.PENDING_MAX, 64)
+        f = self.filt()
+        # an OSC that never ends: its start (ESC ] plus parameters) is dropped up to the limit, then text again
+        out = f.feed(E + b']' + b'x' * 200)
+        self.assertLess(len(out), 200)
+        self.assertGreaterEqual(len(out), 200 - mod.PENDING_MAX)
+        self.assertTrue(set(out) <= {ord('x')})
+        self.assertEqual(f.feed(b'Text'), b'Text')          # the bytes after it are text again
+
+    def test_8bit_bytes_kept(self):
+        """ 0x80-0x9f are characters in the station's charset (CP437 letters, UTF-8 continuation bytes) """
+        f = self.filt()
+        data = bytes(range(0x80, 0xa0)) + 'äöü ▲ Привет'.encode('utf-8') + 'Ç'.encode('cp437')
+        self.assertEqual(f.feed(data), data)
+        self.assertEqual(f.feed(b'\x07\r\n\t'), b'\x07\r\n\t')
+
+    def test_per_connection_state(self):
+        """ one object per connection: a held start of one never eats the text of another """
+        a, b = self.filt(), self.filt()
+        self.assertEqual(a.feed(b'x' + E + b'[3'), b'x')
+        self.assertEqual(b.feed(b'1mY'), b'1mY')
+        self.assertEqual(a.feed(b'1mZ'), b'Z')
+
+    def test_removed_flag(self):
+        f = self.filt()
+        f.feed(b'plain')
+        self.assertFalse(f.removed)
+        f.feed(b'a' + E + b'[0mb')
+        self.assertTrue(f.removed)
+
+    def test_beacon_text_cut_off_sequence_goes(self):
+        mod = strip_mod()
+        self.assertEqual(mod.strip_ansi_bytes(b'Bake ' + E + b'[1;3'), b'Bake ')
+        self.assertEqual(mod.strip_ansi_bytes(b'Bake ohne'), b'Bake ohne')
+
+
+class TestOwnIdentA(unittest.TestCase):
+    """ 2.1: A only with the global switch ansi_cfg.display on; order digit D C L A ?; never from PoPTMCast """
+    def ident(self, typ, display, name='x'):
+        from cli_fake import make_cli
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        c, _ = make_cli(typ)
+        c._user_db_ent = SimpleNamespace(Encoding='UTF-8', Name=name, comp_peer='')
+        with patch('cli.cli_main.cliMain.DefaultCLI._didadit_rx_ok', return_value=True), \
+                patch('cli.cli_main.cliMain.DefaultCLI._comp_offer_ok', return_value=True), \
+                patch('cli.cli_main.cliMain.ansi_display_on', return_value=display, create=True):
+            return c._get_own_identy_str()
+
+    def test_order_with_a(self):
+        from cfg.constant import VER
+        self.assertEqual(self.ident('SYSOP', True), '{PoPT-' + VER + '-4DCLA}')
+        self.assertEqual(self.ident('NODE', True), '{PoPTNode-' + VER + '-4DCLA}')
+        self.assertEqual(self.ident('SYSOP', True, name=''), '{PoPT-' + VER + '-4DCLA?}')
+
+    def test_switch_off_no_a(self):
+        from cfg.constant import VER
+        self.assertEqual(self.ident('SYSOP', False), '{PoPT-' + VER + '-4DCL}')
+
+    def test_never_from_mcast(self):
+        got = self.ident('MCAST', True)
+        if got:
+            sw, _v, flags = SI.split_ident(got[1:-1])
+            self.assertNotIn('A', flags, got)
+
+    def test_own_line_reads_back(self):
+        """ what PoPT sends, a PoPT reader takes as A """
+        self.assertIs(shows_ansi(SI.get_station_id_obj(self.ident('SYSOP', True))), True)
+
+    def test_switch_default_off_and_errors_off(self):
+        from unittest.mock import patch
+        mod = strip_mod()
+        from cfg.default_config import getNew_ansi_cfg
+        self.assertIs(getNew_ansi_cfg().get('display'), False)
+        with patch('cfg.popt_config.POPT_CFG.get_CFG_by_key', side_effect=RuntimeError('cfg')):
+            self.assertIs(mod.display_on(), False)
+        with patch('cfg.popt_config.POPT_CFG.get_CFG_by_key', return_value={'display': True}):
+            self.assertIs(mod.display_on(), True)
+
+
+class TestDecision(unittest.TestCase):
+    """ 2.5 table: user DB ansi yes / no / auto; auto: the {...} of this connection, before it software_str """
+    def shows(self, user_ansi, ident='', stored=''):
+        return strip_mod().peer_shows_ansi(user_ansi, ident, stored)
+
+    def test_yes_and_no_beat_everything(self):
+        self.assertIs(self.shows('yes'), True)
+        self.assertIs(self.shows('yes', '{TNN-1.79-4}', '[FBB-7.0.10-AB1FHMRX$]'), True)
+        self.assertIs(self.shows('no', '{PoPT-2.127.83-4DCLA}', '{PoPT-2.127.83-4A}'), False)
+
+    def test_auto_this_connection_first(self):
+        self.assertIs(self.shows('auto', '{PoPT-2.127.83-4DCLA}'), True)
+        self.assertIs(self.shows('auto', '{PoPT-Conv-2.127.83-4A}'), True)
+        # the {...} of this connection came without A: the stored one with A does not count any more
+        self.assertIs(self.shows('auto', '{PoPT-2.127.92-4DCL?}', '{PoPT-2.127.83-4DCLA}'), False)
+
+    def test_auto_before_the_line_the_stored_software_str(self):
+        self.assertIs(self.shows('auto', '', '{PoPT-2.127.83-4DCLA}'), True)
+        self.assertIs(self.shows('auto', '', '{PoPT-2.127.92-4DCL}'), False)
+
+    def test_auto_neither_or_foreign_no(self):
+        self.assertIs(self.shows('auto'), False)
+        for line in ('{PoPTMCast-2.127.83-4A}', '{WinSTOP-2.0-4A}', '[FBB-7.0.10-AB1FHMRX$]', 'TNN', 'garbage{'):
+            self.assertIs(self.shows('auto', line), False, line)
+            self.assertIs(self.shows('auto', '', line), False, line)
+
+    def test_unknown_value_is_auto(self):
+        self.assertIs(self.shows('', '{PoPT-2.127.83-4A}'), True)
+        self.assertIs(self.shows(None, '', '{PoPT-2.127.83-4A}'), True)
+        self.assertIs(self.shows('maybe'), False)
+
+
+class _Conn:
+    """ the parts of a connection conn_text_out reads (AX25Conn / NetRomL4Session) """
+    def __init__(self, ansi='no', ident='', stored='', **kw):
+        from types import SimpleNamespace
+        self.user_db_ent = SimpleNamespace(ansi=ansi, software_str=stored)
+        self.cli = SimpleNamespace(stat_identifier=SimpleNamespace(id_str=ident) if ident else None)
+        self.to_call_str = 'MD2ABC'
+        self.is_link = False
+        self.pipe = None
+        self.bbs_connection = None
+        self.notes = []
+        self.__dict__.update(kw)
+
+    def _send_gui_QSO_sysMsg(self, text):
+        self.notes.append(text)
+
+
+class TestConnection(unittest.TestCase):
+    TEXT = b'Hallo ' + E + b'[1;31mrot' + E + b'[0m\r'
+
+    def out(self, conn, data=None):
+        return strip_mod().conn_text_out(conn, self.TEXT if data is None else data)
+
+    def test_no_ansi_filtered_and_one_note_per_connection(self):
+        c = _Conn('no')
+        for _ in range(5):
+            self.assertEqual(self.out(c), b'Hallo rot\r')
+        self.assertEqual(len(c.notes), 1, c.notes)
+        self.assertIn('ANSI removed', c.notes[0])
+        self.assertIn('MD2ABC', c.notes[0])
+        self.assertEqual(len(_Conn('no').notes), 0)          # a new connection: its own note later
+        c2 = _Conn('no')
+        self.out(c2)
+        self.assertEqual(len(c2.notes), 1)
+
+    def test_text_without_sequence_no_note(self):
+        c = _Conn('no')
+        self.assertEqual(self.out(c, b'plain\r'), b'plain\r')
+        self.assertEqual(c.notes, [])
+
+    def test_shows_ansi_unchanged(self):
+        for c in (_Conn('yes'), _Conn('auto', ident='{PoPT-2.127.83-4DCLA}'),
+                  _Conn('auto', stored='{PoPTNode-2.127.83-4A}')):
+            self.assertEqual(self.out(c), self.TEXT)
+            self.assertEqual(c.notes, [])
+
+    def test_auto_foreign_station_filtered(self):
+        """ TNN, BPQ, FBB, LinPac send no A: with auto they get no ANSI (C text too, before any {...}) """
+        for c in (_Conn('auto'), _Conn('auto', ident='{TNN-1.79-4A}'), _Conn('auto', stored='[FBB-7.0.10-AB1FHMRX$]')):
+            self.assertEqual(self.out(c), b'Hallo rot\r')
+
+    def test_decision_follows_the_identification(self):
+        """ C text goes before the peer's {...}: filtered; once the {...} with A is there, ANSI goes out """
+        from types import SimpleNamespace
+        c = _Conn('auto')
+        self.assertEqual(self.out(c), b'Hallo rot\r')
+        c.cli.stat_identifier = SimpleNamespace(id_str='{PoPT-2.127.83-4DCLA}')
+        self.assertEqual(self.out(c), self.TEXT)
+
+    def test_split_sequence_over_two_sends(self):
+        c = _Conn('no')
+        self.assertEqual(self.out(c, b'a' + E + b'[3'), b'a')
+        self.assertEqual(self.out(c, b'1mb'), b'b')
+
+    def test_links_carrying_other_stations_bytes_untouched(self):
+        for kw in ({'is_link': True}, {'pipe': object()}, {'bbs_connection': object()}, {'app_bind': object()}):
+            c = _Conn('no', **kw)
+            self.assertEqual(self.out(c), self.TEXT, kw)
+
+    def test_broken_entry_fails_closed(self):
+        c = _Conn('no')
+        c.__class__ = type('Broken', (_Conn,), {'user_db_ent': property(lambda s: 1 / 0)})   # entry raises
+        self.assertEqual(self.out(c), b'Hallo rot\r')
+
+
+class TestSendPath(unittest.TestCase):
+    """ 2.5 covered / not covered on the real send_data of AX25Conn and the NET/ROM L4 session """
+    TEXT = b'x' + E + b'[1my\r'
+
+    def fake_ax25(self):
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+        c = _Conn('no')
+        c._await_disco = False
+        c.ft_obj = None
+        c.is_incoming_conn = True
+        c._link_holder_reset = lambda: None
+        c.prp_active = lambda: False
+        c.tx_buf_rawData = SimpleNamespace(data=[], buffer_write=lambda d: c.tx_buf_rawData.data.append(bytes(d)))
+        c._send_gui_QSO_tx = MagicMock()
+        return c
+
+    def send(self, conn, data, **kw):
+        from ax25.ax25_l3.ax25Connection import AX25Conn
+        return AX25Conn.send_data(conn, data, **kw)
+
+    def test_text_filtered(self):
+        c = self.fake_ax25()
+        self.assertTrue(self.send(c, self.TEXT))
+        self.assertEqual(c.tx_buf_rawData.data, [b'xy\r'])
+
+    def test_file_transfer_byte_for_byte(self):
+        c = self.fake_ax25()
+        self.assertTrue(self.send(c, self.TEXT, file_trans=True))
+        self.assertEqual(c.tx_buf_rawData.data, [self.TEXT])
+
+    def test_bin_chat_during_a_transfer_untouched(self):
+        """ #BIN# sender: operator text goes as chat frames of the file transfer object - not covered """
+        from unittest.mock import MagicMock
+        c = self.fake_ax25()
+        c.ft_obj = MagicMock()
+        c.ft_obj.send_chat.return_value = True
+        self.send(c, self.TEXT)
+        c.ft_obj.send_chat.assert_called_once_with(self.TEXT)
+
+    def test_only_a_sequence_sends_nothing(self):
+        c = self.fake_ax25()
+        self.assertTrue(self.send(c, E + b'[0m'))
+        self.assertEqual(c.tx_buf_rawData.data, [])
+
+    def test_netrom_l4_same_rule(self):
+        from ax25.ax25_netrom.l4_session import NetRomL4Session
+        import inspect
+        src = inspect.getsource(NetRomL4Session.send_data)
+        self.assertIn('conn_text_out', src)                  # the L4 counterpart uses the same filter
+        self.assertIn('file_trans', src.split('conn_text_out')[0])
+
+
+class TestBeacon(unittest.TestCase):
+    """ 2.5: beacons (UI frames to all, no peer): ESC sequences always removed """
+    def test_beacon_text_without_sequences(self):
+        from unittest.mock import MagicMock, patch
+        from schedule.tasks import BeaconTask as bt
+        task = bt.BeaconTask.__new__(bt.BeaconTask)
+        task._text = 'CQ ' + '\x1b[1;32mgruen\x1b[0m de MD2ABC'
+        task._conf = {'port_id': 0, 'own_call': 'MD2ABC', 'dest_call': 'BEACON', 'via_calls': []}
+        task._port_handler = MagicMock()
+        with patch.object(bt, 'replace_StringVARS', side_effect=lambda text, **kw: text):
+            task._send_UI()
+        sent = task._port_handler.api.send_UI.call_args[0][0]['text']
+        self.assertEqual(sent, b'CQ gruen de MD2ABC')
 
 
 if __name__ == '__main__':
