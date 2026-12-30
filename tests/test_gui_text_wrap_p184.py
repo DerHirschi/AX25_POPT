@@ -122,21 +122,30 @@ class TestQsoWindow(_Values, TkCase):
         from tests.test_gui_monitor_g2 import TestQsoFrame
         return TestQsoFrame.fake_qso(self, text='')
 
-    def lines_of(self, on):
+    def rx(self, on, channel=1):
+        """ the reception path of a connection (QsoFrame._update_qso_rx), shown (channel 1) or in the background """
         text_wrap._values[text_wrap.QSO_KEY] = on
-        fake, qso, _ch = self.fake_qso()
-        QsoFrame.sysMsg_to_qso_task(fake, (LONG, 1))
-        return [line for line in qso.get('1.0', 'end-1c').split('\n') if line]
+        fake, qso, ch_var = self.fake_qso()
+        fake._gui_root.channel_index = channel
+        fake._all_tag_calls = ['MD1ABC']
+        ch_var.last_tag_name = 'MD1ABC'
+        ch_var.t2speech = False
+        ch_var.output_win_tags = {}
+        conn = SimpleNamespace(user_db_ent=None, my_call_str='MD1ABC', my_call='MD1ABC', ch_index=1)
+        QsoFrame._update_qso_rx(fake, conn, (LONG + '\n').encode())
+        text = qso.get('1.0', 'end-1c') if channel == 1 else ch_var.output_win
+        return [line for line in text.split('\n') if line]
 
     def test_on_breaks_after_100(self):
-        lines = self.lines_of(True)
+        lines = self.rx(True)
         self.assertGreater(len(lines), 1)
         self.assertTrue(all(len(line) <= PARAM_MAX_MON_WIDTH for line in lines), lines)
 
     def test_off_one_line(self):
-        lines = self.lines_of(False)
-        self.assertEqual(len(lines), 1, lines)
-        self.assertIn(LONG, lines[0])
+        self.assertEqual(self.rx(False), [LONG])
+
+    def test_background_channel_off_one_line(self):
+        self.assertEqual(self.rx(False, channel=2), [LONG])
 
 
 class TestMonitorWindow(_Values, TkCase):
