@@ -193,6 +193,24 @@ class TestLogName(unittest.TestCase):
             self.assertRegex(name, r'^popt-remote\d{6}-\d{6}-\d+\.log$')
             self.assertTrue(lc._is_popt_log_base(name[:-4]))        # old ones are pruned as before
 
+    def test_data_folder_made_by_the_other_one_meanwhile(self):
+        # KOORDINATION>GUI-317 (ws2): of two remote GUIs started at once in a new folder, the second one saw no
+        # data/ and then failed to create it (FileExistsError, it ended before its window). Here the other one wins
+        # every time: data/ is there, the first check of it still says no. Counter-check: without exist_ok - red
+        from tests.test_logger_setup import run_probe
+        code = ('import os, runpy, sys\nos.makedirs("data")\n_seen, _exists = [], os.path.exists\n'
+                'def exists(p):\n'
+                '    if p.rstrip("/") == "data" and not _seen:\n'
+                '        _seen.append(p)\n        return False\n'
+                '    return _exists(p)\n'
+                'os.path.exists = exists\n'
+                'sys.argv = [ROOT + "/PoPT.py", "--remote", "--help"]\n'
+                'runpy.run_path(sys.argv[0], run_name="__main__")')
+        out = run_probe(code, self.tmp, again=False)
+        self.assertEqual(out['setup_app'], 'remote')
+        folder = os.path.join(self.tmp, 'data', 'logs')
+        self.assertEqual(len([n for n in os.listdir(folder) if n.startswith('popt-remote')]), 1)
+
     def test_old_remote_logs_are_pruned_too(self):
         self.assertTrue(lc._is_popt_log_base('popt-remote261227-0300'))
         self.assertTrue(lc._is_popt_log_base('popt-remote261227-030012-4711'))

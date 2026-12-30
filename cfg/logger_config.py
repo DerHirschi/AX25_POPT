@@ -401,7 +401,9 @@ def setup_logging(app: str = 'popt') -> bool:
     st.setup_app = app or 'popt'
     # Data
     if not os.path.exists(CFG_data_path):
-        os.makedirs(CFG_data_path)
+        # KOORDINATION>GUI-317: two PoPT started at once in a new folder (two remote GUIs) - the other one may
+        # create it between the check and this line
+        os.makedirs(CFG_data_path, exist_ok=True)
         st.lg_msg.append(CFG_data_path)
     # Logging: logs hold calls and hosts - the folder 0700, every log file 0600, also those of older versions and
     # after a rotation (B-0481). Runs before the first handler opens a file; links are not followed
