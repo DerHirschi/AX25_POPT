@@ -21,8 +21,7 @@ stored value has another type (1 instead of True) or lies outside the limits of 
 Multiport slaves get no fields: their master restarts the device (AX25Port._reconnect_enabled).
 """
 from ax25.ax25_ports.port_limits import PORT_LIMITS, B25_DEFAULTS_MS
-from ax25.ax25_ports.serial_const import SERIAL_BYTESIZES, SERIAL_PARITIES, SERIAL_STOPBITS
-from ax25.ax25_ports.serial_opt import SERIAL_DEFAULTS
+from ax25.ax25_ports.serial_const import SERIAL_BYTESIZES, SERIAL_DEFAULTS, SERIAL_PARITIES, SERIAL_STOPBITS
 
 GROUP_LINES = 'serial_lines'
 GROUP_DEVICE = 'device'
