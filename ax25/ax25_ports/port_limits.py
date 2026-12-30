@@ -77,11 +77,41 @@ PORT_LIMITS = dict(
     parm_dev_backoff_max=(1, 30),     # s, longest wait between two device restarts (X3b, AX25Port._backoff_max;
                                       # the backoff steps end at 30 s, more changes nothing)
     parm_tcp_connect_timeout=(1, 60),   # s, building the TCP link to a KISS TCP / AGWPE server (TNC S2, R78)
+    # B25 (R82, P39 G2), factory values = the fixed values before
+    parm_tcp_send_timeout=(50, 30000),  # ms, KISS TCP: a send may block this long before the link counts as lost
+    parm_kiss_banner_wait=(0, 10000),   # ms, KISS serial: wait for the TNC banner after the open
+    parm_kiss_close_wait=(0, 10000),    # ms, KISS serial: wait around the KISS end command at close
+    parm_serial_write_timeout=(0, 120),  # s, serial TNC write timeout, 0 = from the baud rate
 )
 # RNR channel courtesy (R43, AX25_RNR_HOEFLICHKEIT 5.7): one source in ax25/ax25_l3/rnr_courtesy.py (s)
 TCP_CONNECT_TIMEOUT_S = 3      # factory value of parm_tcp_connect_timeout (before R78 fixed 0.2 s: a slow server
                                 # or a VPN link failed the connect, KOORDINATION>CORE-168)
 TCP_IO_TIMEOUT_S = 0.2          # the socket timeout after the connect: reads of the port loop wait at most this
+B25_DEFAULTS_MS = dict(parm_tcp_send_timeout=200, parm_kiss_banner_wait=1000, parm_kiss_close_wait=2000)
+
+
+def _ms_key_s(port_cfg, key) -> float:
+    """ B25: a ms port key in seconds within PORT_LIMITS; missing or bad: the factory value (as before) """
+    low, high = PORT_LIMITS[key]
+    try:
+        value = float((port_cfg or {}).get(key, B25_DEFAULTS_MS[key]))
+    except (TypeError, ValueError, AttributeError):
+        value = B25_DEFAULTS_MS[key]
+    if value != value:      # NaN
+        value = B25_DEFAULTS_MS[key]
+    return min(float(high), max(float(low), value)) / 1000
+
+
+def tcp_send_timeout(port_cfg) -> float:
+    return _ms_key_s(port_cfg, 'parm_tcp_send_timeout')
+
+
+def kiss_banner_wait_s(port_cfg) -> float:
+    return _ms_key_s(port_cfg, 'parm_kiss_banner_wait')
+
+
+def kiss_close_wait_s(port_cfg) -> float:
+    return _ms_key_s(port_cfg, 'parm_kiss_close_wait')
 
 
 def tcp_connect_timeout(port_cfg) -> float:

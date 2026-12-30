@@ -13,6 +13,7 @@ from ax25.ax25_l3.eax_config import EAX_LIMITS, EAX_MODES
 from ax25.ax25_ports.dama_const import DAMA_MASTER_RANGES, DAMA_SLAVE_MAX_KM_RANGE, DAMA_SLAVE_MODES, DAMA_SLAVE_RANGES
 from ax25.ax25_ports.port_group_const import DISTANCE_FALLBACK_MODES, GROUP_LIMITS, PORTGROUP_TX_MODES
 from ax25.ax25_ports.port_limits import PORT_LIMITS, RX_WAIT_BYPASS_MODES
+from ax25.ax25_ports.serial_const import SERIAL_BYTESIZES, SERIAL_PARITIES, SERIAL_STOPBITS
 from cfg.constant import MAX_PORTS
 from cfg.schema import P
 
@@ -397,6 +398,28 @@ ENTRIES = [
                 'Off by default: on Linux and Windows PoPT does not set DTR, RTS and XON/XOFF, the driver '
                 'default applies (as before). On: the DTR, RTS and XON/XOFF values are set when the port opens. '
                 'On macOS they are always set.')),
+    # B25 (R82, P39 G2): line format and flow control; factory 8 N 1 without RTS/CTS as before
+    P(_PORT + 'parm_serial_bytesize', 'ax25.serial', ('Datenbits', 'Data bits'),
+      ('Ab Werk 8. Nur ändern, wenn der TNC ein anderes Format verlangt.',
+       'Default 8. Change only if the TNC needs another format.'),
+      'choice', choices=tuple((n, (str(n), str(n))) for n in SERIAL_BYTESIZES), restart=True,
+      protect='access_port', owner=_OWNER),
+    P(_PORT + 'parm_serial_parity', 'ax25.serial', ('Parität', 'Parity'),
+      ('Ab Werk N (keine).', 'Default N (none).'),
+      'choice', choices=tuple((p, (p, p)) for p in SERIAL_PARITIES), restart=True, protect='access_port',
+      owner=_OWNER),
+    P(_PORT + 'parm_serial_stopbits', 'ax25.serial', ('Stoppbits', 'Stop bits'),
+      ('Ab Werk 1.', 'Default 1.'),
+      'choice', choices=tuple((b, (b, b)) for b in SERIAL_STOPBITS), restart=True, protect='access_port',
+      owner=_OWNER),
+    _port_bool('parm_serial_rtscts', 'ax25.serial', ('RTS/CTS', 'RTS/CTS'),
+               ('Hardware-Flusskontrolle. Ab Werk aus (wie bisher).',
+                'Hardware flow control. Off by default (as before).')),
+    _port_int('parm_serial_write_timeout', 'ax25.serial', ('Schreib-Timeout', 'Write timeout'),
+              ('So lange darf ein Schreiben zum TNC hängen, dann gilt das Gerät als weg. 0 (ab Werk): aus der '
+               'Baudrate berechnet, mindestens 3 s.',
+               'How long a write to the TNC may block before the device counts as lost. 0 (default): computed '
+               'from the baud rate, at least 3 s.'), 's'),
     # == AXIP
     # parm_axip_fail gone (R43 gap audit, KOORDINATION>AX25-60): no code ever read it; reachability is parm_axip_watch
     _port_bool('parm_axip_watch', 'ax25.axip', ('AXIP-Erreichbarkeit prüfen', 'Check AXIP reachability'),
@@ -477,6 +500,19 @@ ENTRIES = [
                'KISS TCP, AGWPE TCP and Dire Wolf only: how long PoPT waits for the TCP connection to the server. '
                'Default 3 s (fixed 0.2 s up to R78). More for a slow server or a VPN link. Takes effect when the '
                'port opens next.'), 's'),
+    _port_int('parm_tcp_send_timeout', 'ax25.device', ('Sende-Timeout', 'Send timeout'),
+              ('Nur KISS-TCP: so lange darf ein Senden zum Server hängen, dann gilt die Verbindung als weg. '
+               'Ab Werk 200 ms (wie bisher).',
+               'KISS TCP only: how long a send to the server may block before the link counts as lost. '
+               'Default 200 ms (as before).'), 'ms'),
+    _port_int('parm_kiss_banner_wait', 'ax25.device', ('Warten auf TNC-Meldung', 'Wait for the TNC banner'),
+              ('Nur KISS seriell: so lange wartet PoPT nach dem Öffnen auf die Meldung des TNC. Ab Werk 1000 ms.',
+               'KISS serial only: how long PoPT waits for the TNC banner after the open. Default 1000 ms.'), 'ms'),
+    _port_int('parm_kiss_close_wait', 'ax25.device', ('Warten beim Schließen', 'Wait at close'),
+              ('Nur KISS seriell: Wartezeit um den KISS-Endebefehl beim Schließen (halb davor, halb danach). '
+               'Ab Werk 2000 ms.',
+               'KISS serial only: wait around the KISS end command at close (half before, half after). '
+               'Default 2000 ms.'), 'ms'),
     # == AX.25 kernel port (G5, ax25/ax25_ports/ax25Port_AX25Kernel.py)
     P(_PORT + 'parm_kernel_outgoing', 'ax25.device', ('Fremde Sendungen (Kernel)', 'Foreign frames (kernel)'),
       ('Nur AX.25-Kernel-Port: was andere Programme auf dem Interface senden (z. B. beacon). Monitor (ab Werk): '
