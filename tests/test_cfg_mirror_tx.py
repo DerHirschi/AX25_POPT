@@ -269,7 +269,8 @@ class SideEffectGuard(unittest.TestCase):
     PURE = {'_valid_port_id', 'cfg_from_links', 'remove_port_from_groups', 'dualport_cfg_from_portgroup',
             '_normalize_alias_cfg', 'is_safe_call_dirname', '_cfg_sizes',
             'refused_adevice',      # R77 (cfg/ext_process_cfg.py): only compares two lists
-            'check_cfg', 'area_refusal'}    # CORE-264/266 (core/pipe/paths.py): check pipe paths, write nothing
+            'check_cfg', 'area_refusal',    # CORE-264/266 (core/pipe/paths.py): check pipe paths, write nothing
+            'limit_problems'}               # E13.102 (cfg/pipe_cfg.py): compares numbers and lengths
 
     def test_writer_callees(self):
         with open(SRC, encoding='utf-8') as f:

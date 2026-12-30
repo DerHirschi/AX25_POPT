@@ -109,7 +109,7 @@ class TestUiFilePipe(_Base):
         cfg = getNew_pipe_cfg()
         cfg.update(pipe_parm_own_call='MD1ABC', pipe_parm_address_str='MD2XYZ MD3DIG', pipe_parm_port=1,
                    pipe_parm_Proto=False, pipe_parm_permanent=True, pipe_parm_pipe_tx=tx, pipe_parm_pipe_rx=rx,
-                   pipe_parm_PacLen=100, pipe_parm_MaxFrame=2, pipe_parm_MaxPacDelay=0, pipe_parm_pipe_loop_timer=1,
+                   pipe_parm_PacLen=100, pipe_parm_MaxFrame=2, pipe_parm_MaxPacDelay=1, pipe_parm_pipe_loop_timer=1,
                    pipe_parm_c_text='hi\r')
         self.old_setting(tx, rx)
         key, errs = self.mgr.save(cfg)
@@ -150,7 +150,7 @@ class TestUiFilePipeCtextFirst(_Base):
         cfg.update(pipe_parm_own_call='MD1ABC', pipe_parm_address_str='MD2XYZ', pipe_parm_port=1,
                    pipe_parm_Proto=False, pipe_parm_permanent=True, pipe_parm_pipe_tx=tx,
                    pipe_parm_pipe_rx=os.path.join(tmp, 'rx.txt'), pipe_parm_PacLen=100, pipe_parm_MaxFrame=2,
-                   pipe_parm_MaxPacDelay=0, pipe_parm_pipe_loop_timer=1, pipe_parm_c_text='hi\r')
+                   pipe_parm_MaxPacDelay=1, pipe_parm_pipe_loop_timer=1, pipe_parm_c_text='hi\r')
         self.old_setting(tx, os.path.join(tmp, 'rx.txt'))
         with mock.patch.object(pmod.PipeLoop, 'add_channel', add_and_let_the_loop_read):
             self.assertEqual(self.mgr.save(cfg)[1], [])
