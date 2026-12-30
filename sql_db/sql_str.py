@@ -497,12 +497,14 @@ SQLITE_CONN_HIST_TABLES = {
     "ConnHistory": SQLITE_CREATE_CONN_HIST_TAB,
 }
 # Guestbook of the node CLI (sql_db/db_guestbook.py, CLI>DB-1). ts as fixed text 'YYYY-MM-DD HH:MM:SS'.
+# pinned (R82, KOORDINATION>DB-52): last column, DEFAULT 0, so 2.127.99 (INSERT with named columns) still writes.
 # MySQL: utf8mb4 for the text (any language), VARCHAR counts characters.
 SQL_CREATE_GUESTBOOK_TAB = ("CREATE TABLE IF NOT EXISTS cli_guestbook (\n"
                     "	`id` int NOT NULL AUTO_INCREMENT,\n"
                     "	`ts` varchar(19) NOT NULL,\n"
                     "	`call` varchar(10) NOT NULL,\n"
                     "	`text` varchar(140) NOT NULL,\n"
+                    "	`pinned` tinyint NOT NULL DEFAULT 0,\n"
                     "	PRIMARY KEY (id),\n"
                     "	KEY idx_gb_ts (ts, id),\n"
                     "	KEY idx_gb_call (`call`, ts)\n"
@@ -511,7 +513,8 @@ SQLITE_CREATE_GUESTBOOK_TAB = ("CREATE TABLE IF NOT EXISTS cli_guestbook (\n"
                     "	`id` INTEGER PRIMARY KEY AUTOINCREMENT,\n"
                     "	`ts` varchar(19) NOT NULL,\n"
                     "	`call` varchar(10) NOT NULL,\n"
-                    "	`text` varchar(140) NOT NULL\n"
+                    "	`text` varchar(140) NOT NULL,\n"
+                    "	`pinned` INTEGER NOT NULL DEFAULT 0\n"
                     ");")
 GUESTBOOK_TABLES = {
     "cli_guestbook": SQL_CREATE_GUESTBOOK_TAB,

@@ -32,6 +32,7 @@ from test_db_bbs_hk import HkCases
 from test_db_net_inventory import NetCases
 from test_db_bbs_net import BbsNetCases
 from test_db_guestbook import GuestbookCases
+from test_db_guestbook_pin import PinCases
 from test_db_conn_hist import RouteStatsCases, T0, entry
 from test_db_bbs_fwd_move import FwdMoveCases
 from test_db_bbs_reroute import RerouteCases
@@ -358,7 +359,7 @@ class TestOtherTablesLive(LiveCase):
 
 
 
-class TestGuestbookLive(GuestbookCases, LiveCase):
+class TestGuestbookLive(GuestbookCases, PinCases, LiveCase):
     """ CLI>DB-1: guestbook on a real server (table created at the first use). """
     groups = ()
 

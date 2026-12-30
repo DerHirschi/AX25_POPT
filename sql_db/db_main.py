@@ -326,6 +326,8 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
                         self.create_db_tables(tables[tab])
                 if group == 'port_stat':
                     self._stat_migrate()            # S2c: tx columns in hour/day tables of older states
+                if group == 'guestbook':
+                    self._gb_migrate()              # R82: pinned column in an older cli_guestbook
                 if group == 'peer_params':
                     self._peer_migrate()            # R47: modulo 128 (TINYINT UNSIGNED) in an older MySQL table
                 indexes = {'net_inventory': net_group_indexes, 'bbs_net': bbs_net_group_indexes,
@@ -344,6 +346,14 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
                 logger.info(self._logTag + f"column {col} added")
         except SQLSyntaxError as e:
             logger.error(self._logTag + f"tx columns not added: {e}")
+
+    def _gb_migrate(self):
+        """ R82: adds cli_guestbook.pinned; a failure is logged, the guestbook then works without pins. """
+        try:
+            for col in self.gb_migrate_columns():
+                logger.info(self._logTag + f"column {col} added")
+        except SQLSyntaxError as e:
+            logger.error(self._logTag + f"cli_guestbook.pinned not added: {e}")
 
     def _peer_migrate(self):
         """ R47: widens peer_params.modulo; a failure is logged, rows of modulo-128 peers then fail to write. """
