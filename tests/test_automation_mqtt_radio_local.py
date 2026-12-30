@@ -42,6 +42,16 @@ class MqttRadioLocalTest(unittest.TestCase):
         self.assertTrue(self.stored()['mqtt_radio_ok'])
         self.assertEqual(self.sec.entries[-1][2].get('mqtt_radio_ok'), 'on')
 
+    def test_remote_editor_may_add_with_it(self):
+        """ D13.18: the remote GUI's editor (automation_ui_port, editor=True; net_admin asked for gui.remote_system
+            before) may - its account in the audit; web/CLI below still may not """
+        api = self.make()
+        self.assertTrue(api.add(mqtt_rule(ok=True), 'MD1ABC (admin)', editor=True)['ok'])
+        self.assertTrue(self.stored()['mqtt_radio_ok'])
+        self.assertEqual(self.sec.entries[-1][1], 'MD1ABC (admin)')
+        res = api.update('m', mqtt_rule(ok=True, name='other'), 'MD1ABC (admin)', editor=True)
+        self.assertTrue(res['ok'], res)
+
     def test_others_may_not_add_with_it(self):
         api = self.make()
         for who in ('WEB MD1ABC', 'CLI MD1ABC', '', 'gui', 'GUI '):

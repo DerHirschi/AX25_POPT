@@ -1653,7 +1653,8 @@ def onewire_device_hits(old, new) -> list:
 # A rule with a GPIO output or radio action switches hardware past the remote GPIO line (no ALT/unknown/collision
 # lock) and, with an mqtt trigger, from Home Assistant. From the net a rule that has such an action needs
 # gui.remote_system when it is added, changed or switched on; switching off, deleting and a rule without one stay
-# free. mqtt_radio_ok (F13, 'MQTT may transmit') is a release: set only at the core's computer (CORE_ONLY).
+# free. mqtt_radio_ok (F13, 'MQTT may transmit') is a release: from the net only with gui.remote_system and a
+# notice (D13.18, user line N172 "switch + warning + audit, no lock"; before: CORE_ONLY).
 AUTOMATION_AREA = 'automation_rules_cfg'
 # an allow-list (SECURITY>CORE-100 KANN 1): every other action type - gpio_*, RADIO_ACTIONS, a new or unknown
 # one - counts as hardware. dx_mode too, in both directions: ending the DX mode lets beacons, forward and transfers
@@ -1682,14 +1683,23 @@ def _without_switch(rule) -> dict:
 def rule_change(old, new) -> tuple:
     """ (core_only, remote_system) of a rule old (None: new) -> new from the net """
     was = old if isinstance(old, dict) else None
-    core = (not isinstance(new, dict) or bool(new.get('mqtt_radio_ok'))) and not (
-        was is not None and was.get('mqtt_radio_ok') is True and isinstance(new, dict)
-        and new.get('mqtt_radio_ok') is True)
+    if not isinstance(new, dict):
+        return True, True
+    if mqtt_release_on(was, new):
+        return False, True                  # D13.18: the release needs gui.remote_system (was core only)
     if not rule_hardware(new):
-        return core, False
+        return False, False
+    core = False
     closing = (was is not None and isinstance(new, dict) and _without_switch(new) == _without_switch(was)
                and (new.get('enabled') is not True or was.get('enabled') is True))
     return core, not closing
+
+
+def mqtt_release_on(old, new) -> bool:
+    """ D13.18: new switches 'MQTT may transmit' on (or keeps a value old did not have) """
+    if not isinstance(new, dict) or not new.get('mqtt_radio_ok'):
+        return False
+    return not (isinstance(old, dict) and old.get('mqtt_radio_ok') is True and new.get('mqtt_radio_ok') is True)
 
 
 def _rules_by_id(area_value) -> dict:
@@ -1800,7 +1810,7 @@ def _cfg_item_rule(area, old, value) -> str:
     if area == PRP_AREA and new_leaves(old, value, _is_shell_key):
         return CORE_ONLY_TEXT               # the console: never from the net, also with remote_system
     if area == AUTOMATION_AREA and automation_cfg_hits(old, value)[0]:
-        return CORE_ONLY_TEXT               # mqtt_radio_ok: a release at the core's computer only (F13)
+        return CORE_ONLY_TEXT               # a rules value of an unknown shape
     if area == 'web':
         why = area_rule('web', old, value)
         if why:
@@ -2263,6 +2273,14 @@ def plan_notice(entry, args, rec):
         if not kind and name == 'security.unban' and own_address_hit((args or {}).get('target'),
                                                                      getattr(rec, 'peer', '')):
             kind = 'remote_own_unban'                   # the login's own address (or its net) unbanned
+        if not kind and name in ('automation.rules_add', 'automation.rules_update') and mqtt_release_on(
+                _stored_rule((args or {}).get('rule_id')) if name == 'automation.rules_update' else None,
+                (args or {}).get('rule')):
+            # D13.18: 'MQTT may transmit' from the net (gui.remote_system was checked before): notice + audit
+            kind = 'remote_mqtt_radio'
+            rule = (args or {}).get('rule')
+            target = safe_text(str((args or {}).get('rule_id') or (rule.get('id') if isinstance(rule, dict) else '')
+                                   or 'new'), 40)
         if not kind and rule_switched_on(name, dict(args or {})):
             # D13.17 (user line N172: warning + audit, no lock): a rule comes on from the net at once
             kind = 'remote_rule_on'

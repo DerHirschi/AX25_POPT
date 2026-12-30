@@ -31,6 +31,13 @@ class NoticeTest(unittest.TestCase):
                 self.assertIn('n1', plan[1])
                 self.assertIn('MD5ADM', plan[1])
 
+    def test_mqtt_release_from_the_net(self):
+        """ D13.18: 'MQTT may transmit' ticked from the net - its own notice (before enabled) """
+        plan = self.plan('automation.rules_add', rule=rule('m1', enabled=True, mqtt_radio_ok=True))
+        self.assertEqual(plan[0], 'remote_mqtt_radio')
+        self.assertIn('MD5ADM', plan[1])
+        self.assertIsNone(self.plan('automation.rules_add', rule=rule('m2', enabled=False)))
+
     def test_rule_off_no_notice(self):
         self.assertIsNone(self.plan('automation.rules_add', rule=rule('n2', enabled=False)))
         self.assertIsNone(self.plan('automation.rules_add', rule={k: v for k, v in rule('n3').items()

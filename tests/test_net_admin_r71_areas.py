@@ -3,7 +3,7 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 
 1) cfg.set 'security' from the net: CORE_ONLY (only security.cfg_set, with its step-up and notice).
 2) own automation rules with a GPIO or radio action: added, changed or switched on from the net only with
-   gui.remote_system (also cfg.set automation_rules_cfg); mqtt_radio_ok only at the core's computer.
+   gui.remote_system (also cfg.set automation_rules_cfg); mqtt_radio_ok too (D13.18, was core only).
 3) db_cfg and 4) notify: endpoints (database, alert targets) - step-up and notice as NET_AREAS.
 Also: a CORE_ONLY item later in cfg.set_many wins over a REMOTE_SYSTEM one before it, and the channel refusal
 has a translatable text. Values invented (RFC 5737); nothing is written to data/.
@@ -55,7 +55,7 @@ class TestRules(unittest.TestCase):
         self.assertEqual(N.rule_change(GPIO_RULE, dict(GPIO_RULE, enabled=True)), (False, True))
         self.assertEqual(N.rule_change(RADIO_RULE, dict(RADIO_RULE, enabled=False)), (False, False))   # off
         self.assertEqual(N.rule_change(GPIO_RULE, dict(GPIO_RULE, name='other')), (False, True))
-        self.assertEqual(N.rule_change(None, dict(LOG_RULE, mqtt_radio_ok=True)), (True, False))
+        self.assertEqual(N.rule_change(None, dict(LOG_RULE, mqtt_radio_ok=True)), (False, True))   # D13.18
         radio_ok = dict(RADIO_RULE, mqtt_radio_ok=True)
         self.assertEqual(N.rule_change(radio_ok, radio_ok), (False, False))       # kept as the core set it
         self.assertEqual(N.rule_change(radio_ok, dict(radio_ok, mqtt_radio_ok=False)), (False, True))
@@ -68,7 +68,7 @@ class TestRules(unittest.TestCase):
         on = {'version': 1, 'rules': [dict(GPIO_RULE, enabled=True), LOG_RULE]}
         self.assertEqual(N.automation_cfg_hits(old, on), ([], ['r1']))
         self.assertEqual(N.automation_cfg_hits(old, {'rules': 'x'}), (['automation_rules_cfg'], []))
-        self.assertEqual(N.automation_cfg_hits(old, {'rules': [dict(LOG_RULE, mqtt_radio_ok=True)]}), (['r2'], []))
+        self.assertEqual(N.automation_cfg_hits(old, {'rules': [dict(LOG_RULE, mqtt_radio_ok=True)]}), ([], ['r2']))
 
 
 class TestFromTheNet(Base):
@@ -148,13 +148,18 @@ class TestFromTheNet(Base):
         self.goes(self.add, rule=dict(LOG_RULE, id='', actions=[{'type': 'dx_mode', 'on': False}]))
         self.assertEqual(len(self.ran), 1)
 
-    def test_mqtt_radio_ok_core_only(self):
-        self.system(True)
-        self.refused(CORE, self.add, rule=dict(RADIO_RULE, id='', trigger={'type': 'mqtt'}, mqtt_radio_ok=True))
-        self.refused(CORE, self.set, area='automation_rules_cfg',
-                     value=self.value('automation_rules_cfg', lambda v: v['rules'][2].update(mqtt_radio_ok=True)))
+    def test_mqtt_radio_ok_needs_the_switch(self):
+        """ D13.18 (user line N172: switch + warning + audit): 'MQTT may transmit' from the net only with the
+            switch 'remote system' (before: only at the core's computer) """
+        mqtt = dict(RADIO_RULE, id='', trigger={'type': 'mqtt'}, mqtt_radio_ok=True)
+        ticked = self.value('automation_rules_cfg', lambda v: v['rules'][2].update(mqtt_radio_ok=True))
+        self.refused(REMOTE, self.add, rule=mqtt)
+        self.refused(REMOTE, self.set, area='automation_rules_cfg', value=ticked)
         self.run_jobs()
         self.assertEqual(self.ran, [])
+        self.system(True)
+        self.goes(self.add, rule=mqtt)
+        self.goes(self.set, area='automation_rules_cfg', value=ticked)
 
     def test_automation_cfg_set(self):
         on = self.value('automation_rules_cfg', lambda v: v['rules'][0].update(enabled=True))

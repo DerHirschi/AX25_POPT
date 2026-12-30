@@ -339,18 +339,19 @@ class RuleApi:
         return None
 
     @staticmethod
-    def _mqtt_radio(old, new, who):
-        """ R43 'MQTT may transmit' (decision Koordination 22.12., with DEV-Scheduler): only the editor at the PoPT
-        computer (who 'GUI') may switch it on; web, CLI and others keep the stored value. -> (refusal or None,
-        audit detail) """
+    def _mqtt_radio(old, new, who, editor=False):
+        """ R43 'MQTT may transmit' (decision Koordination 22.12., with DEV-Scheduler): only the rule editor may
+        switch it on - at the PoPT computer (who 'GUI') or the remote GUI's editor (editor True: the facade
+        automation_ui_port, net_admin let it through only with gui.remote_system, D13.18); web, CLI and others keep
+        the stored value. -> (refusal or None, audit detail) """
         was, wants = bool((old or {}).get('mqtt_radio_ok')), new.get('mqtt_radio_ok') is True
-        if wants and not was and who != WHO_LOCAL:
+        if wants and not was and who != WHO_LOCAL and editor is not True:
             return 'mqtt_radio_ok local only', {}
         if wants != was:
             return None, {'mqtt_radio_ok': 'on' if wants else 'off'}
         return None, {}
 
-    def add(self, rule, who: str = '') -> dict:
+    def add(self, rule, who: str = '', editor: bool = False) -> dict:
         if not isinstance(rule, dict):
             return _result(False, 'rule is not an object')
         rule = _copy(rule)
@@ -360,7 +361,7 @@ class RuleApi:
         refused = self._refuse_builtin(rid)
         if refused:
             return refused
-        refused, detail = self._mqtt_radio(None, rule, who)
+        refused, detail = self._mqtt_radio(None, rule, who, editor)
         if refused:
             return _result(False, refused, rid)
         checked = self.check(rule)
@@ -374,7 +375,7 @@ class RuleApi:
                 return _result(False, f'too many rules (at most {rs.RULES_MAX})', rid)
             return self._write(rules + [rule], 'rule_set', who, rule, **detail)
 
-    def update(self, rule_id, rule, who: str = '', expect=None) -> dict:
+    def update(self, rule_id, rule, who: str = '', expect=None, editor: bool = False) -> dict:
         """ expect: the fingerprint of the rule the caller showed (None = not checked, internal callers); a rule
         changed meanwhile is not overwritten ('changed meanwhile', checked under the lock, SECURITY R64 1) """
         refused = self._refuse_builtin(rule_id)
@@ -401,7 +402,7 @@ class RuleApi:
                 # the on/off state stays as stored: only switch_on / switch_off switch (an update never switches a
                 # rule on silently, R64 SOLL 2)
                 rule['enabled'] = bool(old.get('enabled', True))
-            refused, detail = self._mqtt_radio(old, rule, who)
+            refused, detail = self._mqtt_radio(old, rule, who, editor)
             if refused:
                 return _result(False, refused, rule_id)
             checked = self.check(rule)

@@ -196,7 +196,7 @@ def _answer(res):
 def _rules_add(core, rule):
     """ a new rule (rule_api checks schema, ports and brake as before) -> {ok, reason, rule_id} """
     _check_rule(rule)
-    return _answer(_rule_api(core)[1].add(rule, _who()))
+    return _answer(_rule_api(core)[1].add(rule, _who(), editor=True))
 
 
 def _need_expect(expect):
@@ -212,7 +212,7 @@ def _rules_update(core, rule_id, rule, expect):
     _check_id(rule_id)
     _check_rule(rule)
     _need_expect(expect)
-    return _answer(_rule_api(core)[1].update(rule_id, rule, _who(), expect=expect))
+    return _answer(_rule_api(core)[1].update(rule_id, rule, _who(), expect=expect, editor=True))
 
 
 @command('automation.rules_delete', role='admin', local_only=True, args={'rule_id': str, 'expect': str},
