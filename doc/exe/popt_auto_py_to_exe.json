@@ -1491,6 +1491,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "mqtt_client.mqtt_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "paho"
     },
     {
