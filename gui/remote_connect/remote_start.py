@@ -89,6 +89,10 @@ def no_client(tr):
     try:
         messagebox.showerror(tr('rcon_title'), tr('rcon_no_client'), parent=root)
     finally:
+        try:
+            root.update_idletasks()     # R83 Mac: an event round before destroy (Tk 9 aqua, showRootWindow)
+        except tk.TclError:
+            pass
         root.destroy()
 
 

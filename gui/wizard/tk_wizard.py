@@ -81,6 +81,10 @@ class WizardWindow:
             # review R17b S2: no empty window may stay (the caller falls back to the old setup)
             self._closed = True
             try:
+                if self._own_root:
+                    # R83 Mac segfault: a root destroyed before its first idle round leaves Tk 9 aqua's showRootWindow
+                    # behind - the caller's next window (the old setup) ran it on NULL in its first update()
+                    self.win.update_idletasks()
                 self.win.destroy()
             except tk.TclError:
                 pass

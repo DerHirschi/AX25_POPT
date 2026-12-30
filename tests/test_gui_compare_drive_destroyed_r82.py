@@ -18,7 +18,8 @@ sys.path.insert(0, HERE)
 try:
     import tkinter as tk
     _r = tk.Tk()
-    _r.destroy()
+    _r.update_idletasks()   # R83 Mac segfault: a root destroyed before its first idle round leaves Tk 9 aqua's
+    _r.destroy()            # showRootWindow behind; the next update() of another root ran it on NULL (rc 139)
     HAVE_TK = True
 except Exception:       # noqa: BLE001 - no display
     HAVE_TK = False

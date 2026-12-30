@@ -119,7 +119,9 @@ class TestRun(unittest.TestCase):
 class TestAskLogin(unittest.TestCase):
     def setUp(self):
         try:
-            tk.Tk().destroy()
+            probe = tk.Tk()
+            probe.update_idletasks()   # R83 Mac: an event round before destroy (Tk 9 aqua, showRootWindow)
+            probe.destroy()
         except tk.TclError as ex:
             self.skipTest(f'no Tk: {ex}')
         self.dir = tempfile.TemporaryDirectory()
