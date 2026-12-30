@@ -408,8 +408,9 @@ def _audit_args(name, args):
 AUDIT_ARGS_MAX = 300
 # commands with a security audit line of their own: no line per command here. chan.send: net_chan.audit_send
 # writes 'chan_send' (call, ip, channel, length) summed per minute - never the QSO text, no line per QSO line
-# (DEV-Core, PRIO 108)
-AUDIT_OWN_LINE = frozenset({'chan.send'})
+# (DEV-Core, PRIO 108). text.sysop_active: a remote GUI's idle report once a minute; its own line 'afk_end' only when
+# it ends an AFK variant (core/text_variant_ui_port, CORE>GUI-63, PRIO 184 b2)
+AUDIT_OWN_LINE = frozenset({'chan.send', 'text.sysop_active'})
 AUDIT_REFUSED_EVERY_S = 60.0
 _REFUSED_AUDIT = Throttle(AUDIT_REFUSED_EVERY_S)
 # SECURITY>RECHTE-49 SOLL 1: the audit store keeps at most MAX_AUDIT_LINES_DAY lines a day; a remote GUI that writes

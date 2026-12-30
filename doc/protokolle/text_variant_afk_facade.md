@@ -53,6 +53,9 @@ The sysop pressed a key or used the mouse in a PoPT window.
 - It ends every active variant whose origin is `afk` (back to auto).
 - Roles: operator and admin count, local and remote (sketch answer 2). A viewer is refused by the facade and does
   not count.
+- Audit (CORE>GUI-63): no `net_command` line per report (`commands.AUDIT_OWN_LINE`, a remote GUI would write one a
+  minute). Its own line `gui` / `afk_end` (call, ip, stations) only when a remote GUI ends an AFK variant; the
+  local GUI writes none, as any local command.
 
 ## 5. AFK check
 

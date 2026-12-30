@@ -90,6 +90,23 @@ class TestAfk(Base):
         self.assertEqual(self.state(), ('', ''))
         self.assertEqual(tv.afk_tick(now=2e6), [])
 
+    def test_audit_only_when_a_remote_gui_ends_afk(self):
+        """ CORE>GUI-63: no audit line per idle report (commands.AUDIT_OWN_LINE), one 'afk_end' of a remote GUI """
+        from core.ui_port.commands import AUDIT_OWN_LINE
+        self.assertIn('text.sysop_active', AUDIT_OWN_LINE)
+        lines = []
+        sec = SimpleNamespace(audit=lambda *a, **k: lines.append((a, k)))
+        recs = {'net1': SimpleNamespace(origin='net', account='MD5ABC', peer='192.0.2.5'),
+                'local1': SimpleNamespace(origin='local', account='', peer='')}
+        with mock.patch('core.ui_port.net_chan.client_rec', lambda core, client: recs.get(client)), \
+                mock.patch('core.security.get_security', lambda: sec):
+            tv._audit_afk_end(None, 'local1', ['MD1ABC'])
+            self.assertEqual(lines, [])
+            tv._audit_afk_end(None, 'net1', ['MD1ABC'])
+            self.assertEqual(lines, [(('gui', 'afk_end'), {'call': 'MD5ABC', 'ip': '192.0.2.5', 'stations': 'MD1ABC'})])
+        with mock.patch('core.ui_port.net_chan.client_rec', side_effect=RuntimeError('x')):
+            tv._audit_afk_end(None, 'net1', ['MD1ABC'])                  # never raises
+
     def test_tick_never_raises(self):
         self.active(1000.0)
         tv._afk['errors'] = 0.0

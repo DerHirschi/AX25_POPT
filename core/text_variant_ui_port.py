@@ -136,8 +136,27 @@ def _sysop_active(core, client):
     """ the sysop is at a PoPT window (key or mouse); ends an AFK variant """
     with _afk_lock:
         _afk['last'] = time.monotonic()
-    for call in _end_afk():
+    ended = _end_afk()
+    for call in ended:
         logger.info(f'UI: {call} back from AFK, text variant auto')
+    if ended:
+        _audit_afk_end(core, client, ended)
+
+
+def _audit_afk_end(core, client, calls):
+    """ the command's own audit line (commands.AUDIT_OWN_LINE, CORE>GUI-63): a remote GUI sends text.sysop_active
+    once a minute - a line each time would use up the audit store (SD cards). Only the end of an AFK variant by a
+    remote GUI is written; the local GUI writes none (as any local command). Never raises. """
+    try:
+        from core.ui_port.net_chan import client_rec
+        rec = client_rec(core, client)
+        if rec is None or getattr(rec, 'origin', '') != 'net':
+            return
+        from core.security import get_security
+        get_security().audit('gui', 'afk_end', call=str(getattr(rec, 'account', '') or ''),
+                             ip=str(getattr(rec, 'peer', '') or ''), stations=','.join(calls)[:120])
+    except Exception as ex:     # noqa: BLE001  the variant is back to auto; the audit line is lost, said in the log
+        logger.warning(f'UI: audit afk_end failed ({type(ex).__name__})')
 
 
 def afk_tick(now: float = None) -> list:
