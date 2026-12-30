@@ -22,6 +22,7 @@ from gui.gui_classes.guiCL_popup import popup_menu
 from gui.routing.common import Tooltip
 from gui.settings.port_settings.common import STATE_COLORS, STATE_SYMBOL, is_dark
 from gui import fonts
+from gui.gui_classes.guiCL_row_menu import bind_menu
 
 CHOICE_POLL_TICKS = 4               # rebuild the choice list every n polls (port settings may change)
 TEXT_SIZE = 10
@@ -122,7 +123,7 @@ class DwMonitorView(ttk.Frame):
         self._ctx = tk.Menu(self.txt, tearoff=0)
         self._ctx.add_command(label=self._tr('dwmon_copy'), command=self.copy)
         self._ctx.add_command(label=self._tr('dwmon_select_all'), command=self.select_all)
-        self.txt.bind('<Button-3>', self._context)
+        bind_menu(self.txt, self._context, add=None)   # GUI-2-166 (Mac M2): right button per Tk version
         self.head.bind('<Configure>', lambda _e: self.fit_header())
 
     def set_tags(self):

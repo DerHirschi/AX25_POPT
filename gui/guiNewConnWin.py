@@ -18,6 +18,7 @@ from gui import new_conn_local as nl
 from gui.new_conn_model import FAV_MAX, add_fav, clean_favs, default_own_call, fav_refusal, history_rows, \
     join_target, local_bases, local_call, local_ssids, move_fav, port_label, remove_fav, row_values, \
     split_target, stamp, sysop_call
+from gui.gui_classes.guiCL_row_menu import bind_menu
 
 CONN_HISTORY_MAX = 100      # cleanup 13g (user decision 2026-12-18): oldest entries drop out
 JOB_POLL_MS = 100           # Fern-GUI S2: how often the dialog looks for the job_done of its connect
@@ -372,7 +373,7 @@ class NewConnWin(PoPTToplevel):
                                  (self._hist_tree, self._on_hist_pick, self._hist_menu)):
             tree.bind('<<TreeviewSelect>>', lambda _e, f=pick: f())                  # F4: a click fills
             tree.bind('<Double-1>', lambda _e, f=pick: f(connect=True))              # F4: a double click connects
-            tree.bind('<Button-3>', menu)
+            bind_menu(tree, menu, add=None)                                      # GUI-2-166 (Mac M2)
         self._fav_tree.bind('<Control-Up>', lambda _e: self.move_fav(-1) or 'break')     # F3
         self._fav_tree.bind('<Control-Down>', lambda _e: self.move_fav(1) or 'break')
         self._fill_favs()

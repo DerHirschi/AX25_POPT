@@ -609,7 +609,7 @@ class TestSideFrameUsesIt(unittest.TestCase):
         src = inspect.getsource(m)
         self.assertIn('GlobalTab(tab4_settings, self, self._root_class)', src)
         self.assertNotIn('ttk.Notebook(self._tabControl)', src)        # no inner notebooks (user 22.12.)
-        self.assertIn("nb.bind('<Button-3>', self._tab_menu", src)
+        self.assertIn('bind_menu(nb, self._tab_menu)', src)                   # GUI-2-166: the right button per Tk
         self.assertNotIn('.place(x=10, y=', src[src.index('# Global: quick switches'):src.index('# CH ECHO')])
 
 

@@ -116,7 +116,13 @@ class TestWheel(unittest.TestCase):
         self.assertIsNotNone(under, f'pointer not over {widget}')
         return under, x, y
 
-    def _wheel(self, widget, kind='x11'):
+    def _kinds(self) -> tuple:
+        """ the wheel events of this Tk: X11 sends Button-4/5 and (Tk >= 8.7) MouseWheel; aqua and Windows know
+            only MouseWheel (Mac R82, GUI-2-167: the x11 events never scrolled there - a test fault, not the code) """
+        return ('x11', 'mousewheel') if self.top.tk.call('tk', 'windowingsystem') == 'x11' else ('mousewheel',)
+
+    def _wheel(self, widget, kind=None):
+        kind = kind or self._kinds()[0]
         under, x, y = self._point(widget)
         lx, ly = x - under.winfo_rootx(), y - under.winfo_rooty()
         if kind == 'x11':
@@ -137,29 +143,29 @@ class TestWheel(unittest.TestCase):
 
     # ------------------------------------------------------------------ inner elements win
     def test_text(self):
-        for kind in ('x11', 'mousewheel'):
+        for kind in self._kinds():
             self._check_inner(self.text, lambda: self.text.yview()[0], kind)
 
     def test_listbox(self):
-        for kind in ('x11', 'mousewheel'):
+        for kind in self._kinds():
             self._check_inner(self.listbox, lambda: self.listbox.yview()[0], kind)
 
     def test_treeview(self):
-        for kind in ('x11', 'mousewheel'):
+        for kind in self._kinds():
             self._check_inner(self.tree, lambda: self.tree.yview()[0], kind)
 
     def test_label_in_canvas_list(self):
-        for kind in ('x11', 'mousewheel'):
+        for kind in self._kinds():
             self._check_inner(self.clist_label, lambda: self.clist.yview()[0], kind)
 
     def test_label_in_inner_scroll_frame(self):
         self.assertTrue(self.inner_sf.needs_scroll(), 'test setup: inner frame must scroll')
-        for kind in ('x11', 'mousewheel'):
+        for kind in self._kinds():
             self._check_inner(self.inner_label, lambda: self.inner_sf.view()[0], kind)
 
     # ------------------------------------------------------------------ outer frame
     def test_plain_field_scrolls_outer(self):
-        for kind in ('x11', 'mousewheel'):
+        for kind in self._kinds():
             self.outer._canvas.yview_moveto(0)
             self.top.update()
             before = self._outer_pos()

@@ -7,6 +7,7 @@ from gui.gui_classes.guiCL_row_menu import RowMenu
 from gui.gui_classes.guiCL_popup import popup_menu
 from gui.portgroup import model as m
 from gui.routing.common import SortableTree
+from gui.gui_classes.guiCL_row_menu import bind_menu
 
 
 class StationsTab(ttk.Frame):
@@ -25,7 +26,7 @@ class StationsTab(ttk.Frame):
         self.menu = tk.Menu(self, tearoff=0)
         # PRIO 67: the base entries (copy cell / row(s)) after the TX entries; this table has a binding of its own
         self._base = RowMenu(self.table.tree, [], tr, bind=False)
-        self.table.tree.bind('<Button-3>', self._popup)
+        bind_menu(self.table.tree, self._popup, add=None)  # GUI-2-166 (Mac M2)
 
     def refresh(self, group, station_tx: dict):
         if group is None:

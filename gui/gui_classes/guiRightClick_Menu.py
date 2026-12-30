@@ -52,9 +52,6 @@ class ContextMenu:
 
     def _bind_context_menu(self):
         """Bindet das Rechtsklick-Event an das Widget"""
-        if self._widget.tk.call('tk', 'windowingsystem') == 'aqua':
-            seqs = ('<Button-2>', '<Control-Button-1>')
-        else:
-            seqs = ('<Button-3>',)
-        for seq in seqs:
+        from gui.gui_classes.guiCL_row_menu import mouse_buttons
+        for seq in mouse_buttons(self._widget):     # GUI-2-166 (Mac M1): per Tk version, the one helper
             self._widget.bind(seq, self._show, add='+')

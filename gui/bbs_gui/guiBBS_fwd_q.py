@@ -17,6 +17,7 @@ from gui.bbs_gui.bbs_pages import PageReader
 from gui.bbs_gui.guiBBS_fwd_start import StartWatch, partner_rows_soon, pick_calls, result_text
 from gui.gui_classes.guiCL_popup import popup_menu
 from gui.guiMain import ui_access
+from gui.gui_classes.guiCL_row_menu import bind_menu
 
 # R46 (PRIO 28): the connection history table keeps the newest rows only - it grew for as long as the window
 # was open (days in live operation), and every sort moved all rows
@@ -563,7 +564,7 @@ class BBS_fwd_Q(tk.Toplevel):
         menu.add_command(label=s('bbs_fwdw_audit'), command=self._show_in_audit)
         self._partner_menu = menu
         for widget in (self._bbs_box, frame):
-            widget.bind('<Button-3>', self._partner_menu_at)
+            bind_menu(widget, self._partner_menu_at, add=None)     # GUI-2-166 (Mac M2)
         ttk.Button(bar, text="Reset Block", command=self._do_block_reset).pack(side='left', padx=2)
         ttk.Button(bar, text="Reset Timeout", command=self._do_timeout_reset).pack(side='left', padx=2)
         ttk.Button(bar, text=s('start_fwd'), command=self._do_fwd_to).pack(side='left', padx=2)

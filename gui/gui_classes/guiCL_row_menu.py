@@ -33,12 +33,35 @@ def _tr(key: str) -> str:
         return key
 
 
+ALL_MENU_BUTTONS = ('<Button-3>', '<Button-2>', '<Control-Button-1>')     # every sequence a menu may sit on
+
+
 def mouse_buttons(widget) -> tuple:
+    """ the mouse sequences of a context menu on this Tk (KOORDINATION>GUI-2-166, Mac M1/M2) - the one place:
+        Tk's own <<ContextMenu>> where it has one (Tk >= 8.7 / 9: aqua right button = Button-3, Button-2 is the
+        middle one there and opens no menu), on aqua with Ctrl+click; Tk 8.6 (the exe on Python 3.8) has none:
+        aqua right button = Button-2 and Ctrl+click, X11 / Windows Button-3 """
     try:
         aqua = widget.tk.call('tk', 'windowingsystem') == 'aqua'
     except tk.TclError:
         aqua = False
-    return ('<Button-3>', '<Button-2>', '<Control-Button-1>') if aqua else ('<Button-3>',)
+    try:
+        tk_seqs = [str(s) for s in widget.event_info('<<ContextMenu>>') if 'Button' in str(s)]
+    except tk.TclError:
+        tk_seqs = []
+    if tk_seqs:
+        if aqua and '<Control-Button-1>' not in tk_seqs:
+            tk_seqs.append('<Control-Button-1>')
+        return tuple(tk_seqs)
+    return ('<Button-2>', '<Control-Button-1>') if aqua else ('<Button-3>',)
+
+
+def bind_menu(widget, handler, add='+') -> tuple:
+    """ binds handler to every context menu sequence of mouse_buttons (add None: replaces as bind() does) """
+    seqs = mouse_buttons(widget)
+    for seq in seqs:
+        widget.bind(seq, handler, add=add)
+    return seqs
 
 
 class RowMenu:
@@ -172,7 +195,7 @@ def no_row_menu(tree):
 
 
 def own_binding(tree) -> bool:
-    for seq in ('<Button-3>', '<Button-2>', '<Control-Button-1>'):
+    for seq in ALL_MENU_BUTTONS:
         try:
             if tree.bind(seq):
                 return True

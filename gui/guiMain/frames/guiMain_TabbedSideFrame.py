@@ -32,6 +32,7 @@ from gui.boxmail.hook import tick as boxmail_tick
 from gui.boxmail.view import BoxMailView
 from gui.aprs.aprs_side_view import APRSMsgSideView
 from gui.guiMain import sound_access
+from gui.gui_classes.guiCL_row_menu import bind_menu
 
 
 def grey_for_operator(side, ch_id) -> bool:
@@ -168,10 +169,10 @@ class SideTabbedFrame:
         self._add_page(nb, 'gpio', self.gpio_status)
         self.gpio_status.start()
         self._tab_tip = TabTip(nb, self._page_full_text)
-        nb.bind('<Button-3>', self._tab_menu, add='+')
+        bind_menu(nb, self._tab_menu)                  # GUI-2-166 (Mac M2): right button per Tk version
         for inner in self._sub_nbs.values():
             inner.tip = TabTip(inner, self._page_full_text)
-            inner.bind('<Button-3>', self._tab_menu, add='+')
+            bind_menu(inner, self._tab_menu)
         # the saved codes of the pages (get_tab_index / set_tab_index, gui_cfg_rtab_index)
         self._routing_tab_index = code_of('routing')
         self._bbs_tab_index     = code_of('bbs')

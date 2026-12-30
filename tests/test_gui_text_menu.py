@@ -35,9 +35,16 @@ class TestModel(unittest.TestCase):
 class TestTk(unittest.TestCase):
     def setUp(self):
         from gui.gui_classes import guiCL_text_menu as m
+        from gui.gui_classes.guiCL_row_menu import mouse_buttons
         self.m = m
         self.root = tk.Tk()
         m.install(self.root)
+        # GUI-2-167 (Mac): aqua shows Cmd+ on purpose, its right button is mouse_buttons()[0] (Tk 8.6: Button-2)
+        self.aqua = self.root.tk.call('tk', 'windowingsystem') == 'aqua'
+        self.right = mouse_buttons(self.root)[0]
+
+    def acc(self, action):
+        return tm.accelerator(action, self.aqua)
 
     def tearDown(self):
         self.root.destroy()
@@ -56,13 +63,13 @@ class TestTk(unittest.TestCase):
         self.root.update()
         self.root.clipboard_clear()
         menu = self.m.build(ent)
-        self.assertEqual(self._labels(menu), [('Ctrl+X', 'disabled'), ('Ctrl+C', 'disabled'),
-                                              ('Ctrl+V', 'disabled'), ('Ctrl+A', 'normal')])
+        self.assertEqual(self._labels(menu), [(self.acc(tm.CUT), 'disabled'), (self.acc(tm.COPY), 'disabled'),
+                                              (self.acc(tm.PASTE), 'disabled'), (self.acc(tm.SELECT_ALL), 'normal')])
         self.m.run(ent, tm.SELECT_ALL)
         self.assertTrue(ent.selection_present())
         self.m.run(ent, tm.COPY)
         self.assertEqual(self.root.clipboard_get(), 'MD2XYZ')
-        self.assertEqual(self._labels(self.m.build(ent))[2], ('Ctrl+V', 'normal'))
+        self.assertEqual(self._labels(self.m.build(ent))[2], (self.acc(tm.PASTE), 'normal'))
         self.m.run(ent, tm.CUT)
         self.assertEqual(ent.get(), '')
         self.m.run(ent, tm.PASTE)
@@ -75,7 +82,7 @@ class TestTk(unittest.TestCase):
         txt.configure(state='disabled')
         self.m.run(txt, tm.SELECT_ALL)
         menu = self.m.build(txt)
-        self.assertEqual(self._labels(menu), [('Ctrl+C', 'normal'), ('Ctrl+A', 'normal')])
+        self.assertEqual(self._labels(menu), [(self.acc(tm.COPY), 'normal'), (self.acc(tm.SELECT_ALL), 'normal')])
         self.m.run(txt, tm.COPY)
         self.assertEqual(self.root.clipboard_get(), 'Monitor line')
 
@@ -87,7 +94,7 @@ class TestTk(unittest.TestCase):
         self.root.bind('<Control-a>', lambda e: hits.append(1))         # like the main window
         txt.focus_force()
         self.root.update()
-        txt.event_generate('<Control-a>')
+        txt.event_generate('<Command-a>' if self.aqua else '<Control-a>')     # aqua: Cmd+A (Ctrl+A: line start)
         self.root.update()
         self.assertEqual(txt.get(tk.SEL_FIRST, tk.SEL_LAST), 'line 1\nline 2')
         self.assertEqual(hits, [])                                       # the field took it
@@ -110,7 +117,7 @@ class TestTk(unittest.TestCase):
 
     def test_install_once(self):
         self.m.install(self.root)
-        script = self.root.bind_class('Text', '<Button-3>')
+        script = self.root.bind_class('Text', self.right)
         self.assertEqual(script.count('_popup'), 1)                     # bound once
 
 
@@ -126,16 +133,18 @@ class TestOldContextMenu(unittest.TestCase):
 
     def test_no_root_bindings_no_menu_bar_lock_add(self):
         from gui.gui_classes.guiRightClick_Menu import ContextMenu
+        from gui.gui_classes.guiCL_row_menu import mouse_buttons
+        right = mouse_buttons(self.root)[0]                              # GUI-2-167: the right button of this Tk
         bar = tk.Menu(self.root)
         bar.add_command(label='File')
         self.root.configure(menu=bar)
         self.root.bind('<Button-1>', lambda e: None)
         self.root.bind('<FocusOut>', lambda e: None)
         txt = tk.Text(self.root)
-        txt.bind('<Button-3>', lambda e: None)                          # a binding of the window itself
+        txt.bind(right, lambda e: None)                                 # a binding of the window itself
         menu = ContextMenu(txt)
         menu.add_item('x', lambda: None)
-        before = txt.bind('<Button-3>')
+        before = txt.bind(right)
         self.assertIn('\n', before.strip())                              # added, not replaced
         menu._menu.tk_popup = lambda x, y: self.assertEqual(bar.entrycget(0, 'state'), 'normal')
         menu._show(SimpleNamespace(x_root=0, y_root=0))

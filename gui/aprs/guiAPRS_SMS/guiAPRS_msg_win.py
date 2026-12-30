@@ -36,6 +36,7 @@ from gui.gui_classes.guiCL_tooltip import HeadingTip, Tooltip
 from gui.routing.common import theme_background, theme_foreground
 from gui.settings.port_settings.common import is_dark
 from gui import fonts
+from gui.gui_classes.guiCL_row_menu import bind_menu
 
 MSG_MAX_CHARS = 67
 MARK_READ_WAIT_S = 10.0     # aprs.bulletins_mark_read without job_done by then: send it again (R66)
@@ -281,7 +282,7 @@ class APRSMessageWindow(tk.Toplevel):
         self._hover = None
         self._bubble_tip = Tooltip(self._text, self._bubble_tip_text, focus=False)
         self._text.bind('<Motion>', self._on_text_motion, add='+')
-        self._text.bind('<Button-3>', self._bubble_menu, add='+')
+        bind_menu(self._text, self._bubble_menu)    # GUI-2-166 (Mac M2): right button per Tk version
         # R47 A1: one binding for all bubbles (a tag_bind per bubble added Tcl commands on every rebuild)
         self._text.bind('<Button-1>', self._on_text_click, add='+')
         inp = ttk.Frame(mid)

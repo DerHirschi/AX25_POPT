@@ -116,7 +116,8 @@ def build(widget) -> tk.Menu:
 
 def own_menu(widget) -> bool:
     """ True when the widget has a right-click binding of its own """
-    for seq in ('<Button-3>', '<Button-2>', '<Control-Button-1>'):
+    from gui.gui_classes.guiCL_row_menu import ALL_MENU_BUTTONS
+    for seq in ALL_MENU_BUTTONS:
         try:
             if widget.bind(seq):
                 return True
@@ -147,8 +148,9 @@ def install(root):
     """ once per Tk root (all windows share the class bindings) """
     if getattr(root, _FLAG, False):
         return
+    from gui.gui_classes.guiCL_row_menu import mouse_buttons
     aqua = root.tk.call('tk', 'windowingsystem') == 'aqua'
-    buttons = ('<Button-2>', '<Control-Button-1>') if aqua else ('<Button-3>',)
+    buttons = mouse_buttons(root)       # GUI-2-166 (Mac M1): Tk 9 aqua right button = Button-3
     for cls in TEXT_CLASSES + ENTRY_CLASSES:
         for seq in buttons:
             root.bind_class(cls, seq, _popup, add='+')
