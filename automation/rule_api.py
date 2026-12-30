@@ -501,10 +501,13 @@ class RuleApi:
         }
 
     # ================================================================== CLI trigger (A19)
+    FIRE_CODES = ('no_right', 'bad_command', 'no_core', 'no_rule', 'busy')
+
     def fire_cli(self, command, sysop_ok) -> dict:
         """ run the 'cli' rules of command; only with the sysop right of the caller (sysop_ok() -> bool, e.g.
         lambda: cli.sysop_right()). -> {ok, reason, rules}: the switched-on rules with this command. The engine
-        runs them in its next tick; radio actions keep the send brake. """
+        runs them in its next tick; radio actions keep the send brake. A refusal also has 'code' (FIRE_CODES,
+        E13.50: the CLI says it in its language; reason stays English for the log and the API) """
         command = str(command or '').strip()
         try:
             allowed = bool(sysop_ok()) if callable(sysop_ok) else False
@@ -512,20 +515,20 @@ class RuleApi:
             logger.error(LOG_TAG + f"sysop right check failed: {ex!r}")
             allowed = False
         if not allowed:
-            return {'ok': False, 'reason': 'no sysop right', 'rules': []}
+            return {'ok': False, 'reason': 'no sysop right', 'code': 'no_right', 'rules': []}
         if not _CLI_CMD.match(command):
-            return {'ok': False, 'reason': 'command must be 1-12 letters/digits', 'rules': []}
+            return {'ok': False, 'reason': 'command must be 1-12 letters/digits', 'code': 'bad_command', 'rules': []}
         man = self._manager()
         engine = getattr(man, 'engine', None)
         if engine is None:
-            return {'ok': False, 'reason': 'no rule core', 'rules': []}
+            return {'ok': False, 'reason': 'no rule core', 'code': 'no_core', 'rules': []}
         hits = [r['id'] for r in engine.rules() if r.get('enabled', True) and not r.get('imported')
                 and (r.get('trigger') or {}).get('type') == 'cli'
                 and str(r['trigger'].get('command', '')).upper() == command.upper()]
         if not hits:
-            return {'ok': False, 'reason': 'no switched-on rule with this command', 'rules': []}
+            return {'ok': False, 'reason': 'no switched-on rule with this command', 'code': 'no_rule', 'rules': []}
         if engine.fire('cli', command) is False:
-            return {'ok': False, 'reason': 'too many events, try again', 'rules': []}
+            return {'ok': False, 'reason': 'too many events, try again', 'code': 'busy', 'rules': []}
         logger.info(LOG_TAG + f"cli {command.upper()!r}: {', '.join(hits)}")
         return {'ok': True, 'reason': '', 'rules': hits}
 

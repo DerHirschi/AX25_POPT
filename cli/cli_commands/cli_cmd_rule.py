@@ -19,6 +19,9 @@ WIDTH = 79
 LIST_MAX = 20
 
 
+FIRE_REASON_KEYS = {code: f'cli_rule_rs_{code}' for code in ('no_right', 'bad_command', 'no_core', 'no_rule', 'busy')}
+
+
 def _cut(text, width: int) -> str:
     text = ' '.join(str(text or '').split())
     return text if len(text) <= width else text[:max(0, width - 1)] + '~'
@@ -130,4 +133,7 @@ class CliCmdRule(CliModulBase):
             logger.info(f'{self._logTag}RULE FIRE {command.upper()} by {self._to_call_str}: '
                         f'{", ".join(res.get("rules") or [])}')
             return self._msg('cli_rule_fired', command.upper(), len(res.get('rules') or []))
+        code = str(res.get('code') or '')
+        if code in FIRE_REASON_KEYS:            # E13.50: the reason in the language of the CLI, not English
+            return self._msg('cli_rule_refused', _cut(self._t(FIRE_REASON_KEYS[code]), 50))
         return self._msg('cli_rule_refused', _cut(res.get('reason', ''), 50))

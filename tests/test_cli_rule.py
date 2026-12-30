@@ -44,8 +44,9 @@ class Base(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
 
-    def cli(self, sysop=True, handler=None):
-        c, _ = make_cli('NODE', sysop=sysop, call='MD2SYS')
+    def cli(self, sysop=True, handler=None, lang=None):
+        kw = {} if lang is None else {'lang': lang}
+        c, _ = make_cli('NODE', sysop=sysop, call='MD2SYS', **kw)
         c._rule_cmds._popt_handler = handler if handler is not None else \
             SimpleNamespace(get_automation=lambda: self.man)
         return c
@@ -97,11 +98,22 @@ class TestRule(Base):
     def test_fire_unknown_and_bad(self):
         self.assertIn('Not fired: no switched-on rule', self.run_cmd(self.cli(), 'FIRE NOPE'))
         self.assertIn('Not fired: no switched-on rule', self.run_cmd(self.cli(), 'FIRE OFFR'))
-        self.assertIn('Not fired: command must be', self.run_cmd(self.cli(), 'FIRE A-B'))
+        self.assertIn('Not fired: command: 1-12', self.run_cmd(self.cli(), 'FIRE A-B'))
         self.assertIn('RULE FIRE <command>', self.run_cmd(self.cli(), 'FIRE'))
         self.assertIn('RULE FIRE <command>', self.run_cmd(self.cli(), 'BLA'))
         self.man.engine.tick()
         self.assertEqual(self.seen, [])
+
+    def test_refusal_in_the_language_of_the_cli(self):
+        """ E13.50: 'Nicht ausgelöst: no switched-on rule with this command' - the reason was English """
+        out = self.run_cmd(self.cli(lang=0), 'FIRE NOPE')
+        self.assertIn('Nicht ausgelöst: keine eingeschaltete Regel', out)
+        self.assertNotIn('switched-on', out)
+        self.assertIn('Befehl: 1-12', self.run_cmd(self.cli(lang=0), 'FIRE A-B'))
+        res = rule_api.RuleApi(get_manager=lambda: self.man).fire_cli('NOPE', lambda: True)
+        self.assertEqual((res['code'], res['reason']), ('no_rule', 'no switched-on rule with this command'))
+        from cli.cli_commands.cli_cmd_rule import FIRE_REASON_KEYS
+        self.assertEqual(tuple(FIRE_REASON_KEYS), rule_api.RuleApi.FIRE_CODES)
 
     def test_without_sys_unknown_command(self):
         c = self.cli(sysop=False)
@@ -138,7 +150,7 @@ class TestRule(Base):
     def test_texts_in_all_languages(self):
         from cfg.string_tab_stationtext import STR_TABLE_STATIONTEXT as S
         keys = [k for k in S if k.startswith('cli_rule_')]
-        self.assertEqual(len(keys), 7)
+        self.assertEqual(len(keys), 12)                   # E13.50: + 5 cli_rule_rs_ refusals
         for k in keys:
             self.assertEqual(len(S[k]), 11, k)
             for text in S[k]:
