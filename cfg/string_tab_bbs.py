@@ -631,7 +631,7 @@ _DE_EN = {
     'bbs_netx_routes': ('Routen teilen', 'Share routes'),
     'bbs_netx_links': ('Links teilen', 'Share links'),
     'bbs_netx_monthly': ('monatlich', 'monthly'),
-    'bbs_netx_netx_help': ('Schickt diesem PoPT-Partner die eigenen Routen bzw. Links (Rufzeichen, keine Adressen) und liest seine. Nur PoPT ab 2.127.99. Einschalten aus der Ferne braucht eine Bestätigung. Ab Werk aus.', 'Sends this PoPT partner the own routes or links (calls, no addresses) and reads its. PoPT from 2.127.99 only. Switching on from remote needs a confirmation. Off by default.'),
+    'bbs_netx_netx_help': ('Schickt diesem PoPT-Partner die eigenen Routen bzw. Links (Rufzeichen, keine Adressen) und liest seine. Nur PoPT ab 2.127.99. Auch aus der Ferne schaltbar; jede Änderung steht im Audit. Ab Werk aus.', 'Sends this PoPT partner the own routes or links (calls, no addresses) and reads its. PoPT from 2.127.99 only. Can be switched from remote too; every change is in the audit. Off by default.'),
     'bbs_netx_ask_auto': ('Nach dem ersten Kontakt automatisch WP fragen', 'Ask WP automatically after the first contact'),
     'bbs_netx_ask_gap': ('Abstand zwischen zwei Fragen (Stunden)', 'Gap between two requests (hours)'),
     'bbs_netx_ask_all': ('Für alle Partner', 'For all partners'),
@@ -648,13 +648,13 @@ _DE_EN = {
                         'No SID yet: takes effect only once the partner speaks NETX.'),
     # NETX T1 (bbs_netx.md 3.9.4, KOORDINATION>BBS-201): window 'NETX exchange' of a partner, so far WP out
     'bbs_netx_btn': ('NETX-Austausch …', 'NETX exchange …'),
-    'bbs_netx_tip': ('WP-Updates (später auch Netzdaten) mit dem gewählten Partner austauschen',
-                     'Exchange WP updates (later also network data) with the chosen partner'),
+    'bbs_netx_tip': ('WP-Updates und Netzdaten (NETX) mit dem gewählten Partner austauschen',
+                     'Exchange WP updates and network data (NETX) with the chosen partner'),
     'bbs_netx_title': ('NETX-Austausch – {}', 'NETX exchange – {}'),
-    'bbs_netx_hint': ('Was diese Box mit dem Partner selbst austauscht. Bisher nur WP-Updates; die Netzdaten '
-                      '(NETX) kommen später dazu.',
-                      'What this box exchanges with the partner by itself. So far only WP updates; the network '
-                      'data (NETX) follow later.'),
+    'bbs_netx_hint': ('Was diese Box mit dem Partner selbst austauscht: links die WP-Updates, rechts die Netzdaten '
+                      '(NETX).',
+                      'What this box exchanges with the partner by itself: the WP updates on the left, the network '
+                      'data (NETX) on the right.'),
     'bbs_netx_wp_group': ('WP-Update an diesen Partner', 'WP update to this partner'),
     'bbs_netx_wp_off': ('Aus', 'Off'),
     'bbs_netx_wp_on': ('Ein', 'On'),
@@ -1804,7 +1804,7 @@ _TR_BBS = {
     'bbs_netx_routes': ('Routes delen', 'Partager les routes', 'Sdílet trasy', 'Udostępniać trasy', 'Partilhar rotas', 'Condividere le rotte', 'Делиться маршрутами', 'Ділитися маршрутами', 'Compartir rutas'),
     'bbs_netx_links': ('Links delen', 'Partager les liens', 'Sdílet linky', 'Udostępniać łącza', 'Partilhar ligações', 'Condividere i link', 'Делиться линками', 'Ділитися лінками', 'Compartir enlaces'),
     'bbs_netx_monthly': ('maandelijks', 'mensuel', 'měsíčně', 'co miesiąc', 'mensal', 'mensile', 'ежемесячно', 'щомісяця', 'mensual'),
-    'bbs_netx_netx_help': ('Stuurt deze PoPT-partner de eigen routes of links (roepnamen, geen adressen) en leest de zijne. Alleen PoPT vanaf 2.127.99. Op afstand inschakelen vraagt een bevestiging. Standaard uit.', 'Envoie à ce partenaire PoPT les routes ou liens propres (indicatifs, pas d’adresses) et lit les siens. Seulement PoPT à partir de 2.127.99. L’activation à distance demande une confirmation. Arrêt par défaut.', 'Posílá tomuto partnerovi PoPT vlastní trasy nebo linky (značky, žádné adresy) a čte jeho. Jen PoPT od 2.127.99. Zapnutí na dálku vyžaduje potvrzení. Výchozí vypnuto.', 'Wysyła temu partnerowi PoPT własne trasy lub łącza (znaki, bez adresów) i czyta jego. Tylko PoPT od 2.127.99. Włączenie zdalne wymaga potwierdzenia. Domyślnie wył.', 'Envia a este parceiro PoPT as rotas ou ligações próprias (indicativos, sem endereços) e lê as dele. Só PoPT a partir de 2.127.99. Ligar remotamente pede uma confirmação. Desligado por omissão.', 'Invia a questo partner PoPT le proprie rotte o i link (nominativi, nessun indirizzo) e legge i suoi. Solo PoPT da 2.127.99. L’attivazione da remoto chiede una conferma. Spento di fabbrica.', 'Отправляет этому партнёру PoPT свои маршруты или линки (позывные, без адресов) и читает его. Только PoPT с 2.127.99. Включение удалённо требует подтверждения. По умолчанию выкл.', 'Надсилає цьому партнерові PoPT власні маршрути або лінки (позивні, без адрес) і читає його. Лише PoPT від 2.127.99. Увімкнення віддалено потребує підтвердження. Типово вимк.', 'Envía a este socio PoPT las rutas o enlaces propios (indicativos, sin direcciones) y lee los suyos. Solo PoPT desde 2.127.99. Activar en remoto pide una confirmación. Apagado por defecto.'),
+    'bbs_netx_netx_help': ('Stuurt deze PoPT-partner de eigen routes of links (roepnamen, geen adressen) en leest de zijne. Alleen PoPT vanaf 2.127.99. Ook op afstand schakelbaar; elke wijziging staat in de audit. Standaard uit.', 'Envoie à ce partenaire PoPT les routes ou liens propres (indicatifs, pas d’adresses) et lit les siens. Seulement PoPT à partir de 2.127.99. Activable aussi à distance ; chaque modification figure dans l’audit. Arrêt par défaut.', 'Posílá tomuto partnerovi PoPT vlastní trasy nebo linky (značky, žádné adresy) a čte jeho. Jen PoPT od 2.127.99. Lze přepnout i na dálku; každá změna je v auditu. Výchozí vypnuto.', 'Wysyła temu partnerowi PoPT własne trasy lub łącza (znaki, bez adresów) i czyta jego. Tylko PoPT od 2.127.99. Można przełączać także zdalnie; każda zmiana trafia do audytu. Domyślnie wył.', 'Envia a este parceiro PoPT as rotas ou ligações próprias (indicativos, sem endereços) e lê as dele. Só PoPT a partir de 2.127.99. Também comutável remotamente; cada alteração fica na auditoria. Desligado por omissão.', 'Invia a questo partner PoPT le proprie rotte o i link (nominativi, nessun indirizzo) e legge i suoi. Solo PoPT da 2.127.99. Commutabile anche da remoto; ogni modifica è nell’audit. Spento di fabbrica.', 'Отправляет этому партнёру PoPT свои маршруты или линки (позывные, без адресов) и читает его. Только PoPT с 2.127.99. Переключается и удалённо; каждое изменение записывается в аудит. По умолчанию выкл.', 'Надсилає цьому партнерові PoPT власні маршрути або лінки (позивні, без адрес) і читає його. Лише PoPT від 2.127.99. Перемикається й віддалено; кожна зміна записується в аудит. Типово вимк.', 'Envía a este socio PoPT las rutas o enlaces propios (indicativos, sin direcciones) y lee los suyos. Solo PoPT desde 2.127.99. También se puede cambiar en remoto; cada cambio queda en la auditoría. Apagado por defecto.'),
     'bbs_netx_ask_auto': ('Na het eerste contact automatisch WP vragen', 'Demander le WP automatiquement après le premier contact', 'Po prvním kontaktu automaticky požádat o WP', 'Po pierwszym kontakcie automatycznie pytać o WP', 'Pedir WP automaticamente após o primeiro contacto', 'Chiedere il WP in automatico dopo il primo contatto', 'Автоматически запрашивать WP после первого контакта', 'Автоматично запитувати WP після першого контакту', 'Pedir WP automáticamente tras el primer contacto'),
     'bbs_netx_ask_gap': ('Tussenpoos tussen twee vragen (uren)', 'Intervalle entre deux demandes (heures)', 'Odstup mezi dvěma dotazy (hodiny)', 'Odstęp między dwoma zapytaniami (godziny)', 'Intervalo entre dois pedidos (horas)', 'Intervallo tra due richieste (ore)', 'Промежуток между двумя запросами (часы)', 'Проміжок між двома запитами (години)', 'Intervalo entre dos solicitudes (horas)'),
     'bbs_netx_ask_all': ('Voor alle partners', 'Pour tous les partenaires', 'Pro všechny partnery', 'Dla wszystkich partnerów', 'Para todos os parceiros', 'Per tutti i partner', 'Для всех партнёров', 'Для всіх партнерів', 'Para todos los socios'),
@@ -6057,36 +6057,34 @@ _TR_BBS = {
     # NETX T1: NL, FR, CZ, PL, PT, IT, RU, UA, ESP
     'bbs_netx_btn': ('NETX-uitwisseling …', 'Échange NETX …', 'Výměna NETX …', 'Wymiana NETX …', 'Troca NETX …',
                      'Scambio NETX …', 'Обмен NETX …', 'Обмін NETX …', 'Intercambio NETX …'),
-    'bbs_netx_tip': ('WP-updates (later ook netwerkgegevens) met de gekozen partner uitwisselen',
-                     'Échanger les mises à jour WP (plus tard aussi les données réseau) avec le partenaire choisi',
-                     'Vyměňovat WP aktualizace (později i síťová data) se zvoleným partnerem',
-                     'Wymieniać aktualizacje WP (później też dane sieci) z wybranym partnerem',
-                     'Trocar atualizações WP (mais tarde também dados de rede) com o parceiro escolhido',
-                     'Scambiare aggiornamenti WP (in seguito anche dati di rete) con il partner scelto',
-                     'Обмен обновлениями WP (позже и сетевыми данными) с выбранным партнёром',
-                     'Обмін оновленнями WP (пізніше й мережевими даними) з вибраним партнером',
-                     'Intercambiar actualizaciones WP (más adelante también datos de red) con el socio elegido'),
+    'bbs_netx_tip': ('WP-updates en netwerkgegevens (NETX) met de gekozen partner uitwisselen',
+                     'Échanger les mises à jour WP et les données réseau (NETX) avec le partenaire choisi',
+                     'Vyměňovat WP aktualizace a síťová data (NETX) se zvoleným partnerem',
+                     'Wymieniać aktualizacje WP i dane sieci (NETX) z wybranym partnerem',
+                     'Trocar atualizações WP e dados de rede (NETX) com o parceiro escolhido',
+                     'Scambiare aggiornamenti WP e dati di rete (NETX) con il partner scelto',
+                     'Обмен обновлениями WP и сетевыми данными (NETX) с выбранным партнёром',
+                     'Обмін оновленнями WP і мережевими даними (NETX) з вибраним партнером',
+                     'Intercambiar actualizaciones WP y datos de red (NETX) con el socio elegido'),
     'bbs_netx_title': ('NETX-uitwisseling – {}', 'Échange NETX – {}', 'Výměna NETX – {}', 'Wymiana NETX – {}',
                        'Troca NETX – {}', 'Scambio NETX – {}', 'Обмен NETX – {}', 'Обмін NETX – {}',
                        'Intercambio NETX – {}'),
-    'bbs_netx_hint': ('Wat deze box zelf met de partner uitwisselt. Tot nu toe alleen WP-updates; de '
-                      'netwerkgegevens (NETX) volgen later.',
-                      'Ce que cette boîte échange elle-même avec le partenaire. Pour l’instant seulement les mises '
-                      'à jour WP ; les données réseau (NETX) suivront.',
-                      'Co si tato schránka s partnerem vyměňuje sama. Zatím jen WP aktualizace; síťová data (NETX) '
-                      'přibudou později.',
-                      'Co ta skrzynka sama wymienia z partnerem. Na razie tylko aktualizacje WP; dane sieci (NETX) '
-                      'dojdą później.',
-                      'O que esta caixa troca sozinha com o parceiro. Por enquanto só atualizações WP; os dados de '
-                      'rede (NETX) virão depois.',
-                      'Ciò che questa box scambia da sola con il partner. Per ora solo aggiornamenti WP; i dati di '
-                      'rete (NETX) seguiranno.',
-                      'Чем этот ящик сам обменивается с партнёром. Пока только обновления WP; сетевые данные '
-                      '(NETX) появятся позже.',
-                      'Чим ця скринька сама обмінюється з партнером. Поки лише оновлення WP; мережеві дані '
-                      '(NETX) з’являться пізніше.',
-                      'Lo que este buzón intercambia por sí solo con el socio. Por ahora solo actualizaciones WP; '
-                      'los datos de red (NETX) llegarán más tarde.'),
+    'bbs_netx_hint': ('Wat deze box zelf met de partner uitwisselt: links de WP-updates, rechts de netwerkgegevens '
+                      '(NETX).',
+                      'Ce que cette boîte échange elle-même avec le partenaire : à gauche les mises à jour WP, à '
+                      'droite les données réseau (NETX).',
+                      'Co si tato schránka s partnerem vyměňuje sama: vlevo WP aktualizace, vpravo síťová data (NETX).',
+                      'Co ta skrzynka sama wymienia z partnerem: po lewej aktualizacje WP, po prawej dane sieci '
+                      '(NETX).',
+                      'O que esta caixa troca sozinha com o parceiro: à esquerda as atualizações WP, à direita os '
+                      'dados de rede (NETX).',
+                      'Ciò che questa box scambia da sola con il partner: a sinistra gli aggiornamenti WP, a destra '
+                      'i dati di rete (NETX).',
+                      'Чем этот ящик сам обменивается с партнёром: слева обновления WP, справа сетевые данные (NETX).',
+                      'Чим ця скринька сама обмінюється з партнером: ліворуч оновлення WP, праворуч мережеві дані '
+                      '(NETX).',
+                      'Lo que esta caja intercambia sola con el socio: a la izquierda las actualizaciones WP, a la '
+                      'derecha los datos de red (NETX).'),
     'bbs_netx_wp_group': ('WP-update naar deze partner', 'Mise à jour WP vers ce partenaire',
                           'WP aktualizace pro tohoto partnera', 'Aktualizacja WP do tego partnera',
                           'Atualização WP para este parceiro', 'Aggiornamento WP verso questo partner',
