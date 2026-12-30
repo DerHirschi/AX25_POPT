@@ -107,6 +107,9 @@ class ScrollNotebook(ttk.Notebook):
     # ------------------------------------------------------------ the notebook's own calls, kept in step
     def add(self, child, **kw):
         super().add(child, **kw)
+        if 'state' not in kw:
+            # ttk: add() of a hidden tab restores it at its place (the side frame shows pages and groups so)
+            self._user_hidden.discard(self._path(child))
         self._note_state(child, kw)
         self._changed()
 

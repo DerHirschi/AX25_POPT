@@ -1,5 +1,6 @@
 import tkinter as tk
 from gui.gui_classes.guiCL_popup import popup_menu
+from gui.gui_classes.guiCL_scroll_notebook import ScrollNotebook
 from datetime import datetime
 from tkinter import ttk, TclError, messagebox
 
@@ -70,7 +71,8 @@ class SideTabbedFrame:
         self._get_colorMap  = lambda: COLOR_MAP.get(self._root_class.style_name, ('black', '#d9d9d9'))
         ##########################################
         ttk.Style(frame).configure(TAB_STYLE + '.Tab', padding=TAB_PAD)      # 12 short tabs in ~425 px
-        self._tabControl = ttk.Notebook(
+        # KOORDINATION>GUI-304 (GUI-2-151): the row pages with ◀ ▶ when its tabs do not fit (P182 GPIO, awdark)
+        self._tabControl = ScrollNotebook(
             frame,
             height=300,
             style=TAB_STYLE,
@@ -158,6 +160,13 @@ class SideTabbedFrame:
         elif path_frame:
             self.side_plot = self._side_frame(path_frame)
             self._add_page(nb, 'plot', self.side_plot, text='Pacman')
+        # P182 (DEV-Direwolf, user 29.12. F7): GPIO status of the Dire Wolf ports, the side tab view (side=True:
+        # fits 425 x 178, DIREWOLF>GUI-11); it asks the core only while it is shown and the window not iconified
+        from gui.guiMain.gpio_status_view import GpioStatusFrame, gui_ask, gui_is_admin
+        self.gpio_status = GpioStatusFrame(nb, gui_ask(self._root_class), text=self._getTabStr,
+                                           is_admin=gui_is_admin(self._root_class), side=True)
+        self._add_page(nb, 'gpio', self.gpio_status)
+        self.gpio_status.start()
         self._tab_tip = TabTip(nb, self._page_full_text)
         nb.bind('<Button-3>', self._tab_menu, add='+')
         for inner in self._sub_nbs.values():
@@ -1010,7 +1019,7 @@ class SideTabbedFrame:
     # ================================ pages (side_pages.py)
     _FULL_KEY = {'kanal': 'channel', 'global': 'side_tab_global', 'routing': 'rt_side_tab', 'schema': 'sy_side_tab',
                  'bbs': 'bbs_side_tab', 'boxmail': 'bxm_side_tab', 'prp': 'prp_settings', 'plot': 'stat_bw_tab',
-                 'aprs': 'aprs_side_tab_tip'}
+                 'aprs': 'aprs_side_tab_tip', 'gpio': 'dw_gs_title'}
     _FULL_TEXT = {'connects': 'Connects', 'mh': 'MH', 'tracer': 'Tracer', 'monitor': 'Monitor'}
 
     def _full_text(self, page: str) -> str:

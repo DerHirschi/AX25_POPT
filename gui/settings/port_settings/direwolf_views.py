@@ -608,6 +608,7 @@ class DirewolfView:
             btn = ttk.Button(buttons, text=self._get(f'dw_btn_{key}'), command=lambda k=key: self._action(k))
             btn.grid(row=0, column=col, padx=(0, 6))
             self._buttons[key] = btn
+        self.gpio_btn = self._build_gpio(buttons, col=9)       # after the leftover button's place
         # only for a Dire Wolf left over from an earlier PoPT run (PID file), local only (KOORDINATION)
         self._leftover_btn = ttk.Button(buttons, text=self._get('dw_btn_end_leftover'), command=self._end_leftover)
         self._leftover_shown = False
@@ -629,6 +630,24 @@ class DirewolfView:
         scroll.grid(row=0, column=1, sticky='ns')
         xscroll.grid(row=1, column=0, sticky='we')
         return frame
+
+    def _build_gpio(self, buttons, col: int):
+        """ P182 (DEV-Direwolf, KOORDINATION>GUI-289, user 29.12. F7): 'GPIO status' next to Start/Stop/Restart opens
+        the side tab GPIO of the main window. The compact frame did not fit on this page (test_gui_direwolf_fit:
+        too high at 1064x570) - F7 says a button then. A new port without a number has none """
+        port = self._tab.port_setting.get('parm_PortNr', -1)
+        if not isinstance(port, int) or port < 0:
+            return None
+        btn = ttk.Button(buttons, text=self._get('dw_gs_title'),
+                         command=lambda: self._open_gpio(core_link.owner_of(self._win())))
+        btn.grid(row=0, column=col, padx=(12, 6))
+        return btn
+
+    @staticmethod
+    def _open_gpio(owner):
+        opener = getattr(owner, 'open_gpio_status', None)
+        if callable(opener):
+            opener()
 
     def _build_supervisor(self, frame, row: int):
         """ restart after a crash and the supervisor numbers: next to Start/Stop/Restart (GUI-2>DIREWOLF-4,

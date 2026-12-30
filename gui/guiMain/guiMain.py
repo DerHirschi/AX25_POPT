@@ -898,6 +898,17 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._pre_txt_frame.set_tags()
         if getattr(self, 'dw_monitor', None) is not None:
             self.dw_monitor.set_tags()
+        for side in (getattr(self, 'tabbed_sideFrame', None), getattr(self, 'tabbed_sideFrame2', None)):
+            gpio = getattr(side, 'gpio_status', None)
+            if gpio is not None:
+                gpio.set_tags()             # P182: state colours for the theme now
+
+    def open_gpio_status(self) -> bool:
+        """ P182: the side tab GPIO (upper side frame, else the lower one); False when both hide it """
+        for side in (getattr(self, 'tabbed_sideFrame', None), getattr(self, 'tabbed_sideFrame2', None)):
+            if side is not None and side.select_page('gpio'):
+                return True
+        return False
 
     # END Init Stuff
     ######################################################################

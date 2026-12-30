@@ -127,13 +127,13 @@ class TestProfiles(unittest.TestCase):
         self.assertFalse(gm.is_on('menu', 'aprs_monitor', cfg))
         self.assertFalse(gm.is_on('window', 'planner', cfg))
         self.assertEqual(gm.off_keys('side', cfg), {'tracer', 'aprs', 'routing', 'schema', 'bbs', 'boxmail',
-                                                    'prp', 'plot'})
+                                                    'prp', 'plot', 'gpio'})     # P182: GPIO with 'auto'
         self.assertTrue(gm.is_on('alarm', 'bell', cfg))
         self.assertFalse(gm.is_on('alarm', 'new_mail', cfg))
 
     def test_term_mail_and_sysop(self):
         self.assertEqual(gm.off_keys('side', {'profile': 'term_mail'}),
-                         {'tracer', 'aprs', 'routing', 'schema', 'prp', 'plot'})
+                         {'tracer', 'aprs', 'routing', 'schema', 'prp', 'plot', 'gpio'})
         self.assertEqual(gm.off_keys('side', {'profile': 'sysop'}), {'tracer', 'aprs'})
 
     def test_term_is_mandatory_and_unknown_parts_stay(self):

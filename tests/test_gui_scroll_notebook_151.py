@@ -161,6 +161,22 @@ class TestScrollNotebook(unittest.TestCase):
         self.assertEqual(fit.tab_cuts(self.root), [])
         self.assertEqual(len(nb.tabs()), 12)
 
+    def test_add_restores_a_hidden_tab(self):
+        """ KOORDINATION>GUI-304: ttk's add() of a hidden tab restores it (the side frame shows a page or a group
+            so) - the notebook counts it as shown again """
+        nb, pages = self.book(['A', 'B', 'C'])
+        nb.hide(pages[1])
+        self.settle()
+        self.assertNotIn(str(pages[1]), nb.shown_tabs())
+        nb.add(pages[1])
+        self.settle()
+        self.assertEqual(nb.tab(pages[1], 'state'), 'normal')
+        self.assertIn(str(pages[1]), nb.shown_tabs())
+        nb.tab(pages[2], state='hidden')
+        nb.add(pages[2], state='hidden')                                    # with a state: that one counts
+        self.settle()
+        self.assertNotIn(str(pages[2]), nb.shown_tabs())
+
     def test_arrows_keys_and_wheel_select_neighbours(self):
         nb, pages = self.book(RU)
         nb.select(pages[0])

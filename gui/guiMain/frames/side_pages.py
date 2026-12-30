@@ -10,10 +10,11 @@ An old value (< CODE_BASE, the index in the flat notebook of up to R40) is read 
 No Tk here: the layout and the saved values are testable without a display.
 """
 PAGES = ('kanal', 'global', 'connects', 'mh', 'tracer', 'routing', 'schema', 'monitor', 'bbs', 'boxmail', 'prp',
-         'plot', 'aprs')         # new pages at the end: the saved codes stay
+         'plot', 'aprs', 'gpio')         # new pages at the end: the saved codes stay (P182: GPIO status, user 29.12.)
 # short tab texts (the full, translated name is the tooltip); language-neutral, easy to change here
 SHORT = {'kanal': 'Ch', 'global': 'Gl', 'connects': 'Con', 'mh': 'MH', 'tracer': 'Tr', 'routing': 'Rt',
-         'schema': 'Sy', 'monitor': 'Mon', 'bbs': 'BBS', 'boxmail': 'Box', 'prp': 'PRP', 'plot': 'BW', 'aprs': 'APRS'}
+         'schema': 'Sy', 'monitor': 'Mon', 'bbs': 'BBS', 'boxmail': 'Box', 'prp': 'PRP', 'plot': 'BW', 'aprs': 'APRS',
+         'gpio': 'GPIO'}
 # groups with inner tabs (user 22.12. ~18:10/~18:20, KOORDINATION>GUI-99/-100): Einstellungen (channel, Global) and
 # Post (with the APRS messages of DEV-APRS, KOORDINATION>GUI-98); every other page is a tab of its own
 GROUPS = {'settings': ('kanal', 'global'), 'post': ('bbs', 'boxmail', 'aprs')}
