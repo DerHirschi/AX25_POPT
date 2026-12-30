@@ -527,5 +527,48 @@ class TestAnnounce(unittest.TestCase):
         self.assertEqual(strip_mod().conn_text_out(c, b'a' + E + b'[1mb'), b'a' + E + b'[1mb')
 
 
+def _mail_beacon_filters() -> bool:
+    """ DEV-BBS's fix (KOORDINATION 30.12.: the BBS mail beacon is filtered too) is in: the module uses the filter """
+    try:
+        import inspect
+        from bbs import bbs_mail_beacon
+        return 'ansi_strip' in inspect.getsource(bbs_mail_beacon)
+    except Exception:   # noqa: BLE001
+        return False
+
+
+@unittest.skipUnless(_mail_beacon_filters(), 'BBS mail beacon filter not in yet (DEV-BBS after the core pick)')
+class TestBbsMailBeacon(unittest.TestCase):
+    """ 2.5: beacons always without ESC sequences - the FBB style mail beacon (bbs/bbs_mail_beacon.py) too """
+    CFG = '%30\n! MAIL\n\x1b[1;33m$d $T Mailbox $O $c\x1b[0m $N msgs.\nMessages for$W$Q\n'
+
+    def frames(self, cfg, values, paclen=40):
+        from bbs.bbs_mail_beacon import build_beacon, CallRotation
+        _paths, frames = build_beacon(cfg, ['MD2ABC', 'MD3DEF'], values, CallRotation(), paclen=paclen,
+                                      now=__import__('time').gmtime(0))
+        return frames
+
+    def test_template_and_values_without_sequences(self):
+        frames = self.frames(self.CFG, {'O': 'MD2BOX', 'c': '\x1b]0;x\x07Ort', 'N': 3})
+        data = b''.join(frames)
+        self.assertNotIn(b'\x1b', data)
+        self.assertIn(b'Mailbox MD2BOX Ort 3 msgs.', data)
+        self.assertIn(b'MD2ABC', data)
+
+    def test_sequence_on_a_frame_border_goes_whole(self):
+        """ filtered before the frames are cut: no half sequence at the start of the next frame """
+        cfg = '%30\n! MAIL\n' + 'x' * 38 + '\x1b[1;31mrot\x1b[0m Ende\n'
+        frames = self.frames(cfg, {}, paclen=40)
+        data = b''.join(frames)
+        self.assertNotIn(b'\x1b', data)
+        self.assertNotIn(b'[1;31m', data)
+        self.assertIn(b'xrot Ende', data)
+        self.assertTrue(all(len(f) <= 40 for f in frames))
+
+    def test_latin1_text_kept(self):
+        frames = self.frames('%30\n! MAIL\nMailbox Köln \x1b[0m\n', {})
+        self.assertEqual(b''.join(frames), 'Mailbox Köln \r'.encode('latin-1'))
+
+
 if __name__ == '__main__':
     unittest.main()
