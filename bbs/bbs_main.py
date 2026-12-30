@@ -1186,7 +1186,8 @@ class BBS:
         self.get_netx_reader().read(record)
         return True
 
-    _PART_RE = re.compile(r'^part=([0-9]+)/[0-9]+[ \t]*$', re.M)
+    # a line of the text (re.M): the line end as (?=\n|\Z), not '$' (structure guard test_tw_re_match_dollar_guard)
+    _PART_RE = re.compile(r'^part=([0-9]+)/[0-9]+[ \t]*(?=\n|\Z)', re.M)
 
     def _read_netx_wp(self, record: dict) -> bool:
         """ 3.2.3: lines before -----BEGIN POPT-NETX----- of part 1 from a configured partner's session, the box
