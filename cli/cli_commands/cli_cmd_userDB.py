@@ -103,11 +103,32 @@ class CliCmdUserDB(CliModulBase):
             return []
         if not info:
             return []
+        info = self._with_net_seen(info, call, sysop)
         dist = info.get('distance')
         lines = cli_user_list.db_lines(info, fmt_distance(dist).replace(' ', '') if dist else '')
         if sysop:
             lines += cli_user_list.db_sysop_lines(info)
         return lines
+
+    def _with_net_seen(self, info: dict, call: str, sysop: bool) -> dict:
+        """ B21 (P63 round 3): 'Seen' from the network inventory (core.net_inventory.seen, the DB stays in the
+            core). Over radio only "last seen" (skizze §2); the port only for the sysop. No inventory, DB or row:
+            the line as before. """
+        from core.net_inventory.seen import seen_summary
+        try:
+            store = self._popt_handler.get_database()
+        except Exception as ex:         # no port handler or DB (yet)
+            logger.debug(f'{self._logTag}UDB {call}: no inventory ({type(ex).__name__})')
+            return info
+        summary = seen_summary(store, call, sysop=sysop)
+        if not summary or summary.get('last_seen') is None:
+            return info
+        info = dict(info)
+        info['last_seen'] = summary['last_seen']
+        info.pop('last_port', None)
+        if sysop and summary.get('last_port') is not None:
+            info['last_port'] = summary['last_port']
+        return info
 
     def cmd_udb(self):
         args = self._args()
