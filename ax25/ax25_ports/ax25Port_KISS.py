@@ -1,3 +1,4 @@
+import errno
 import socket
 import time
 from collections import deque
@@ -116,6 +117,10 @@ class _KissStreamRx:
                 return ret
             self.tnc_protocol.unknown_kiss_frame(kiss_frame)
         return None
+
+
+# errno of a DTR/RTS ioctl on a device without modem lines (pty: ENOTTY on Linux and macOS, R82 Mac)
+MODEM_LINES_MISSING = frozenset(e for e in (errno.ENOTTY, errno.EINVAL, getattr(errno, 'ENOTSUP', None)) if e)
 
 
 class KISSSerial(TxConfirmPortMixin, DeviceReopenMixin, _KissLiveParams, _KissStreamRx, AX25Port):
@@ -237,10 +242,22 @@ class KISSSerial(TxConfirmPortMixin, DeviceReopenMixin, _KissLiveParams, _KissSt
         dtr = bool(self._port_cfg.get('parm_serial_dtr', True))
         rts = bool(self._port_cfg.get('parm_serial_rts', True))
         xonxoff = bool(self._port_cfg.get('parm_serial_xonxoff', False))
-        self.device.dtr = dtr
-        self.device.rts = rts
+        missing = []
+        for name, value in (('dtr', dtr), ('rts', rts)):
+            try:
+                setattr(self.device, name, value)
+            except OSError as e:
+                # R82 Mac: a pty (Dire Wolf's virtual KISS TNC, socat) has no modem lines and answers ENOTTY /
+                # EINVAL. On macOS the lines are always set, so the whole open failed there. A line the
+                # device does not have is skipped; any other error (device gone) still fails the open.
+                if e.errno not in MODEM_LINES_MISSING:
+                    raise
+                missing.append(name.upper())
         self.device.xonxoff = xonxoff
         logger.info(self._logTag + f"Serial lines: DTR {int(dtr)}, RTS {int(rts)}, XON/XOFF {int(xonxoff)}")
+        if missing:
+            logger.warning(self._logTag + f"Serial lines: the device has no {'/'.join(missing)} line "
+                                          f"(pty or virtual port?): not set, port opened without")
 
     def _reset_rx(self):
         self._reset_kiss_rx()
