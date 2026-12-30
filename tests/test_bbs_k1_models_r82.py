@@ -85,7 +85,8 @@ class TestBoxKeysModel(unittest.TestCase):
         form = bm.form_from_cfg({})
         self.assertEqual(form, {'wp_server': False, 'fwd_auto_reroute': False, 'noroute_reroute': False,
                                 'noroute_block_days': 30, 'netx_change_update': True, 'netx_change_quiet_min': 30,
-                                'netx_tell_ip_links': False, 'pn_auto_path_pn_only': True, 'pn_auto_path_days': 90})
+                                'netx_tell_ip_links': False, 'pn_auto_path_pn_only': True, 'pn_auto_path_days': 90,
+                                'route_auto': 0})                               # R83 A6
 
     def test_apply_and_errors(self):
         cfg = {'user': 'MD1BBS'}
