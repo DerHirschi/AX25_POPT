@@ -246,7 +246,12 @@ class ConnectionManager:
             from core.ui_port.conn_gen import gen as conn_gen
             uid, gen = str(getattr(conn, 'uid', '') or ''), conn_gen(conn)
             self._warn_if_taken(ch_id, conn, uid)
-            self._ui('sysmsg', text=msg, target='qso', ch_id=ch_id, uid=uid, gen=gen)
+            # user bug R82: with the QSO stream on (every window since S2) the line goes into the stream behind
+            # what the connection received before - as a bus event it overtook the stream the window reads later
+            st = getattr(getattr(self, '_popt_handler', None), 'ui_streams', None)
+            end_line = getattr(st, 'end_line', None)
+            if not (callable(end_line) and end_line(conn, ch_id, msg, uid, gen) is True):
+                self._ui('sysmsg', text=msg, target='qso', ch_id=ch_id, uid=uid, gen=gen)
             forget_path(getattr(self, '_popt_handler', None), ch_id)
             self._ui('livepath', ch_id=ch_id, reset=True, uid=uid, gen=gen)
             self._ui('channel_changed', what='status')
