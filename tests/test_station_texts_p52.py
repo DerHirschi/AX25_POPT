@@ -269,6 +269,9 @@ class TestCliSession(unittest.TestCase):
         c.rights_manager = MagicMock()
         c.rights_manager.get_allowed_cli_commands.return_value = allowed_full('NODE')
         c.rights_manager.is_cli_right.return_value = right
+        # E12.08: the SYS user here is an admin; the right below it counts as named in the call's rights
+        c.rights_manager.sys_login_sysop.return_value = sysop
+        c.rights_manager.cli_right_named.side_effect = lambda *a, **k: c.rights_manager.is_cli_right(*a, **k)
         c.is_unproven_guest = lambda: False
         c.change_cli_state(0)
         c.cli_exec(b'')
