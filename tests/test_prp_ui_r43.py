@@ -82,8 +82,9 @@ class SectionTest(unittest.TestCase):
         self.assertIn(STR_TABLE['prp_ui_obj_closed'][0], labels)
 
     def test_r83_f7_closed_note_never_widens_its_box(self):
-        """ R83 F7 (Mac aqua +10 %, PT): the note wraps at the width of the switches and the mode above it -
-        in every language; one line it made the page 18 px too wide """
+        """ R83 F7 (Mac aqua +10 %, PT): the note wraps in the room right of the mode, at least the width of the
+        switches and the mode above it - in every language it never widens the section (one line it made the page
+        18 px too wide) """
         for lang in range(11):
             with self.subTest(lang=lang):
                 store = UISigStore(os.path.join(self.dir, f'keys{lang}.json'))
@@ -95,9 +96,11 @@ class SectionTest(unittest.TestCase):
                 box = sec.nametowidget(note.winfo_parent())
                 wrap = int(str(note.cget('wraplength')))
                 self.assertLessEqual(note.winfo_reqwidth(), wrap + 4)
+                width = sec.winfo_reqwidth()
                 note.grid_remove()
                 sec.update_idletasks()
-                self.assertLessEqual(wrap, max(box.winfo_reqwidth(), prp_ui_section.CLOSED_WRAP_MIN))
+                self.assertLessEqual(width, sec.winfo_reqwidth() + 1)          # the note widens nothing
+                self.assertGreaterEqual(wrap, min(box.winfo_reqwidth(), prp_ui_section.CLOSED_WRAP))
                 sec.destroy()
 
     @staticmethod

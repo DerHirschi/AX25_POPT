@@ -9,8 +9,8 @@ STR_TABLE_PRP = {
     'prp_admin_run_cmd': (
         'PRP-Admin: Befehle ausführen erlauben (RUN_COMMAND)',
         'PRP-Admin: allow running commands (RUN_COMMAND)',
-        'PRP-Admin: uitvoeren van opdrachten toestaan (RUN_COMMAND)',
-        'PRP-Admin : autoriser l\'exécution de commandes (RUN_COMMAND)',
+        'PRP-Admin: opdrachten uitvoeren (RUN_COMMAND)',       # R83 F7: shorter, the page was too wide on the Mac
+        'PRP-Admin : exécuter des commandes (RUN_COMMAND)',
         'PRP-Admin: povolit spouštění příkazů (RUN_COMMAND)',
         'PRP-Admin: zezwól na wykonywanie poleceń (RUN_COMMAND)',
         'PRP-Admin: permitir executar comandos (RUN_COMMAND)',
