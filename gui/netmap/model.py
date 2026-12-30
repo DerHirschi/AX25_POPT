@@ -21,7 +21,7 @@ Python >= 3.8, standard library only (fnc.loc_fnc for locators).
 import math
 from collections import deque
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from gui.netmap.styles import CERTS, DEFAULT_LAYERS, LAYERS
 
@@ -299,10 +299,12 @@ class ViewFilter:
 class View:
     stations: dict = field(default_factory=dict)     # call -> Station (drawn)
     edges: list = field(default_factory=list)
-    rings: dict = field(default_factory=dict)        # call -> hops from the own station(s), None: not reached
+    rings: dict = field(default_factory=dict)        # call -> hops from the center or the own station(s), None: not reached
     cut: int = 0                                      # stations left out (max_nodes)
     without_pos: int = 0
     center: str = ''
+    no_hit: str = ''                                  # R83 (user): the surroundings asked for a call the picture lacks
+    no_hit_port: int = -1                             # ... or one not seen on this port (port filter)
 
 
 def _adjacent(edges) -> dict:
@@ -339,6 +341,25 @@ def _edge_shown(edge, flt) -> bool:
     return flt.port < 0 or edge.port in (-1, flt.port)
 
 
+def on_port(result: 'RouteResult', port: int) -> 'RouteResult':
+    """ R83 (user): the ways of net.route (over every port, the query has no port) that leave on port - the
+    same port filter as the picture and the list; port < 0: all """
+    if port < 0:
+        return result
+    return replace(result, paths=[p for p in result.paths if p.port == port])
+
+
+def find_station(graph: Graph, name) -> str:
+    """ the call of the station name stands for: the call itself (any case, -0 away) or a NET/ROM alias of a
+    station; '' when the picture has none """
+    call = norm_call(name)
+    if not call:
+        return ''
+    if call in graph.stations:
+        return call
+    return next((c for c, st in sorted(graph.stations.items()) if _s(st.alias) == call), '')
+
+
 def build_view(graph: Graph, flt: ViewFilter = None, now: float = None) -> View:
     """ the stations and edges to draw: filtered by view, layers, port and certainty; around center with depth;
     the own surroundings first, then the newest, at most max_nodes """
@@ -356,15 +377,27 @@ def build_view(graph: Graph, flt: ViewFilter = None, now: float = None) -> View:
         elif CERT_RANK[e.cert] < CERT_RANK[edges[old].cert]:
             edges[old] = e
     own = [c for c in graph.own_calls()]
-    center = norm_call(flt.center)
-    if center and center in graph.stations and flt.depth > 0:
+    center = find_station(graph, flt.center)
+    if norm_call(flt.center) and not center:
+        # R83 (user): no hit for the surroundings - nothing drawn and said so, never the own picture instead
+        return View(no_hit=norm_call(flt.center))
+    if center and flt.port >= 0 and not any(center in (e.a, e.b) and e.port == flt.port for e in graph.edges):
+        # R83 (user): "the station was never seen on port 0, so nothing should show there" - the call alone, without
+        # one edge on the port, is no surroundings on it (the core keeps the asked call in the part)
+        return View(no_hit=center, no_hit_port=flt.port)
+    if center and flt.depth > 0:
         near = hops_from([center], edges)
         keep = {c for c, d in near.items() if d <= flt.depth}
         edges = [e for e in edges if e.a in keep and e.b in keep]
-    calls = {c for e in edges for c in (e.a, e.b)} | set(own)
-    if center in graph.stations:
+    calls = {c for e in edges for c in (e.a, e.b)}
+    if center:
+        # R83 (user): the surroundings of a call count their hops from it (hop 0), the own station only when it is
+        # in them - it was always added and the hops counted from it, the list looked like the own surroundings
         calls.add(center)
-    rings = hops_from(own or ([center] if center else []), edges)
+        rings = hops_from([center], edges)
+    else:
+        calls |= set(own)
+        rings = hops_from(own, edges)
 
     def order(call):
         st = graph.stations.get(call) or Station(call)

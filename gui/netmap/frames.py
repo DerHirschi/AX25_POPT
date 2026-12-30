@@ -134,6 +134,7 @@ class _NetFrame(ttk.Frame):
         if not ok:
             self._fail_again.failed()
             self.set_status(self.s('nm_refused').format(error=error or '-'))
+            self.refused(error)
             return
         self._fail_again.answered()
         self.answer = value
@@ -162,6 +163,9 @@ class _NetFrame(ttk.Frame):
 
     def answered(self, value):
         raise NotImplementedError
+
+    def refused(self, error):
+        """ the query failed or was refused; the last picture stays (NETMAP-LEER: unknown, not empty) """
 
     def set_status(self, text: str):
         try:
@@ -207,6 +211,7 @@ GRAPH_ARGS = {'since_h': SINCE_H, 'port_id': -1, 'layers': ['ax25', 'onward', 'l
 
 class LagebildFrame(_NetFrame):
     def send(self, done, args: dict) -> int:
+        self._asked_args = dict(args)
         return ui_access.core_query_async(self, 'net.graph', done, **args)
 
     VIEWS = ('all', 'ax25', 'netrom', 'live')
@@ -220,8 +225,12 @@ class LagebildFrame(_NetFrame):
         s = self.s
         self._compact = compact
         self.graph = model.Graph()
-        self._route = None                   # RouteResult of the last search
+        self._route = None                   # RouteResult of the last search, on the port of the filter
+        self._route_all = None               # ... as net.route gave it (every port)
         self._route_ticket = 0
+        self._asked_args = None              # the args of the net.graph on the way
+        self._graph_args = None              # R83: the args the picture shown was asked with (not the typed filter)
+        self._station_call = ''              # the station the details line is about
         self.view = None
         bar = ttk.Frame(self)
         bar.pack(fill=tk.X, padx=2, pady=2)
@@ -270,6 +279,7 @@ class LagebildFrame(_NetFrame):
         self.copy_btn.pack(side=tk.LEFT)
         self.route_lbl = ttk.Label(find, text='', anchor=tk.W)
         self.route_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=4)
+        Tooltip(self.route_lbl, self._route_tip)
         self._station_ticket = 0
         self.station = None                  # the last net.station answer (dict) of the chosen station
         self.station_lbl = ttk.Label(self, text='', anchor=tk.W)
@@ -443,6 +453,8 @@ class LagebildFrame(_NetFrame):
 
     def filter_changed(self):
         self.keep_filters()
+        if self._route_all is not None and hasattr(self, 'route_lbl'):
+            self.show_route(self._route_all)            # R83: the way under the same port filter as the picture
         self.ask(force=True)
 
     def near_clear(self):
@@ -485,11 +497,42 @@ class LagebildFrame(_NetFrame):
         return args
 
     def answered(self, value):
+        if self._graph_args is not None and self._asked_args != self._graph_args:
+            self._drop_station()        # R83 (user): a new filter - no details of a station chosen before
+        self._graph_args = self._asked_args
         self.graph = model.parse_graph(value)
         self._ports |= {e.port for e in self.graph.edges if isinstance(e.port, int) and 0 <= e.port <= 255}
         if hasattr(self, 'port_box'):
             self.port_box.configure(values=(self.s('nm_f_port_all'),) + tuple(str(p) for p in sorted(self._ports)))
         self.redraw()
+
+    def refused(self, error):
+        """ R83 (user): a refused or failed picture for a filter other than the one shown (surroundings, port,
+        span changed): the old picture goes - it would stand for the new filter. The same filter (a tick): kept """
+        args = self.query_args()
+        if self._graph_args is None or args == self._graph_args:
+            return
+        self._graph_args = args
+        self.graph = model.Graph()
+        self.redraw()
+        self.set_status(self.s('nm_refused').format(error=error or '-'))
+
+    def shown_center(self) -> str:
+        """ the call of 'surroundings of' the picture shown was asked with ('' all) """
+        return str((self._graph_args or {}).get('call') or '')
+
+    def shown_port(self) -> int:
+        """ the port filter of the picture shown (-1 all) """
+        try:
+            return int((self._graph_args or {}).get('port_id', -1))
+        except (TypeError, ValueError):
+            return -1
+
+    def shown_depth(self) -> int:
+        try:
+            return int((self._graph_args or {}).get('depth') or 0)
+        except (TypeError, ValueError):
+            return 0
 
     # ---------------------------------------------------------------- tooltips and menu of the schema (A3)
     def tip_text(self, kind, obj) -> str:
@@ -590,6 +633,7 @@ class LagebildFrame(_NetFrame):
         """ net.station of the chosen station (short query, without waiting): one line of details """
         if self._compact or not call:
             return
+        self._station_call = call
         if self._station_ticket:
             ui_access.core_query_cancel(self, self._station_ticket)
 
@@ -627,8 +671,9 @@ class LagebildFrame(_NetFrame):
         if self.rep_var.get():
             layers.add('rep')
         return model.ViewFilter(view=self.view_var.get(), layers=frozenset(layers),
-                                show_uncertain=self.uncertain_var.get(),
-                                max_nodes=60 if self._compact else model.MAX_NODES)
+                                show_uncertain=self.uncertain_var.get(), center=self.shown_center(),
+                                port=self.shown_port(),
+                                depth=self.shown_depth(), max_nodes=60 if self._compact else model.MAX_NODES)
 
     def redraw(self):
         self.keep_filters()                 # view, layers: kept when they changed
@@ -641,6 +686,14 @@ class LagebildFrame(_NetFrame):
                            else self.view.rings[call], _fmt_time(st.last),
                            ('≈' if st.approx else '✓') if st.has_pos else '-')
                           for call, st in self.view.stations.items()])
+        self._keep_station()
+        if self.view.no_hit:
+            # R83 (user): no hit - said in the details line and the status, the list and pictures are empty
+            text = self.s('nm_no_hit').format(call=self.view.no_hit) if self.view.no_hit_port < 0 else \
+                self.s('nm_no_hit_port').format(call=self.view.no_hit, port=self.view.no_hit_port)
+            self.station_lbl.configure(text=text)
+            self.set_status(text)
+            return
         text = self.s('nm_status').format(n=len(self.view.stations), e=len(self.view.edges),
                                           t=_fmt_time(self.graph.built))
         if self.view.cut:
@@ -650,6 +703,39 @@ class LagebildFrame(_NetFrame):
         if self.netmap is not None and self.mode_var.get() == 'map' and self.netmap.missing:
             text += ' · ' + self.s('nm_map_missing').format(n=self.netmap.missing)
         self.set_status(text)
+
+    def _route_tip(self) -> str:
+        """ R83 (user): what "(+n)" of the way line means, and the ways a port filter leaves out; '' (no tooltip)
+        with one way or none """
+        paths = getattr(self._route, 'paths', None) or ()
+        tip = [self.s('nm_path_more').format(n=len(paths) - 1)] if len(paths) > 1 else []
+        other = len(getattr(self._route_all, 'paths', None) or ()) - len(paths)
+        if other > 0:
+            tip.append(self.s('nm_route_other_ports').format(n=other, port=self.port_id()))
+        return '\n'.join(tip)
+
+    def _keep_station(self):
+        """ R83 (user): the details line belongs to the chosen station - chosen again in the new list, or the
+        line is emptied when the station is no longer shown """
+        call = self._station_call
+        if not call:
+            return
+        iid = next((i for i in self.list.get_children('') if self.list.item(i, 'values')[0] == call), None)
+        if call in self.view.stations:
+            if iid is not None and self.list.selection() != (iid,):
+                self.list.selection_set(iid)
+            return
+        self._drop_station()
+
+    def _drop_station(self):
+        if self._station_ticket:
+            ui_access.core_query_cancel(self, self._station_ticket)
+            self._station_ticket = 0
+        self._station_call = ''
+        self.station = None
+        self.station_lbl.configure(text='')
+        if self.list.selection():
+            self.list.selection_remove(*self.list.selection())
 
     def _nearest(self) -> str:
         """ A6 (R71): no way found - the node the search reached nearest to the target (not the target itself) """
@@ -682,8 +768,13 @@ class LagebildFrame(_NetFrame):
         self.route_lbl.configure(text=self.s('nm_waiting') if self._route_ticket else self.s('nm_no_core'))
 
     def show_route(self, result: model.RouteResult):
-        self._route = result
-        if not result.paths:
+        self._route_all = result
+        port = self.port_id()
+        result = self._route = model.on_port(result, port)
+        if not result.paths and self._route_all.paths:
+            # R83 (user): ways only over other ports - said so (the tooltip says how many), never the other port's
+            text = self.s('nm_no_route_port').format(dest=result.dest, port=port)
+        elif not result.paths:
             text = self.s('nm_no_route').format(dest=result.dest)
             if result.nearest_reason:
                 text += ' · ' + self.s('nm_reason_' + result.nearest_reason) \
@@ -694,6 +785,8 @@ class LagebildFrame(_NetFrame):
             path = result.paths[0]
             text = self.s('nm_path').format(n=len(path.hops), u=path.uncertain) + ':  ' + model.connect_hint(path)
             if len(result.paths) > 1:
+                # R83 (user): "(+1)" - more ways the search found; the tooltip of the line says so (the line has no
+                # room for the words at 1280 px)
                 text += '  (+%d)' % (len(result.paths) - 1)
         self.route_lbl.configure(text=text)
         self._buttons()
@@ -733,6 +826,8 @@ class LagebildFrame(_NetFrame):
         sel = self.list.selection()
         if sel:
             call = self.list.item(sel[0], 'values')[0]
+            if call == self._station_call and self.station_lbl.cget('text'):
+                return                      # the same station chosen again after a new list: no new query
             self.dest_var.set(call)
             self._buttons()
             self.ask_station(call)
