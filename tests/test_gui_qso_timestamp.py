@@ -130,7 +130,8 @@ class TestQsoUsesIt(unittest.TestCase):
         self.assertIn('self.stamper.apply_segments(', tx)       # R82: the TX echo with ANSI segments too
         self.assertIn('self.stamper.apply_segments(', rx)
         self.assertNotIn("t2speech_buf += out", rx)
-        self.assertLess(rx.index('self.stamper.apply_segments('), rx.index('zeilenumbruch_lines('))
+        # PRIO 184 (rest a): the wrap at 100 characters can be switched off (text_wrap.hard_wrap)
+        self.assertLess(rx.index('self.stamper.apply_segments('), rx.index('text_wrap.hard_wrap('))
 
 
 if __name__ == '__main__':
