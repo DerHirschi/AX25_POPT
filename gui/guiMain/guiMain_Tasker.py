@@ -1,3 +1,4 @@
+import gc
 import logging
 import threading
 import time
@@ -215,6 +216,8 @@ class GuiTasker:
             # R81: the process goes on - Tcl holds the callbacks of pending after() jobs (and with them the whole
             # window) as long as it lives; a full quit ends the process anyway
             self._guarded('after_cancel', self._cancel_pending_after)
+            # live v.100: cycles of closed windows freed now, while Tk still answers in this thread
+            self._guarded('gc_before_destroy', gc.collect)
         self._gui_main_win.quit()
         try:
             self._gui_main_win.destroy()
@@ -416,7 +419,10 @@ class GuiTasker:
             )
 
     def start_tk_gc(self) -> bool:
-        """ PRIO 28 (main window, in the Tk thread): cyclic GC from now on only in this loop (gui/guiMain/tk_gc.py) """
+        """ PRIO 28 (main window, in the Tk thread): cyclic GC from now on only in this loop (gui/guiMain/tk_gc.py);
+            the __del__ of Tk objects only in this thread, also after "close GUI only" (gui/guiMain/tk_del_guard.py) """
+        from gui.guiMain import tk_del_guard
+        tk_del_guard.install(getattr(self._gui_main_win, 'tk', None))
         return self._tk_gc.install()
 
     def _tk_gc_tick(self):

@@ -35,6 +35,19 @@ STATS_EVERY = 3600.0    # s: the object statistics at most this often (GUI-284)
 STATS_TOP = 10          # types named in the line
 
 
+def _drain_later():
+    """ what other threads left out of the Tk __del__ (gui/guiMain/tk_del_guard.py), in the Tk thread now """
+    from gui.guiMain import tk_del_guard
+    if tk_del_guard.installed():
+        tk_del_guard.drain()
+
+
+def _stop_later():
+    from gui.guiMain import tk_del_guard
+    if tk_del_guard.installed():
+        tk_del_guard.stop()
+
+
 class MainThreadGC:
     def __init__(self, gc_module=gc, clock=time.monotonic, timer=time.perf_counter):
         self._gc = gc_module
@@ -77,6 +90,7 @@ class MainThreadGC:
         """ every round of the GUI tasker; True if it collected. Only in the thread that installed it. """
         if self._thread is None or threading.current_thread() is not self._thread:
             return False
+        _drain_later()
         now = self._clock()
         if now >= self._next_full:
             self._next_full = now + FORCE_EVERY
@@ -124,6 +138,7 @@ class MainThreadGC:
             return
         if threading.current_thread() is self._thread:
             self._gc.collect()
+            _stop_later()
         self._thread = None
         if self._was_enabled:
             self._gc.enable()
