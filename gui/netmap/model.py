@@ -727,6 +727,44 @@ class FwdNet:
         return 'down' if p.get('down') else 'held' if p.get('held') else ''
 
 
+FWD_POS_SRC = ('userdb', 'aprs', 'locator')
+
+
+def _fwd_pos(node) -> tuple:
+    """ A18 (SKIZZE_PRIO101 3.2 'Karte'): the place of a box - lat/lon (+ pos_src) as DEV-BBS sends them, else its
+    locator (field centre, approximate); (None, None, '') without one. The BBS has sent neither until now (BBS 4):
+    then every box is counted 'without position' """
+    lat, lon = _f(node.get('lat')), _f(node.get('lon'))
+    if lat is not None and lon is not None and -90 <= lat <= 90 and -180 <= lon <= 180 and (lat or lon):
+        src = str(node.get('pos_src') or 'userdb')
+        return lat, lon, src if src in FWD_POS_SRC else 'userdb'
+    loc = node.get('locator')
+    if isinstance(loc, str) and 4 <= len(loc.strip()) <= 10:
+        try:
+            from fnc.loc_fnc import locator_to_coordinates
+            lat, lon = locator_to_coordinates(loc.strip())
+        except Exception:       # noqa: BLE001  a broken locator: no place
+            lat = lon = 0
+        if lat or lon:
+            return float(lat), float(lon), 'locator'
+    return None, None, ''
+
+
+def partner_rows(net: 'FwdNet') -> list:
+    """ A18 (SKIZZE_PRIO101 3.2 'Partner'): one row per own forward partner, read only - [call, bps, runs, aborts,
+    down (bool), fail_since, last_good, balance_pn (bool), bl_group, held (bool), queue]; down first, then the
+    slowest """
+    rows = []
+    for call, p in net.partners.items():
+        bps = p.get('bps')
+        rows.append([call, bps if isinstance(bps, (int, float)) and not isinstance(bps, bool) else None,
+                     max(0, _i(p.get('runs'))), max(0, _i(p.get('aborts'))), p.get('down') is True,
+                     _f(p.get('fail_since')), _f(p.get('last_good')), p.get('balance_pn') is True,
+                     _net_text(p.get('bl_group'), 20), p.get('held') is True, p.get('queue')])
+    rows.sort(key=lambda r: (not r[4], r[1] is None, r[1] or 0, r[0]))
+    return rows
+
+
 def parse_fwd_net(answer) -> FwdNet:
     """ bbs.fwd_net -> FwdNet: the boxes as 'bbs' stations (the own one as own), the forward edges as layer bbs,
     proven when seen in the own forward (src or dst is the own box), else reported """
@@ -749,6 +787,7 @@ def parse_fwd_net(answer) -> FwdNet:
         st.alias = str(node.get('haddr') or node.get('region') or '')       # R71: 'haddr' (was 'address')
         st.last = _f(node.get('last'))
         st.flags = flags
+        st.lat, st.lon, st.pos_src = _fwd_pos(node)
         g.stations[call] = st
     seen = {}
     weight = {}

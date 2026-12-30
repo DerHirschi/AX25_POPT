@@ -1066,8 +1066,10 @@ def _queue_text(queue) -> str:
 
 class FwdFrame(_NetFrame):
     """ the BBS forward network (bbs.fwd_net, BBS sketch 4): schema of the boxes and edges, the partner list """
-    VIEWS = {'schema': 'nm_mode_schema', 'list': 'nm_fwd_v_boxes', 'edges': 'nm_fwd_v_edges',
-             'origins': 'nm_fwd_v_origins'}
+    # A18 (SKIZZE_PRIO101 3.2): the map (places of the boxes) and the partners (read only, double click: the forward
+    # window on the partner) next to schema, boxes, edges and origins
+    VIEWS = {'schema': 'nm_mode_schema', 'map': 'nm_mode_map', 'list': 'nm_fwd_v_boxes', 'edges': 'nm_fwd_v_edges',
+             'origins': 'nm_fwd_v_origins', 'partners': 'nm_fwd_v_partners'}
     WATCH_VERSION = False           # no version snapshot: asked when shown, on reload and on new days
 
     def send(self, done, args: dict) -> int:
@@ -1123,6 +1125,12 @@ class FwdFrame(_NetFrame):
                                        ('med', s('nm_fwd_med'), 90, tk.E), ('last', s('nm_c_last'), 100)])
         self.origins = _tree(self.body, [('origin', s('nm_fwd_origin'), 110), ('via', s('nm_fwd_via'), 110),
                                          ('n', s('nm_c_n'), 60, tk.E), ('hops', s('nm_c_hops'), 70, tk.E)])
+        self.partners = _tree(self.body, [('call', s('nm_c_call'), 100), ('bps', s('nm_c_bps'), 70, tk.E),
+                                          ('runs', s('nm_c_runs'), 70, tk.E), ('aborts', s('nm_c_aborts'), 70, tk.E),
+                                          ('down', s('nm_c_down'), 100), ('good', s('nm_c_last_good'), 100),
+                                          ('pn', s('nm_fwd_balance_pn'), 90), ('bl', s('nm_fwd_bl_group'), 90)])
+        self.partners.bind('<Double-Button-1>', lambda _e: self._list_double(self.partners))
+        self.netmap = None                  # A18: built when the map is first shown (tiles only then)
         self._mode()
 
     def query_args(self) -> dict:
@@ -1152,13 +1160,28 @@ class FwdFrame(_NetFrame):
         _fill(self.edges, [(a, b, n, n_bl, _fmt_dur(med), _fmt_time(last))
                            for a, b, n, n_bl, med, last in sorted(self.net.edge_rows, key=lambda r: -r[2])])
         _fill(self.origins, [(o, v, n, '-' if h is None else f'{h:.1f}') for o, v, n, h in self.net.origins])
+        yes, no = self.s('yes'), self.s('no')
+        _fill(self.partners, [(call, '-' if bps is None else int(bps), runs, aborts,
+                               _fmt_time(since) if down else '', _fmt_time(good), yes if pn else no, bl or '-')
+                              for call, bps, runs, aborts, down, since, good, pn, bl, _held, _q
+                              in model.partner_rows(self.net)])
+        if self.netmap is not None and self.mode_var.get() == 'map':
+            self.netmap.show(view)
         k = self.net.kpi()
         self.kpi_lbl.configure(text=self.s('nm_fwd_kpi').format(b=k['boxes'], e=k['edges'], p=k['partners'],
                                                                m=_fmt_dur(k['med_s']), d=k['down']))
         self._mark_row()
+        self._status()
+
+    def _status(self):
+        view = self._view
+        if view is None:
+            return
         text = self.s('nm_fwd_status').format(n=len(view.stations), e=len(view.edges), d=self.net.days)
         if self.net.more:
             text += ' · ' + self.s('nm_fwd_more')
+        if self.netmap is not None and self.mode_var.get() == 'map' and self.netmap.missing:
+            text += ' · ' + self.s('nm_map_missing').format(n=self.netmap.missing)    # BBS 4: no place sent yet
         self.set_status(text)
 
     def mark(self, call: str):
@@ -1306,7 +1329,17 @@ class FwdFrame(_NetFrame):
         return open_in_route_audit(main, NET_LAGEBILD, call=self.chosen or self.marked)
 
     def _mode(self):
-        for widget in (self.schema, self.list, self.edges, self.origins):
-            widget.pack_forget()
-        {'list': self.list, 'edges': self.edges, 'origins': self.origins}.get(
-            self.mode_var.get(), self.schema).pack(fill=tk.BOTH, expand=True)
+        mode = self.mode_var.get()
+        for widget in (self.schema, self.list, self.edges, self.origins, self.partners, self.netmap):
+            if widget is not None:
+                widget.pack_forget()
+        if mode == 'map':
+            if self.netmap is None:
+                self.netmap = NetMap(self.body, self._root_win, on_select=self._chosen)
+            self.netmap.pack(fill=tk.BOTH, expand=True)
+            if self._view is not None:
+                self.netmap.show(self._view)
+        else:
+            {'list': self.list, 'edges': self.edges, 'origins': self.origins, 'partners': self.partners}.get(
+                mode, self.schema).pack(fill=tk.BOTH, expand=True)
+        self._status()
