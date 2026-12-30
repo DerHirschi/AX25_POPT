@@ -129,6 +129,7 @@ class BeaconTask:
         self._conf = beacon_conf
         self._port_handler = porthandler
         self._text = ''
+        self._wrap = False          # E13.11: Text/File are wrapped at 79 after the variables, not before
         if self._conf.get('typ', '') == 'File':
             try:
                 os.makedirs(BEACON_DIR, exist_ok=True)
@@ -156,6 +157,10 @@ class BeaconTask:
         self._text = replace_StringVARS(self._text,
                                         port=self._port_handler.port_manager.get_port_by_id(self._conf.get('port_id', 0)),
                                         )
+        if self._wrap:
+            # E13.11: the wrap before the variables cut their names ('$<CR>foo') and missed long values
+            lines = self._text.replace('\r\n', '\n').replace('\r', '\n')
+            self._text = zeilenumbruch_lines(lines).replace('\n', '\r')
         add_str = self._conf.get('dest_call', '')
         vias = ' '.join(via_list(self._conf.get('via_calls')))
         if vias:
@@ -185,9 +190,8 @@ class BeaconTask:
         return False
 
     def _set_text(self):
-        text = self._conf.get('text', '')
-        # self._text = self._conf.get('text', '').replace('\n', '\r')
-        self._text = zeilenumbruch_lines(text).replace('\n', '\r')
+        self._text = self._conf.get('text', '')
+        self._wrap = True
         # self._text = text.encode('UTF-8', 'ignore')
 
     def _set_text_fm_file(self):
@@ -208,12 +212,13 @@ class BeaconTask:
             return
         text = get_str_fm_file(path)
         if text:
-            text = zeilenumbruch_lines(text)
-            self._text = text.replace('\n', '\r')
+            self._text = text
+            self._wrap = True
             return
         self._text = ''
 
     def _set_text_fm_mh(self):
+        self._wrap = False          # the MH list has its own lines
         mh = self._port_handler.get_MH
         if not mh:
             self._text = ''
