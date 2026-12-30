@@ -157,10 +157,17 @@ class Joined(_Box):
 
     def test_s1_ip_line_left_out_and_never_again(self):
         self.db.rows[1]['qth'] = 'Haus 10.0.0.5'
-        self.netx_run()
+        self.db.rows[2]['qth'] = 'Bei 10.0.0.6'
+        with self.assertLogs('BBS', 'WARNING') as logs:
+            self.netx_run()
+        warns = [r for r in logs.records if r.levelname == 'WARNING']
+        self.assertEqual(len(warns), 1)                                 # one a run, with the number
+        self.assertIn('2 line(s)', warns[0].getMessage())
+        self.assertNotIn('10.0.0', warns[0].getMessage())               # never the line
+        self.assertNotIn('Haus', warns[0].getMessage())
         head = self.texts()[0].split(nx.BEGIN)[0]
-        self.assertNotIn('10.0.0.5', head)
-        self.assertEqual(head.count('/U @'), 2)
+        self.assertNotIn('10.0.0.', head)
+        self.assertEqual(head.count('/U @'), 1)
         self.assertEqual(self.box._wp_out.cursor('MD9BBS'), 3)         # past it: not sent next time either
 
     def test_g4_only_what_fits_rest_behind_the_cursor(self):

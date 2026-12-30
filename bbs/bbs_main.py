@@ -1005,8 +1005,9 @@ class BBS:
         entries = joined_lines(rows)
         keep = [(line, used) for line, used in entries if not has_ip(line)]
         if len(keep) < len(entries):
-            log_throttled(BBS_LOG, logging.WARNING, f'wp_part_ip_{call}', self._logTag +
-                          f'WP to {call}: {len(entries) - len(keep)} line(s) with an IP address left out (6.1)')
+            # one WARNING a run with the number, never the line (KOORDINATION zu BBS-561)
+            BBS_LOG.warning(self._logTag + f'WP to {call}: {len(entries) - len(keep)} line(s) with an IP address '
+                                           f'left out (6.1)')
         if not keep:
             if new_cursor != cursor:
                 wp_out.move_cursor(call, new_cursor)

@@ -373,9 +373,9 @@ changed').
   true), to the user DB's cursor after the last line sent. Part 1 not queued: the cursor stays, the lines go again
   next time; the NETX run is handled as today (dropped, a new seq next time).
 - **Limits and safety:** `mask_ips` (6.1) checks the block as today: an IP drops the run. A WP line with an IP is
-  left out of the WP part and the cursor goes past it, so it is never sent and never tried again (WARNING,
-  throttled); the other lines go. The WP part carries only what WP out may carry (3.8: source U/M, public fields,
-  own users).
+  left out of the WP part and the cursor goes past it, so it is never sent and never tried again (one WARNING a
+  run with the number of lines, never their text); the other lines go. The WP part carries only what WP out may
+  carry (3.8: source U/M, public fields, own users).
 - **Reader:** the NETX intake hands the lines before `BEGIN` to WP in (`WpIn.read_netx_part`, rank W under the PN
   day limit, counted `netx_part`) and the mail to the NETX reader (unchanged). WP lines are read only from a
   configured partner's forward session, the box writing as `NETX`, and only from part 1 (no `part=` or `part=1/n`);
