@@ -34,7 +34,10 @@ class TestA1(unittest.TestCase):
         self.assertEqual(ids(found), ['A1|ax25|MD1AAA|P1'])
         sug = found[0]
         self.assertEqual((sug.risk, sug.reason_params['n'], sug.reason_params['path']), ('medium', 4, 'MD2DIG'))
-        self.assertIsNone(sug.apply)                            # R6: read only
+        # R83 B13: a draft for the connect dialog (data only; P port names have no id)
+        self.assertEqual(sug.apply, {'owner': 'connect', 'action': 'connect_draft',
+                                     'args': {'target': 'MD1AAA', 'port': None, 'via': []},
+                                     'undo_hint_key': 'ra_s_ax_undo'})
 
     def test_not_heard_direct_recently(self):
         self.assertEqual(rl.rule_a1(ax(row('MD1AAA', heard=NOW - 8 * DAY),

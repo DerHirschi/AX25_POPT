@@ -178,6 +178,27 @@ def _ax25_groups(rows) -> dict:
     return out
 
 
+# R83 B13 (PLAN 5.3, N73/N146): the drafts of AX.25 and NET/ROM - data only, nothing is written here; the GUI opens
+# the owner's window prefilled (gui/route_audit/take_over.py), the user confirms there
+def _port_id(port):
+    """ the port id of the provider's port column ('1 AXIP' -> 1), None when it has none """
+    head = str(port or '').strip().split(' ')[0]
+    return int(head) if head.isdigit() else None
+
+
+def _connect_draft(target, port, path) -> dict:
+    """ the connect dialog prefilled (A1 direct: path ''); saved as a favourite it is the default way """
+    via = [h for h in str(path or '').split(',') if h and h != '-']
+    return {'owner': 'connect', 'action': 'connect_draft',
+            'args': {'target': str(target), 'port': _port_id(port), 'via': via}, 'undo_hint_key': 'ra_s_ax_undo'}
+
+
+def _lock_draft(dest, nbr='') -> dict:
+    """ the routing window, tab Check, the way chosen; "Lock" (routing.check_block) stays with the sysop """
+    return {'owner': 'routing', 'action': 'lock_draft', 'args': {'dest': str(dest), 'nbr': str(nbr or '')},
+            'undo_hint_key': 'ra_s_nr_undo'}
+
+
 # ---------------------------------------------------------------- AX.25
 def rule_a1(data, now, cfg):
     c = settings(cfg)
@@ -201,6 +222,7 @@ def rule_a1(data, now, cfg):
             reason_params={'target': target, 'n': via_tries, 'path': path, 'days': c['a1_direct_days']},
             benefit_key='ra_s_a1_benefit', risk='medium', target=('connect', target),
             basis=('A1', target, port, tuple(sorted(','.join(_path(r)) for r in via))), since=heard,
+            apply=_connect_draft(target, port, ''),
             evidence=[(heard, 'ra_s_ev_heard_direct', {'target': target})]))
     return out
 
@@ -231,7 +253,8 @@ def rule_a2(data, now, cfg):
                 reason_params={'target': target, 'path': path, 'ok': ok, 'n': tries, 'alt': alt,
                                'alt_pct': _pct(_num(_get(best, 'ok')), _num(_get(best, 'connects')))},
                 benefit_key='ra_s_a2_benefit', risk='low', target=('connect', target),
-                basis=('A2', target, port, path, alt), since=_get(r, 'last')))
+                basis=('A2', target, port, path, alt), since=_get(r, 'last'),
+                apply=_connect_draft(target, port, alt)))
     return out
 
 
@@ -278,7 +301,7 @@ def rule_n1(data, now, cfg):
         out.append(Suggestion(
             id=f'N1|netrom|{dest}', kind='netrom', rule='N1', title_key='ra_s_n1', params={'dest': dest},
             reason_key='ra_s_n1_reason', reason_params={'dest': dest, 'n': n}, benefit_key='ra_s_n1_benefit',
-            risk='medium', target=('routing', dest), basis=('N1', dest)))
+            risk='medium', target=('routing', dest), basis=('N1', dest), apply=_lock_draft(dest)))
     return out
 
 
@@ -302,7 +325,7 @@ def rule_n3(data, now, cfg):
             id=f'N3|netrom|{dest}|{nbr}', kind='netrom', rule='N3', title_key='ra_s_n3',
             params={'dest': dest, 'nbr': nbr}, reason_key='ra_s_n3_reason',
             reason_params={'dest': dest, 'nbr': nbr, 'h': hours}, benefit_key='ra_s_n3_benefit', risk='medium',
-            target=('routing', dest), basis=('N3', dest, nbr), since=float(since)))
+            target=('routing', dest), basis=('N3', dest, nbr), since=float(since), apply=_lock_draft(dest, nbr)))
     return out
 
 

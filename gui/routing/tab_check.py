@@ -306,6 +306,27 @@ class CheckTab(ttk.Frame):
         self._ways_label.configure(text=f"{s('rt_check_ways')} {len(rows)}/{total}")
         self._selected_changed()
 
+    def select_item(self, key: str) -> bool:
+        """ R83 B13 (route audit "take over" N1/N3): the way 'dest|nbr' chosen, or the first way of the
+        destination 'dest' (N1 names no neighbour); the "Lock" button gets the focus - pressing it stays with the
+        sysop. False when the way is not in the table (filtered or not known yet) """
+        tree = self.pairs.tree
+        key = str(key or '')
+        iid = key if '|' in key and tree.exists(key) else next(
+            (i for i in tree.get_children('') if i.split('|', 1)[0] == key), None)
+        if not iid:
+            return False
+        tree.selection_set(iid)
+        tree.focus(iid)
+        tree.see(iid)
+        self._selected_changed()
+        if '|' in key:
+            try:
+                self._btn_block.focus_set()
+            except tk.TclError:
+                pass                    # window closing: no focus to give
+        return True
+
     def _selected(self):
         iid = self.pairs.selected()
         return tuple(iid.split('|', 1)) if iid and '|' in iid else None

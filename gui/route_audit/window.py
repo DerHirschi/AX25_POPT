@@ -40,6 +40,7 @@ import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 from gui.netmap import model as model_netmap
 from gui.netmap.chain_panel import ChainPanel
 from gui.route_audit import chains as cc
+from gui.route_audit import take_over
 
 POLL_MS = 100
 EXPORT = object()                   # inbox marker: result of a CSV export (not a hub generation)
@@ -79,7 +80,7 @@ LOCAL_KPIS = (('dead', 'ra_k_lb_dead'), ('flap', 'ra_k_lb_flap'), ('echo', 'ra_k
 _TAKE_THROTTLE = Throttle(300)
 # Security-364 KANN: the hint text of a draft only from this list - the key comes with the suggestion over the
 # facade, the window never shows an arbitrary text key of it
-UNDO_HINT_KEYS = frozenset(('ra_s_b_undo',))
+UNDO_HINT_KEYS = frozenset(('ra_s_b_undo', 'ra_s_ax_undo', 'ra_s_nr_undo'))     # R83 B13: AX.25, NET/ROM
 
 
 def _time(ts) -> str:
@@ -254,7 +255,14 @@ class RouteAuditWindow(PoPTToplevel):
         self._sug_tree = SortableTree(box, [(c, s(k), w, a) for c, k, w, a in SUG_COLS], height=12,
                                       translate=False)
         self._sug_tree.pack(fill=tk.BOTH, expand=True, pady=(4, 0))
-        self._sug_tree.row_menu([('copy_rows', 'rm_copy_rows')])
+        # R83 B13 (PLAN 5.3): take over (a draft in the owner's window), the owner's window, hide, copy the reason
+        self._sug_tree.row_menu([
+            ('action', 'rm_ra_take', self._take_row, lambda v: self._row_take_ok(v.get('#iid'))),
+            ('action', 'rm_ra_owner', self._owner_row, lambda v: self._row_jump_ok(v.get('#iid'))),
+            ('action', 'rm_ra_hide', lambda _iid: self._hide_suggestion()),
+            ('action', 'rm_ra_copy_reason', self._copy_reason_row),
+            ('sep',),
+            ('copy_rows', 'rm_copy_rows')])
         self._sug_tree.tree.bind('<<TreeviewSelect>>', self._sug_selected, add='+')
         info = ttk.Frame(box)
         info.pack(fill=tk.X, pady=4)
@@ -716,18 +724,20 @@ class RouteAuditWindow(PoPTToplevel):
         client = getattr(self._root_win, 'ui_client', None)
         return getattr(client, 'role', '') == 'admin'
 
+    def _role(self) -> str:
+        return str(getattr(getattr(self._root_win, 'ui_client', None), 'role', '') or '')
+
     @staticmethod
     def _apply_of(sug):
-        apply = getattr(sug, 'apply', None) if sug is not None else None
-        return apply if isinstance(apply, dict) and apply.get('owner') == 'bbs' else None
+        return take_over.apply_of(sug)
 
     def take_state(self, sug) -> tuple:
-        """ (ok, reason key) of 'take over' for this suggestion; reason '' or a text key """
+        """ (ok, reason key) of 'take over' for this suggestion; reason '' or a text key. R83 B13: AX.25 (connect
+        dialog, role operator) and NET/ROM (routing window, admin, local only) besides BBS (admin) """
         apply = self._apply_of(sug)
-        if apply is None:
-            return False, 'ra_s_take_none'
-        if not self._is_admin():
-            return False, 'ra_s_take_admin'
+        ok, reason = take_over.state(apply, self._role(), ui_access.remote(self))
+        if not ok or apply['owner'] != 'bbs':
+            return ok, reason
         try:
             return can_take(self._root_win, apply)
         except Exception:               # noqa: BLE001  the BBS side failing greys the button, never the window
@@ -747,19 +757,105 @@ class RouteAuditWindow(PoPTToplevel):
         self._take_hint.configure(text=s(hint) if hint else '')
 
     def _take(self):
-        """ the BBS settings window with the draft; checked again (role, config may have changed) """
+        """ the owner's window with the draft; checked again (role, config may have changed). Nothing is applied
+        here: BBS settings prefilled, the connect dialog prefilled, the routing window on the way to lock """
         s = self._getTabStr
         sug, _hidden = self._chosen_suggestion()
         ok, reason = self.take_state(sug)
         if ok:
+            apply = self._apply_of(sug)
             try:
-                ok, reason = open_bbs_settings_draft(self._root_win, self._apply_of(sug))
+                ok, reason = {'bbs': lambda a: open_bbs_settings_draft(self._root_win, a),
+                              'connect': self._open_connect_draft,
+                              'routing': self._open_lock_draft}[apply['owner']](apply)
             except Exception:           # noqa: BLE001
-                logger.exception('Route audit: open_bbs_settings_draft failed')
-                ok, reason = False, 'bbs_draft_bad'
+                logger.exception(f"Route audit: take over ({apply.get('owner')}) failed")
+                ok, reason = False, 'ra_s_take_failed'
         if reason:
             self._status.configure(text=s(reason))
         self._update_take(sug)
+
+    def _manager(self):
+        main = ui_access.main_of(self._root_win) or self._root_win
+        return getattr(main, 'toplevel_manager', None)
+
+    def _open_connect_draft(self, apply) -> tuple:
+        """ A1/A2: the connect dialog with target, port and way; connecting or saving the favourite is the user's """
+        from gui.netmap.open import connect_dialog
+        args = apply['args']
+        if not connect_dialog(self._root_win, take_over.connect_text(args), take_over.connect_port(args)):
+            return False, 'ra_s_take_failed'
+        return True, ''
+
+    def _open_lock_draft(self, apply) -> tuple:
+        """ N1/N3: the routing window, tab Check, the way chosen and the hint to press "Lock" there """
+        manager = self._manager()
+        if manager is None or not hasattr(manager, 'open_RoutingTab_win'):
+            return False, 'ra_s_take_failed'
+        args = apply['args']
+        manager.open_RoutingTab_win('network', 'check', select=take_over.routing_select(args))
+        win = getattr(manager, 'routingTab_win', None)
+        if hasattr(win, 'set_status'):
+            s = self._getTabStr
+            key = 'ra_s_nr_draft' if args.get('nbr') else 'ra_s_nr_draft_dest'
+            win.set_status(s(key).format(dest=args.get('dest', ''), nbr=args.get('nbr', ''),
+                                         btn=s('rt_btn_block')))
+        return True, ''
+
+    # ---------------------------------------------------------------- the suggestion's row menu (R83 B13)
+    def _row_sug(self, iid):
+        try:
+            return self._sug_rows[int(iid)][0]
+        except (TypeError, ValueError, IndexError):
+            return None
+
+    def _row_take_ok(self, iid) -> bool:
+        sug = self._row_sug(iid)
+        return sug is not None and sug.risk in ('low', 'medium') and self.take_state(sug)[0]
+
+    def _take_row(self, iid):
+        """ the row is selected by the menu first (RM4): its suggestion is the chosen one """
+        self._sug_selected()
+        if self._row_sug(iid) is not None:
+            self._take()
+
+    def _row_jump_ok(self, iid) -> bool:
+        return take_over.jump_of(self._row_sug(iid)) is not None
+
+    def _owner_row(self, iid):
+        """ "go to the owner's window" (Suggestion.target): the window only, nothing prefilled beyond the key """
+        jump = take_over.jump_of(self._row_sug(iid))
+        manager = self._manager()
+        if jump is None or manager is None:
+            return
+        kind, key = jump
+        try:
+            if kind == 'connect':
+                from gui.netmap.open import connect_dialog
+                connect_dialog(self._root_win, key)
+            elif kind == 'mh':
+                manager.open_MH_win()
+            elif kind == 'routing':
+                manager.open_RoutingTab_win('network', 'check', select=key)
+            elif kind == 'bbs_fwd':
+                manager.open_settings_window('pms_all_sett')
+            elif kind == 'aprs_settings':
+                manager.open_settings_window('aprs_sett')
+            elif kind == 'aprs':
+                manager.open_window('aprs_mon')
+        except Exception:               # noqa: BLE001  a menu entry never takes the window down
+            logger.exception(f'Route audit: owner window {kind} failed')
+
+    def _copy_reason_row(self, iid):
+        sug = self._row_sug(iid)
+        if sug is None:
+            return
+        text = self._sug_text(sug.reason_key, sug.reason_params)
+        try:
+            self.clipboard_clear()
+            self.clipboard_append(text)
+        except tk.TclError:
+            pass                        # no clipboard (closing window): nothing to copy into
 
     def _sug_selected(self, _event=None):
         sel = self._sug_tree.tree.selection()

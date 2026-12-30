@@ -4921,6 +4921,105 @@ for _key, _texts in _STAT_BOOL.items():
     _DE_EN[_key] = _texts[:2]
     _TR_STAT[_key] = _texts[2:]
 
+# R83 B13: "take over" for AX.25 (connect dialog) and NET/ROM (routing window), the suggestion's row menu (PLAN 5.3)
+_ROUTE_AUDIT_B13 = {
+    'ra_s_take_operator': ('Übernehmen nur mit Rolle operator oder admin', 'take over only with role operator or admin',
+                           'overnemen alleen met rol operator of admin', 'reprise seulement avec rôle operator ou admin',
+                           'převzít jen s rolí operator nebo admin', 'przejęcie tylko z rolą operator lub admin',
+                           'assumir só com papel operator ou admin', 'applicare solo con ruolo operator o admin',
+                           'применить только с ролью operator или admin',
+                           'застосувати лише з роллю operator або admin',
+                           'adoptar solo con rol operator o admin'),
+    'ra_s_take_local': ('Sperren nur an der Station selbst, nicht aus der Fern-GUI',
+                        'locking only at the station itself, not from the remote GUI',
+                        'blokkeren alleen op het station zelf, niet via de externe GUI',
+                        'blocage seulement sur la station elle-même, pas depuis la GUI distante',
+                        'blokovat jen přímo na stanici, ne ze vzdáleného GUI',
+                        'blokowanie tylko na samej stacji, nie ze zdalnego GUI',
+                        'bloquear só na própria estação, não pela GUI remota',
+                        'bloccare solo sulla stazione stessa, non dalla GUI remota',
+                        'блокировать только на самой станции, не из удалённого GUI',
+                        'блокувати лише на самій станції, не з віддаленого GUI',
+                        'bloquear solo en la propia estación, no desde la GUI remota'),
+    'ra_s_take_failed': ('Das Fenster für den Entwurf ließ sich nicht öffnen', 'the window for the draft did not open',
+                         'het venster voor het concept ging niet open', 'la fenêtre du brouillon ne s’est pas ouverte',
+                         'okno pro návrh se neotevřelo', 'okno szkicu nie otworzyło się',
+                         'a janela do rascunho não abriu', 'la finestra della bozza non si è aperta',
+                         'окно черновика не открылось', 'вікно чернетки не відкрилося',
+                         'la ventana del borrador no se abrió'),
+    'ra_s_ax_undo': ('Entwurf: der Connect-Dialog öffnet vorausgefüllt; als Favorit gespeichert ist es der Vorgabeweg',
+                     'draft: the connect dialog opens prefilled; saved as a favourite it is the default way',
+                     'concept: het verbindingsvenster opent ingevuld; als favoriet opgeslagen is het de standaardweg',
+                     'brouillon : la boîte de connexion s’ouvre préremplie ; en favori c’est le chemin par défaut',
+                     'návrh: dialog spojení se otevře předvyplněný; uložen jako oblíbený je to výchozí cesta',
+                     'szkic: okno połączenia otwiera się wypełnione; zapisane jako ulubione to domyślna droga',
+                     'rascunho: o diálogo de ligação abre preenchido; gravado como favorito é o caminho padrão',
+                     'bozza: la finestra di connessione si apre precompilata; salvata come preferito è la via predefinita',
+                     'черновик: окно соединения открывается заполненным; в избранном это путь по умолчанию',
+                     'чернетка: вікно з’єднання відкривається заповненим; в обраному це типовий шлях',
+                     'borrador: el diálogo de conexión se abre rellenado; guardado como favorito es la ruta por defecto'),
+    'ra_s_nr_undo': ('Entwurf: das Routing-Fenster zeigt den Weg unter Prüfung; gesperrt wird erst von dir, '
+                     'freigeben dort mit „Weg freigeben“',
+                     'draft: the routing window shows the way under Check; it is locked only by you, '
+                     'released there with "Release way"',
+                     'concept: het routingvenster toont de weg onder Controle; blokkeren doe je zelf, '
+                     'vrijgeven daar met „Weg vrijgeven”',
+                     'brouillon : la fenêtre routage montre la route sous Contrôle ; vous seul bloquez, '
+                     'libérer là avec « Libérer la route »',
+                     'návrh: okno směrování ukáže cestu v Kontrole; blokujete jen vy, '
+                     'uvolnit tam „Uvolnit cestu“',
+                     'szkic: okno routingu pokazuje trasę w Sprawdzaniu; blokujesz tylko ty, '
+                     'zwolnić tam „Zwolnij trasę”',
+                     'rascunho: a janela de encaminhamento mostra a rota em Verificação; só você bloqueia, '
+                     'liberar lá com «Liberar rota»',
+                     'bozza: la finestra di routing mostra la rotta in Verifica; blocchi solo tu, '
+                     'liberare lì con «Libera la rotta»',
+                     'черновик: окно маршрутизации показывает путь в Проверке; блокируете только вы, '
+                     'освободить там «Освободить путь»',
+                     'чернетка: вікно маршрутизації показує шлях у Перевірці; блокуєте лише ви, '
+                     'звільнити там «Звільнити шлях»',
+                     'borrador: la ventana de enrutamiento muestra la ruta en Comprobación; solo tú bloqueas, '
+                     'liberar allí con «Liberar ruta»'),
+    'ra_s_nr_draft': ('Routen-Audit: {dest} über {nbr} gewählt – zum Sperren „{btn}“ drücken',
+                      'route audit: {dest} via {nbr} chosen – press "{btn}" to lock it',
+                      'route-audit: {dest} via {nbr} gekozen – druk op „{btn}” om te blokkeren',
+                      'audit des routes : {dest} via {nbr} choisi – appuyer sur « {btn} » pour bloquer',
+                      'audit tras: {dest} přes {nbr} vybráno – pro blokování stiskněte „{btn}“',
+                      'audyt tras: {dest} przez {nbr} wybrano – aby zablokować, naciśnij „{btn}”',
+                      'auditoria de rotas: {dest} via {nbr} escolhido – para bloquear prima «{btn}»',
+                      'audit rotte: {dest} via {nbr} scelto – per bloccare premi «{btn}»',
+                      'аудит маршрутов: {dest} через {nbr} выбран – для блокировки нажмите «{btn}»',
+                      'аудит маршрутів: {dest} через {nbr} вибрано – щоб заблокувати, натисніть «{btn}»',
+                      'auditoría de rutas: {dest} vía {nbr} elegido – para bloquear pulsa «{btn}»'),
+    'ra_s_nr_draft_dest': ('Routen-Audit: {dest} – den flatternden Nachbarn wählen, dann „{btn}“',
+                           'route audit: {dest} – choose the flapping neighbour, then "{btn}"',
+                           'route-audit: {dest} – kies de wisselende buur, dan „{btn}”',
+                           'audit des routes : {dest} – choisir le voisin instable, puis « {btn} »',
+                           'audit tras: {dest} – vyberte kolísajícího souseda, pak „{btn}“',
+                           'audyt tras: {dest} – wybierz zmieniającego się sąsiada, potem „{btn}”',
+                           'auditoria de rotas: {dest} – escolher o vizinho instável, depois «{btn}»',
+                           'audit rotte: {dest} – scegli il vicino instabile, poi «{btn}»',
+                           'аудит маршрутов: {dest} – выберите нестабильного соседа, затем «{btn}»',
+                           'аудит маршрутів: {dest} – виберіть нестабільного сусіда, потім «{btn}»',
+                           'auditoría de rutas: {dest} – elige el vecino inestable, luego «{btn}»'),
+    'rm_ra_take': ('Übernehmen …', 'Take over …', 'Overnemen …', 'Reprendre …', 'Převzít …', 'Przejmij …',
+                   'Assumir …', 'Applica …', 'Применить …', 'Застосувати …', 'Adoptar …'),
+    'rm_ra_owner': ('Zum zuständigen Fenster', 'Open the responsible window', 'Naar het bevoegde venster',
+                    'Vers la fenêtre concernée', 'Do příslušného okna', 'Do właściwego okna', 'Para a janela responsável',
+                    'Alla finestra competente', 'В ответственное окно', 'До відповідного вікна',
+                    'A la ventana responsable'),
+    'rm_ra_hide': ('Ausblenden / wieder zeigen', 'Hide / show again', 'Verbergen / weer tonen',
+                   'Masquer / réafficher', 'Skrýt / znovu ukázat', 'Ukryj / pokaż ponownie', 'Ocultar / mostrar de novo',
+                   'Nascondi / mostra di nuovo', 'Скрыть / показать снова', 'Сховати / показати знову',
+                   'Ocultar / mostrar de nuevo'),
+    'rm_ra_copy_reason': ('Begründung kopieren', 'Copy the reason', 'Reden kopiëren', 'Copier la raison',
+                          'Kopírovat důvod', 'Kopiuj uzasadnienie', 'Copiar o motivo', 'Copia la motivazione',
+                          'Копировать причину', 'Копіювати причину', 'Copiar el motivo'),
+}
+for _key, _texts in _ROUTE_AUDIT_B13.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_STAT[_key] = _texts[2:]
+
 # PRIO 89: reports of the route audit to the sysops of other BBS (core/route_audit/sysop_report.py, the dialog
 # gui/route_audit/report_dlg.py); German and English only - the report goes out in one of them
 _SYSOP_REPORT = {
