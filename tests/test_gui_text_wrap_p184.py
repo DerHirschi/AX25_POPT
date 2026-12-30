@@ -198,7 +198,7 @@ class TestSettingsAndMenu(unittest.TestCase):
 
     def test_texts_in_eleven_languages(self):
         from cfg.string_tab_gui_r83 import _FULL_P184_WRAP
-        for key in ('cfg_gen_qso_wrap', 'cfg_gen_mon_wrap', 'cfg_gen_qso_wrap_tip', 'cfg_gen_mon_wrap_tip'):
+        for key in ('gui_wrap_qso', 'gui_wrap_mon', 'gui_wrap_qso_tip', 'gui_wrap_mon_tip'):
             self.assertEqual(len(_FULL_P184_WRAP[key]), 11, key)
 
     def test_default_config_and_schema(self):

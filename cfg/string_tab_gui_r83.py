@@ -5,11 +5,11 @@ Texts of DEV-GUI from R83 that belong to no config area (as cfg/string_tab_gui_r
 
 # PRIO 184 (rest a): line wrap switches of QSO and monitor - menu View and Settings > General > Display
 _FULL_P184_WRAP = {
-    'cfg_gen_qso_wrap': ('QSO-Umbruch bei 100 Zeichen', 'QSO wrap at 100 characters', 'QSO-afbreking bij 100 tekens',
+    'gui_wrap_qso': ('QSO-Umbruch bei 100 Zeichen', 'QSO wrap at 100 characters', 'QSO-afbreking bij 100 tekens',
                          'Retour QSO à 100 caractères', 'Zalomení QSO na 100 znaků', 'Zawijanie QSO po 100 znakach',
                          'Quebra QSO em 100 caracteres', 'A capo QSO a 100 caratteri', 'Перенос QSO на 100 символах',
                          'Перенос QSO на 100 символах', 'Salto QSO a 100 caracteres'),
-    'cfg_gen_qso_wrap_tip': (
+    'gui_wrap_qso_tip': (
         'An: Eine QSO-Zeile bricht nach 100 Zeichen um (wie bisher). Aus: Sie bricht erst am Fensterrand um.',
         'On: a QSO line breaks after 100 characters (as before). Off: it wraps at the window edge only.',
         'Aan: een QSO-regel breekt af na 100 tekens (zoals voorheen). Uit: pas aan de vensterrand.',
@@ -23,11 +23,11 @@ _FULL_P184_WRAP = {
         'Увімк.: рядок QSO переноситься після 100 символів (як раніше). Вимк.: лише біля краю вікна.',
         'Activado: una línea QSO salta tras 100 caracteres (como antes). Desactivado: solo en el borde de la '
         'ventana.'),
-    'cfg_gen_mon_wrap': ('Monitor-Zeilenumbruch', 'Monitor line wrap', 'Monitor-regelafbreking',
+    'gui_wrap_mon': ('Monitor-Zeilenumbruch', 'Monitor line wrap', 'Monitor-regelafbreking',
                          'Retour à la ligne moniteur', 'Zalamování monitoru', 'Zawijanie monitora',
                          'Quebra de linha do monitor', 'A capo del monitor', 'Перенос строк монитора',
                          'Перенос рядків монітора', 'Ajuste de línea del monitor'),
-    'cfg_gen_mon_wrap_tip': (
+    'gui_wrap_mon_tip': (
         'An: Monitorzeilen brechen am Fensterrand um (wie bisher). Aus: kein Umbruch, waagerechter Rollbalken.',
         'On: monitor lines wrap at the window edge (as before). Off: no wrap, a horizontal scroll bar.',
         'Aan: monitorregels breken af aan de vensterrand (zoals voorheen). Uit: geen afbreking, horizontale '

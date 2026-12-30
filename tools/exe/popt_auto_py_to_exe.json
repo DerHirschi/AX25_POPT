@@ -659,6 +659,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_gui_r83"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.string_tab_linkprobe"
     },
     {

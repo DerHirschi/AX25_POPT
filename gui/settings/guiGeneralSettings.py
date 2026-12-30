@@ -188,7 +188,7 @@ class GeneralSettings(SettingsTab):
         ttk.Combobox(frame, textvariable=self._var('style', form['style']), values=styles, state='readonly',
                      width=max(len(t) for t in styles) + 1).grid(row=1, column=1, sticky='w', pady=2)
         self._build_text_font(frame, 2, form)
-        for row, (field, key) in enumerate((('qso_wrap', 'cfg_gen_qso_wrap'), ('mon_wrap', 'cfg_gen_mon_wrap')), 3):
+        for row, (field, key) in enumerate((('qso_wrap', 'gui_wrap_qso'), ('mon_wrap', 'gui_wrap_mon')), 3):
             box = ttk.Checkbutton(frame, text=self._get(key), variable=self._var(field, form[field], tk.BooleanVar))
             box.grid(row=row, column=0, columnspan=2, sticky='w', pady=(2, 0))     # PRIO 184 (rest a)
             Tooltip(box, self._get(key + '_tip'))
