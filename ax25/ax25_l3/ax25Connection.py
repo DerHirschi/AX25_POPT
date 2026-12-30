@@ -61,6 +61,9 @@ def _ch_of(conn) -> int:
 # AXIP links (no shared radio channel): floor of the initial round trip time (T1 = 3 x IRTT) and
 # upper limit of the automatic T2, both in the units of calc_irtt (IRTT ms, T2 s). Live test 2026-12-20.
 AXIP_IRTT_MIN    = 500
+# PRIO 198 (AX25_POLL_BURST_SCHUTZ.md, user decision 2026-12-29): estimate of a half duplex peer for the T1 burst guard
+PEER_TXD_MIN_S   = 0.5      # its TXD, at least
+PEER_T2_S        = 3.0      # its T2, at least (AX.25 2.2 default)
 AXIP_T2_AUTO_MAX = 0.2
 T2_LEARN_MIN_S = 0.01      # PRIO 50 F2: lower limit of the learned T2 (10 ms)
 # R50 (KOORDINATION>AX25-78, foreign_protocols_ax25.md L11): automatic T2 on a radio port =
@@ -1245,6 +1248,31 @@ class AX25Conn:
         return (self._airtime(frames * self._i_frame_bytes(), txd=True)
                 + self._airtime(17 + 7 * len(self.via_calls), txd=True)
                 + float(self._parm_T2))
+
+    def _t1_guard_mod8(self) -> bool:
+        """ PRIO 198 (doc/protokolle/AX25_POLL_BURST_SCHUTZ.md): the burst guard also on a modulo 8 link - half
+            duplex radio (_t2_radio: not AXIP, not full duplex, not KISS F-duplex) with keying (Kiss TXD > 0), no TX
+            confirmation running on the
+            port (its tracker moves T1 to our end of transmission), and this T1 start follows new I frames (not a
+            poll in timer recovery) """
+        if not self.tx_buf_unACK or getattr(self, 'modulo', 8) == 128 or not getattr(self, '_port_cfg', None):
+            return False
+        if not self._t2_radio() or float(getattr(self, '_parm_Kiss_TXD', 0) or 0) <= 0:
+            return False            # Kiss TXD 0: no keying (cable, pty, fast link), as the R50 T2 reserve
+        if getattr(getattr(self, 'own_port', None), '_txc', None) is not None:
+            return False
+        anchor = self.__dict__.get('_t1_anchor')
+        return anchor is not None and getattr(getattr(anchor, 'ctl_byte', None), 'flag', None) == 'I'
+
+    def _t1_guard_s(self) -> float:
+        """ PRIO 198: our unacknowledged block on air + peer TXD (at least PEER_TXD_MIN_S) + the peer's T2 (ours,
+            at least PEER_T2_S) + its RR without TXD """
+        frames = max(1, len(self.tx_buf_unACK))
+        peer_txd = max(float(self._parm_Kiss_TXD) / 100, PEER_TXD_MIN_S)
+        return (self._airtime(frames * self._i_frame_bytes(), txd=True)
+                + peer_txd
+                + max(float(self._parm_T2), PEER_T2_S)
+                + self._airtime(17 + 7 * len(self.via_calls)))
 
     def _frame_for_modulo(self, ax25_frame):
         """ The port decodes every frame modulo 8 (it does not know the connection yet). On a modulo-128
@@ -3142,6 +3170,8 @@ class AX25Conn:
         self._t1_anchor = self._last_t1_frame()
         if self.tx_buf_unACK and self._eax_on_air():
             self.t1 = max(self.t1, time.time() + self._t1_block_s())
+        elif self._t1_guard_mod8():
+            self.t1 = max(self.t1, time.time() + self._t1_guard_s())     # PRIO 198 burst guard
         if self.diag is not None:
             self.diag.event('t1_set', t1_s=round(self.t1 - time.time(), 3), srtt=round(srtt), irtt=round(self.IRTT),
                             n2=n2, unack=len(self.tx_buf_unACK),

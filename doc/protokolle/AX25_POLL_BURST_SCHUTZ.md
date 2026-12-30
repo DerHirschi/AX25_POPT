@@ -36,7 +36,9 @@ Failure (finding, 1200 Bd, PacLen 256, MaxFrame 7, factory TXD 30 / tail 15): T1
 
 On a link where all of the following hold:
 
-1. half duplex radio (`_t2_radio()` true: radio port kind, not AXIP, not full duplex),
+1. half duplex radio (`_t2_radio()` true: radio port kind, not AXIP, not full duplex, not KISS F-duplex) with
+   keying: our Kiss TXD > 0. TXD 0 means no transmitter is keyed (cable, pty, emulation, fast link), as for the
+   R50 T2 reserve (`_t2_calc`); there the peer has no TXD to wait out either (added in the build, 2026-12-30),
 2. modulo 8 (modulo 128 keeps its rule unchanged),
 3. no TX confirmation moves T1 for this frame (`parm_tx_confirm` 'off', or the port has no confirmation
    source; when a confirmation does arrive, `on_frame_transmitted` takes over as today),
