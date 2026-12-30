@@ -53,14 +53,15 @@ class AsyncTickets:
         with self._lock:
             return len(self._tickets)
 
-    def new(self, name: str, done, owner=None, deadline_s: float = 10.0) -> int:
-        """ a ticket (> 0), or 0 when max_open tickets are open """
+    def new(self, name: str, done, owner=None, deadline_s: float = 10.0, reserve_free: int = 0) -> int:
+        """ a ticket (> 0), or 0 when max_open tickets are open - or max_open - reserve_free (PRIO 200: places kept
+        for small queries, the NetClient) """
         if not callable(done):
             raise TypeError('done must be callable')
         if owner is not None and type(owner) not in (str, int):
             raise TypeError('owner must be a key (str or int), not a window')
         with self._lock:
-            if len(self._tickets) >= self.max_open:
+            if len(self._tickets) >= self.max_open - max(0, int(reserve_free)):
                 return 0
             no = next(self._numbers)
             self._tickets[no] = _Ticket(no, str(name), done, owner, self._clock() + float(deadline_s))

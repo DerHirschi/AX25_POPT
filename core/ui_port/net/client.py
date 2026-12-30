@@ -94,6 +94,8 @@ TK_LOCK_WAIT_S = 0.25                           # TB-FG-4: the Tk (main) thread 
 # yielding request holding the line makes the GUI thread wait up to YIELD_HOLD_WAIT_S (not TK_LOCK_WAIT_S): the
 # own preload is never a CtlBusy of the window
 YIELD_QUIET_S = 0.5
+SMALL_AHEAD = 4         # PRIO 200: small queries in a row that a waiting part of a large result lets pass, then it goes
+SMALL_RESERVE = 2       # PRIO 200: places of the open query_async kept for small ones (slow, reveal, probe: the rest)
 YIELD_HOLD_WAIT_S = 2.0                           # ... until resume_s of the station less this is over
 # why a login ended, as the listener names it (api.ENDED_WHY) -> as the GUI knows it (connect_model.WHY_KEYS)
 WHY_OF = {'max_age': 'max', 'logout': 'connection_closed', 'check_failed': 'account_changed',
@@ -749,7 +751,7 @@ class NetClient(UiClient):
         try:
             def fetch(n):
                 for wait in PART_BUSY_WAITS_S + (None,):
-                    status, got = self._ctl_request(gen, 'part', {'transfer': tid, 'n': n})
+                    status, got = self._ctl_request(gen, 'part', {'transfer': tid, 'n': n}, part=True)
                     if status != 429:
                         break
                     if wait is None or main:        # the GUI thread never sleeps here
@@ -909,9 +911,11 @@ class NetClient(UiClient):
         else:
             slow = not self._slow_listed or name in (self.slow_names or ())
         deadline = queries.SLOW_DEADLINE_S if slow else max(REQUEST_TIMEOUT_S, queries.ASYNC_DEADLINE_S)
-        ticket = self._tickets.new(name, done, owner, deadline)
+        # PRIO 200: slow, reveal and probe leave SMALL_RESERVE places to the small ones (the core's bound is the same)
+        big = slow or reveal or probe
+        ticket = self._tickets.new(name, done, owner, deadline, reserve_free=SMALL_RESERVE if big else 0)
         if not ticket:
-            log_throttled(logger, logging.WARNING, ('ui_async_full', 'net', name),
+            log_throttled(logger, logging.WARNING, ('ui_async_full', 'net', 'reserve' if big else 'full', name),
                           f"NetClient: '{name}' refused: too many open queries")
             return 0
         if refused is not None:
@@ -935,7 +939,7 @@ class NetClient(UiClient):
         old_job: the job id the ticket hangs on - a slow query asked again after its result transfer was gone
         (WEB-151): the ticket moves to the new job (AsyncTickets.rebind_job), the old one hits no ticket any more """
         try:
-            status, answer = self._ctl_request(gen, 'query', body)
+            status, answer = self._ctl_request(gen, 'query', body, small=_is_small(name, body, probe))
         except Lost:
             self._tickets.answer(ticket, False, NO_CONNECTION, None)
             return
@@ -1276,9 +1280,12 @@ class NetClient(UiClient):
         self._lost(gen, 'unavailable' if cls == 'Unavailable' else 'ended')
 
     # ------------------------------------------------------------------ control requests
-    def _ctl_request(self, gen, way, body, sent_matters: bool = False) -> tuple:
+    def _ctl_request(self, gen, way, body, sent_matters: bool = False, small: bool = False,
+                     part: bool = False) -> tuple:
         """ (status, answer) on the control connection of login gen; Lost (login ended) on a transport error.
-        sent_matters: _NotSent when nothing went out (no connection at all) """
+        sent_matters: _NotSent when nothing went out (no connection at all).
+        PRIO 200: small - a small reading query of the sender thread (_send_query), part - one part of a large result
+        (_assemble): a waiting small one goes before the next part (_CtlLock); a yielding thread stays low """
         with self._lock:
             ctl, token = (self._ctl, self._token) if gen == self._gen else (None, '')
         if ctl is None or not token:
@@ -1293,7 +1300,8 @@ class NetClient(UiClient):
         # GUI thread goes first: while it waits, the next part of a large result waits for it (_CtlLock)
         main = threading.current_thread() is threading.main_thread()
         low = not main and getattr(self._yield, 'on', False)
-        if not self._ctl_lock.acquire(main, TK_LOCK_WAIT_S if main else None, low=low):
+        small, part = small and not main and not low, part and not main and not low
+        if not self._ctl_lock.acquire(main, TK_LOCK_WAIT_S if main else None, low=low, small=small, part=part):
             log_throttled(logger, logging.WARNING, ('netclient_busy', way),
                           f"NetClient: control connection busy - '{way}' from the GUI thread not sent")
             raise CtlBusy(f'{way}: {CTL_BUSY}')
@@ -1622,7 +1630,10 @@ class _CtlLock:
     the GUI thread waits, no other thread takes the line: between two parts of a large result the GUI's request
     goes out next. Other threads wait without a bound, as with the plain lock before.
     CORE-229: a low (yielding) request also waits until the GUI thread asked nothing for YIELD_QUIET_S; while a low
-    one holds the line, the GUI thread waits up to YIELD_HOLD_WAIT_S (at least its own timeout) """
+    one holds the line, the GUI thread waits up to YIELD_HOLD_WAIT_S (at least its own timeout).
+    PRIO 200 (PRP-136: routing.health 11.7 s behind the parts of large results): a part waits while a small query
+    of the sender waits - main > small > part > low; after SMALL_AHEAD small ones that a part had to let pass, the
+    part goes first (no starving). A request with neither flag waits as before """
 
     def __init__(self):
         self._cond = threading.Condition(threading.Lock())
@@ -1630,13 +1641,21 @@ class _CtlLock:
         self._held_low = False
         self._main_waiting = 0
         self._main_at = None        # monotonic time of the GUI thread's last request (None: none yet)
+        self._small_waiting = 0     # PRIO 200: small queries at the lock (one sender: 0 or 1, more after a restart)
+        self._parts_waiting = 0     # PRIO 200: parts of large results at the lock
+        self._small_ahead = 0       # PRIO 200: small ones taken while a part waited, since a part last went
 
     def _quiet_left(self) -> float:
         return 0.0 if self._main_at is None else self._main_at + YIELD_QUIET_S - time.monotonic()
 
-    def acquire(self, main: bool = False, timeout=None, low: bool = False) -> bool:
+    def acquire(self, main: bool = False, timeout=None, low: bool = False, small: bool = False,
+                part: bool = False) -> bool:
         with self._cond:
             if not main:
+                if low or (small and part):
+                    small = part = False        # CORE-229: a yielding request stays low, never ahead
+                if small or part:
+                    return self._take_ranked(small)
                 while True:
                     self._cond.wait_for(lambda: not self._held and not self._main_waiting)
                     left = self._quiet_left() if low else 0.0
@@ -1661,6 +1680,31 @@ class _CtlLock:
                 self._main_at = time.monotonic()
                 self._cond.notify_all()
 
+    def _take_ranked(self, small: bool) -> bool:
+        """ under _cond: a small query or a part (PRIO 200), the GUI thread first as for every request """
+        if small:
+            self._small_waiting += 1
+            try:
+                # after SMALL_AHEAD a waiting part goes first, also against a small one waiting since then
+                self._cond.wait_for(lambda: not self._held and not self._main_waiting and not (
+                    self._parts_waiting and self._small_ahead >= SMALL_AHEAD))
+                if self._parts_waiting:
+                    self._small_ahead += 1      # a part let it pass
+            finally:
+                self._small_waiting -= 1
+                self._cond.notify_all()
+        else:
+            self._parts_waiting += 1
+            try:
+                self._cond.wait_for(lambda: not self._held and not self._main_waiting and (
+                    not self._small_waiting or self._small_ahead >= SMALL_AHEAD))
+                self._small_ahead = 0
+            finally:
+                self._parts_waiting -= 1
+                self._cond.notify_all()
+        self._held, self._held_low = True, False
+        return True
+
     def release(self):
         with self._cond:
             if not self._held:
@@ -1678,6 +1722,13 @@ class _CtlLock:
     def __exit__(self, *_exc):
         self.release()
         return False
+
+
+def _is_small(name, body, probe: bool) -> bool:
+    """ PRIO 200: a query that goes before the parts of large results - a known name (the registry), not slow, no
+    reveal, no probe of an unknown one """
+    q = queries.QUERIES.get(name) if isinstance(name, str) else None
+    return q is not None and not q.slow and not probe and not (isinstance(body, dict) and body.get('reveal'))
 
 
 def _no_done(ok, error, result):
