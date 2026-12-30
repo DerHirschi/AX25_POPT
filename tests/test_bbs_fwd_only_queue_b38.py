@@ -111,5 +111,43 @@ class Model(unittest.TestCase):
         self.assertIs(new['fwd_bbs_cfg']['MD2BBS']['fwd_only_queue'], True)
 
 
+class Choice(unittest.TestCase):
+    """ the partner tab: one choice call always / with mail / never over noConnect and fwd_only_queue (Tk) """
+
+    def setUp(self):
+        from test_bbs_settings_bs3 import _Base
+        base = _Base('run')
+        base.setUp()
+        self.addCleanup(base.doCleanups)
+        self.tab, self.cfg = base.tab, base.cfg
+        self.tab._select('MD2BBS')
+        self.combo = self.tab._call_combo
+
+    def pick(self, i):
+        self.combo.current(i)
+        self.combo.event_generate('<<ComboboxSelected>>')
+        self.tab.update()
+
+    def test_always_with_mail_never(self):
+        self.assertEqual(self.combo.current(), 0)
+        self.pick(1)
+        form = self.tab.form_now()
+        self.assertEqual((form['noConnect'], form['fwd_only_queue']), (False, True))
+        self.pick(2)
+        form = self.tab.form_now()
+        self.assertEqual((form['noConnect'], form['fwd_only_queue']), (True, True))      # never keeps the trigger
+        self.assertIn('disabled', self.tab._btn_sched.state())
+        self.pick(0)
+        form = self.tab.form_now()
+        self.assertEqual((form['noConnect'], form['fwd_only_queue']), (False, False))
+
+    def test_counter_a_draft_or_a_load_moves_the_choice(self):
+        self.tab._vars['noConnect'].set(True)                   # route audit 'pause partner' (draft_model)
+        self.assertEqual(self.combo.current(), 2)
+        self.cfg['fwd_bbs_cfg']['MD4BBS']['fwd_only_queue'] = True
+        self.tab._select('MD4BBS')
+        self.assertEqual(self.combo.current(), 1)
+
+
 if __name__ == '__main__':
     unittest.main()

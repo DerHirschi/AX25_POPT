@@ -1059,7 +1059,8 @@ Per partner, in `fwd_bbs_cfg[CALL]` (`bbs/bbs_fwd_window.py`, KOORDINATION>BBS-4
   `noConnect` stay above it (with `noConnect` the switch is greyed).
 - Where: `BBS.fwd_slot_wanted(call)`, asked by `schedule/popt_sched_tasker.py` after the backoff
   (`_fwd_wanted`; a BBS without it, or an error: the call goes). GUI: BBS settings, tab Partner, group Forward,
-  under "no connect".
+  one choice "Call: always / with mail / never" over `noConnect` and `fwd_only_queue` (never = `noConnect`,
+  the trigger is kept; a check box of its own did not fit the group at 1280x720 with +10 % fonts).
 - Tests: `test_bbs_fwd_only_queue_b38`.
 
 ### 3.15 R: lines of an imported mail into the forward header (KOORDINATION>BBS-151, PRIO 98)

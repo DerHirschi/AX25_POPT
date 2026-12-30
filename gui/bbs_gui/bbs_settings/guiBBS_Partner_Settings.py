@@ -91,6 +91,7 @@ def own_calls(pms_cfg: dict, popt_cfg) -> tuple:
 
 
 # R48b: hints that have no line of their own (coordinator, Security condition + user decision)
+CALL_CHOICES = ('always', 'mail', 'never')        # B38: texts bbs_fwd_call_*, see _call_choice
 MORE_TIP = {'fwd_in_l4': 'bbs_fwd_way_hint', 'axip_no_addr_strict': 'bbs_axip_no_addr_hint'}
 
 
@@ -315,10 +316,10 @@ class BBSPartnerSettings(SettingsTab):
         # R48: the mode hint is in the tooltip of the choice - the switch fwd_via_node (BBS-74c) made the group
         # 22-44 px too high (DE/FR/IT/RU/UA, +10 % fonts, 1280x720)
         self._choice(fwd, 0, 'fwd_mode', 'bbs_fwd_mode', FWD_MODES, more_tip='bbs_fwd_mode_hint')
-        row = 1
-        for key, label in (('reverseFWD', 'bbs_lbl_reverseFWD'), ('noConnect', 'noConnect'),
-                           # B38 (D5): the planned call only with mail in the queue (off: always, to fetch)
-                           ('fwd_only_queue', 'bbs_fwd_only_queue'),
+        # B38 (D5): one choice "call: always / with mail / never" for noConnect and fwd_only_queue - a check box of
+        # its own made the group 7-38 px too high (all themes but default, +10 % fonts, 1280x720)
+        row = self._call_choice(fwd, 1)
+        for key, label in (('reverseFWD', 'bbs_lbl_reverseFWD'),
                            ('bin_mode', 'bbs_lbl_bin_mode'), ('fwd_in_l4', 'bbs_fwd_in_l4'),
                            # N148: an AXIP partner without address only with a forward password (factory: off),
                            # a mark while usable and off. Here, not under the address: the left column was
@@ -420,6 +421,37 @@ class BBSPartnerSettings(SettingsTab):
             self._tips.append(attach_texts(widget, text))
         else:
             self._tip(widget, key)
+        return row + 1
+
+    def _call_choice(self, frame, row) -> int:
+        """ B38: the choice over the two switches of the form (they stay BooleanVars in _vars, as before): always =
+            both off, with mail = fwd_only_queue, never = noConnect (fwd_only_queue kept as it was) """
+        label = ttk.Label(frame, text=self._label('bbs_fwd_call'))
+        label.grid(row=row, column=0, sticky='w', pady=2)
+        self._labels['noConnect'] = (label, self._label('bbs_fwd_call'))
+        no_conn, only_q = tk.BooleanVar(self), tk.BooleanVar(self)
+        self._vars['noConnect'], self._vars['fwd_only_queue'] = no_conn, only_q
+        combo = ttk.Combobox(frame, values=[self._get(f'bbs_fwd_call_{c}') for c in CALL_CHOICES],
+                             state='readonly', width=11)
+        combo.grid(row=row, column=1, sticky='w', padx=(6, 0), pady=2)
+
+        def chosen(_event=None):
+            i = combo.current()
+            if i == 2:
+                no_conn.set(True)
+            elif i >= 0:
+                no_conn.set(False)
+                only_q.set(i == 1)
+            self._update_states()
+
+        def shown(*_args):
+            combo.current(2 if no_conn.get() else 1 if only_q.get() else 0)
+        combo.bind('<<ComboboxSelected>>', chosen)
+        for var in (no_conn, only_q):
+            var.trace_add('write', shown)       # a load or a draft (pause partner) sets the switches
+        shown()
+        self._widgets['noConnect'] = self._call_combo = combo
+        self._tip(combo, 'fwd_call')
         return row + 1
 
     def _choice(self, frame, row, key, label_key, values, more_tip=''):

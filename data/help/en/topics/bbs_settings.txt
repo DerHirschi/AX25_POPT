@@ -39,10 +39,11 @@ Forward:
  Forward paused (off): quick switch "FWD active". No new outgoing forward
    starts, running ones end cleanly; partners that call are served. This
    is not the PMS mode.
- Planned call only when mail waits for it (per partner, off): off, the
-   schedule always calls, also to fetch. On, a planned call is skipped
-   while no PN and no bulletin waits for the partner (planner: "no mail in
-   the queue"). "FWD now" always goes.
+ Call (per partner, always): "always" calls by the schedule, also to
+   fetch. "with mail": a planned call is skipped while no PN and no
+   bulletin waits for the partner (planner: "no mail in the queue"); "FWD
+   now" still goes. "never": no outgoing connect (formerly "No outgoing
+   connect").
 Mail balancing and bulletin groups:
  Take part in mail balancing (per partner, off): if several taking part
    partners fit a personal message, it goes to the fastest one that is not

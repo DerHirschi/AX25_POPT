@@ -39,10 +39,11 @@ Forward:
  Forward angehalten (aus): Schnellschalter „FWD aktiv“. Kein neuer
    ausgehender Forward startet, laufende enden sauber; anrufende Partner
    werden bedient. Das ist nicht der PMS-Modus.
- Nach Zeitplan nur anrufen, wenn Mail für ihn wartet (je Partner, aus):
-   Aus ruft der Zeitplan immer an, auch zum Abholen. An fällt ein geplanter
-   Anruf aus, solange keine PN und kein Bulletin für den Partner wartet
-   (Planer: „keine Mail in der Queue“). „FWD jetzt“ geht immer.
+ Anrufen (je Partner, immer): „immer“ ruft nach Zeitplan an, auch zum
+   Abholen. „bei Mail“: ein geplanter Anruf fällt aus, solange keine PN und
+   kein Bulletin für den Partner wartet (Planer: „keine Mail in der Queue“);
+   „FWD jetzt“ geht trotzdem. „nie“: kein ausgehender Connect (wie bisher
+   „Kein ausgehender Connect“).
 PN-Verteilung und Bulletin-Gruppen:
  An der PN-Verteilung teilnehmen (je Partner, aus): Passen mehrere
    teilnehmende Partner zu einer PN, geht sie an den schnellsten, der nicht
