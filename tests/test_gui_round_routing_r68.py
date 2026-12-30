@@ -1,7 +1,7 @@
 """PRIO 98 (200 ms bar, R68, WARTESTELLEN_R67 #5): the routing window waited for routing.debug_status (15 times in
 the smoke: three reads while the debug tab was built and at every switch), routing.stations (15: nodes tab,
 heard tab, node menu) and routing.health (5: once per opening). Now debug_status and stations are kept per window
-like routing.ports (QueryCache; debug_status after an own debug_set read fresh), routing.health goes over
+like routing.ports (QueryCache, A15 R83: no first read waits; debug_status after an own debug_set asked again), routing.health goes over
 query_async and has_routing() waits only if its answer is not yet there. Real LocalClient and collector
 (tests/round_world); Tk-free. Counter-check: on the base every read waited."""
 import unittest
@@ -32,13 +32,18 @@ class TestRoutingWaits(unittest.TestCase):
 
     def test_debug_status_kept_and_fresh_after_own_change(self):
         with assert_no_logs(self, 'PoPT', 'WARNING'):
+            self.debug['file'] = 'old.log'
+            self.assertEqual(self.win.debug_status()['file'], '')              # A15: the defaults, asked
+            self.assertTrue(self.world.settle())
             for _ in range(4):
-                self.assertEqual(self.win.debug_status()['file'], '')
+                self.assertEqual(self.win.debug_status()['file'], 'old.log')
             self.debug['file'] = 'debug.log'
-            self.assertEqual(self.win.debug_status()['file'], '')              # kept
-            self.assertEqual(self.win.debug_status(fresh=True)['file'], 'debug.log')
+            self.assertEqual(self.win.debug_status()['file'], 'old.log')       # kept
+            self.assertEqual(self.win.debug_status(fresh=True)['file'], '')    # dropped, asked again
+            self.assertTrue(self.world.settle())
             self.assertEqual(self.win.debug_status()['file'], 'debug.log')
-        self.assertEqual(self.world.waited, ['routing.debug_status'] * 2)
+        self.assertEqual(self.world.waited, [])                                # A15 (N165, R83): never waited
+        self.assertEqual(self.world.sent, ['routing.debug_status'] * 2)
         self.assertIn('categories', self.win.debug_status())                   # the defaults stay filled in
 
     def test_stations_kept(self):

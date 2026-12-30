@@ -622,7 +622,7 @@ class RoutingWindow:
 
     def _ports(self):
         """ PRIO 98 (200 ms bar, R67): the tabs and link dialogs read routing.ports again and again (21 waits in
-        the smoke), the ports change seldom - kept per window (QueryCache): the first read waits, later reads
+        the smoke), the ports change seldom - kept per window (QueryCache): the first read (A15: without waiting), later reads
         get the kept answer and renew it over query_async after MAX_AGE_S """
         if getattr(self, '_ports_cache', None) is None:      # also a window built without __init__ (tests)
             from gui.guiMain.ui_query_cache import QueryCache
@@ -630,8 +630,9 @@ class RoutingWindow:
             def ask(name, default, **args):
                 value = core_query(self, name, **args)
                 return default if value is None else value
+            # A15 (N165, R83): the first read waits neither - None until the answer, _ports_tick draws it then
             self._ports_cache = QueryCache(ask, lambda name, args, done: core_query_async(self, name, done, **args),
-                                           lambda ticket: core_query_cancel(self, ticket))
+                                           lambda ticket: core_query_cancel(self, ticket), first_async=True)
         return self._ports_cache
 
     def ask_async(self, name: str, done, **args) -> int:

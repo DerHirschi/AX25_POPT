@@ -321,8 +321,11 @@ class FileTransferManager(PoPTToplevel):
             pass                # the window was closed meanwhile
 
     def _round_queries(self) -> tuple:
-        return (RoundQuery(self._owner, 'ft.rows', on_answer=self._rows_answer, ask=lambda: self._query('ft.rows')),
-                RoundQuery(self._owner, 'ft.paths', on_answer=self._paths_answer, ask=lambda: self._query('ft.paths')))
+        # A15 (N165, R83): no waiting first read - on_answer draws the table when the answer came
+        return (RoundQuery(self._owner, 'ft.rows', on_answer=self._rows_answer, ask=lambda: self._query('ft.rows'),
+                           first_async=True),
+                RoundQuery(self._owner, 'ft.paths', on_answer=self._paths_answer, ask=lambda: self._query('ft.paths'),
+                           first_async=True))
 
     def _rows_answer(self, rows):
         try:

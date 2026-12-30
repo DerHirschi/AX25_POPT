@@ -33,6 +33,11 @@ class TestSchemaSecurityCfg(unittest.TestCase):
         self.world.core.get_security = lambda: SimpleNamespace(admin=admin)
         self.ui = FakeUiClient(queries={'schema.state': lambda: {'security_lines': None}})
         self.root_win = SimpleNamespace(get_ui_client=lambda: self.ui, _root_win=self.world.main)
+        # A15 (R83): the first tick of the schema asks without waiting (test_gui_round_query_r67) - here what the
+        # security config does with a state that is there: the first tick waits for it, as before
+        patcher = mock.patch.object(src.FacadeSource, 'FIRST_ASYNC', False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def lines(self, cfg):
         return src.security_lines(SNAP, cfg)[0]

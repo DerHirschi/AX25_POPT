@@ -21,7 +21,9 @@ mh.axip and dama.ports (13 + 13 + 11 rounds in the smoke). With an owner (the MH
 these three are kept in a QueryCache: the first read waits, later reads give the last answer and renew it over
 query_async. A failed renewal keeps the last answer and is logged once here (not again by the cache); it is sent
 again after REFRESH_MAX_S - a refused mh.axip (no admin) costs one round per 15 s instead of one per refresh.
-After a reset (invalidate) the next read waits for the new list.
+After a reset (invalidate) the next read asks for the new list again. A15 (N165, R83): no read waits any more - the
+first one gives the default and on_rounds() tells the window when the answer came (mh.alarm_cfg likewise, the
+window's tasker shows it).
 
 R69 (V2): with an owner the connect history is kept here, too (ConnHistMirror): get_conn_hist_seq answers from it
 at once and asks mh.conn_hist for what is new over query_async, page after page (on_hist() then lets the window
@@ -44,7 +46,12 @@ LIST_MAX = 250              # rows per page of mh.list (core: at most 1000). F6 
 ROWS_MAX = 5000             # rows read in all (map and table; the table shows MH_MAX_ROWS)
 CACHE_S = 1.0
 ANY_PORT = -1
-ROUND_NAMES = ('mh.list', 'mh.axip', 'dama.ports')     # with an owner: kept and renewed without waiting
+# with an owner: kept and renewed without waiting; A15 (N165, R83): the first read waits neither (the default, then
+# on_rounds() when the answer came) - at 200 ms the four first reads had frozen the opening ~1.7 s
+ROUND_NAMES = ('mh.list', 'mh.axip', 'dama.ports', 'mh.dx_alarm_history')
+# A15: the kept lists a reset (mh.reset what=) changes; one not here: all of them
+RESET_NAMES = {'main': ('mh.list', 'mh.axip'), 'dx_alarm': ('mh.dx_alarm_history',), 'dx_history': (),
+               'conn_hist': ()}
 QUIET = ('dama.ports',)     # refused (role) or not there: no marks, nothing logged (PRIO 46)
 # the alarm settings until mh.alarm_cfg answered (no core, refused): the start values of MHList (ax25MHList.py)
 ALARM_DEFAULTS = {'parm_new_call_alarm': False, 'parm_distance_alarm': 50, 'parm_lastseen_alarm': 1,
@@ -322,6 +329,7 @@ class FacadeMH:
         self._clock = clock
         self._cache = {}            # key -> (time, value)
         self._failed = set()
+        self._round_seen = set()    # A15: (name, args) with a first answer of the round cache
         self._rounds = self._round_cache(owner, clock) if ui is not None and owner is not None else None
         self._cfg = dict(ALARM_DEFAULTS)
         # TW-176/2 (R82): the defaults are only a stand-in - until mh.alarm_cfg answered they are never shown as the
@@ -333,6 +341,9 @@ class FacadeMH:
         self._hist = self._hist_mirror(owner) if ui is not None and owner is not None else None   # R69 (V2)
         self._older = self._older_pager(owner) if ui is not None and owner is not None else None  # V1 (R70)
         self.on_refused = None      # callable(): a set of the alarm settings failed (window: show stored values)
+        self.on_rounds = None       # A15: callable(): an answer of mh.list / mh.axip / dama.ports / dx history came
+        self._owner = owner
+        self._alarm_ticket = 0      # A15: mh.alarm_cfg on its way (query_async)
         # R66 (GUI-2 bug hunt): a closed client raised RuntimeError here and the MH window did not open
         self._sub = subscribe_or_none(ui, self._on_event, {'job_done'}, 'mh_window')
         self.reload_alarm_cfg()
@@ -344,17 +355,36 @@ class FacadeMH:
         from gui.guiMain import ui_access
         from gui.guiMain.ui_query_cache import QueryCache
 
+        from gui.guiMain.ui_query_cache import args_key
+
         def ask_async(name, args, done):
+            key = (name, args_key(args))
+
             def answer(ok, error='', value=None):
                 if ok:
                     self._failed.discard(name)
                     done(True, '', thaw(value))     # plain dicts and lists, kept once
+                    if key not in self._round_seen:     # A15: a first answer - the window reads again at once;
+                        self._round_seen.add(key)       # a renewal shows with the next refresh (no extra rounds)
+                        self._round_answered()
                 else:
                     self._log_failed(name, error)   # no done: the last answer stays, sent again after REFRESH_MAX_S
             answer.logs_failure = True              # P131: _log_failed writes the line, the async gate not
             return ui_access.core_query_async(owner, name, answer, **args)
         return QueryCache(lambda name, default, **args: self._ask_now(name, default, **args), ask_async,
-                          lambda ticket: ui_access.core_query_cancel(owner, ticket), clock=clock, max_age_s=CACHE_S)
+                          lambda ticket: ui_access.core_query_cancel(owner, ticket), clock=clock, max_age_s=CACHE_S,
+                          first_async=True)
+
+    def _round_answered(self):
+        """ A15: an answer of the round cache came - the short cache forgets what it read without it, the window
+        reads again (on_rounds) """
+        self._cache.clear()
+        cb = self.on_rounds
+        if callable(cb):
+            try:
+                cb()
+            except Exception as ex:     # noqa: BLE001 - a closed window: nothing to show
+                logger.debug(f"MH window: on_rounds: {ex!r}")
 
     def _hist_mirror(self, owner):
         return hist_mirror(owner, on_failed=self._log_failed)
@@ -432,10 +462,20 @@ class FacadeMH:
         self._cache[key] = (now, value)
         return value
 
-    def invalidate(self):
+    def invalidate(self, keep: bool = False, names=None):
+        """ keep False (an own reset): the kept lists (of names, all with None) go, the next read asks for the
+        new ones (A15: without waiting) and their first answer is shown at once. keep True (A15, the window shown
+        again): the kept lists stay shown and are renewed now without waiting (the next refresh shows them) """
         self._cache.clear()
-        if self._rounds is not None:
-            self._rounds.drop()     # after an own reset: the next read waits for the new list
+        if self._rounds is None:
+            return
+        for name in (names if names is not None else (None,)):
+            if keep:
+                self._rounds.invalidate(name)
+            else:
+                self._rounds.drop(name)
+        if not keep:
+            self._round_seen.clear()
 
     def _pages(self, name, **args) -> list:
         rows, offset = [], 0
@@ -549,14 +589,32 @@ class FacadeMH:
         """ mh.alarm_cfg: True when the real values are here. Without an answer (busy, refused, no core) the
             stand-in values stay, alarm_loaded stays False and the next alarm_cfg_ready() after the wait asks again """
         from core.ui_port.streams import unpack
-        cfg = self._ask('mh.alarm_cfg', None)
-        if isinstance(cfg, Mapping):
-            self._cfg = dict(ALARM_DEFAULTS, **unpack(cfg))
-            self.alarm_loaded = True
-            self._alarm_again.answered()
-            return True
-        self._alarm_again.failed()
-        return False
+
+        def take(cfg) -> bool:
+            if isinstance(cfg, Mapping):
+                self._cfg = dict(ALARM_DEFAULTS, **unpack(cfg))
+                self.alarm_loaded = True
+                self._alarm_again.answered()
+                return True
+            self._alarm_again.failed()
+            return False
+        if self._alarm_ticket:
+            return False                # its answer is on the way
+        if self._ui is not None and self._owner is not None:
+            # A15 (N165, R83): asked without waiting - the window's tasker shows the values when they came
+            from gui.guiMain import ui_access
+
+            def done(ok, error='', value=None):
+                self._alarm_ticket = 0
+                if not ok:
+                    self._log_failed('mh.alarm_cfg', error)
+                take(value if ok else None)
+            done.logs_failure = True
+            ticket = ui_access.core_query_async(self._owner, 'mh.alarm_cfg', done)
+            if ticket:
+                self._alarm_ticket = int(ticket)
+                return False
+        return take(self._ask('mh.alarm_cfg', None))
 
     def alarm_cfg_ready(self) -> bool:
         """ the real alarm values are loaded; if not, asks again once the wait is over (the window's tasker) """
@@ -603,7 +661,9 @@ class FacadeMH:
         except Exception as ex:     # noqa: BLE001 - CommandRefused (no admin)
             logger.warning(f"MH window: reset {what}: {ex}")
             return False
-        self.invalidate()
+        # A15 (N165, R83): only the reset list goes (empty at once, its new answer without waiting); the others
+        # stay shown - closing the window resets the DX alarms, the reopened MH list was empty until its answer
+        self.invalidate(names=RESET_NAMES.get(what))
         return True
 
     def reset_mainMH(self):         # noqa: N802 - names of MHList
@@ -636,6 +696,11 @@ class FacadeMH:
             self.on_refused()
 
     def close(self):
+        if self._alarm_ticket and self._owner is not None:
+            from gui.guiMain import ui_access
+            ui_access.core_query_cancel(self._owner, self._alarm_ticket)     # A15: a late answer finds nothing
+        self._alarm_ticket = 0
+        self.on_rounds = None
         if self._rounds is not None:
             self._rounds.close()        # PRIO 98 (R68): renewals on the way cancelled
         if self._hist is not None:

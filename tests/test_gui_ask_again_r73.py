@@ -34,6 +34,9 @@ OWN = 'own'         # an own retry of its own (with its own test)
 INVENTORY = {
     'gui/aprs/aprs_ui.py': (WRAP, 'ask/query_async/call_then: show(None) without answer, nothing kept'),
     'gui/aprs/guiAPRS_Monitor/guiAPRSmon.py': (TICK, 'aprs.mon_text: the next batch goes out'),
+    'gui/aprs/guiAPRS_Monitor/guiAPRSmon_DIGI_Tab.py': (AGAIN, 'aprs.digi_mon: the first fill (A15 R83)'),
+    'gui/aprs/guiAPRS_Monitor/guiAPRSmon_IGate_Tab.py': (AGAIN, 'aprs.igates: the first fill (A15 R83)'),
+    'gui/aprs/guiAPRS_Monitor/guiAPRSmon_ownIGate_Mon.py': (AGAIN, 'aprs.igate_mon: the first fill (A15 R83)'),
     'gui/aprs/guiAPRS_Settings/guiAPRS_Settings_AIS.py': (USER, 'aprs.filter_limited: asked on each input'),
     'gui/aprs/guiAPRS_Settings/guiAPRS_Settings_BlnTx.py': (AGAIN, 'aprs.bln_tx_list'),
     'gui/aprs/guiAPRS_Settings/guiAPRS_Settings_Server.py': (AGAIN, 'aprs.srv_status'),

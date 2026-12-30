@@ -440,7 +440,7 @@ class TestRightsTabWay(unittest.TestCase):
                 self.shown = True
         tm = self.manager(None)
         with patch('gui.guiMain.guiMain_ToplevelManager.UserDB', FakeUserDB), \
-                patch('gui.guiMain.guiMain_ToplevelManager.channel_row', lambda root, ch: {'to_call': 'MD3ABC'}):
+                patch('gui.guiMain.guiMain_ToplevelManager.channel_snap', lambda root, ch: {'to_call': 'MD3ABC'}):
             tm.open_user_db_win(tab='rights')
         self.assertEqual(made, ['MD3ABC'])
         self.assertTrue(tm.userdb_win.shown)

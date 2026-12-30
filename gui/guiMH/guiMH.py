@@ -175,6 +175,7 @@ class MHWin(PoPTToplevel):
                             owner=root_win)                          # PRIO 98 (R68): renewed without waiting
         self._mh.on_refused = lambda: self._get_vars()               # alarm settings refused: stored values back
         self._mh.on_hist = self._on_hist                             # R69 (V2): history entries came (no waiting)
+        self._mh.on_rounds = self._on_rounds                         # A15: MH list / DX history came (no waiting)
         # R69 (leak check): destroyed by Tk (end of the program, a failed build) the facade lets go of its
         # subscription and the renewals on the way; hiding (destroy_win) keeps them for the next opening
         self.bind('<Destroy>', lambda e: self._mh.close() if e.widget is self else None, add='+')
@@ -1006,6 +1007,11 @@ class MHWin(PoPTToplevel):
             rows = sorted(rows, key=lambda row: conn_his_sort_key(flag, row[0][col]), reverse=reverse)
         self._conn_his_rows.show(rows, first_page=first_page)
 
+    def _on_rounds(self):
+        """ A15 (N165, R83): an answer of the MH list, AXIP, DAMA or DX history came - the shown tab is read again
+        in the next tasker round (not after TAB_REFRESH_S) """
+        self._tab_task_timer = 0
+
     def _on_hist(self):
         if not hasattr(self, '_conn_his_rows') or self._withdrawn or self._quit:
             return                  # hidden (lift shows the history), closing, or not built yet
@@ -1518,7 +1524,8 @@ class MHWin(PoPTToplevel):
 
     def lift(self):
         self._withdrawn = False
-        self._mh.invalidate()               # PRIO 98 (R68): hidden for long - the reopening waits once, fresh
+        # PRIO 98 (R68): hidden for long - renewed at once; A15 (N165): without waiting, the last list shown meanwhile
+        self._mh.invalidate(keep=True)
         self._refresh_mh()                  # PRIO 28: the MH table was the state of the first opening
         self._update_conn_his()
         self._update_dx_his(force_update=True)

@@ -86,7 +86,8 @@ class TestFireAndForget(Base):
 
     def test_only_idempotent_listed(self):
         self.assertEqual(ui_access.FIRE_AND_FORGET, frozenset(('alarm.reset', 'chan.bell_ack',
-                                                                 'text.sysop_active')))     # PRIO 184 b2: idle reset
+                                                                 'text.sysop_active',       # PRIO 184 b2: idle reset
+                                                                 'ft.ask_available')))      # A15: the ask bar lease
 
 
 class TestRefusedDropped(Base):

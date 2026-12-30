@@ -130,7 +130,9 @@ def _step_up_or(owner, ex, retry, cancel) -> bool:
 #   alarm.reset    switches an alarm off (name=...): twice off = off
 #   chan.bell_ack  takes the bell of a channel back (ch_id=...): twice taken back = taken back
 #   text.sysop_active  the sysop is at a PoPT window (PRIO 184 b2): twice active = active, the AFK clock starts again
-FIRE_AND_FORGET = frozenset(('alarm.reset', 'chan.bell_ack', 'text.sysop_active'))
+# A15 (N165, R83): ft.ask_available - the lease of the FT ask bar (flag, front), said again every HEARTBEAT_S; its
+# waiting call froze the Tk thread ~0.5 s at 200 ms when a window with the bar opened or closed
+FIRE_AND_FORGET = frozenset(('alarm.reset', 'chan.bell_ack', 'text.sysop_active', 'ft.ask_available'))
 FAF_PENDING_MAX_S = 30.0     # a fire-and-forget still without its end this long: its done got lost, send again
 _faf_pending = weakref.WeakKeyDictionary()      # client -> {(name, args): sent at}; a closed client goes with it
 

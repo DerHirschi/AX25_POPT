@@ -24,7 +24,7 @@ from cfg.bundled import bundled
 from cfg.logger_config import logger
 from cfg.constant import SERVICE_CH_START
 from core.ui_port.plain import thaw
-from gui.guiMain.ui_access import core_queries_forget, core_query, snapshot, snapshot_version
+from gui.guiMain.ui_access import core_queries_forget, snapshot, snapshot_version
 from prp.prp_const import PRP_VER_ADMIN, PRP_RM_RESP_LOGIN, PRP_RM_RESP_LOGOUT
 from .common import first_field
 from .client_proxy import ClientProxy
@@ -49,6 +49,13 @@ LOGIN_WAIT_S      = 120.0
 FAIL_SHOW_S       = 30.0       # so lange blinkt eine Leuchte nach abgelehnter Anmeldung / gescheitertem Handshake
 
 
+
+
+def _ch_of(row) -> int:
+    try:
+        return int(row.get('ch_id') or 0)
+    except (TypeError, ValueError):
+        return 0
 
 
 class PRPAdminWindow(tk.Toplevel):
@@ -220,10 +227,13 @@ class PRPAdminWindow(tk.Toplevel):
         (field if field is not None else self._nb).focus_set()
 
     def _current_channel_uid(self):
-        """ the PRP uid of the channel open in the main window (query prp.chan), None without """
+        """ the PRP uid of the channel open in the main window, None without - A15 (N165, R83): from the snapshot
+        prp.station_states (its rows carry ch_id), no waiting query prp.chan (~0.4 s frozen at 200 ms) """
         ch_id = int(getattr(self._gui_root, 'channel_index', 0) or 0)
-        link = core_query(self._gui_root, 'prp.chan', ch_id=ch_id) if ch_id else None
-        return str(link['uid']) if link and link.get('uid') else None
+        if not ch_id:
+            return None
+        return next((str(row.get('uid') or uid) for uid, row in sorted(self._all_prp().items())
+                     if _ch_of(row) == ch_id), None)
 
     def _all_prp(self):
         """ {uid: row} of the snapshot prp.station_states (the station rule is prp_station_view's) """

@@ -5,6 +5,8 @@ ft.rows every second, sched.plan) - the Tk thread waited a round trip for it eac
     q = RoundQuery(owner, 'ft.rows', on_answer=None)   # owner: the window (its main window's client answers)
     q.get()             # the first read waits (core_query) - one wait per open; every later read gives the last
                         # answer at once and asks again over query_async (one ticket on the way at most)
+    RoundQuery(owner, 'ft.rows', first_async=True)  # A15 (N165, R83): the first read waits neither - it gives
+                        # None (no answer yet) and asks over query_async; on_answer / the next get() bring it
     q.error             # '' or the text of the last failed answer (refused, timeout, connection gone)
     q.close()           # the window closes: the ticket on the way is cancelled, no done after that
 
@@ -25,8 +27,10 @@ REFRESH_MAX_S = 15.0        # a ticket still without its done after this: asked 
 
 
 class RoundQuery:
-    def __init__(self, owner, name: str, on_answer=None, ask=None, clock=time.monotonic, **args):
+    def __init__(self, owner, name: str, on_answer=None, ask=None, clock=time.monotonic, first_async: bool = False,
+                 **args):
         self._owner, self.name, self._args = owner, name, dict(args)
+        self._first_async = bool(first_async)
         self._on_answer, self._clock = on_answer, clock
         self._ask = ask if ask is not None else (lambda: ui_access.core_query(owner, name, **self._args))
         self._read = False          # the first (waiting) read done
@@ -43,6 +47,9 @@ class RoundQuery:
         if self._closed:
             return self._value
         if not self._read:
+            if self._first_async and self._send(self._clock()):
+                self._read = True   # A15: no waiting read - None until the first answer (on_answer, next get)
+                return self._value
             return self._wait()
         now = self._clock()
         if self._ticket and now - self._sent < REFRESH_MAX_S:
@@ -51,6 +58,14 @@ class RoundQuery:
         if self._send(now):
             return self._value
         return self._wait()         # no query_async: as before
+
+    def start(self) -> bool:
+        """ A15: with first_async the first ask goes out now, without a read (several rounds of one window asked
+        together, not one after the other); True if sent """
+        if self._closed or self._read or not self._first_async or not self._send(self._clock()):
+            return False
+        self._read = True
+        return True
 
     def _wait(self):
         self.waited += 1

@@ -62,7 +62,7 @@ class TestRealClickWay(_Window):
             def lift(self, ent_key=''):             # as UserDB.lift: an entry key, not aboveThis
                 tk.Toplevel.lift(self)
         for p in (patch('gui.guiMain.guiMain_ToplevelManager.UserDB', FakeUserDB),
-                  patch('gui.guiMain.guiMain_ToplevelManager.channel_row', lambda r, c: {'to_call': 'MD3ABC'})):
+                  patch('gui.guiMain.guiMain_ToplevelManager.channel_snap', lambda r, c: {'to_call': 'MD3ABC'})):
             p.start()
             self.addCleanup(p.stop)
 

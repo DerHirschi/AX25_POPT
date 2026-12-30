@@ -189,11 +189,14 @@ class TestPrp(unittest.TestCase):
     def test_admin_window_current_station(self):
         from gui.prp.admin.admin_window import PRPAdminWindow
         win = PRPAdminWindow.__new__(PRPAdminWindow)
-        with _registered('prp.chan'):
-            win._gui_root = self.root({'prp.chan': self.LINK})
-            self.assertEqual(win._current_channel_uid(), 'prp-uid-2')
-            win._gui_root = self.root({'prp.chan': None})            # no PRP on the channel
-            self.assertIsNone(win._current_channel_uid())
+        # A15 (N165, R83): from the snapshot prp.station_states (rows with ch_id) - prp.chan is never asked here
+        win._gui_root = self.root({'prp.station_states': self.CHAN})
+        self.assertEqual(win._current_channel_uid(), 'prp-uid-2')
+        win._gui_root = self.root({'prp.station_states': {}})          # no PRP on the channel
+        self.assertIsNone(win._current_channel_uid())
+        win._gui_root = self.root({'prp.station_states': self.CHAN, 'prp.chan': self.LINK})
+        win._gui_root.channel_index = 3
+        self.assertIsNone(win._current_channel_uid())
 
     def test_side_bar_opens_admin_on_the_prp_uid(self):
         with _registered('prp.chan'):

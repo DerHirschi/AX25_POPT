@@ -101,6 +101,7 @@ class MonStatsFrame(ttk.Frame):
 
     def refresh(self):
         stats = self._stats()
+        self.empty = stats is None          # A15 (R83): no answer yet - the monitor redraws when the first came
         snap = stats.snapshot(self.window_var.get()) if stats is not None else None
         lines = tuple(tuple(line) for line in stats_model.analysis_lines(snap, _tr))
         # R47 A6: rewrite only when a line changed, and not while the user marks text to copy

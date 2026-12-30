@@ -46,7 +46,7 @@ from gui.settings.guiSettingsMain import SettingsMain
 from gui.guiToplevelBase import close_toplevel
 from gui.mesh.guiMeshChat import MeshChatWin
 from gui.tnc_term.term_win import TncTermWin
-from gui.guiMain.ui_access import channel_row, core_call, snapshot
+from gui.guiMain.ui_access import channel_snap, core_call, snapshot
 
 # Windows opened through open_settings_window(); each key has its own slot.
 SETTINGS_WINDOWS = {
@@ -508,7 +508,8 @@ class ToplevelManager:
                 self.userdb_win.lift(ent_key)
         else:
             if not ent_key:
-                row = channel_row(self._gui_root, self._gui_root.channel_index)
+                # A15 (N165, R83): the snapshot 'channels' (no waiting query - 'channel' froze it ~0.5 s at 200 ms)
+                row = channel_snap(self._gui_root, self._gui_root.channel_index)
                 if row is not None:
                     ent_key = row['to_call']
             #self.main_win.update_idletasks()

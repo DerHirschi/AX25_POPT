@@ -647,8 +647,9 @@ class UserDB(tk.Toplevel):
 
     def _select_entry_fm_ch_id(self):
         """ the entry of the station on the current channel (the link made it: userdb.entry of its call) """
-        from gui.guiMain.ui_access import core_query
-        row = core_query(self._root_win, 'channel', ch_id=int(getattr(self._root_win, 'channel_index', 0) or 0))
+        from gui.guiMain.ui_access import channel_snap
+        # A15 (N165, R83): the snapshot 'channels' has to_call - no waiting query 'channel' in the Tk thread
+        row = channel_snap(self._root_win, int(getattr(self._root_win, 'channel_index', 0) or 0))
         if row:
             self._select_entry_fm_key(row.get('to_call', ''))
 
