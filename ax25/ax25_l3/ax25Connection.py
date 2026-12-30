@@ -1271,11 +1271,15 @@ class AX25Conn:
         return anchor is not None and getattr(getattr(anchor, 'ctl_byte', None), 'flag', None) == 'I'
 
     def _t1_guard_s(self) -> float:
-        """ PRIO 198: our unacknowledged block on air + peer TXD (at least PEER_TXD_MIN_S) + the peer's T2 (ours,
-            at least PEER_T2_S) + its RR without TXD """
+        """ PRIO 198: our own T2 wait still to run (the port hands our frames only after t2, ax25Port
+            _tx_connection_buf; T1 starts when they are queued) + our unacknowledged block on air + peer TXD (at
+            least PEER_TXD_MIN_S) + the peer's T2 (ours, at least PEER_T2_S) + its RR without TXD """
         frames = max(1, len(self.tx_buf_unACK))
         peer_txd = max(float(self._parm_Kiss_TXD) / 100, PEER_TXD_MIN_S)
-        return (self._airtime(frames * self._i_frame_bytes(), txd=True)
+        t2_wait = max(0.0, float(getattr(self, 't2', 0) or 0) - time.time())
+        return (t2_wait
+                + frames * self._airtime(self._i_frame_bytes())          # each frame with its flags (+4 octets)
+                + self._airtime(0, txd=True) - self._airtime(0)          # our TXD + tail once for the block
                 + peer_txd
                 + max(float(self._parm_T2), PEER_T2_S)
                 + self._airtime(17 + 7 * len(self.via_calls)))

@@ -46,7 +46,9 @@ On a link where all of the following hold:
 every T1 start with unacknowledged I frames (`set_T1`) takes
 
     t1 = max(t1, now + block)
-    block = air(n × I frame, our TXD + tail)        # our block, n = len(tx_buf_unACK)
+    block = t2_wait                                 # our own T2 still to run: the port hands the frames
+                                                    # only after it (T1 starts when they are queued)
+          + n × air(I frame) + our TXD + tail       # our block, n = len(tx_buf_unACK), flags per frame
           + PEER_TXD_S                              # peer keys up
           + max(our T2, PEER_T2_S)                  # peer waits its T2
           + air(RR, no TXD)                         # its answer
