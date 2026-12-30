@@ -409,8 +409,29 @@ class LinkManager:
         if conn is None:
             return
         mark_disco(conn, why)
+        routes = len(getattr(peer, 'routes', None) or ())
         self._requests.append(('reset', conn))
         self.e._link_down(conn, '', f'own DISC: {why}' if why else 'own DISC')
+        logger.info(f'Routing: link {peer.call} port {peer.port_id} reset ({why or "routing"}): '
+                    f'{routes} route(s) withdrawn at once, L2 link ended now')
+
+    @staticmethod
+    def _reset_l2(conn):
+        """K8, core thread: end the L2 link of a routing reset now. conn_disco() sends the DISC at once when nothing
+        waits; when data waits it only starts the orderly end (up to DISCO_FLUSH_S), then the second call ends the
+        link hard and the waiting frames are dropped. Only for the routing link itself, never another connection."""
+        conn.conn_disco()
+        if not getattr(conn, '_await_disco', False):
+            return
+        frames = len(getattr(conn, '_tx_buf_l3', None) or ()) + len(getattr(conn, 'tx_buf_unACK', None) or ())
+        pending = getattr(conn, '_tx_pending_bytes', None)
+        try:
+            size = pending() if callable(pending) else None
+        except Exception:       # noqa: BLE001  only the log line; the hard end follows in any case
+            size = None
+        conn.conn_disco()
+        logger.info(f'Routing: {getattr(conn, "uid", "")}: hard L2 end of the reset routing link, {frames} frame(s)'
+                    f'{f" / {size} bytes" if size is not None else ""} dropped')
 
     def l2_srtt10(self, peer) -> int:
         """L2 smoothed RTT in 10 ms (for THENET peers)."""
@@ -432,9 +453,7 @@ class LinkManager:
                 elif action in ('disconnect', 'disconnect_conn'):
                     obj.conn_disco()            # why: mark_disco() before the request
                 elif action == 'reset':
-                    obj.conn_disco()
-                    if getattr(obj, '_await_disco', False):
-                        obj.conn_disco()        # K8: data waits - the second call ends the link now (hard)
+                    self._reset_l2(obj)
                 elif action == 'measure':
                     self.e.lplus.connect(obj)
                 elif action == 'send_text':

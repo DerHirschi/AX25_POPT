@@ -845,8 +845,15 @@ Now a routing link reset (L3RTT timeout, also at the end of a deferral and at `L
   waiting frames. Without waiting data one DISC as before - nothing changes on the wire. A silent neighbour that
   does not answer the DISC is no longer the routing's matter (its routes are gone already).
 - The new link waits until the old connection has left the port (3.25).
+- L4 circuits over the link: the nodes behind it leave the table with the routes, the circuits end after
+  `l4_node_gone` (3.12, default 60 s) unless the node is reachable over another neighbour, and the user session is
+  told (`node_gone`). No DISREQ: no route is left to carry it. Before, they ran on into the dead link until the DISC.
+- Only the routing link of the reset is ended hard; other connections on the port (user connects) and every
+  disconnect by a user stay as they are.
 - Other ends (by sysop, link removed from the config, N- without L3 activity, port mode) stay orderly: user data
   still goes out, the routes go when L2 reports the end.
+- Log: INFO "link <call> port <n> reset (L3RTT timeout): <n> route(s) withdrawn at once, L2 link ended now", and
+  with data waiting "hard L2 end of the reset routing link, <n> frame(s) / <n> bytes dropped".
 
 Tests: `tests/test_routing_l3rtt_reset_k8.py`.
 
