@@ -28,7 +28,8 @@ WATCH_MS = (300, 1500, 5000)    # state shown again after a reload (the core sta
 WRAP = 520
 WRAP_2 = 440             # help text in a tab with two columns
 COLUMN_MAX = 3          # fields in one column; more: two columns (retention 8, load 4: KOORDINATION>USERDB-134)
-WRAP_WIDE = 1030        # page hint and error lines: full width of the 1064 px room less the padding (14 + 14)
+WRAP_WIDE = 990         # page hint and error lines: the page is 1036 px wide in the 1064 px room, less padding
+                        # and the wider DejaVu fonts of vps (USERDB-138: 1030 stood out 18 px, RU +10 %)
 ERROR_LINES = 3             # errors shown at once below the tabs (the page must not grow, B-0400)
 
 
