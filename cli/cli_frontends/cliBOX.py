@@ -1845,7 +1845,8 @@ class BoxCLI(DefaultCLI):
         call = bbs_user_login.base_call(words[0]) if words else own
         if call != own and not self.sysop_right():
             return self._getTabStr_CLI('bbs_hold_no_right')
-        if call == own and not (self._user_login_passed or self.sysop_right()):
+        # the own password: SYS proves the call (E12.08: not a sysop right, any level with a SYS password)
+        if call == own and not (self._user_login_passed or self.sys_logged_in()):
             return self._getTabStr_CLI('box_mailpw_login_first')
         if self._mail_mgr() is None:
             return self._getTabStr_CLI('box_mailsrv_none')

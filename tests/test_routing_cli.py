@@ -376,6 +376,7 @@ def make_node_cli(sysop=False, engine=None):
         cli = NodeCLI(conn)
     cli._BaycomAuth_srv._is_auth = sysop
     cli._encoding = ('UTF-8', 'ignore')
+    cli._sys_login_sysop = lambda: True     # E12.08: MD8TES is an admin, SYS (sysop=True) makes him the sysop
     return cli
 
 
@@ -539,6 +540,7 @@ class TestNodeCliCommands(unittest.TestCase):
         cli = make_node_cli(sysop=False, engine=tnn_like_engine())
         cli.rights_manager = MagicMock()
         cli.rights_manager.is_cli_right.return_value = False
+        cli.rights_manager.cli_right_named.return_value = True      # E12.08: the right is named in his rights
         self.assertFalse(cli.is_sysop_auth)
         cli.rights_manager.is_cli_right.return_value = True
         self.assertTrue(cli.is_sysop_auth)

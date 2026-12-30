@@ -1246,6 +1246,41 @@ class PRPRightsManager:
         return self._core_allowed(call_str, [right], 'ax25', 'sys' if is_auth else None, level,
                                   merge_base=False) == [right]
 
+    def sys_login_sysop(self, call_str: str, level: str = '') -> bool:
+        """ E12.08 (DEV-Security): does the SYS login make this station the station sysop? Only the level admin
+        (PRP_ADMIN_LEVEL) and custom rights of the call with 'all' (manual: "Alle Sysop-Befehle gibt es mit der
+        Stufe admin"). SYS on any other level - guest, basic, extended, own levels, even with 'all' in their
+        lists - gives only that level's rights. level: a fixed level of the connection (telnet guest, a call
+        taken over by an alias): never the sysop. Remote access off: False. Errors: False (fail closed). """
+        try:
+            if level or not self._global_rights.get('remote_access_allowed', True):
+                return False
+            name, custom = self._get_user_level(call_str)
+            if custom:
+                return 'all' in _as_list(custom.get('no_login')) + _as_list(custom.get('with_login'))
+            return name == PRP_ADMIN_LEVEL
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('sys_login_sysop', type(ex).__name__),
+                          f"PoPT Rights: sysop check after SYS failed ({type(ex).__name__}), refused")
+            return False
+
+    def cli_right_named(self, call_str: str, right: str, is_auth: bool, level: str = '') -> bool:
+        """ E12.08: the function right is named in the station's rights (level or custom; with is_auth the 'with
+        login' list too) - 'all' does not count here: below the sysop (sys_login_sysop) a sysop function right
+        (security_sysop, routing_sysop ...) is given one by one, never through 'all' of a level like extended.
+        Errors: False (fail closed). """
+        try:
+            if level:
+                rights = self._level_rights(level)
+            else:
+                name, custom = self._get_user_level(call_str)
+                rights = custom if custom else self._level_rights(name)
+            return right in granted(rights, is_auth, self._predefined_levels)
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('cli_right_named', type(ex).__name__),
+                          f"PoPT Rights: named right check failed ({type(ex).__name__}), refused")
+            return False
+
     def _known_cli_right(self, right) -> bool:
         """ is_cli_right: a CLI command or a function right registered in core/rights (FUNCTION_RIGHTS);
             else False and one throttled warning per name. Errors: False. """

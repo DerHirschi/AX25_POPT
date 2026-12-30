@@ -109,7 +109,7 @@ class TestSysopRightFailClosed(unittest.TestCase):
             c.rights_manager = object()                      # no is_cli_right at all
             self.assertFalse(c.sysop_right(RIGHT_MESH))
             c._BaycomAuth_srv._is_auth = True
-            self.assertTrue(c.is_sysop_login)                # SYS login does not need the manager
+            self.assertFalse(c.is_sysop_login)               # E12.08: SYS needs the level check, fail closed
             from cfg.logger_config import logger
             logger.error('marker')
             c2, _ = make_cli('NODE', call='MD1NOD')         # next connection, same fault: throttled

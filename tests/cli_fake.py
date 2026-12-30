@@ -63,6 +63,9 @@ def make_cli(typ, allowed=None, lang=LANG_EN, sysop=False, call='MD1USR'):
     c.rights_manager.get_allowed_cli_commands.return_value = list(allowed_full(typ) if allowed is None
                                                                   else allowed)
     c.rights_manager.is_cli_right.return_value = False
+    # E12.08: the fake SYS user is the station sysop (level admin); below it a function right counts as named
+    c.rights_manager.sys_login_sysop.return_value = sysop
+    c.rights_manager.cli_right_named.side_effect = lambda *a, **k: c.rights_manager.is_cli_right(*a, **k)
     sent.clear()
     return c, sent
 

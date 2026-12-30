@@ -45,7 +45,7 @@ from cli.cli_commands.cli_cmd_statistics import CliCmdStatistics
 from cli.cli_commands.cli_cmd_status import CliCmdStatus
 from cli.cli_commands.cli_cmd_userDB import CliCmdUserDB
 from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_RIGHT_ROUTING_SYSOP, CLI_MAX_FRAME_LINES, CLI_MAX_LINE_LEN, \
-    CLI_RIGHT_MESH_CONSOLE, CLI_SYSOP_ONLY_CMDS, STAB_CMD
+    CLI_RIGHT_MESH_CONSOLE, CLI_SYSOP_ONLY_CMDS, STAB_CMD, CLI_RIGHT_SECURITY_SYSOP
 from cli import cli_cmd_log as cmd_log
 from cli import cli_alias
 from cli import cli_prompt
@@ -123,6 +123,7 @@ def _norm_call(call) -> str:
 
 
 BLOCKED_TEXT = '\r # No access\r'
+SEC_CMD = 'SEC'                              # security system (cli_cmd_security), E12.08
 SYSOP_RIGHT_LOG_THROTTLE = Throttle()      # R6: failed sysop right checks, per right and error type
 # U-2 (SECURITY>CLI-25/26): auto login to an old PoPT 2.127.11 ('Enter password chars>' without call)
 LEGACY_AUTO_SEND_S = 60         # our own SYS only this soon after the connect and before any user text
@@ -675,7 +676,8 @@ class DefaultCLI(object):
 
     @property
     def is_sysop_login(self) -> bool:
-        """ The station sysop: logged in with SYS. Needed for every sysop function outside the
+        """ The station sysop: logged in with SYS on the level admin or with custom 'all' rights (E12.08).
+            Needed for every sysop function outside the
             routing (alias, converse host links, TNLOG, User-DB sysop view, DX alarm): the right
             'routing_sysop' does not give them (L13, DEV-Rechte). """
         return self.sysop_right()
@@ -689,11 +691,14 @@ class DefaultCLI(object):
 
     def sysop_right(self, right: str = '', login_too: bool = False) -> bool:
         """ The one check for sysop things of the CLI (R6, DEV-Rechte / DEV-CLI):
-            - SYS login: True; with login_too the right is needed as well (FS: SYS and file_sysop)
-            - no right given: SYS login only
+            - SYS login on the level admin or with custom rights holding 'all' (rights_manager.sys_login_sysop):
+              True; with login_too the right is needed as well (FS: SYS and file_sysop). SYS on any other level
+              (guest, basic, extended ...) gives only that level's rights (E12.08)
+            - no right given: SYS login with such a level only
             - telnet guest (call only claimed, is_unproven_guest): never through a right, also not
               through a right ticked in the level 'telnet_guest' (security fix R6, B-0318)
-            - else rights_manager.is_cli_right(call, right, sys_login[, level]) is True
+            - else rights_manager.is_cli_right(call, right, sys_login[, level]) is True and, below the
+              sysop, the right is named in the level or custom rights (cli_right_named: never through 'all')
             - remote lock on (core/security/remote_lock, KOORDINATION>SECURITY-43 point 5): never, also SYS
             Errors: False (fail closed), logged once per connection. """
         if is_remote_locked():
@@ -713,8 +718,11 @@ class DefaultCLI(object):
         except Exception as ex:
             self._sysop_right_error('SYS', ex)
             return False
-        if sys_login and not login_too:
+        sysop = sys_login and self._sys_login_sysop()
+        if sysop and not login_too:
             return True
+        # E12.08: SYS below admin (guest, basic, extended) gives only that level's rights - a named right still
+        # comes through the level or custom rights below, with the login counting for its 'with login' list
         if not right or (login_too and not sys_login):
             return False
         try:
@@ -729,11 +737,44 @@ class DefaultCLI(object):
             return False
         try:
             level = self._fixed_rights_level
+            call = self._connection.to_call_str
             if level:
-                return check(self._connection.to_call_str, right, sys_login, level=level) is True
-            return check(self._connection.to_call_str, right, sys_login) is True
+                ok = check(call, right, sys_login, level=level) is True
+            else:
+                ok = check(call, right, sys_login) is True
+            if not ok or sysop:
+                return ok
+            # E12.08: below the sysop a function right counts only when named, never through 'all' (extended)
+            named = getattr(self.rights_manager, 'cli_right_named', None)
+            if not callable(named):
+                self._sysop_right_error(right, 'no named right check')
+                return False
+            return named(call, right, sys_login, level=level) is True
         except Exception as ex:
             self._sysop_right_error(right, ex)
+            return False
+
+    def _sys_login_sysop(self) -> bool:
+        """ E12.08: the SYS login makes the station sysop only on the level admin or with custom 'all' rights
+            (rights_manager.sys_login_sysop; a fixed level of the connection never). No such check
+            or an error: False (fail closed). """
+        check = getattr(self.rights_manager, 'sys_login_sysop', None)
+        if not callable(check):
+            self._sysop_right_error('SYS', 'no sysop level check')
+            return False
+        try:
+            return check(self._connection.to_call_str, level=self._fixed_rights_level) is True
+        except Exception as ex:
+            self._sysop_right_error('SYS', ex)
+            return False
+
+    def sys_logged_in(self) -> bool:
+        """ The SYS login of this connection as proof of the call only (e.g. setting the own mail password),
+            never sysop rights: those come from sysop_right (E12.08). Remote lock or a changed password end
+            the login (BaycomLoginServer.is_auth). Errors: False. """
+        try:
+            return getattr(self._BaycomAuth_srv, 'is_auth', False) is True
+        except Exception:   # noqa: BLE001  fail closed
             return False
 
     @staticmethod
@@ -779,6 +820,11 @@ class DefaultCLI(object):
             allowed = [cmd for cmd in allowed if cmd not in CLI_SYSOP_ONLY_CMDS]
             allowed += [cmd for cmd, right in CLI_SYSOP_ONLY_CMDS.items()
                         if cmd in self._command_set and self._sysop_cmd_ok(right)]
+            # E12.08: after SYS, SEC comes from the 'with login' list of basic (cli_rights 1) or from 'all'
+            # (extended), but needs SYS on admin or the named right security_sysop (cli_cmd_security): HELP after
+            # SYS shows only what goes
+            if SEC_CMD in allowed and self.sys_logged_in() and not self.sysop_right(CLI_RIGHT_SECURITY_SYSOP):
+                allowed = [cmd for cmd in allowed if cmd != SEC_CMD]
             if STAB_CMD in self._command_set and STAB_CMD not in allowed and self._stab_reader():
                 allowed.append(STAB_CMD)        # N107 b: sysops of neighbour nodes read STAB
             return [cmd for cmd in self._command_set if cmd in allowed]

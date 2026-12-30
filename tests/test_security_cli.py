@@ -28,6 +28,9 @@ def make_node_cli(sysop=True):
     node._encoding = ('UTF-8', 'ignore')
     node.rights_manager = MagicMock()
     node.rights_manager.is_cli_right.return_value = False
+    # E12.08: MD8TES is an admin (SYS makes him the sysop); a function right counts as named in his rights
+    node.rights_manager.sys_login_sysop.return_value = True
+    node.rights_manager.cli_right_named.side_effect = lambda *a, **k: node.rights_manager.is_cli_right(*a, **k)
     return node
 
 

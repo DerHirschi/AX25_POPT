@@ -92,8 +92,10 @@ class CliCmdBeacon(CliModulBase):
         return str(self._to_call_str or '').strip().upper()
 
     def _is_sys(self) -> bool:
+        """ The station sysop (SYS on the level admin, E12.08) - SYS on guest, basic or extended
+            is no sysop: those need beacon_sysop like without SYS. Fail closed. """
         try:
-            return getattr(self._cliMain._BaycomAuth_srv, 'is_auth', False) is True
+            return self._cliMain.is_sysop_login is True
         except Exception:
             return False
 
