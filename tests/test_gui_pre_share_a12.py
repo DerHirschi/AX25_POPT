@@ -331,6 +331,20 @@ class TestRemote(_Base):
         self.assertEqual(self.gui.applied, [(5, '', 0)])             # the core is the one state
 
 
+class TestThrottled(_Base):
+    """ CORE>GUI (A12 review): pre.set from the net is limited to 60 a minute per account - the refusal is quiet
+    and the text goes again with the next throttled write """
+    remote = True
+
+    def test_again_without_a_note(self):
+        with mock.patch.object(ps, 'log_throttled') as warned:
+            self.share._written(3, False, "pre.set: too many changes, the next one in a moment", None)
+        warned.assert_not_called()
+        self.assertIn(3, self.share._dirty)             # written again at the next tick
+        self.assertNotIn(3, self.share.closed)
+        self.assertEqual(self.gui.notes if hasattr(self.gui, 'notes') else [], [])
+
+
 class TestOldCore(_Base):
     offered = False
 

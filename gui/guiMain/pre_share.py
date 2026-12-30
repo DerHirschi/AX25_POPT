@@ -43,6 +43,7 @@ from gui.guiMain.ui_access import core_call_result, core_query_async, core_query
 DELAY_S = 2.0           # written this long after the last key (SKIZZE_P169 v2.6), not per key
 MAX_CHARS = PARAM_MAX_PRE_LEN   # the most the core takes (characters, KOORDINATION GUI-605)
 BAD_CHAR = -1           # pre_note: the text has a control character the core does not take (only newline and tab)
+THROTTLED = 'too many changes'  # pre.set from the net over its rate (A12 review): sent again at the next tick, no note
 GET, SET = 'pre.get', 'pre.set'
 
 
@@ -104,6 +105,9 @@ class PreShare:
     def _refused(self, ch_id, why):
         if 'unknown query' in str(why or '') or 'unknown command' in str(why or ''):
             self.available = False          # the login said yes, the core not: the old way
+            return
+        if THROTTLED in str(why or ''):     # CORE>GUI (A12 review): 60 changes a minute per account from the
+            logger.debug(f"Input window: channel {ch_id}: pre-write text throttled, sent again")    # net
             return
         if _stays(why):
             self.closed.add(ch_id)
