@@ -808,7 +808,8 @@
 
   // ------------------------------------------------------------------ W2 (PRIO 100): settings forms
   // fields from the config schema (server), values of the facade; a save sends only the changed fields. rule:
-  // 'off' a switch only off, 'down' a number only smaller, 'fixed' shown only (the server checks it again)
+  // 'free' as the schema allows (W2-4: the core decides as for the remote GUI), 'fixed' shown only; the old
+  // 'off' (a switch only off) and 'down' (a number only smaller) are still understood (the server checks again)
   function loadForm(view) {
     $('ui-title').textContent = 'Einstellungen: ' + view.title;
     $('ui-msg').textContent = '';
@@ -841,12 +842,67 @@
       num.className = 'num';
       return num;
     }
+    if (f.rule === 'free' && freeShown(f)) { return freeInput(f); }
     return null;
+  }
+  // W2-4 review: a field missing from the stored area (null), a bool not stored as true/false or a number stored
+  // as text gets no input - an untouched input would else send a change (or refuse the whole form)
+  function freeShown(f) {
+    if (f.value === null || f.value === undefined) { return false; }
+    if (f.type === 'bool') { return typeof f.value === 'boolean'; }
+    if (f.type === 'int' || f.type === 'float') { return typeof f.value === 'number'; }
+    if (Array.isArray(f.choices) && f.choices.length) {
+      return f.choices.some(function (c) { return JSON.stringify(c[0]) === JSON.stringify(f.value); });
+    }
+    return true;
+  }
+  // W2-4: an input for every type of the schema; the value comes back by the field's type (fieldValue)
+  function freeInput(f) {
+    let input;
+    if (f.type === 'bool') {
+      input = document.createElement('input');
+      input.type = 'checkbox'; input.checked = f.value === true;
+      return input;
+    }
+    if (Array.isArray(f.choices) && f.choices.length) {
+      input = document.createElement('select');
+      f.choices.forEach(function (c) {
+        const o = el('option', String(c[1] !== undefined && c[1] !== '' ? c[1] : c[0])); o.value = JSON.stringify(c[0]);
+        input.appendChild(o);
+      });
+      input.value = JSON.stringify(f.value);
+      return input;
+    }
+    if (f.type === 'list' || (f.value !== null && typeof f.value === 'object')) {
+      input = document.createElement('textarea');
+      input.rows = 2; input.maxLength = 8000; input.placeholder = 'JSON';
+      input.value = f.value === null || f.value === undefined ? '' : JSON.stringify(f.value);
+      return input;
+    }
+    input = document.createElement('input');
+    if (f.type === 'int' || f.type === 'float') {
+      input.type = 'number'; input.className = 'num'; input.step = f.type === 'float' ? 'any' : '1';
+      if (Array.isArray(f.range)) { input.min = String(f.range[0]); input.max = String(f.range[1]); }
+    } else {
+      input.type = 'text'; input.maxLength = 2000;
+    }
+    input.value = f.value === null || f.value === undefined ? '' : String(f.value);
+    return input;
   }
   function fieldValue(f, input) {
     if (input.type === 'checkbox') { return input.checked; }
-    const n = Number(input.value);
-    return input.value === '' || isNaN(n) ? input.value : n;
+    if (input.tagName === 'SELECT') {
+      try { return JSON.parse(input.value); } catch (ex) { return f.value; }    // no choice: unchanged
+    }
+    if (input.tagName === 'TEXTAREA') {
+      if (input.value === '') { return f.value; }
+      try { return JSON.parse(input.value); } catch (ex) { return input.value; }   // the server refuses it (400)
+    }
+    if (f.type === 'int' || f.type === 'float') {
+      const n = Number(input.value);
+      return input.value === '' || isNaN(n) ? input.value : n;
+    }
+    return input.value;
   }
   function renderForm(d) {
     clear($('ui-tables'));
@@ -869,7 +925,10 @@
       const cell = document.createElement('td');
       const input = d.writable ? fieldInput(f) : null;
       if (input) { input.setAttribute('aria-label', f.label); cell.appendChild(input); inputs.push([f, input]); }
-      else { cell.appendChild(el('span', f.redacted ? '*** (geschwärzt)' : fieldText(f.value), 'mute')); }
+      else {
+        cell.appendChild(el('span', f.redacted ? '*** (geschwärzt)' : fieldText(f.value), 'mute'));
+        if (f.system && !f.redacted) { cell.appendChild(el('span', ' – nur mit „Shell, Rechner und Dateien fern erlauben“', 'mute')); }
+      }
       tr.appendChild(cell);
       table.appendChild(tr);
     });
@@ -880,7 +939,9 @@
       card.appendChild(el('p', 'Nur lesen: Speichern geht nur für admin mit eingeschalteten System-Web-Aktionen.', 'mute'));
       return;
     }
-    card.appendChild(el('p', 'Von hier nur enger: Schalter nur aus, Grenzen nur kleiner. Alles andere am PoPT-Rechner.', 'mute'));
+    card.appendChild(el('p', 'Der Kern prüft jede Änderung wie bei der Fern-GUI: manche Felder gehen nur am PoPT-Rechner, ' +
+      'Programme und Dateien nur mit dem Schalter „Shell, Rechner und Dateien fern erlauben“, heikle Felder fragen das ' +
+      'Passwort noch einmal. Geheimnisse und geschwärzte Werte bleiben hier unverändert.', 'mute'));
     const save = el('button', 'Speichern');
     save.type = 'button';
     save.addEventListener('click', function () { formSave(d, inputs); });
@@ -892,7 +953,7 @@
     let restart = false;
     inputs.forEach(function (p) {
       const v = fieldValue(p[0], p[1]);
-      if (v === p[0].value) { return; }
+      if (v === p[0].value || (typeof v === 'object' && JSON.stringify(v) === JSON.stringify(p[0].value))) { return; }
       changes[p[0].path] = v;
       lines.push(p[0].label + ': ' + fieldText(p[0].value) + ' → ' + fieldText(v));
       restart = restart || p[0].restart;
