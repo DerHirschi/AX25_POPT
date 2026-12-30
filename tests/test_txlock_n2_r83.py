@@ -55,6 +55,23 @@ class TestCfg(unittest.TestCase):
     def test_rule_keys_are_tx_locks(self):
         self.assertEqual(set(tc.RULE_KEYS), set(tx_lock.new_rule()))
 
+    def test_rules_stay_local(self):
+        """ KOORDINATION (R83 N2 follow-up): txlock_cfg is a runtime section - never exported, an import keeps the
+            local rules, the schema read paths (console --set-cfg, the PRP field lock) refuse it; counter-check: a
+            real setting of the same main config is not runtime """
+        from cfg import cfg_schema, cfg_transfer
+        from cfg.schema import RUNTIME_SECTIONS
+        from core import console_cfg
+        from prp.prp_admin import prpAdmin_fields
+        self.assertIn('txlock_cfg', RUNTIME_SECTIONS)
+        self.assertIn('txlock_cfg', cfg_transfer.RUNTIME_KEYS)
+        for path in ('txlock_cfg', 'txlock_cfg.rules', 'txlock_cfg.rules.0.on'):
+            self.assertTrue(cfg_schema.is_runtime_path(path), path)
+            self.assertTrue(console_cfg.set_refused(path), path)
+            self.assertEqual(prpAdmin_fields.lock_reason(path), prpAdmin_fields.LOCK_RUNTIME, path)
+            self.assertEqual(cfg_schema.check_remote_set(path, {}, {})[:2], (None, [path]))
+        self.assertFalse(cfg_schema.is_runtime_path('mh_cfg.parm_distance_alarm'))
+
 
 class TestStart(_Cfg):
     def test_factory_leaves_the_lock_off(self):

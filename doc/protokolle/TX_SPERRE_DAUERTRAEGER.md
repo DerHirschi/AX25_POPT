@@ -35,8 +35,10 @@ Main config key `txlock_cfg` (`cfg/txlock_cfg.py`): `{'rules': [rule, ...]}`. A 
 At most 16 rules. Factory: no rule. No rule switched on means `tx_lock.ACTIVE` is `None`: the TX path of the ports
 reads that one name and asks nothing (no lock, no queue).
 
-**Export and import:** `txlock_cfg` is in no export section (`cfg/cfg_transfer_const.SECTIONS`). An export leaves
-it out, an import keeps the local value (as `web.sys.net`). Reason: the rules name the port numbers of this
+**Export and import:** `txlock_cfg` is a runtime section (`cfg/schema` `RUNTIME_SECTIONS`, one table for import,
+PRP and web). An export leaves it out, an import keeps the local value (as `web.sys.net`), a remote config write
+(console `--set-cfg`, PRP field lock, `check_remote_set`) refuses it; remotely only `ext.txlock_set` (admin,
+audited) changes it. Reason: the rules name the port numbers of this
 computer. Taking it over on import (rules switched off, ports checked) is a follow-up after the release.
 
 ### 1.2 When the rules are taken

@@ -59,7 +59,9 @@ txlock_cfg = {'rules': [{'ports': [1, 2], 'events': 'tx', 'direction': 'mutual',
 ```
 
 Die Regeln nennen Port-Nummern dieses Rechners. Darum sind sie bisher nicht Teil von Export und Import der
-Einstellungen: Ein Export enthält sie nicht, ein Import behält den lokalen Wert (wie `web.sys.net`).
+Einstellungen: Ein Export enthält sie nicht, ein Import behält den lokalen Wert (wie `web.sys.net`). Sie
+gelten als Laufzeit-Bereich (`RUNTIME_SECTIONS`): Ein Schreiben der Konfiguration aus der Ferne lehnt sie ab,
+aus der Ferne ändert sie nur der Dialog über `ext.txlock_set` (admin, im Audit).
 
 Ändert ein Fern-Admin die Regeln, steht im Audit eine Zeile `ext txlock_set` mit den alten und den neuen Regeln,
 etwa `old=none new=1,2 tx mutual 300/60000 on`.

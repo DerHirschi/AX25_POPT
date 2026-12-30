@@ -90,6 +90,11 @@ RUNTIME_SECTIONS = frozenset((
     'cfg_steps_done',   # migration steps that ran on popt_cfg.popt (cfg/cfg_migrate.py, U-5), state
     'cli_rights',       # applied version of the CLI rights migration (cfg/popt_config.py), state
     'popt_ver',         # PoPT version that wrote popt_cfg.popt last (cfg/popt_config.py VERSION_KEY), state
+    # TX lock between Dire Wolf ports (R83 N2, KOORDINATION): the rules name this station's port numbers - local
+    # like web.sys.net: not exported, an import keeps the local rules, no remote config write (PRP SET_CONFIG,
+    # web, console --set-cfg); set in the dialog or remotely only by ext.txlock_set (admin, audited). Taking it
+    # over on import is a follow-up after the release
+    'txlock_cfg',
 ))
 # Runtime sub keys inside config keys: always the local values (export leaves them out, import and remote
 # writes keep the local ones).
