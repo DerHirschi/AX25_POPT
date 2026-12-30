@@ -100,16 +100,16 @@ class FTSettings(SettingsTab):
             unit = self._get(extra) if extra else ''
             ttk.Label(cell, text=f"{unit}  ({low}–{high})".strip()).pack(side='left', padx=(4, 0))
         else:
-            ttk.Entry(cell, textvariable=var, width=40).pack(side='left', fill='x', expand=True)
+            width = 40
+            if key == 'rx_deny_calls':        # Mac fit R82 A4: the hint of both call lists beside it, not a row;
+                ttk.Label(cell, text=self._get('ft_hint_calls')).pack(side='right', padx=(6, 0))
+                width = 24                    # asks less, still fills the cell (PL/ES were 9 px too wide at +10 %)
+            ttk.Entry(cell, textvariable=var, width=width).pack(side='left', fill='x', expand=True)
             if typ == 'path':
                 ttk.Button(cell, text='…', width=2, command=lambda k=key: self._browse(k)).pack(side='left',
                                                                                             padx=(4, 0))
         self._vars[key] = var
-        row += 1
-        if key == 'rx_deny_calls':            # after both call lists
-            ttk.Label(frame, text=self._get('ft_hint_calls')).grid(row=row, column=1, sticky='w', padx=(6, 0))
-            row += 1
-        return row
+        return row + 1
 
     # ------------------------------------------------------------------ events
     def _browse(self, key):

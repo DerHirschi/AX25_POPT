@@ -59,7 +59,6 @@ GROUPS = {
         ('rx_part_keep_days', 'int', 'ft_unit_days'),
         ('rx_part_max', 'int', None),
         ('rx_resume', 'bool', None),
-        ('didadit_resume_back', 'int', 'ft_unit_b'),
     ),
     'ft_grp_tx': (
         ('activity_timeout_s', 'int', 'ft_unit_s'),
@@ -69,6 +68,9 @@ GROUPS = {
         ('didadit_timeout_ip_s', 'int', 'ft_unit_s'),
         ('didadit_blocksize', 'int', None),
         ('didadit_blocksize_ip', 'int', None),
+        # Mac fit R82 A4: with the DIDADIT fields here (cfg/schema/ft.py 'ft.proto'), not on 'Receive', which was
+        # 19 px too tall on the Mac (aqua, +10 %)
+        ('didadit_resume_back', 'int', 'ft_unit_b'),
         ('didadit_compress', 'bool', None),
         ('comp_allow_peer', 'bool', None),
         ('comp_family', 'choice', COMP_FAMILIES),

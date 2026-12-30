@@ -1,6 +1,9 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Einstellungen › Dateitransfer passt auch auf dem Mac ohne Abschneiden: Der Hinweis zu den Rufzeichenlisten steht
+  jetzt neben der Sperrliste, und „AutoBIN per DIDADIT fortsetzen: letzte Bytes neu“ ist vom Reiter „Empfang“ zu
+  den Protokoll-Einstellungen gewandert.
 - FTP-Code aus der Fern-GUI (R80): Ein Admin in der Fern-GUI sieht jetzt, ob ein Rufzeichen einen FTP-Code hat, und
   kann ihn löschen (mit Step-up) oder neu anlegen. Das neue Geheimnis zeigt PoPT nur bei „Anzeigen“, also über TLS
   oder mit dem Schalter „Geheimnisse ohne TLS“; ist der Step-up eingeschaltet, erst nach der
