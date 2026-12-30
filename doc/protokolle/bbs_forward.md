@@ -1620,6 +1620,36 @@ before, a new partner gets `on` written; store bounds (3 per origin, 2000 origin
   alt_path}]`; `bbs.man_route_set(kind, value, partner)` -> `{ok, errors, moved_from}`;
   `bbs.man_route_del(kind, value)` -> `{ok, errors, removed_from}`. Code: `bbs/bbs_man_route.py`.
 
+### 3.28 SWAP: rewrite the address of a mail (PRIO 185, plan BBS B, like FBB swap.sys, R82)
+
+"If type / from / to / @BBS match, then replace to and / or @BBS" - for example complete an address
+(`@MD2BBS` -> `@MD2BBS.#SAA.DEU.EU`), unify a distribution (`ALLE@DL` -> `ALLE@DEU`) or send `SYSOP` to a call.
+
+- **Table** `swap_tab` in the BBS config (list, default empty, at most 100 rules). Rule: `msg_typ` (`P` / `B` / ''
+  both), `from_call` (sender or the sender's BBS), `to_call`, `via` (recipient BBS), `new_to`, `new_via`,
+  `transit`. Code: `bbs/bbs_swap.py` (pure), hooked in by `BBS.swap_msg`.
+- **Patterns:** empty (all), a word, or a word with one `*` at its end (prefix, plan B-F2). `via` without a dot
+  also matches the first part of a hierarchical address. Upper and lower case are the same.
+- **Invalid rules never apply** and are not saved (`bbs_cfg_check`, keys `bbs_err_swap_*`): `*` alone or inside a
+  word, no new value, a new value that is no call / distribution / address, or a rule without any condition (it
+  would rewrite all traffic).
+- **The first valid matching rule wins**; a mail is swapped **once** (the ping-pong of two rules cannot loop); a
+  result equal to the original is no swap.
+- **Only receiver and recipient BBS change.** The BID, the sender, the subject and the R: lines stay; the next
+  station sees the new To: line (built from the fields), never a second R: line.
+- **Where:**
+  1. a received proposal (FBB FA/FB, W0RLI SEND) **before** the reject table: reject and hold see the new address
+     (`_check_rx_proposal`); the From:/To: lines of the mail do not undo it later (`parse_rx_mail`, B0.13 would
+     prefer a longer To: value);
+  2. a local mail (own mails, CLI, system mails) before its forward header is built (`add_local_msg_to_fwd_by_id`).
+  Not for passive copies (they are only copies, 3.6).
+- **Transit** (plan B-F1): a PN whose recipient BBS (first part) is not ours. A rule with `transit` off leaves
+  such mails as they are; bulletins and local mails are never transit.
+- **Note:** a local mail gets X-Info `swapped by <own call>` (added to an X-Info it has); the BBS log names
+  rule number, BID, old and new address (INFO). A received mail has no X-Info field in the database - only the
+  log line.
+- A fault in a rule or in the table never stops a forward (no swap, ERROR with the exception type only).
+
 ## 4. States
 
 Coarse view of a forward session (`bbs/bbs_fwd_connection.py`, `BBSConnection`). The internal state numbers are

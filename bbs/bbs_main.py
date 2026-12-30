@@ -56,6 +56,7 @@ from bbs import bbs_fwdneg as fwdneg
 from bbs.bbs_fwdneg_link import FwdNegLink
 from bbs import bbs_bl_group as bl_group
 from bbs import bbs_route_why as rw
+from bbs import bbs_swap
 from bbs.bbs_net_data import NetDayStore
 from bbs.bbs_status import BBSStatus, ACTIVE_STATES, PENDING_FLAGS, ST_ERROR, ST_BLOCKED, ST_OFF
 from bbs.bbs_bid import OwnBids
@@ -3472,6 +3473,7 @@ class BBS:
         if msg_fm_db.get('header') and not msg_fm_db.get('path'):
             # BBS-151 (3.15): an imported mail with a moved R: block - its lines are the path (path check)
             msg_fm_db['path'] = header_r_lines(msg_fm_db['header'])
+        self.swap_msg(msg_fm_db, transit=False)     # PRIO 185: before the header is built (To: from the fields)
         new_msg = build_msg_header(msg_fm_db, self._own_bbs_address, (lambda _mid, fixed=bid: fixed) if bid else self._new_own_bid)
 
         bid     = new_msg.get('bid_mid', '')
@@ -5775,6 +5777,35 @@ class BBS:
                 return rule_no, rule
 
         return None, None
+
+    ########################################################################
+    # SWAP - Tab (PRIO 185, plan BBS B, bbs/bbs_swap.py)
+    def swap_msg(self, msg: dict, transit=None) -> bool:
+        """ the first matching SWAP rule rewrites receiver / recipient_bbs of msg in place (BID, sender and the
+            R: lines stay); X-Info notes 'swapped by <own call>'. transit None: a PN whose BBS is not ours (the
+            first part of recipient_bbs). Once per mail. True if swapped; never raises (a bad rule: no swap) """
+        try:
+            tab = self._pms_cfg.get('swap_tab', [])
+            if not tab or not isinstance(msg, dict):
+                return False
+            own = str(self._pms_cfg.get('user', '') or '').upper().split('-')[0]
+            if transit is None:
+                via = str(msg.get('recipient_bbs', '') or '').upper().split('.')[0]
+                transit = str(msg.get('message_type', '')).upper() == 'P' and bool(via) and via != own
+            new, index = bbs_swap.apply_swap(msg, tab, transit=bool(transit))
+            if index is None:
+                return False
+            old = (msg.get('receiver', ''), msg.get('recipient_bbs', ''))
+            msg.update(new)
+            note = f"{bbs_swap.SWAPPED_INFO} {own}" if own else bbs_swap.SWAPPED_INFO
+            info = str(msg.get('x_info', '') or '')
+            msg['x_info'] = f"{info} / {note}" if info else note
+            BBS_LOG.info(self._logTag + f"SWAP rule {index + 1}: BID {msg.get('bid_mid', '')}: "
+                                        f"{old[0]}@{old[1]} -> {msg.get('receiver', '')}@{msg.get('recipient_bbs', '')}")
+            return True
+        except Exception as ex:     # noqa: BLE001 - a SWAP fault never stops a forward
+            BBS_LOG.error(self._logTag + f"SWAP: {type(ex).__name__}")
+            return False
 
     def check_reject_tab(self, msg: dict):
         """ Action of the first matching reject rule: 'R' (reject), 'H' (hold) or '' """

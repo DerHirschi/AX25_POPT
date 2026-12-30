@@ -324,7 +324,11 @@ def parse_rx_mail(headers: dict, msg: bytes, log_tag: str):
     if not sender_bbs:
         # KOORDINATION>BBS-106: no From: line and no R: line - the BBS of the proposal's BID, never empty
         sender_bbs = headers[bid]['sender_bbs']
-    receiver_bbs = proposal_bbs(receiver_bbs, headers[bid]['recipient_bbs'], logTag)
+    if headers[bid].get('swapped'):
+        # PRIO 185: a SWAP rule rewrote the proposal - its address counts, not the To: line of the old one
+        receiver_call, receiver_bbs = headers[bid]['receiver'], headers[bid]['recipient_bbs']
+    else:
+        receiver_bbs = proposal_bbs(receiver_bbs, headers[bid]['recipient_bbs'], logTag)
 
     headers[bid]['sender_bbs']    = sender_bbs
     headers[bid]['recipient_bbs'] = receiver_bbs
@@ -1641,6 +1645,10 @@ class BBSConnection:
             held), '-' (have it), '=' (another session receives it) or 'R'. """
         bid  = str(msg.get('bid_mid', ''))
         hold = False
+        # PRIO 185 SWAP: before the reject table, so that reject / hold see the new address (plan BBS B)
+        swap = getattr(self._bbs, 'swap_msg', None)
+        if callable(swap):
+            swap(msg)
         # REJ_Tab
         res_rej_tab = self._bbs.check_reject_tab(msg)
         if res_rej_tab:
