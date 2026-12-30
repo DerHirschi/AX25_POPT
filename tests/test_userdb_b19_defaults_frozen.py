@@ -62,6 +62,7 @@ FROZEN = {
     'mail_hint': {},
     'mail_pw': '',
     'mail_pw_set': '',
+    'ansi': 'auto',     # USERDB-139: new; a station stored without it means auto (the core decides), as before
     'max_pac': 0,
     'meta': {},
     'pac_len': 0,
