@@ -617,11 +617,16 @@ class NewConnWin(PoPTToplevel):
             return
         port_id = ent.get('port_id', None)
         own_call, ssid = self.hist_own_call(ent)
-        if port_id is not None:
-            self._set_port_index(port_id)
         dest, via = split_target(ent.get('address_str', '') or key)
+        # R83 user bug (AXIP IP/port empty for a known station): the target first, then the port - the port's
+        # AXIP lookup (mh_axip: UserDB, MH) asks for the call in the target field; since PRIO 142 (R75) it asked
+        # for the one before (mostly empty). A new pick never keeps the address of the station before
+        self._axip_ip_var.set('')
+        self._axip_port_var.set('')
         self._call_txt_inp_var.set(dest)
         self._via_var.set(' '.join(via))
+        if port_id is not None:
+            self._set_port_index(port_id)
         if own_call:
             self._own_call_var.set(own_call)
             self._set_ssid()
