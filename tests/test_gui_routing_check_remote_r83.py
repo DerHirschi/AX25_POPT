@@ -60,14 +60,16 @@ class TestChangedOnly(unittest.TestCase):
 
 
 class TestCoreNetForm(unittest.TestCase):
-    """ the core's net form as it is: a big 'check' part is emptied (parts_cut) - the tab must never take that
-    as the stored config """
+    """ the core's net form: a big 'check' part keeps its settings (KOORDINATION>GUI-321); a part that is cut
+    anyway (parts_cut) the tab never takes as the stored config """
 
-    def test_big_check_part_is_cut_for_the_net(self):
+    def test_big_check_part_keeps_the_settings_for_the_net(self):
+        """ KOORDINATION>GUI-321: kept settings, shorter lists (lists_cut); it was emptied before """
         from core.routing.routing_ui_port import _net_form
         out = _net_form({'check': check_part(pairs=40, events=20), 'parts': ['check'], 'time': 1.0})
-        self.assertIn('check', out.get('parts_cut', []))
-        self.assertEqual(out['check'], {})
+        self.assertNotIn('check', out.get('parts_cut', []))
+        self.assertEqual(out['check']['cfg'], not_default_cfg())
+        self.assertIn('check', out['lists_cut'])
         small = _net_form({'check': check_part(), 'parts': ['check'], 'time': 1.0})
         self.assertEqual(small['check']['cfg'], not_default_cfg())       # a small part comes whole
 

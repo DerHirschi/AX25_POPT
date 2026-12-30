@@ -341,6 +341,14 @@ _FULL_R83_CHECK_REMOTE = {
         'удалённое соединение: части слишком большие, не переданы: {parts}',
         'віддалене з’єднання: частини завеликі, не передано: {parts}',
         'conexión remota: partes demasiado grandes, no enviadas: {parts}'),
+    'rt_lists_cut': (
+        'Fernverbindung: lange Listen gekürzt: {parts}', 'remote connection: long lists shortened: {parts}',
+        'verbinding op afstand: lange lijsten ingekort: {parts}',
+        'connexion distante : longues listes raccourcies : {parts}',
+        'vzdálené spojení: dlouhé seznamy zkráceny: {parts}', 'połączenie zdalne: długie listy skrócone: {parts}',
+        'ligação remota: listas longas encurtadas: {parts}', 'connessione remota: liste lunghe accorciate: {parts}',
+        'удалённое соединение: длинные списки сокращены: {parts}',
+        'віддалене з’єднання: довгі списки скорочено: {parts}', 'conexión remota: listas largas acortadas: {parts}'),
     'rt_check_nothing_changed': (
         'Nichts geändert – nichts gespeichert', 'nothing changed – nothing saved',
         'niets gewijzigd – niets opgeslagen', 'rien de modifié – rien enregistré', 'nic nezměněno – nic neuloženo',

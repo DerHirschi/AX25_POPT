@@ -530,14 +530,18 @@ class RoutingWindow:
         """ user find R83 (remote GUI): parts the core left empty for the net (routing.snapshot parts_cut, the
         answer would be too big) - said once per tab and set of parts in the status line, not shown as empty data """
         cut = tuple(sorted(set(snap.get('parts_cut') or ()) & set(parts)))
+        shortened = snap.get('lists_cut') if isinstance(snap.get('lists_cut'), dict) else {}
+        short = tuple(sorted(path for part in parts for path in (shortened.get(part) or ())))
         said = getattr(self, '_cut_said', None)
         if said is None:
             said = self._cut_said = {}
-        if said.get(tab) == cut:
+        if said.get(tab) == (cut, short):
             return
-        said[tab] = cut
+        said[tab] = (cut, short)
         if cut:
             self.set_status(self._getTabStr('rt_parts_cut').format(parts=', '.join(cut)), 'down')
+        elif short:     # KOORDINATION>GUI-321: the core kept the settings, only long lists are shorter
+            self.set_status(self._getTabStr('rt_lists_cut').format(parts=', '.join(short)), '')
 
     def _ask_snapshot(self, parts) -> bool:
         """ routing.snapshot over query_async; False: not possible, the caller asks the old way """
