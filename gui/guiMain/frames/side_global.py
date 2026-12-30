@@ -182,6 +182,18 @@ def block_state(_root=None):
 
 
 # ===================================================================== Tk
+# PRIO 184 (rest b1): the variant combobox without vertical padding - the 4th row of its group would make the tab
+# 1 px higher than 130 with clam and 10 % wider fonts (test_gui_side_pages)
+VARIANT_STYLE = 'SideVariant.TCombobox'
+
+
+def _variant_style(widget):
+    try:
+        ttk.Style(widget).configure(VARIANT_STYLE, padding=(1, 0, 1, 0))
+    except tk.TclError:     # the window is gone: no style needed
+        pass
+
+
 class GlobalTab:
     def __init__(self, parent, side, root):
         self._side = side
@@ -335,10 +347,12 @@ class GlobalTab:
         label = ttk.Label(row, text=self._tr('gtab_glb_var'))
         label.pack(side='left', padx=(4, 2))
         self.variant_var = tk.StringVar(row, value=self._tr('gtab_glb_var_auto'))
-        box = ttk.Combobox(row, textvariable=self.variant_var, state='disabled', width=6,
+        _variant_style(row)
+        box = ttk.Combobox(row, textvariable=self.variant_var, state='disabled', width=6, style=VARIANT_STYLE,
                            values=(self._tr('gtab_glb_var_auto'),))
         box.pack(side='left', padx=(0, 2))
         box.bind('<<ComboboxSelected>>', lambda _e: self._on_variant())
+        box.bind('<<ThemeChanged>>', lambda _e: _variant_style(row), add='+')      # a style is per theme
         for widget in (label, box):
             Tooltip(widget, self._variant_tip)
         return box
