@@ -70,20 +70,17 @@ class Dialog(_Tab):
         self.assertTrue(self.entry('MD4BBS')['wp_ask_auto'])
         self.assertTrue(self.tab.has_changes())
 
-    def test_no_udb_switch(self):
+    def test_udb_switch_r83(self):
+        """ R83 A6: the switch netx_udb is there, shut while NETX is off, OK writes it """
         dlg = self.open()
-        texts = []
-
-        def walk(w):
-            for child in w.winfo_children():
-                try:
-                    texts.append(str(child.cget('text')))
-                except Exception:       # noqa: BLE001 - a widget without text
-                    pass
-                walk(child)
-        walk(dlg)
-        self.assertNotIn('udb', ' '.join(texts).lower())
-        self.assertIn(dlg._tr('bbs_netx_routes'), texts)
+        self.assertTrue(dlg._chk_udb.instate(['disabled']))
+        self.assertEqual(str(dlg._chk_udb.cget('text')), dlg._tr('bbs_netx_udb'))
+        dlg._netx.set(True)
+        dlg._netx_changed()
+        self.assertFalse(dlg._chk_udb.instate(['disabled']))
+        dlg._udb.set(True)
+        self.assertTrue(dlg.ok())
+        self.assertIs(self.entry()['netx_udb'], True)
 
 
 if __name__ == '__main__':

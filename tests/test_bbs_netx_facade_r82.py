@@ -57,7 +57,7 @@ class TestSet(unittest.TestCase):
                                  ('MD2BBS', 'netx_tell_ip_links', True),    # a box key with a call
                                  ('', 'netx', True),                         # a partner key without one
                                  ('MD2BBS', 'pn_fwd', False),                # no NETX key
-                                 ('MD2BBS', 'netx_udb', True),               # not built
+                                 ('MD2BBS', 'netx_udb', 1),                  # R83 A6: built, 1 is no True
                                  ('MD9BBS', 'netx', True)):                  # no partner
             with self.subTest(call=call, key=key, value=value):
                 with self.assertRaises(ValueError):
@@ -68,6 +68,7 @@ class TestSet(unittest.TestCase):
         for value in (10, 240):
             self.assertTrue(self.b.netx_set('', 'netx_change_quiet_min', value)[0])
         self.assertTrue(self.b.netx_set('MD2BBS', 'netx_interval', 'monthly')[0])
+        self.assertTrue(self.b.netx_set('MD2BBS', 'netx_udb', True)[0])           # R83 A6: the kind is built
 
     def test_errors_pass_through_and_audit_never_breaks(self):
         self.b.apply_cfg.return_value = (False, [('x', 'bbs_err', 'y')], False)

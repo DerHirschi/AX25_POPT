@@ -62,6 +62,12 @@ NETX-Austausch (Knopf im Partner-Reiter, je Partner):
  Abstand (täglich, wöchentlich): gilt nur für Ein.
  WP-Mails an WP@ dieser Box nimmt die BBS nur aus dem Forward eines
    Partners an; sie landen in keinem Postfach und werden nie beantwortet.
+ NETX mit diesem Partner (nur PoPT-Partner, ab Werk aus): Routen und Links
+   teilen (Rufzeichen, keine Adressen), Abstand wöchentlich oder monatlich.
+   Nutzerdaten teilen (statt WP): die eigene Nutzer-DB als UDS1-Daten statt
+   WP-Zeilen, nur mit einem eingetragenen Sync-Partner der Nutzer-DB und
+   PoPT ab 2.127.103; ältere Partner bekommen weiter WP-Zeilen. Was ankommt,
+   landet erst in der Vorschau der Nutzer-DB.
 Erreichbarkeit (Knopf "Erreichbarkeit ..." im Partner-Reiter, je Partner):
  Raster Wochentag x Stunde der letzten 8 Wochen: # erreicht, + gemischt,
    . nicht erreicht, ~ außerhalb des Anruffensters, leer unbekannt (wie

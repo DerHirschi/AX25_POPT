@@ -62,6 +62,12 @@ NETX exchange (button in the partner tab, per partner):
  Interval (daily, weekly): only for On.
  WP mails to WP@ this box are taken only from the forward of a partner;
    they land in no mailbox and are never answered.
+ NETX with this partner (PoPT partners only, off by default): share routes
+   and links (calls, no addresses), interval weekly or monthly.
+   Share user data (instead of WP): the own user DB as UDS1 data instead of
+   WP lines, only with a registered sync partner of the user DB and PoPT
+   from 2.127.103; older partners keep getting WP lines. What comes in goes
+   to the preview of the user DB first.
 Reachability (button "Reachability ..." in the partner tab, per partner):
  Grid weekday x hour of the last 8 weeks: # reached, + mixed, . not
    reached, ~ outside the call window, blank unknown (as FWDINFO <call>

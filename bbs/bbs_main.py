@@ -938,8 +938,40 @@ class BBS:
             from bbs.bbs_netx_reader import Reader
             from core.netrep.store import get_store
             reader = self._netx_reader = Reader(get_store(), self.get_netx_seq(), self._own_box_call(),
-                                                keys=self._netx_key, allowed=self._netx_allowed)
+                                                keys=self._netx_key, allowed=self._netx_allowed,
+                                                udb_take=self._netx_udb_take)
         return reader
+
+    @staticmethod
+    def _netx_udb_take(call: str, tail: str, signed: bool, seq, meta: dict):
+        """ 3.7 (R83 A6): the UDS1 part of a NETX run of kind udb -> the user DB (review id or an error key) """
+        from UserDB.sync import mail
+        from UserDB.sync.hub import get_hub
+        return mail.take_part(get_hub(), call, tail, signed=signed, seq=seq, meta=meta)
+
+    def _netx_udb_parts(self, call: str, since: int):
+        """ 3.7 (R83 A6, Sender.udb_parts): ([Base64 UDS1 part, ...], rev_to) of our user DB since the cursor for
+            this partner; None when it is no sync partner, its software reads no udb, or nothing changed """
+        if not self._netx_udb_on(call):
+            return None
+        from UserDB.sync.hub import get_hub
+        return self.udb_texts(get_hub(), call, since)
+
+    @staticmethod
+    def udb_texts(hub, call: str, since: int):
+        """ ([Base64 UDS1 part, ...], rev_to) for a sync partner of the hub; None: no partner or nothing new """
+        from UserDB.sync import mail, uds1
+        if not hub.partners.accepts(call):
+            return None
+        parts, rev_to = mail.build_parts(hub, call, since)
+        if len(parts) == 1:
+            try:
+                empty = not uds1.decode(parts[0], key=hub.partners.key_bytes(call), need_signature=False).records
+            except uds1.UDSError:
+                empty = False
+            if empty:
+                return None                 # nothing new: no mail
+        return [mail.to_text(p) for p in parts], rev_to
 
     def _netx_allowed(self, call: str, kind: str) -> bool:
         """ 3.2 / 6.4: a configured partner with netx and this kind on """
@@ -970,6 +1002,7 @@ class BBS:
             state = SendState(CFG_bbs_data_path, persist=bool(self.__dict__.get('_service_persist')))
             sender = self._netx_sender = Sender(state, self.get_netx_seq(), own)
             sender.wp_part = self._netx_wp_part
+            sender.udb_parts = self._netx_udb_parts
         return sender
 
     # 3.2.3 (variant A): WP and NETX in one mail to a partner that reads it
@@ -1022,7 +1055,7 @@ class BBS:
         from bbs.bbs_netx_software import partner_capable
         sid, out = self.get_partner_sid(), []
         for call, pcfg in dict(self._fwd_cfg or {}).items():
-            if not any(netx_on(pcfg, k) for k in ('routes', 'links')):
+            if not any(netx_on(pcfg, k) for k in ('routes', 'links', 'udb')):
                 continue
             if partner_capable(sid, call):
                 out.append((call, pcfg))
@@ -1140,6 +1173,8 @@ class BBS:
             ent = (sender.state(call) if sender is not None else None) or {}
             kinds = {k: {'seq': v.get('whole_seq'), 'ts': v.get('whole_ts', 0)}
                      for k, v in (ent.get('kinds') or {}).items()}
+            if isinstance(ent.get('udb'), dict):        # R83 A6: the last udb run (3.7)
+                kinds['udb'] = {'seq': ent['udb'].get('seq'), 'ts': ent['udb'].get('ts', 0)}
             ver = sid.popt_version(call) if sid.is_popt(call) else ()
             partners.append({'call': call, 'keys': {k: new_key(pcfg, k) for k in self.NETX_PARTNER_KEYS},
                              'popt': bool(sid.is_popt(call)), 'version': '.'.join(str(v) for v in ver or ()),
@@ -1158,8 +1193,6 @@ class BBS:
         call = str(call or '').strip().upper()
         if key not in (self.NETX_PARTNER_KEYS if call else self.NETX_BOX_KEYS):
             raise ValueError(f'netx key: {key}')
-        if key == 'netx_udb':
-            raise ValueError('netx_udb: the kind udb is not built yet')     # bbs_netx.md 3.2: nothing would read it
         spec = NEW_KEYS[key]
         if type(value) is not type(spec['old']) or value not in spec['values']:
             raise ValueError(f'{key}: not allowed {value!r}')       # 1 is no True, 'on' no bool
@@ -1558,9 +1591,13 @@ class BBS:
             store.keep_only(list(self._fwd_cfg or {}))
             store.save()
 
-    def _netx_udb_on(self, _call: str) -> bool:
-        """ a PoPT partner with the NETX kind udb on gets no WP lines (3.7); the NETX switches come with S2 """
-        return False
+    def _netx_udb_on(self, call: str) -> bool:
+        """ 3.7 (R83 A6): a PoPT partner with the NETX kind udb on and a software that reads udb gets its user
+            data by NETX and no WP lines; below that version (or without SID) WP goes on as before """
+        from bbs.bbs_cfg_compat import netx_on
+        from bbs.bbs_netx_software import partner_capable
+        call = str(call or '').upper()
+        return netx_on((self._fwd_cfg or {}).get(call), 'udb') and partner_capable(self.get_partner_sid(), call, 'udb')
 
     def _wp_out_task(self, now=None):
         """ once an hour: a WP mail to every partner that is due (at most one a day each) """
@@ -2187,8 +2224,8 @@ class BBS:
         return []
 
     # T4 (bbs_netx.md 3.11.4): NEG NETX - information only, the kinds this box reads. Only kinds with a reader
-    # here (KOORDINATION>BBS-244, audit A6): routes/links/udb by mail come with the NETX exchange (127b).
-    NETX_READS = ('status',)
+    # here (KOORDINATION>BBS-244, audit A6): status (R79), routes and links (R82), udb (R83 A6).
+    NETX_READS = ('status', 'routes', 'links', 'udb')
 
     @staticmethod
     def _own_locator() -> str:

@@ -41,8 +41,9 @@ class TestK1Form(unittest.TestCase):
 
 
 class TestNetxModel(unittest.TestCase):
-    def test_keys_and_udb_hidden(self):
-        self.assertNotIn('netx_udb', nm.KEYS)
+    def test_keys_and_udb_shown_r83(self):
+        self.assertIn('netx_udb', nm.KEYS)              # R83 A6: the kind udb is built
+        self.assertIn('netx_udb', nm.NETX_SUB)
         self.assertEqual(set(nm.KEYS) <= set(NEW_KEYS), True)
         self.assertTrue(all(NEW_KEYS[k]['scope'] == 'partner' for k in nm.KEYS))
 

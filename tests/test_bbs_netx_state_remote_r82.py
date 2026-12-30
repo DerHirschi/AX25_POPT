@@ -28,7 +28,8 @@ PKEYS = {'netx', 'netx_routes', 'netx_links', 'netx_udb', 'netx_interval'}
 KIND = {'seq', 'ts'}
 THROTTLE = {'last_change', 'sent_day', 'sent_n'}
 READER = {'stored', 'damaged'}
-SENDER = {'whole', 'delta', 'went_back', 'ip_dropped', 'no_seq', 'not_queued', 'wp_joined', 'wp_alone'}
+SENDER = {'whole', 'delta', 'went_back', 'ip_dropped', 'no_seq', 'not_queued', 'wp_joined', 'wp_alone', 'udb',
+          'udb_none'}
 _ADDR = re.compile(r'(?:\d{1,3}\.){3}\d{1,3}|\[?[0-9a-fA-F:]*:[0-9a-fA-F:]+\]?:\d+|[A-Za-z0-9.-]+:\d{2,5}\Z')
 
 

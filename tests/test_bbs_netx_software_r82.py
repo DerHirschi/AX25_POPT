@@ -21,7 +21,8 @@ T0 = 1798416000.0
 
 class Capable(unittest.TestCase):
     def test_list_is_popt_from_the_reader_version(self):
-        self.assertEqual(ns.NETX_SOFTWARE, {'POPTBOX': {'netx': (2, 127, 99), 'wp': (2, 127, 101)}})
+        self.assertEqual(ns.NETX_SOFTWARE, {'POPTBOX': {'netx': (2, 127, 99), 'wp': (2, 127, 101),
+                                                        'udb': (2, 127, 103)}})       # R83 A6
 
     def test_feature_wp(self):
         """ 3.2.3 E1: the joined mail from 2.127.101; below, unreadable or missing: two mails """

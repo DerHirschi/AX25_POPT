@@ -236,7 +236,7 @@ build routes + links (+ udb delta)  -> PN NETX@MD2BBS.#AB.DEU.EU   ... forward .
 - **Sender built (R82, KOORDINATION>BBS-255):** `bbs/bbs_netx_send.py`, BBS cron step `netx_send` (every 5 min).
   - Partners: configured, `netx` and the kind on (K1 keys, 3.2.1 reader), last SID PoPT of at least
     a software of `NETX_SOFTWARE` (2.1.1; PoPT from 2.127.99, the first version with the reader). Kinds `routes` and
-    `links`; `udb` is not sent yet (`netx_udb` stays without effect, WP out unchanged).
+    `links`; `udb` since R83 A6 (see the bullet **Kind udb** below).
   - Slot: Monday (weekly) or the first Monday of the month (monthly) 03:30 local time plus 0–30 min per partner
     (random once, kept). A kind switched on waits for its next slot; `BBS.netx_send_now(call)` sends whole runs
     at once, at most one a UTC day per kind.
@@ -250,6 +250,18 @@ build routes + links (+ udb delta)  -> PN NETX@MD2BBS.#AB.DEU.EU   ... forward .
     into the queue of that partner only. A part not queued leaves the run due.
   - State per partner in `netx_send.json` (0600, atomic; a broken file: fresh state, the next runs are whole).
   - Box keys (K1): `netx_change_update` (on), `netx_change_quiet_min` (10–240, 30), `netx_tell_ip_links` (off).
+  - **Kind udb (R83 A6, 3.7).** Only to a partner with `netx` and `netx_udb` on whose SID names a software that reads
+    udb (`NETX_SOFTWARE` feature `udb`, PoPT from 2.127.103) and that is a registered, enabled sync partner of the
+    user DB. In the interval slot of the partner (a switch waits for its next slot, as the other kinds; no change
+    update, no WP part): the user DB gives its UDS1 parts since the cursor (`UserDB.sync.mail.build_parts`, at most
+    8, each ≤ 4 KiB raw, signed with the partner's key when there is one); each part is one NETX block of kind
+    `udb` without rows, the part Base64 in lines of 64 after `END` (the tail), parts `i/n` of one seq. Nothing new
+    (one empty part): no mail. The cursor (`netx_send.json` per partner `udb` = `{ts, rev, seq}`; not in
+    `UserDB_sync.json`: the BBS keeps what the BBS sends) moves to `rev_to` once every part is queued; a part not
+    queued leaves the run due. `mask_ips` checks the head of each part (the tail is Base64; the field `A` rule is
+    the user DB's, 2.5). "Send now" sends it too, once a UTC day.
+  - **WP and udb:** a partner with `netx_udb` on and a software that reads udb gets no WP lines (3.7, never both);
+    below that version, or without SID, WP out goes on as configured.
 
 #### 3.2.1 Change update [Nutzer 29.12.] (KOORDINATION>BBS-245)
 
@@ -522,6 +534,15 @@ Hard limits of stage 2 (not configurable in v1):
 - **`UDB GET` only on Telnet and AXIP** (user decision 28.12.): the CLI refuses it on every other port type with "UDB GET: only over Telnet or AXIP". Telnet that runs over IP over AX.25 arrives as a Telnet port and is allowed. A NET/ROM circuit counts as AX.25 even when its neighbour link is AXIP **[N9]**. An AXIP connection with via calls (a digi at the AXIP partner) is refused too: it may go on over radio (N9 strict, KOORDINATION>USERDB-98). A local link (user → node → box) counts by the port type of the first connection of the chain; unknown means refused (SECURITY KANN 2). The switch `udb_get_enabled` moves from the frame "Web" of the BBS settings to the user DB / sync part (PRIO 122 a).
 - **WP out to partners:** standard WP update lines (3.8), switch per partner `wp_out` **Off / On / Auto** (user 28.12., KOORDINATION>BBS-196, replaces the first N10): details and limits in 3.9.4.
 - **PoPT partners:** a NETX run of kind `udb` (2.2) instead of WP lines, never both to one partner.
+- **Reader (R83 A6):** a NETX block of kind `udb` passes the checks of 2.3 as `routes`/`links` (From user `NETX`,
+  origin, signature of the block, seq / rate of kind `udb`); it may carry no rows and must have a tail. Only then
+  the tail goes to the user DB (`UserDB.sync.mail.take_part(hub, call, tail, signed, seq, meta)`): the sync partner,
+  the UDS1 signature and its own replay check, the review. `signed` of the block only lowers the rank, never raises
+  it. Nothing of udb goes into the netrep store. Result: a review id → `stored`; `uds_signature` → `signature`,
+  `uds_mail_replay` → `replay`, any other error → `refused` (counted in the reader, `netx_state`).
+- Tests: `test_bbs_netx_udb_r83` (end to end with two user DBs: signed run to the review, cursor, nothing new,
+  not queued, replay, send now, the slot rule, no sync partner; reader error keys and the checks before the user
+  DB; the BBS switch needs a reader at the partner, `NEG NETX`).
 - Rank on receipt: a signed UDS1 part gets the partner's rank cap (`userdb_sync.md` 3.2a, `W` by default); unsigned gets `C` (as the file of case b). Preview and apply stay as in UDS1 case (a) offer: nothing is written without the sysop, unless the sysop set "apply mail data without preview" for that partner (default off) **[N11]**.
 
 ### 3.8 FBB WP lines out (2.6)
@@ -882,8 +903,8 @@ public as in the status report) and `NEG NETX <kinds>` (the NETX kinds this box 
   It goes into the partner config field `loc` with source "FWDNEG" and **never** over a value the sysop set (source
   not FWDNEG). A config import takes the field over; a partner sets nothing else with it.
 - `NETX` is information only: it never switches a NETX kind on here; this box sends no more than configured.
-- PoPT names only kinds it has a reader for (audit A6, R82): today `status`; `routes`, `links` and `udb` by
-  mail follow with the NETX exchange (PRIO 127b).
+- PoPT names only kinds it has a reader for (audit A6): `status` (R79), `routes` and `links` (R82, 3.2), `udb`
+  (R83 A6, 3.7): `NEG NETX status,routes,links,udb`.
 
 Tests (DEV-Testwache, sketch 4.2): parser `/U/G/I` and `... ?`, mixed mail, rank, 100 lines, the rates per sender
 and in all, the wildcard rule (1-character prefix at least), the run in parts (refine, gap, never parallel, restart
@@ -954,7 +975,7 @@ Only calls, numbers and H addresses as in POPT-STATUS (§5 of its spec). Never: 
   - commands `bbs.netx_set`, `bbs.netx_send_now`, `bbs.route_auto_set`, `bbs.route_auto_undo`: also remotely (N172), each with an audit line; `route_auto_set` to stage 2 like the remote switches with a warning, step-up when switching on.
   - Built in R82 (SECURITY>BBS-133, `bbs/bbs_ui_port_settings.py`), all `local_only` for now:
     - `bbs.netx_state` is Q admin. It holds the box switches and, per partner, the NETX keys, PoPT/version, sendable, the last whole run per kind (seq, time) and the throttle. It also has the reader and sender counts (`ip_dropped`, `not_queued`, `no_seq` …). No address. The opening above is not in R82.
-    - `bbs.netx_set(call, name, value)` is C admin. It sets one key of K1 in its exact form: `1` is no `True`, and `netx_change_quiet_min` must be an int 10..240. A partner key needs a call; a box key needs call `''`. The value is saved over `apply_cfg`, the same value writes nothing, and each change is audited (`bbs_netx_set`). No step-up (user decision 29.12., KOORDINATION>BBS-263/266): `netx_udb` is refused while the kind udb is not built.
+    - `bbs.netx_set(call, name, value)` is C admin. It sets one key of K1 in its exact form: `1` is no `True`, and `netx_change_quiet_min` must be an int 10..240. A partner key needs a call; a box key needs call `''`. The value is saved over `apply_cfg`, the same value writes nothing, and each change is audited (`bbs_netx_set`). No step-up (user decision 29.12., KOORDINATION>BBS-263/266). `netx_udb` is allowed since R83 A6 (before: refused, the kind was not built).
     - **Sharing switches, one list and one audit** (SECURITY>BBS-136): `bbs/bbs_share_audit.py` `SHARING` = `netx`,
       `netx_routes`, `netx_links`, `netx_udb` (per partner), `netx_tell_ip_links`, `wp_server` (box). Every change of
       one, on or off, writes one security audit line `bbs sharing_set` with `key`, `partner` (`''` for a box key),

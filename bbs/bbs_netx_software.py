@@ -15,13 +15,14 @@ from bbs.bbs_partner_sid import POPT_SOFTWARE, version_tuple
 
 NETX_SOFTWARE = {
     POPT_SOFTWARE: {'netx': (2, 127, 99),      # PoPT: the first version with the NETX reader (R82)
-                    'wp': (2, 127, 101)},      # ... with the reader of the joined WP + NETX mail (3.2.3, R82)
+                    'wp': (2, 127, 101),       # ... with the reader of the joined WP + NETX mail (3.2.3, R82)
+                    'udb': (2, 127, 103)},     # ... with the reader of kind udb (3.7, R83 A6)
 }
-FEATURES = ('netx', 'wp')
+FEATURES = ('netx', 'wp', 'udb')
 
 
 def netx_capable(software, version, feature: str = 'netx') -> bool:
-    """ software (the SID name) at version (text or tuple) reads feature ('netx' or 'wp'); a bare version tuple
+    """ software (the SID name) at version (text or tuple) reads feature ('netx', 'wp', 'udb'); a bare tuple
         in the list means 'netx' only """
     need = NETX_SOFTWARE.get(str(software or '').strip().upper())
     if isinstance(need, tuple):

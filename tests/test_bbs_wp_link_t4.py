@@ -335,8 +335,8 @@ class TestLocChain(unittest.TestCase):
         with mock.patch('bbs.bbs_main.POPT_CFG') as cfg:
             cfg.get_guiCFG_locator.return_value = 'jo62qm12'
             offer = box.fwdneg_caps()
-        self.assertEqual((offer['loc'], offer['netx']), ('JO62QM', ['status']))
-        self.assertIn('NEG NETX status', neg.encode_offer(offer))
+        self.assertEqual((offer['loc'], offer['netx']), ('JO62QM', ['status', 'routes', 'links', 'udb']))  # R83 A6
+        self.assertIn('NEG NETX status,routes,links,udb', neg.encode_offer(offer))
         self.assertIn('NEG LOC JO62QM', neg.encode_offer(offer))
 
 

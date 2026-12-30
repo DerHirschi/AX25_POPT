@@ -13,7 +13,7 @@ from gui.bbs_gui.bbs_settings import netx_model as nm
 from gui.bbs_gui.bbs_settings.bbs_link import Request
 from tests.test_gui_bbs_netx_t1_r79 import _Tab
 
-ON = {'netx': True, 'netx_routes': True, 'netx_links': False, 'netx_interval': 'weekly'}
+ON = {'netx': True, 'netx_routes': True, 'netx_links': False, 'netx_udb': False, 'netx_interval': 'weekly'}
 TS = 1_766_900_000.0
 
 
@@ -45,6 +45,9 @@ class Model(unittest.TestCase):
         self.assertEqual(nm.send_lines(None, tr, str), [])
         broken = partner(kinds={'routes': {'seq': True, 'ts': 'x'}, 'links': 'x'}, throttle={'last_change': True})
         self.assertEqual(nm.send_lines(broken, tr, lambda ts: 'T'), ['last: R never, L never'])
+        udb = partner(keys=dict(ON, netx_udb=True))             # R83 A6: the user data only when on or once sent
+        self.assertEqual(nm.send_lines(udb, lambda k: {'bbs_netx_kind_udb': 'U'}.get(k, tr(k)), lambda ts: 'T'),
+                         ['last: R T, L never, U never'])
 
     def test_blocked(self):
         self.assertEqual(nm.send_blocked(None, True, True), 'bbs_netx_send_wait')
