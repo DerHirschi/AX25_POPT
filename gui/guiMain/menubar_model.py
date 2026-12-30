@@ -135,6 +135,7 @@ MENUBAR = (
         ('mc_sig_open', 'bbs_signatures'),          # PRIO 86 M5 (GUI-170)
         ('mc_files_title', 'bbs_files'),            # PRIO 88 stage 5 (GUI-201): received 7plus files
         SEP,
+        ('bw_menu', 'bbs_window'),                  # PRIO 120: the BBS window (DEV-BBS)
         ('fwd_list', 'bbs_fwd_queue'),
         ('fwd_path', 'bbs_fwd_routes'),
         SEP,

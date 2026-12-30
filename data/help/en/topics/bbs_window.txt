@@ -1,0 +1,24 @@
+# PoPT CLI help (bbs_window, en) - lines <= 79, see data/help/README.txt
+@short BBS window: overview and diagnostics of the box
+@see BBS_SETTINGS, FWDNEG
+Menu PMS/BBS > "BBS window ...". Admin only, also over the remote GUI.
+The window shows and checks; the settings stay in the BBS settings, the
+mails in the message center.
+Operation > Overview: the state of the box as in the side panel, with all
+  partners. A click on "new" or "hold" opens the message center; right
+  click on a partner: FWD now, block, unblock.
+Diagnostics > Events: the event log of the box (forward, error, block,
+  hold, release, reject, passive forward, import), the newest 2000. Filter
+  by kind, partner and level; "Pause" stops the list, "Clear" hides what
+  is there. The details below.
+Diagnostics > Hold log: every mail held, released, discarded or restored,
+  with its reason, 100 entries a page. A double click opens the hold
+  folder of the message center.
+Diagnostics > Receive errors: mails we accepted with "+" but could not
+  store (data/bbs/rx_error). "View" shows the text (long mails cut),
+  "Delete ..." asks first. View and delete are in the security audit, with
+  the file name only.
+Diagnostics > Counters: the counters of the passive forward (taken,
+  dropped by reason) and the port blocks.
+Only the tab in front asks the core, every 2 seconds. The status line
+shows the time of the last answer or the failure.

@@ -12,6 +12,7 @@ from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_Main import APRSSettingsMain
 from gui.aprs.guiAPRS_wx_win import WXWin
 from gui.bbs_gui.bbs_settings.guiBBS_Settings_Main import BBSSettingsMain
 from gui.bbs_gui.guiBBS_fwd_q import BBS_fwd_Q
+from gui.bbs_gui.bbs_window.window import BBSWindow
 from gui.bbs_gui.guiBBS_newMSG import BBS_newMSG
 from gui.msgcenter.center_win import MessageCenter
 from gui.msgcenter.signature_win import SignatureWin
@@ -123,6 +124,7 @@ WINDOW_NEEDS = {
     'pms_msg_center': 'bbs.msg_list',       # message center and its hold view
     'pms_fwq_q': 'bbs.fwd_q_state',         # forward queue with its no-route hints
     'cmd_log': 'cmdlog.page',               # PRIO 184 (rest c): the command log, admin only
+    'bbs_window': 'bbs.events',             # PRIO 120: the BBS window (admin)
 }
 
 
@@ -182,6 +184,7 @@ class ToplevelManager:
         self.userDB_tree_win        = None
         self.FileSend_win           = None
         self.BBS_fwd_q_list         = None
+        self.bbs_win                = None      # PRIO 120: the BBS window
         self.MSG_Center_win         = None
         self.addressbook_win        = None      # PRIO 86 E7
         self.signature_win          = None      # PRIO 86 M5 (GUI-170)
@@ -420,6 +423,7 @@ class ToplevelManager:
             'aprs_mon': (self.aprs_mon_win, AISmonitor),
             'aprs_msg': (self.aprs_pn_msg_win, APRSMessageWindow),       # PRIO 32 M5
             'pms_fwq_q': (self.BBS_fwd_q_list, BBS_fwd_Q),
+            'bbs_window': (self.bbs_win, BBSWindow),                    # PRIO 120 (DEV-BBS)
             'pms_msg_center': (self.MSG_Center_win, MessageCenter),     # PRIO 86: the new center (F6)
             'pms_signatures': (self.signature_win, SignatureWin),       # PRIO 86 M5 (GUI-170)
             'pms_files': (self.bbs_files_win, ReceivedFilesWin),        # PRIO 88 stage 5 (GUI-201)
@@ -664,6 +668,7 @@ class ToplevelManager:
             self.aprs_mon_win,
             self.aprs_pn_msg_win,
             self.BBS_fwd_q_list,
+            self.bbs_win,
             self.MSG_Center_win,
             self.addressbook_win,
             self.signature_win,

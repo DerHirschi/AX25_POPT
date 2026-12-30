@@ -11,6 +11,7 @@ from fnc.str_fnc import get_strTab
 from gui.guiMain import menubar_model as mb
 
 NEW_ACTIONS = {'show_monitor', 'font_bigger', 'font_smaller',    # new in menu 'View' (were keys only)
+               'bbs_window',                                       # menu 'PMS/BBS': BBS window (PRIO 120)
                'converse_win',                                     # menu 'Network': converse window
                'dama_diag',                                        # menu 'Network': DAMA diagnosis (PRIO 46)
                'dx_mode',                                          # menu 'Network': DX mode (PRIO 53, optional)

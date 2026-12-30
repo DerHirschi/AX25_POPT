@@ -252,7 +252,8 @@ MENU_KEY = {
     'tnc_terminal': 'window:tnc_term', 'aprs_monitor': 'window:aprs_mon', 'wx_stations': 'window:wx_win',
     'aprs_private_msg': 'window:aprs_msg', 'aprs_settings': 'sett:aprs_sett', 'bbs_new_msg': 'window:pms_new_msg',
     'bbs_msg_center': 'window:pms_msg_center', 'bbs_signatures': 'window:pms_signatures',
-    'bbs_files': 'window:pms_files', 'bbs_fwd_queue': 'window:pms_fwq_q', 'bbs_settings': 'sett:pms_all_sett',
+    'bbs_files': 'window:pms_files', 'bbs_fwd_queue': 'window:pms_fwq_q',
+    'bbs_window': 'window:bbs_window', 'bbs_settings': 'sett:pms_all_sett',
     'right_level_editor': 'window:right_level_editor', 'security': 'menu:security',
     'sysop_msg_all': 'menu:sysop_msg',          # PRIO 184 (a)
     'cmd_log': 'window:cmd_log',                # PRIO 184 (rest c): window 'Command log'
