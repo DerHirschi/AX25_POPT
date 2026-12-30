@@ -719,10 +719,8 @@ DOC = {
 
     'links.*.bcast_nodes': Doc(
         'links', ('Rundspruch an NODES', 'Broadcast to NODES'),
-        ('Nur N- und N: NODES-Rundsprüche an diesen Nachbarn gehen an NODES statt an sein Rufzeichen. Auf einem '
-         'KISS-Port lernen dann alle NET/ROM-Stationen auf der Frequenz daraus, nicht nur dieser Nachbar.',
-         'N- and N only: NODES broadcasts to this neighbour go to NODES instead of its call. On a KISS port every '
-         'NET/ROM station on the frequency then learns from them, not only this neighbour.'),
+        ('Nur N-/N: Rundsprüche an NODES statt an den Call des Nachbarn; auf KISS lernen sie alle NET/ROM-Stationen der Frequenz.',
+         "N-/N only: broadcasts go to NODES instead of the neighbour's call; on KISS every NET/ROM station on the frequency learns them."),
         ('Für Nachbarn, die nur Rundsprüche an NODES auswerten (Linux netromd). Auf einem KISS-Port geht dann '
          'ein Rundspruch je Port an NODES. Ab Werk aus.',
          'For neighbours that only evaluate broadcasts to NODES (Linux netromd). On a KISS port one broadcast '
