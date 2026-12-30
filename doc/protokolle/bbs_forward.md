@@ -1211,6 +1211,21 @@ limit.
 in both orders, `SP MD3USR @ MD3BBS.#TST.DEU.EU`: the PN waits at both and goes out once, to the first session
 (see the comparison above).
 
+#### 3.16.1 AutoPath only from PN ways (PRIO 185, plan BBS G, R82)
+
+Bulletins run over flood ways, not over PN ways: a PN route learned from them is often long or one-sided.
+
+- The learned ways (`fwdPaths`) note when a **PN** last came over them (`lastPN`, DEV-DB f0614bbc2; bulletins
+  leave it). Old rows (before the column) have none.
+- AutoPath (`pn_auto_path` 1 = most current, 2 = fewest hops) with `pn_auto_path_pn_only` (**default on**) asks
+  only the ways with a PN within `pn_auto_path_days` (**default 90**, 1..3650; plan G-F1).
+- **No such way:** all learned ways as before (G-F2) - a new installation or a box only bulletins came from still
+  gets a route.
+- The switch off: all ways, as before PRIO 185. An invalid number of days is an error of `bbs_cfg_check`; a value
+  in an old file outside the range counts as 90.
+- The rest of the order (3.16: rules, H, back route before AutoPath, excluded partners, `pn_fwd_auto_path` per
+  partner) does not change. Code: `BBS._auto_path_rows`.
+
 ### 3.17 Network data and partner suggestions (PRIO 58c)
 
 PoPT reads the R: lines of the mails it gets and suggests forward partners to the sysop. It never connects for this

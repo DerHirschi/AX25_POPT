@@ -322,6 +322,11 @@ def check_general(pms_cfg: dict) -> tuple:
         _items, bad = fnc(pms.get(field, []))
         for item in bad:
             errors.append((field, 'bbs_err_list_entry', item))
+    days = pms.get('pn_auto_path_days', 90)
+    if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= 3650:
+        errors.append(('pn_auto_path_days', 'bbs_err_number', days))
+    if not isinstance(pms.get('pn_auto_path_pn_only', True), bool):
+        errors.append(('pn_auto_path_pn_only', 'bbs_err_number', pms.get('pn_auto_path_pn_only')))
     if pms.get('pn_auto_path', 1) not in (0, 1, 2):
         warnings.append(('pn_auto_path', 'bbs_warn_unknown_value', pms.get('pn_auto_path')))
     errors += check_attach(pms)

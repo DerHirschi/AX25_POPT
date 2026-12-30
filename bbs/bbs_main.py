@@ -26,7 +26,7 @@ import logging
 import re
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from bbs.bbs_fwd_partner import axip_without_address, conn_way, partner_cfg, partner_key, prime_hosts, ssid_ignored, \
     sysop_hint, why_not_partner, WAY_LOCAL
@@ -5557,13 +5557,34 @@ class BBS:
         return ''
 
     # PN-Auto Routing ##########################################
+    PN_AUTO_DAYS_DEFAULT = 90
+    PN_AUTO_DAYS_RANGE = (1, 3650)
+
+    def _auto_path_rows(self, query: str, bbs_address: str) -> list:
+        """ PRIO 185 G (plan BBS G, spec bbs_forward 3.16.1): the learned ways to bbs_address for AutoPath. With
+            pn_auto_path_pn_only (default on) only ways a PN came over within pn_auto_path_days (G-F1, 90); none of
+            them: all ways as before (G-F2). A DB without pn_since (older fake / DB part not there): all ways """
+        fnc = getattr(self._db, query)
+        if not self._pms_cfg.get('pn_auto_path_pn_only', True):
+            return fnc(bbs_address)
+        days = self._pms_cfg.get('pn_auto_path_days', self.PN_AUTO_DAYS_DEFAULT)
+        low, high = self.PN_AUTO_DAYS_RANGE
+        if isinstance(days, bool) or not isinstance(days, int) or not low <= days <= high:
+            days = self.PN_AUTO_DAYS_DEFAULT       # bbs_cfg_check refuses such a value; an old file: the default
+        since = datetime.now() - timedelta(days=days)
+        try:
+            rows = fnc(bbs_address, pn_since=since)
+        except TypeError:
+            rows = None
+        return rows if rows else fnc(bbs_address)
+
     def _find_lowHop_PN_route(self, bbs_address: str, excluded_bbs=None, note=None):
         if not bbs_address:
             return ''
         if excluded_bbs is None:
             excluded_bbs = []
         is_excluded = False
-        ret = self._db.bbs_get_fwdPaths_lowHop(bbs_address)
+        ret = self._auto_path_rows('bbs_get_fwdPaths_lowHop', bbs_address)
         (BBS_LOG if note is None else rw.QUIET).debug(f"_find_lowHop_PN_route res: {ret}")
         for bbs, hops, path in ret:
             fwd_bbs_cfg = self._fwd_cfg.get(bbs, {})
@@ -5597,7 +5618,7 @@ class BBS:
             excluded_bbs = []
         is_excluded = False
 
-        ret = self._db.bbs_get_fwdPaths_mostCurrent(bbs_address)
+        ret = self._auto_path_rows('bbs_get_fwdPaths_mostCurrent', bbs_address)
         (BBS_LOG if note is None else rw.QUIET).debug(f"_find_most_current_PN_route res: {ret}")
         for bbs, hops, path in ret:
             fwd_bbs_cfg = self._fwd_cfg.get(bbs, {})
