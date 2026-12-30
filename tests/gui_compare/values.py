@@ -30,9 +30,8 @@ import time
 STEP_FREE = 3           # an int without a limits table: default + 3
 TEXT_KEYS = ('text', 'info', 'comment', 'title', 'descr', 'note', 'sign', 'greet', 'hostname', 'qth', 'motd')
 
-# sections seeded (grows window by window - KOORDINATION 30.12.: one window at a time); 'all' = every section of the
-# factory table outside SKIP_SECTIONS
-SECTIONS = ('routing',)
+# sections seeded: GC_SEED_SECTIONS (comma list, default 'all' = every section of the factory table outside
+# SKIP_SECTIONS)
 
 SKIP_SECTIONS = {
     'stat_cfgs': 'station records: seed.seed_cfg builds the one station (calls, CLI type must stay valid)',
@@ -58,7 +57,8 @@ SKIP_SECTIONS = {
 _SKIP_NAME = re.compile(
     r'(^|_)(enabled?|active|autostart|auto_start|host|hosts|addr|address|ip|ips|port|ports|port_id|server|servers|url|'
     r'path|dir|folder|file|files|call|calls|node_call|alias|lang|language|pass|password|pw|key|secret|token|user|'
-    r'version|rev|params_rev|cli_rights|migrated_from|mode|typ|type|id)($|_)', re.I)
+    r'version|rev|params_rev|cli_rights|migrated_from|mode|typ|type|id|variant|listen|hostnet|shell|run_cmd|root|'
+    r'backup|backup_on)($|_)', re.I)
 SKIP_KEYS_WHY = 'name looks like a switch that starts a service, an address/port, a call, a secret, an enum or a ' \
                 'version (_SKIP_NAME) - seeding it would stop the start or connect outward'
 
@@ -151,7 +151,8 @@ def seed_values(cfg=None, sections=None) -> dict:
         from cfg.popt_config import POPT_CFG as cfg
     limits = _limit_tables()
     seeded, skipped = {}, {}
-    wanted = sections or SECTIONS
+    wanted = sections or os.environ.get('GC_SEED_SECTIONS') or 'all'
+    wanted = wanted if wanted == 'all' else tuple(wanted.split(','))
     for key in list(cfg._default_cfg_tab):
         if key in SKIP_SECTIONS:
             skipped[key] = SKIP_SECTIONS[key]

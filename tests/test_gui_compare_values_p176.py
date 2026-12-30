@@ -31,9 +31,9 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from gui_compare import snap, values  # noqa: E402
-from gui_compare.cases import CompareCase, SHOWN, classify, only  # noqa: E402
+from gui_compare.cases import ALLOWED, CompareCase, SHOWN, classify, only  # noqa: E402
 from gui_compare.run import Pair  # noqa: E402
-from gui_compare.windows import ROUTING_PAGES, VOLATILE  # noqa: E402
+from gui_compare.windows import ROUTING_PAGES, VOLATILE, all_keys  # noqa: E402
 
 BUILD_MAX_S = 5.0
 BUILD_FACTOR = 10.0
@@ -53,8 +53,18 @@ KNOWN = {
         ('klein', 'x1', 'x10'),
         'GCV-2 (30.12.): routing > configuration > AXIP sharing - remote the factory values (switches, anomalies, '
         'window, recheck 1-3), the other sub tabs show the core'),
+    ('settings:ft_settings', '.!notebook.!frame3.!frame5.!spinbox'): (
+        ('klein', 'x1', 'x10'),
+        'GCV-6 (30.12., number to be confirmed): settings > file transfer > share, "upload total" - remote the factory '
+        'value 32768 instead of the core\'s 631954 (ft_cfg.share_upload_total_kb)'),
+    ('settings:prp_settings', '.!notebook.!frame.!labelframe.!spinbox'): (
+        ('klein', 'x1', 'x10'),
+        'GCV-7 (30.12., number to be confirmed): settings > PRP, handshake timeout - remote the factory value 90 '
+        'instead of the core\'s 93 (prp_cfg.handshake_timeout)'),
+    ('settings:mqtt_settings', '.!frame.!label2'): (
+        ('klein', 'x1', 'x10'), 'no finding: the remote GUI\'s own hint line (cases.ALLOWED settings:mqtt_settings)'),
     # 'Apply' without a change (check_noapply, key 'noapply_<target>'): GCV-3 (remote Apply wrote the shown factory
-    # values) and GCV-4 (Apply unchanged saved the config) fixed by the GUI guard 88264aadc - the lists are as on the
+    # values) and GCV-5 (Apply unchanged saved the config) fixed by the GUI guard 88264aadc - the lists are as on the
     # integration head e78b10b5b
 }
 
@@ -225,7 +235,7 @@ class ValuesCase(CompareCase):
         print(f'GCV {key} seed values shown: local {len(seen_l)}, remote {len(seen_r)}; only local '
               f'{sorted(set(seen_l) - set(seen_r))[:20]}', file=sys.stderr)
         new = [t for p, t in diffs if not known(key, p)]
-        bad = {w: found[w][:SHOWN] for w in ('error', 'leak', 'empty') if found.get(w)}
+        bad = {w: found[w][:SHOWN] for w in ('error', 'leak', 'empty') if found.get(w) and (key, w) not in ALLOWED}
         self.assertEqual(({}, []), (bad, new[:SHOWN]), f'{key}: remote values differ from the core (value seed)')
         paths = {p for p, _t in diffs}
         gone = sorted(p for (k, p), (forms, _t) in KNOWN.items() if k == key and FORM in forms
@@ -292,6 +302,15 @@ class TestValues(ValuesCase):
     STATES = ('rcheck_state',)
     CHANGES = ('change_rflap',)     # after the noapply tests (test order: zy, zz, zzz)
     LINE_S = 0.0
+
+
+
+@add_methods
+class TestValuesSettings(ValuesCase):
+    """ window 2: the settings window (all_sett), every page of the register; Apply / OK of the window unchanged """
+    KEYS = tuple(k for k in all_keys(os.path.dirname(HERE)) if k.startswith('settings:'))
+    LINE_S = 0.0
+    NOAPPLY = ('sett_all_sett',)
 
 
 if __name__ == '__main__':
