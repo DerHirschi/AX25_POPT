@@ -73,7 +73,9 @@ class TestAfk(Base):
         """ KOORDINATION GUI-602: the AFK covers a variant set by hand and gives it back with its origin """
         st.set_active_variant('MD1ABC', 'kurz', origin='gui')
         self.active(1000.0)
-        self.assertEqual(tv.afk_tick(now=1e6), ['MD1ABC'])
+        with self.assertLogs(tv.logger, 'INFO') as log:
+            self.assertEqual(tv.afk_tick(now=1e6), ['MD1ABC'])
+        self.assertIn('MD1ABC AFK after 10 min, text variant afk', '\n'.join(log.output))     # CORE>GUI-64
         self.assertEqual(self.state(), ('afk', 'afk'))
         self.active(2e6)
         self.assertEqual(self.state(), ('kurz', 'gui'))
@@ -81,6 +83,19 @@ class TestAfk(Base):
         tv.afk_tick(now=2e6 + 3600)
         self.active(3e6)
         self.assertEqual(self.state(), ('kurz', 'cli'))
+
+    def test_a_report_during_the_tick_stops_it(self):
+        """ CORE>GUI-64: text.sysop_active between the check and the switch - no AFK right after the return """
+        self.active(1000.0)
+        real = st.get_active_origin
+
+        def origin(call):
+            with tv._afk_lock:
+                tv._afk['last'] = 999999.0          # the network thread reports now
+            return real(call)
+        with mock.patch.object(st, 'get_active_origin', origin):
+            self.assertEqual(tv.afk_tick(now=1e6), [])
+        self.assertEqual((self.state(), tv._before), (('', ''), {}))
 
     def test_dx_mode_or_automation_keeps_its_variant(self):
         st.set_active_variant('MD1ABC', 'kurz')                             # DX mode / automation: origin ''

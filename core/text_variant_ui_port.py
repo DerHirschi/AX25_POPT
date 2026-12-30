@@ -186,13 +186,15 @@ def afk_tick(now: float = None) -> list:
             if active and origin not in HAND_ORIGINS:
                 continue                    # DX mode, automation - or already AFK
             with _afk_lock:
+                if _afk['last'] != last:
+                    break                   # a text.sysop_active came meanwhile (CORE>GUI-64): no AFK now
                 _before[call] = (active, origin)
             if station_texts.set_active_variant(call, variant, origin='afk'):
                 went.append(call)
+                logger.info(f'UI: {call} AFK after {minutes} min, text variant {variant}')
             else:
                 with _afk_lock:
                     _before.pop(call, None)
-                logger.info(f'UI: {call} AFK after {minutes} min, text variant {variant}')
         return went
     except Exception as ex:     # noqa: BLE001 - the core round goes on
         now_m = time.monotonic()
