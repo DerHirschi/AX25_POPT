@@ -48,6 +48,8 @@ NET_NAMES = frozenset((
     'rgui.status',
     # SECURITY>DIREWOLF-39 (P182 F6): the GPIO status without pin numbers, viewer, never a program
     'ext.gpio_state',
+    # GUI-315 (user bug, KOORDINATION>CORE-256, Security reads): the own stations' QSO colours only, viewer
+    'stat.qso_colors',
 ))
 LINKPROBE = tuple(n for n in NET_NAMES if n.startswith('linkprobe.'))
 PRIO108 = ('chan.send', 'chan.disconnect', 'chan.disconnect_all', 'chan.linkholder', 'chan.cli_remote')
@@ -57,7 +59,8 @@ NET_ROLES = {'alarm.reset': 'operator', 'chan.bell_ack': 'operator', 'chan.set_r
              'qso': 'operator', 'chan.connect': 'operator', 'chan.mine': 'viewer', **{n: 'operator' for n in PRIO108},
              'converse.user_store': 'admin', 'converse.user_store_set': 'admin', 'converse.user_store_del': 'admin',
              **{n: 'admin' for n in LINKPROBE}, 'netrep.list': 'admin', 'netrep.get': 'admin',
-             'bbs.mailsrv_state': 'admin', 'rgui.status': 'viewer', 'ext.gpio_state': 'viewer'}
+             'bbs.mailsrv_state': 'admin', 'rgui.status': 'viewer', 'ext.gpio_state': 'viewer',
+             'stat.qso_colors': 'viewer'}
 
 
 def _load_registry():
