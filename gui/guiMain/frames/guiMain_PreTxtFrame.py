@@ -42,10 +42,12 @@ class PreTxtFrame(ttk.Frame):
         # had the focus (gui/guiMain/pre_share.py); packed only then
         self._hint_f = ttk.Frame(self)
         self._hint_var = tk.StringVar(self)
-        ttk.Label(self._hint_f, textvariable=self._hint_var, anchor='w').pack(side='left', fill='x', expand=True,
-                                                                             padx=(4, 4))
         self._hint_btn = ttk.Button(self._hint_f, command=self._take_hint)
-        self._hint_btn.pack(side='right', padx=(0, 2), pady=1)
+        self._hint_btn.pack(side='right', padx=(0, 2), pady=1)     # packed first: the button always in view
+        self._hint_lbl = ttk.Label(self._hint_f, textvariable=self._hint_var, anchor='w', justify='left', width=1)
+        self._hint_lbl.pack(side='left', fill='x', expand=True, padx=(4, 4))
+        # the text wraps to the room left of the button (the input pane can be narrow; no width of its own)
+        self._hint_lbl.bind('<Configure>', lambda e: self._hint_lbl.configure(wraplength=max(e.width - 4, 60)))
         self._inp_txt = tk.Text(text_frame,
                                background=DEF_QSO_SYSMSG_BG,
                                foreground=DEF_QSO_SYSMSG_FG,

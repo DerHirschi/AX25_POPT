@@ -12,6 +12,8 @@ from unittest import mock
 
 from gui.guiMain import pre_share as ps
 
+ROOM = 300               # a narrow input pane (1280 x 720, wide side frame)
+
 
 class _Core:
     """ pre.get / pre.set as DEV-Core builds them (CORE>GUI-66), answers held until deliver() """
@@ -316,7 +318,10 @@ class TestField(unittest.TestCase):
         gui = SimpleNamespace(channel_index=1, text_size=10, get_ch_var=lambda ch_index=0: self.vars[ch_index],
                               pre_share=SimpleNamespace(hints={}, take=self.taken.append))
         self.gui = gui
-        self.frame = PreTxtFrame(gui, self.root)
+        holder = tk.Frame(self.root, width=ROOM, height=200)
+        holder.pack_propagate(False)
+        holder.pack(anchor='w')
+        self.frame = PreTxtFrame(gui, holder)
         self.root.update()
 
     def test_apply_shown_channel_marks_sent(self):
@@ -362,12 +367,16 @@ class TestField(unittest.TestCase):
                 with mock.patch.object(sf, 'get_strTab', lambda key, _l, **kw: STR_TABLE_GUI_R83[key][lang]):
                     self.frame.pre_hint(1, 'net-12')
                 self.root.update()
-                need = self.frame._hint_f.winfo_reqwidth()
-                rest = 420 - need                               # the input pane at 1280 x 720, factory divider
+                self.root.update()                              # the label's wrap follows its first width
+                btn, frame, lbl = self.frame._hint_btn, self.frame, self.frame._hint_lbl
+                rest = frame.winfo_rootx() + frame.winfo_width() - (btn.winfo_rootx() + btn.winfo_width())
                 worst = rest if worst is None else min(worst, rest)
-                self.assertGreaterEqual(rest, 0, (theme, lang, need))
+                self.assertGreaterEqual(rest, 0, (theme, lang))                 # the button in view
+                self.assertLessEqual(lbl.winfo_rootx() + lbl.winfo_reqwidth(), btn.winfo_rootx() + 2,
+                                     (theme, lang))                             # the text wrapped left of it
+                self.assertGreaterEqual(lbl.winfo_height(), lbl.winfo_reqheight() - 1, (theme, lang))
                 self.frame.pre_hint(1, None)
-        print(f'FIT-REST pre-write hint line (A12 b): tightest rest {worst} px of 420')
+        print(f'FIT-REST pre-write hint line (A12 b): tightest rest {worst} px at {ROOM} px')
 
 
 class TestWiring(unittest.TestCase):
