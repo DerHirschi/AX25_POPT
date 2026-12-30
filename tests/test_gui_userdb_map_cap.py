@@ -27,6 +27,9 @@ class _UserDB:
             return [], 0
         return [[c, 50.0, 8.0, '', ['', '']] for c in self.calls[:limit]], len(self.calls)
 
+    def map_points_async(self, _limit, _done, _failed=None):
+        return 0                    # no client that asks without waiting: the window asks map_points (USERDB-137)
+
     def location(self, call):
         return [50.0, 8.0, 'JO40AA', '', ['', '']] if self.located else [0.0, 0.0, '', '', ['', '']]
 
@@ -61,6 +64,7 @@ def _window(user_db):
     win._user_db = user_db
     win._get_station_icon = lambda call, *_a: None
     win._tree = mock.MagicMock()
+    win._quit, win._map_ask, win._map_retry, win._map_fails = False, 0, None, 0     # USERDB-137
     return win
 
 
