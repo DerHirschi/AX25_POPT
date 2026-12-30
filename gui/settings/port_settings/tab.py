@@ -165,7 +165,7 @@ class PortSetTab:
         head.columnconfigure(4, weight=1)
         # short label, the long one as tooltip: the state on the right had too little room (RU 40 px at +10 %,
         # KOORDINATION>DIREWOLF-65)
-        name_label = ttk.Label(head, text=self._get('pset_name_short'))
+        name_label = ttk.Label(head, text=self._get('port_name_short'))
         name_label.grid(row=0, column=0, sticky='w')
         Tooltip(name_label, self._get('port_cfg_port_name').rstrip(' :'))
         self._name_var = tk.StringVar(self.tab, value=self._form['name'])
@@ -307,7 +307,7 @@ class PortSetTab:
             main = page('t2e_grp_protocol')
             # the expert groups on an inner tab of their own, shown while 'expert values' is on (reserve for
             # wider fonts, KOORDINATION 22.12.: with them on the EAX.25 tab it was 36 px too high at +10 %)
-            self._proto_page = page('ptab_expert', 'pset_tab_expert')       # short tab text (DIREWOLF-66)
+            self._proto_page = page('ptab_expert', 'port_tab_expert')       # short tab text (DIREWOLF-66)
             self._build_protocol(main, self._proto_page).grid(row=0, column=0, sticky='nwe')
             self._proto_page.bind('<Configure>', lambda e: self._reflow(e.width), add='+')
             self._show_proto_expert()

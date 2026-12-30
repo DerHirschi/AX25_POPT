@@ -69,7 +69,7 @@ class TestNewPortFits(_Tk):
         self.settle(top)
         return tab
 
-    def check_file(self, tab, mode):
+    def core_file_answer(self, tab, mode):
         """ the mode, and the core's ext.dw_check answer for the page's instance as the page gets it """
         view = tab._dw_view
         view._vars['conf_mode'].set(mode)
@@ -136,7 +136,7 @@ class TestNewPortFits(_Tk):
                             tab = self.new_tab(top)
                             for mode in ('popt', 'own'):
                                 where = (scale, theme, lang, room, mode)
-                                view = self.check_file(tab, mode)
+                                view = self.core_file_answer(tab, mode)
                                 page = tab._inner_pages['ptab_direwolf']
                                 tab._inner_nb.select(page)
                                 self.settle(top)

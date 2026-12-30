@@ -183,6 +183,26 @@ class TestCheckTexts(unittest.TestCase):
                          'direwolf.conf: Zeile 3: PBEACON – Dire Wolf sendet dann selbst, Rahmen kommen evtl. doppelt')
 
 
+class TestTrailingNewline(unittest.TestCase):
+    """ KOORDINATION>DIREWOLF-69: the field pattern matches whole (fullmatch), no '$' - which let a trailing '\\n'
+        through. check_msg strips the text first: its result stays the same, with and without the '\\n' """
+    OLD = r'^(direwolf\.conf|[a-z_]+(?:\.[a-z_0-9]+)?)(?:\s*:\s*|\s+)(.*)$'      # the pattern of d9eba8a5f
+
+    def test_old_and_new_pattern(self):
+        line = 'exe: not found\n'
+        old = re.compile(self.OLD).match(line)
+        self.assertIsNotNone(old)                           # '$' matched before the '\n' (without re.S)
+        self.assertEqual(old.group(2), 'not found')         # the '\n' passed unseen
+        new = dmsg._FIELD_RE.fullmatch(line)
+        self.assertEqual(new.groups(), ('exe', 'not found\n'))     # whole: the '\n' is in the reason, seen
+        self.assertIsNone(re.compile(r'[a-z]+: [a-z ]+').fullmatch(line))   # fullmatch without re.S: refused
+        for text in ('exe: not found', 'gen.ptt_gpio: GPIO number 0-999', 'gen.ptt_line: RTS or DTR',
+                     'restart_max: 1-20', 'gen.modem: one of 300, 1200, 9600'):
+            with self.subTest(text=text):
+                self.assertNotEqual(dmsg.check_msg(text)[1], dmsg.FALLBACK)
+                self.assertEqual(dmsg.check_msg(text + '\n'), dmsg.check_msg(text))
+
+
 class TestSaveErrors(unittest.TestCase):
     def test_check_instance_keys(self):
         """ the errors at 'Save' (tab.error_lines: '<label>: <reason>') carry string keys, no raw text """

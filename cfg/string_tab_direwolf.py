@@ -1803,12 +1803,12 @@ _CHECK_TEXTS = {
                    'Pokaż wszystkie …', 'Mostrar tudo …', 'Mostra tutto …', 'Показать все …', 'Показати всі …',
                    'Mostrar todo …'),
     # KOORDINATION>DIREWOLF-65: short label of the port's short name in the header (the long text is its tooltip)
-    'pset_name_short': ('Kürzel (max. 4):', 'Short name (max. 4):', 'Korte naam (max. 4):', 'Nom court (max. 4) :',
+    'port_name_short': ('Kürzel (max. 4):', 'Short name (max. 4):', 'Korte naam (max. 4):', 'Nom court (max. 4) :',
                         'Zkratka (max. 4):', 'Skrót (maks. 4):', 'Nome curto (máx. 4):', 'Nome breve (max. 4):',
                         'Краткое имя (макс. 4):', 'Коротка назва (макс. 4):', 'Nombre corto (máx. 4):'),
     # KOORDINATION>DIREWOLF-66: the inner tabs of the port (group titles dw_grp_gen / dw_grp_status stay)
     'dw_tab_gen': ('direwolf.conf',) * 11,
-    'pset_tab_expert': ('Experte', 'Expert', 'Expert', 'Expert', 'Expert', 'Ekspert', 'Perito', 'Esperto', 'Эксперт',
+    'port_tab_expert': ('Experte', 'Expert', 'Expert', 'Expert', 'Expert', 'Ekspert', 'Perito', 'Esperto', 'Эксперт',
                         'Експерт', 'Experto'),
     'dw_tab_status': ('Zustand', 'Status', 'Status', 'État', 'Stav', 'Stan', 'Estado', 'Stato', 'Статус', 'Стан',
                       'Estado'),

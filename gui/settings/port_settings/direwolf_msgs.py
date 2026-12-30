@@ -16,7 +16,9 @@ FALLBACK = 'dw_why_value'
 _FIELD_LABELS = {
     'direwolf.conf': 'dw_conf', 'gen': 'dw_grp_gen', 'check': 'dw_grp_prog', 'profile': 'dw_name',
 }
-_FIELD_RE = re.compile(r'^(direwolf\.conf|[a-z_]+(?:\.[a-z_0-9]+)?)(?:\s*:\s*|\s+)(.*)$', re.S)
+# matched whole (fullmatch, KOORDINATION>DIREWOLF-69: no '$', it lets a trailing '\n' through); re.S: a reason may
+# run over lines
+_FIELD_RE = re.compile(r'(direwolf\.conf|[a-z_]+(?:\.[a-z_0-9]+)?)(?:\s*:\s*|\s+)(.*)', re.S)
 # (reason pattern, reason key): first match wins, the groups are the format args
 _REASONS = tuple((re.compile(p), k) for p, k in (
     (r'^path of the direwolf(?: program|\.conf) missing|^settings missing', 'dw_why_missing'),
@@ -37,7 +39,7 @@ _REASONS = tuple((re.compile(p), k) for p, k in (
     (r'^KISSPORT (\d+) - Dire Wolf takes only (\d+)-(\d+)', 'dw_why_conf_kiss_range'),
     (r'^(\d+) differs from KISSPORT (\d+)', 'dw_why_kiss_differs'),
     (r'^-1 \(off\) or GPIO number 0-999', 'dw_why_dcd_gpio'),
-    (r'^GPIO number (\d+)-(\d+)$', 'dw_why_range'),
+    (r'^GPIO number (\d+)-(\d+)\Z', 'dw_why_range'),
     (r'^GPIO only on Linux', 'dw_why_gpio_linux'),
     (r'^same GPIO as PTT', 'dw_why_same_gpio'),
     (r'^0 \(off\), 16, 32 or 64', 'dw_why_fx25'),
@@ -52,11 +54,11 @@ _REASONS = tuple((re.compile(p), k) for p, k in (
     (r'^control characters not allowed', 'dw_why_ctrl'),
     (r"^'-c' is set by PoPT", 'dw_why_dash_c'),
     (r'^number required', 'dw_why_number'),
-    (r'^(-?\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)(?: s)?$', 'dw_why_range'),
-    (r'^one of ([\d, ]+)$', 'dw_why_one_of'),
-    (r'^(RTS) or (DTR)$', 'dw_why_either'),
+    (r'^(-?\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)(?: s)?\Z', 'dw_why_range'),
+    (r'^one of ([\d, ]+)\Z', 'dw_why_one_of'),
+    (r'^(RTS) or (DTR)\Z', 'dw_why_either'),
     # wrong type or name in a stored config: only the field is worth telling
-    (r'^one of [a-z0-9, ]+$|^\'.*\' is not |^list of strings required', FALLBACK),
+    (r'^one of [a-z0-9, ]+\Z|^\'.*\' is not |^list of strings required', FALLBACK),
 ))
 # a whole text without a field (InstanceRefused.TEXT of direwolf_setup)
 _WHOLE = ((re.compile(r'^Dire Wolf instance not stored: audio device refused'), 'dw_g_adevice', 'dw_why_adevice'),)
@@ -79,7 +81,7 @@ def check_msg(text) -> tuple:
     for pattern, label, key in _WHOLE:
         if pattern.search(text):
             return label, key, ()
-    m = _FIELD_RE.match(text)
+    m = _FIELD_RE.fullmatch(text)
     if m is None:
         logger.debug(f"Direwolf check text without a field: {text[:120]!r}")
         return 'dw_grp_prog', FALLBACK, ()
