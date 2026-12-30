@@ -1,5 +1,5 @@
 """PRIO 184 (rest c): the window 'Command log' (gui/cmdlog) - the model (filters, rows, the filter 'only BBS'), the
-window over the real query cmdlog.page (core/ui_port/cmdlog_port: ring and file), the live rows of the event cmd_log
+window over the real query cmdlog.page (core/cmdlog_ui_port: ring and file), the live rows of the event cmd_log
 through the Tk collector, the gap of left out rows, paging, the menu and the register (admin only remote), and the fit
 rule GUI-290 (11 languages x every theme, +10 %, two sizes, the tightest rest). Invented calls MD<n>xxx only."""
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from cfg.constant import LANG_IND
 from cli import cli_cmd_log
-from core.ui_port import cmdlog_port as cp
+from core import cmdlog_ui_port as cp
 from core.ui_port.queries import QUERIES
 from fnc import date_fmt
 from gui.cmdlog import model

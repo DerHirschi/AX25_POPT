@@ -2,7 +2,7 @@
 PRIO 184 (rest c, idea.txt lines 67/203, sketch DEV-GUI/SKIZZE_P184_REST.md): the window 'Command log' - every CLI
 command PoPT took (node, BBS, converse ...), with call, port, channel, result; filters 'only BBS', result and text.
 Source: the commands since this start, live (event cmd_log), or a log file of an earlier day (cmd<yymmdd>.log),
-read page by page from its end. Data only over the facade (cmdlog.page, core/ui_port/cmdlog_port.py): admin only,
+read page by page from its end. Data only over the facade (cmdlog.page, core/cmdlog_ui_port.py): admin only,
 also a remote admin (window_refused: a remote viewer/operator gets the message instead of the window).
 The window shows, it changes nothing.
 """

@@ -165,7 +165,7 @@ class PoPTCore(object):
     ui_snapshots = None     # S2: snapshot queries, built in the core tasker round (core/ui_port/queries)
     ui_tasker_thread = None  # S2: the thread of the core tasker (job queries run there at once)
     _ui_cfg_detach = None   # S2: removes the cfg_changed listener from POPT_CFG
-    _cmdlog_detach = None   # PRIO 184 (rest c): removes the command log listener (core/ui_port/cmdlog_port)
+    _cmdlog_detach = None   # PRIO 184 (rest c): removes the command log listener (core/cmdlog_ui_port)
     _block_notify_detach = None     # CORE-105: removes the block list listener from POPT_CFG
     _mqtt = None            # PRIO 107: MQTT client (mqtt_client/service.py); class default for tests (__new__)
     _mqtt_detach = None     # PRIO 107: removes its mqtt_cfg listener from POPT_CFG
@@ -232,8 +232,8 @@ class PoPTCore(object):
         from core import block_notify
         self._block_notify_detach = block_notify.attach(POPT_CFG)     # CORE-105: blocked -> mail sessions end
         ui_areas.load()                 # S2: query/command modules of other areas (core/ui_port/areas.py)
-        from core.ui_port import cmdlog_port
-        self._cmdlog_detach = cmdlog_port.attach(self.ui_events)    # PRIO 184 (rest c): the command log window
+        from core import cmdlog_ui_port
+        self._cmdlog_detach = cmdlog_ui_port.attach(self.ui_events)    # PRIO 184 (rest c): the command log window
         from core.netgraph import live as net_live
         self.net_live = net_live.start_store(self)     # PRIO 101 D4: live edges (NETZ_LAGEBILD 4.3-4.5)
         self._attach_boxmail()          # R62b (DEV-BBS): the box mail hub, before the ports carry QSO data

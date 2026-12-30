@@ -1151,6 +1151,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "core.cmdlog_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "core.ext_process.ext_ui_port"
     },
     {
@@ -1328,10 +1332,6 @@
     {
       "optionDest": "hiddenimports",
       "value": "core.tnc_term_ui_port"
-    },
-    {
-      "optionDest": "hiddenimports",
-      "value": "core.ui_port.cmdlog_port"
     },
     {
       "optionDest": "hiddenimports",

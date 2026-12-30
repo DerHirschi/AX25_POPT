@@ -1,7 +1,7 @@
 """
 PRIO 184 (rest c, sketch DEV-GUI/SKIZZE_P184_REST.md): the model of the window 'Command log' (gui/cmdlog/window.py) -
 the filters, the rows as the table shows them, the live rows of the event cmd_log. The data comes from the core's
-cmdlog.page and the event cmd_log (core/ui_port/cmdlog_port.py); admin only, also a remote admin.
+cmdlog.page and the event cmd_log (core/cmdlog_ui_port.py); admin only, also a remote admin.
 Tk-free, Python >= 3.8.
 """
 from datetime import datetime
@@ -45,7 +45,7 @@ class Filter:
         return args
 
     def matches(self, row: dict) -> bool:
-        """ a live row of the event: shown with this filter (the core's test, cmdlog_port._match) """
+        """ a live row of the event: shown with this filter (the core's test, cmdlog_ui_port._match) """
         if self.day != LIVE:
             return False
         if self.res and row.get('res') != self.res:

@@ -1,5 +1,5 @@
 """PRIO 184 (rest c, agreed with DEV-Core CORE>GUI-61): the facade of the CLI command log for the window 'Command log'
-(core/ui_port/cmdlog_port.py) - the ring since the start, the files read from their end with a byte budget and a
+(core/cmdlog_ui_port.py) - the ring since the start, the files read from their end with a byte budget and a
 cursor, the filters (also 'only BBS' = cli 'BOX'), the checks of the arguments (day only as yymmdd, the file name built
 by the core), only masked arguments, the event with the count of left out rows, a listener that never raises.
 Tk-free; the files in a temporary folder, the real file line of cli/cli_cmd_log.py."""
@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from cli import cli_cmd_log
-from core.ui_port import cmdlog_port as cp
+from core import cmdlog_ui_port as cp
 from core.ui_port.queries import QUERIES
 
 
@@ -230,7 +230,18 @@ class TestArguments(Base):
         self.assertEqual(events.KINDS['cmd_log'], ('row', 'dropped'))
         self.assertEqual(roles.KIND_ROLE['cmd_log'], 'admin')
         from core.ui_port.areas import AREA_MODULES
-        self.assertIn('core.ui_port.cmdlog_port', AREA_MODULES)
+        self.assertIn('core.cmdlog_ui_port', AREA_MODULES)
+
+
+
+from ui_port_area_check import AreaContract  # noqa: E402  (after the tests above: the contract of the area)
+
+
+class TestCmdlogAreaContract(AreaContract, unittest.TestCase):
+    """ tests/ui_port_area_check.py: names, roles, docs, local_only, plain and wire answers """
+    MODULE = 'core.cmdlog_ui_port'
+    AREA = 'cmdlog'
+    SAMPLE_ARGS = {}
 
 
 if __name__ == '__main__':

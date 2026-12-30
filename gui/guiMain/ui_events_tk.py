@@ -467,7 +467,7 @@ class TkUiCollector:
         self._to_windows(STATS_READY_METHOD, str(f.get('kind') or ''), str(f.get('provider') or ''))
 
     def _ev_cmd_log(self, f: dict):
-        """ PRIO 184 (rest c): a CLI command (core/ui_port/cmdlog_port) - the window 'Command log' shows it live """
+        """ PRIO 184 (rest c): a CLI command (core/cmdlog_ui_port) - the window 'Command log' shows it live """
         self._to_windows(CMD_LOG_METHOD, f.get('row'), f.get('dropped') or 0)
 
     def _to_windows(self, method: str, *args):

@@ -1,7 +1,7 @@
 # Command log facade: `cmdlog.page`, event `cmd_log` (PRIO 184 rest c)
 
 As built R83 on `feat/gui-r83-p184-cmdlog` (DEV-GUI, review DEV-Core CORE>GUI-61).
-Code: `core/ui_port/cmdlog_port.py`. Window: `gui/cmdlog/` (menu Settings > Command log).
+Code: `core/cmdlog_ui_port.py`. Window: `gui/cmdlog/` (menu Settings > Command log).
 Tests: `tests/test_cmdlog_port_p184.py`, `tests/test_gui_cmdlog_p184.py`.
 
 ## Kurzfassung (Deutsch)
