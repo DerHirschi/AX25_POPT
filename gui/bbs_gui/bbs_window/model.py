@@ -8,8 +8,12 @@ import time
 
 from bbs.bbs_events import KINDS, SEVERITIES
 
-# area -> its tabs, in the order of the notebook; cut 1 of the sketch: Operation > Overview, Diagnostics
-AREAS = (('operation', 'bw_area_operation', (('overview', 'bw_tab_overview'),)),
+# Operation tab key -> tab of the forward queue panel (FwdQPanel)
+FWDQ_TABS = {'queue': 'queue', 'partner': 'routes', 'statistic': 'statistic'}
+# area -> its tabs, in the order of the notebook; cut 1 of the sketch: Operation > Overview, Diagnostics; cut 2:
+# Operation > Queue / Partner / Statistics (the tabs of the old forward queue window, gui/bbs_gui/guiBBS_fwd_q.py)
+AREAS = (('operation', 'bw_area_operation', (('overview', 'bw_tab_overview'), ('queue', 'bw_tab_queue'),
+                                             ('partner', 'bw_tab_partner'), ('statistic', 'bw_tab_statistic'))),
          ('diag', 'bw_area_diag', (('events', 'bw_tab_events'), ('hold', 'bw_tab_hold'), ('rx', 'bw_tab_rx'),
                                    ('counters', 'bw_tab_counters'))))
 TABS = tuple((area, key) for area, _t, tabs in AREAS for key, _k in tabs)

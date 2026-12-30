@@ -3,8 +3,9 @@ PRIO 120: the BBS window (menu PMS/BBS > "BBS window ...", sketch DEV-Plan-Wizar
 KOORDINATION>BBS-588), cut 1: the frame (areas over sub tabs, status line with time, show(area, tab, select)),
 Operation > Overview (the BBS status view, large) and the Diagnostics tabs Events (bbs.events), Hold log
 (bbs.hold_log), Receive errors (bbs.rx_errors / rx_error_read / rx_error_delete) and Counters (bbs.passive_stats,
-bbs.fwd_q_state ports). Cut 2 brings Operation > Queue / Partner / Statistics (the old forward queue window goes),
-cut 3 Coordination.
+bbs.fwd_q_state ports). Cut 2: Operation > Queue / Partner / Statistics - the tabs of the forward queue window
+(gui/bbs_gui/guiBBS_fwd_q.FwdQPanel, the same code; the old window goes once this is green in the remote GUI).
+Cut 3 Coordination.
 
 Data only over the facade, without waiting in the Tk thread (core_query_async; the overview from the snapshot
 bbs.state); only the tab in front is asked, every REFRESH_MS, one query at a time per tab. No window scroll:
@@ -57,6 +58,7 @@ class BBSWindow(PoPTToplevel):
         self._areas.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
         build = {'overview': self._build_overview, 'events': self._build_events, 'hold': self._build_hold,
                  'rx': self._build_rx, 'counters': self._build_counters}
+        build.update({key: lambda _frame: None for key in bm.FWDQ_TABS})        # the panel below fills them
         for area, title, tabs in bm.AREAS:
             sub = ttk.Notebook(self._areas)
             self._areas.add(sub, text=tr(title))
@@ -68,12 +70,14 @@ class BBSWindow(PoPTToplevel):
                 build[key](frame)
             sub.bind('<<NotebookTabChanged>>', lambda _e: self.refresh(), add='+')
         self._areas.bind('<<NotebookTabChanged>>', lambda _e: self.refresh(), add='+')
+        self._fwdq = self._build_fwdq()
         self.refresh()
 
     # ------------------------------------------------------------------ frame
     def busy(self) -> bool:
         """ PRIO 176: a query of this window is out """
-        return bool(self._pending)
+        return bool(self._pending) or bool(getattr(self, '_fwdq', None) and self._fwdq.busy()) \
+            or (getattr(self, '_overview_wait', False) and self.visible_tab() == ('operation', 'overview'))
 
     def visible_tab(self) -> tuple:
         try:
@@ -160,6 +164,8 @@ class BBSWindow(PoPTToplevel):
         self._pending.clear()
         if getattr(self, '_overview', None) is not None:
             self._overview.destroy()
+        if getattr(self, '_fwdq', None) is not None:
+            self._fwdq.close()
         super().destroy_win()
 
     def _table(self, parent, cols, height=TABLE_H):
@@ -192,6 +198,7 @@ class BBSWindow(PoPTToplevel):
 
     def _ask_overview(self):
         snap = ui_access.snapshot(self._root_win, 'bbs.state')
+        self._overview_wait = snap is None      # PRIO 176: the remote GUI's first snapshot is still out
         if snap is None:
             return
         self._overview.update_snapshot(snap if snap.get('on') else None)
@@ -205,8 +212,10 @@ class BBSWindow(PoPTToplevel):
             return
         if folder and hasattr(manager, 'open_msg_center'):
             manager.open_msg_center(folder)
+        elif area == 'partner' and key:
+            self.select_partner(key)
         else:
-            manager.open_window('pms_fwq_q')         # Operation > Partner comes with cut 2
+            self.show('operation', 'queue')
 
     def _overview_action(self, action: str, call: str):
         from gui.bbs_gui.bbs_status_view import ACT_NOW
@@ -219,6 +228,45 @@ class BBSWindow(PoPTToplevel):
             return
         ui_access.core_call_then(self._root_win, 'bbs.action', lambda _ok, _err: self._ask_overview(),
                                  action=action, call=call)
+
+    # ------------------------------------------------------------------ Operation > Queue / Partner / Statistics
+    def _build_fwdq(self):
+        from gui.bbs_gui.guiBBS_fwd_q import FwdQEmbed
+        frames = {bm.FWDQ_TABS[key]: self._tabs[('operation', key)] for key in bm.FWDQ_TABS}
+        # the info line (why a forward did / did not start) above the window status line
+        info = ttk.Frame(self)
+        info.pack(side=tk.BOTTOM, fill=tk.X, padx=6, before=self._areas)
+        return FwdQEmbed(self, self._root_win, frames, info, self._fwdq_select)
+
+    def _fwdq_select(self, frame):
+        key = next((k for k in bm.FWDQ_TABS if self._tabs.get(('operation', k)) is frame), 'queue')
+        self._areas.select(self._sub['operation'])
+        self._sub['operation'].select(frame)
+        self._fwdq_tab(key)
+
+    def _fwdq_tab(self, key: str):
+        self._fwdq._tabctl_i = bm.FWDQ_TABS[key]
+
+    def _ask_fwdq(self, key: str):
+        self._fwdq_tab(key)
+        self._fwdq.tasker()
+
+    def _ask_queue(self):
+        self._ask_fwdq('queue')
+
+    def _ask_partner(self):
+        self._ask_fwdq('partner')
+
+    def _ask_statistic(self):
+        self._ask_fwdq('statistic')
+
+    def select_partner(self, call: str) -> bool:
+        """ Operation > Partner on this partner (side panel, route audit, net map) """
+        return self._fwdq.select_partner(call)
+
+    def fwdq(self):
+        """ the panel of the three tabs (tests, the forward jump) """
+        return self._fwdq
 
     # ------------------------------------------------------------------ Diagnostics > Events
     def _build_events(self, frame):

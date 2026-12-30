@@ -6,7 +6,16 @@ The window shows and checks; the settings stay in the BBS settings, the
 mails in the message center.
 Operation > Overview: the state of the box as in the side panel, with all
   partners. A click on "new" or "hold" opens the message center; right
-  click on a partner: FWD now, block, unblock.
+  click on a partner: FWD now, block, unblock. A click on a partner jumps
+  to Operation > Partner.
+Operation > Queue: the forward queue (FWD-ID, BID, from, to, to BBS, type,
+  subject, size, flag, time), filter active/all. Buttons: start FWD (the
+  rows chosen, else all partners), delete, WP query, no-route hints. The
+  line above the status line tells why a forward did (not) start.
+Operation > Partner: choose port and partner; port block, counters, the
+  partner's details and the view Next-Q / FWD-Q / connections.
+Operation > Statistics: per partner or the connection history (BOX/FWD).
+  "Delete statistics ..." asks first.
 Diagnostics > Events: the event log of the box (forward, error, block,
   hold, release, reject, passive forward, import), the newest 2000. Filter
   by kind, partner and level; "Pause" stops the list, "Clear" hides what

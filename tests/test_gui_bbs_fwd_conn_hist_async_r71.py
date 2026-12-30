@@ -109,7 +109,7 @@ class TestConnHistAsync(unittest.TestCase):
 
 class TestWindowCloses(unittest.TestCase):
     def test_close_and_filter_drop_the_ask(self):
-        src = fq.BBS_fwd_Q._close.__code__.co_names + fq.BBS_fwd_Q._on_filter_select.__code__.co_names
+        src = fq.FwdQPanel._close_panel.__code__.co_names + fq.FwdQPanel._on_filter_select.__code__.co_names
         self.assertEqual(src.count('_drop_conn_ask'), 2)
 
 

@@ -14,6 +14,7 @@ from unittest import mock
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.bbs_gui.bbs_window import model as bm
+from tests.bbs_fwdq_fake import FwdQFake, icons
 
 EN = lambda key: get_strTab(key, 1)     # noqa: E731
 DE = lambda key: get_strTab(key, 0)     # noqa: E731
@@ -120,7 +121,9 @@ class Window(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
         self.manager = SimpleNamespace(bbs_win=None, opened=[], open_msg_center=lambda f: self.manager.opened.append(f))
-        self.root_win = SimpleNamespace(main_win=self.tk_root, toplevel_manager=self.manager, style=None)
+        self.root_win = SimpleNamespace(main_win=self.tk_root, toplevel_manager=self.manager, style=None,
+                                        guiIcon=icons())
+        self.fwdq = FwdQFake(n_partners=3, ports=(1,), n_queue=4).start(self)
         from gui.bbs_gui.bbs_window.window import BBSWindow
         self.win = BBSWindow(self.root_win)
         self.addCleanup(lambda: self.win.destroy_win() if self.win.winfo_exists() else None)
@@ -196,6 +199,45 @@ class Window(unittest.TestCase):
         self.assertEqual(calls[0], ('bbs.rx_error_delete', {'name': 'a.mail'}))
         self.assertIn('Deleted: a.mail', self.win._status_var.get())
         self.assertEqual(self.win._rx_text.get('1.0', 'end-1c'), '')
+
+    # ---------------------------------------------------------------- cut 2: Operation > Queue / Partner / Statistics
+    def test_cut2_tabs_read_only_in_front(self):
+        self.assertEqual(self.fwdq.started, [])                                  # the overview: nothing read
+        self.win.show('operation', 'queue')
+        self.assertEqual(self.fwdq.started, ['bbs.fwd_queue_page'])
+        self.assertEqual(len(self.win.fwdq()._tree.get_children()), 4)
+        self.win.show('operation', 'statistic')
+        self.assertEqual(self.fwdq.started[-1], 'bbs.fwd_q_stats')
+        self.assertEqual(len(self.win.fwdq()._stat_tree.get_children()), 3)
+        self.assertEqual(self.win.visible_tab(), ('operation', 'statistic'))
+
+    def test_cut2_jump_to_a_partner(self):
+        call = sorted(self.fwdq.state['partners'])[1]
+        self.assertTrue(self.win.select_partner(call))
+        self.assertEqual(self.win.visible_tab(), ('operation', 'partner'))
+        self.assertEqual(self.win.fwdq()._bbs_sel_var.get(), call)
+        self.assertFalse(self.win.select_partner('MD9NIX'))
+        self.win.show('operation', 'overview')
+        self.win._overview_select('partner', call)                               # a click in the overview
+        self.assertEqual(self.win.visible_tab(), ('operation', 'partner'))
+        self.win._overview_select('other', '')
+        self.assertEqual(self.win.visible_tab(), ('operation', 'queue'))
+
+    def test_cut2_statistic_reset_asks_first(self):
+        sent = []
+        with mock.patch('gui.bbs_gui.guiBBS_fwd_q.call_soon', lambda _o, name, **k: sent.append(name)):
+            with mock.patch('gui.bbs_gui.guiBBS_fwd_q.messagebox.askokcancel', return_value=False):
+                self.win.fwdq()._reset_fwd_statistic()
+            self.assertEqual(sent, [])
+            with mock.patch('gui.bbs_gui.guiBBS_fwd_q.messagebox.askokcancel', return_value=True):
+                self.win.fwdq()._reset_fwd_statistic()
+        self.assertEqual(sent, ['bbs.statistic_reset'])
+
+    def test_cut2_close_stops_the_readers(self):
+        panel = self.win.fwdq()
+        self.win.destroy_win()
+        self.assertTrue(panel._conn_closed)
+        self.assertTrue(panel._q_reader._closed)
 
     def test_failure_and_no_connection_in_the_status_line(self):
         del self.answers['bbs.hold_log']

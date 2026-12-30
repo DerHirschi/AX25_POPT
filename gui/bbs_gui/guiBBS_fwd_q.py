@@ -107,32 +107,18 @@ def heading_widths(tree, pad: int = HEAD_PAD):
         tree.column(col, minwidth=need)
 
 
-class BBS_fwd_Q(tk.Toplevel):
-    def __init__(self, root_win):
-        tk.Toplevel.__init__(self, master=root_win.main_win)
+class FwdQPanel:
+    """ PRIO 120 cut 2: the three tabs of the forward queue (Queue, Partner/Routes, Statistic) and their logic, built
+        into frames the host gives - the old window BBS_fwd_Q (own notebook) and the BBS window (Operation >
+        Queue / Partner / Statistics). The host is a Tk widget (master of the variables and dialogs). """
+    _READ_AT_START = True           # the old window: the statistic view reads at once
+
+    def _init_vars(self, root_win):
         self._root_win              = root_win
         self._start_watch           = StartWatch(self, root_win)
         self._getTabStr             = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         self._conn_typ_icon_tab     = root_win.guiIcon.get_conn_typ_icon_16()
         self._fwd_Q_icon_tab        = root_win.guiIcon.get_fwd_q_icon_16()
-        ###################################
-        self.title(self._getTabStr('fwd_list'))
-        self.style = self._root_win.style
-        # self.geometry("1250x700")
-        # R66 (GUI-2>BBS-12): 1430 px wide stuck out 150 px on a 1280 screen; the content fits at 1280
-        width, x, y = start_geometry(self.winfo_screenwidth(), self._root_win.main_win.winfo_x(),
-                                     self._root_win.main_win.winfo_y())
-        self.geometry(f"{width}x{START_HEIGHT}+{x}+{y}")
-        self.protocol("WM_DELETE_WINDOW", self._close)
-        try:
-            self.iconbitmap(bundled('favicon.ico'))
-        except tk.TclError:
-            try:
-                self.iconphoto(False, tk.PhotoImage(file=bundled('popt.png')))
-            except Exception as ex:
-                logger.warning(ex)
-        self.lift()
-        #########################################
         # Vars
         self._partner_ports         = {}    # call -> port id of the partners shown (bbs.fwd_q_state)
         self._route_vars            = {}    # name -> StringVar of the routes tab (port block, partner counters)
@@ -175,29 +161,19 @@ class BBS_fwd_Q(tk.Toplevel):
         # R46: the rows shown (was the number added in the last round: 'Total: 1' after one new connection)
         self._update_conn_hist_label = lambda n=None: self._conn_hist_label_var.set(
             f"Total: {len(self._conn_his_tab.get_children())}")
-        ##########################################################################################
-        # Tab-ctl - PRIO 87 R4 (N166, user 26.12.): three tabs, switches instead of sub tabs (they grew with the
-        # partners and did not fit at 1280): Queue, Routes (port and partner chosen, was one tab per port and BBS),
-        # Statistic (per partner / connection history)
-        root_frame   = ttk.Frame(self, borderwidth=10)
-        root_frame.pack(side='top', fill='both', expand=True)
-        # R50 (BBS-83): status line under all tabs - why a forward did (not) start
-        self.fwd_info = ttk.Label(root_frame, text='', anchor='w', justify='left')
+
+    def _make_info(self, parent):
+        """ R50 (BBS-83): status line under all tabs - why a forward did (not) start """
+        self.fwd_info = ttk.Label(parent, text='', anchor='w', justify='left')
         self.fwd_info.pack(side='bottom', fill='x', pady=(4, 0))
         self.fwd_info.bind('<Configure>', lambda e: self.fwd_info.configure(wraplength=max(200, e.width - 4)))
-        self._tabctl = ttk.Notebook(root_frame)
-        self._tabctl.bind("<<NotebookTabChanged>>", self._on_mainTab_change)
-        self._tabctl.pack(side='top', fill='both', expand=True)
+        return self.fwd_info
 
-        tree_frame  = ttk.Frame(self._tabctl)
-        route_frame = ttk.Frame(self._tabctl)
-        stat_frame  = ttk.Frame(self._tabctl)
-        self._tab_frames = {TAB_QUEUE: tree_frame, TAB_ROUTES: route_frame, TAB_STAT: stat_frame}
-        self._tabctl.add(tree_frame, text=self._getTabStr('fwd_list'))
-        self._tabctl.add(route_frame, text=self._getTabStr('bbs_fwdw_partner'))
-        self._tabctl.add(stat_frame, text=self._getTabStr('statistic'))
+    def _init_panel(self, frames: dict):
+        """ the content of the three tabs into frames {TAB_QUEUE: .., TAB_ROUTES: .., TAB_STAT: ..} """
+        self._tab_frames = dict(frames)
         self._tabctl_i = TAB_QUEUE
-
+        tree_frame, route_frame, stat_frame = frames[TAB_QUEUE], frames[TAB_ROUTES], frames[TAB_STAT]
         ##########################################################################################
         # TREE
         columns = (
@@ -313,6 +289,9 @@ class BBS_fwd_Q(tk.Toplevel):
                                            width=max(len(v) for v in self._stat_view_names.values()) + 2)
         self._stat_view_box.pack(side='left')
         self._stat_view_box.bind('<<ComboboxSelected>>', lambda _e: self._show_stat_view())
+        # PRIO 120 sketch: the menu "Statistic > Delete all" is a button with a question (the BBS window has no menu)
+        ttk.Button(stat_bar, text=self._getTabStr('bw_stat_reset'),
+                   command=self._reset_fwd_statistic).pack(side='right')
         self._stat_views = {STAT_PARTNER: ttk.Frame(stat_frame), STAT_HIST: ttk.Frame(stat_frame)}
         part_f = self._stat_views[STAT_PARTNER]
         cohi_frame = self._stat_views[STAT_HIST]
@@ -454,19 +433,7 @@ class BBS_fwd_Q(tk.Toplevel):
         # self._conn_his_tab.tag_configure("bell", background=CFG_TR_DX_ALARM_BG_CLR, foreground='black')
         # self._connects_tree.bind('<<TreeviewSelect>>', self._connects_entry_selected)
 
-        self._show_stat_view(STAT_PARTNER)
-        ##########################################################################################
-        self._init_menubar()
-        self._root_win.toplevel_manager.BBS_fwd_q_list = self
-        self.tasker()
-
-    ##################################################
-    def _init_menubar(self):
-        menubar = Menu(self, tearoff=False)
-        self.config(menu=menubar)
-        MenuVerb = Menu(menubar, tearoff=False)
-        MenuVerb.add_command(label=self._getTabStr('del_all'), command=lambda : self._reset_fwd_statistic())
-        menubar.add_cascade(label=self._getTabStr('statistic'), menu=MenuVerb, underline=0)
+        self._show_stat_view(STAT_PARTNER, read=self._READ_AT_START)
 
     ##################################################
     def tasker(self):
@@ -691,9 +658,13 @@ class BBS_fwd_Q(tk.Toplevel):
         frame = self._tab_frames.get(tab)
         if frame is None:
             return False
-        self._tabctl.select(frame)
+        self._select_frame(frame)
         self._tabctl_i = tab
         return True
+
+    def _select_frame(self, frame):
+        """ the host shows the tab frame (own notebook; the BBS window selects its Operation tab) """
+        self._tabctl.select(frame)
 
     def _update_routes(self):
         state = self._state()
@@ -871,7 +842,7 @@ class BBS_fwd_Q(tk.Toplevel):
         text = self._stat_view_var.get()
         return next((k for k, v in self._stat_view_names.items() if v == text), STAT_PARTNER)
 
-    def _show_stat_view(self, view=None):
+    def _show_stat_view(self, view=None, read=True):
         view = view or self._stat_view_id()
         self._stat_view_var.set(self._stat_view_names[view])
         for key, box in self._stat_views.items():
@@ -879,7 +850,8 @@ class BBS_fwd_Q(tk.Toplevel):
                 box.pack(side='top', fill='both', expand=True)
             else:
                 box.pack_forget()
-        self._update_stat_tab()
+        if read:
+            self._update_stat_tab()
 
     def _update_stat_tab(self):
         if self._stat_view_id() == STAT_HIST:
@@ -1317,7 +1289,8 @@ class BBS_fwd_Q(tk.Toplevel):
             return
         self._tabctl_i = next((k for k, f in self._tab_frames.items() if str(f) == str(current)), TAB_QUEUE)
 
-    def _close(self):
+    def _close_panel(self):
+        """ the readers and asks of the tabs stop (the host closes) """
         self._conn_closed = True
         self._drop_conn_ask()
         self._start_watch.close()
@@ -1328,5 +1301,85 @@ class BBS_fwd_Q(tk.Toplevel):
         if self._p_counter_ticket > 0:
             ui_access.core_query_cancel(self._root_win, self._p_counter_ticket)
         self._p_counter_ticket = 0
+
+
+class BBS_fwd_Q(FwdQPanel, tk.Toplevel):
+    def __init__(self, root_win):
+        tk.Toplevel.__init__(self, master=root_win.main_win)
+        self._init_vars(root_win)
+        ###################################
+        self.title(self._getTabStr('fwd_list'))
+        self.style = self._root_win.style
+        # self.geometry("1250x700")
+        # R66 (GUI-2>BBS-12): 1430 px wide stuck out 150 px on a 1280 screen; the content fits at 1280
+        width, x, y = start_geometry(self.winfo_screenwidth(), self._root_win.main_win.winfo_x(),
+                                     self._root_win.main_win.winfo_y())
+        self.geometry(f"{width}x{START_HEIGHT}+{x}+{y}")
+        self.protocol("WM_DELETE_WINDOW", self._close)
+        try:
+            self.iconbitmap(bundled('favicon.ico'))
+        except tk.TclError:
+            try:
+                self.iconphoto(False, tk.PhotoImage(file=bundled('popt.png')))
+            except Exception as ex:
+                logger.warning(ex)
+        self.lift()
+        ##########################################################################################
+        # Tab-ctl - PRIO 87 R4 (N166, user 26.12.): three tabs, switches instead of sub tabs (they grew with the
+        # partners and did not fit at 1280): Queue, Routes (port and partner chosen, was one tab per port and BBS),
+        # Statistic (per partner / connection history)
+        root_frame   = ttk.Frame(self, borderwidth=10)
+        root_frame.pack(side='top', fill='both', expand=True)
+        self._make_info(root_frame)
+        self._tabctl = ttk.Notebook(root_frame)
+        self._tabctl.bind("<<NotebookTabChanged>>", self._on_mainTab_change)
+        self._tabctl.pack(side='top', fill='both', expand=True)
+
+        tree_frame  = ttk.Frame(self._tabctl)
+        route_frame = ttk.Frame(self._tabctl)
+        stat_frame  = ttk.Frame(self._tabctl)
+        self._tabctl.add(tree_frame, text=self._getTabStr('fwd_list'))
+        self._tabctl.add(route_frame, text=self._getTabStr('bbs_fwdw_partner'))
+        self._tabctl.add(stat_frame, text=self._getTabStr('statistic'))
+        self._init_panel({TAB_QUEUE: tree_frame, TAB_ROUTES: route_frame, TAB_STAT: stat_frame})
+        self._init_menubar()
+        self._root_win.toplevel_manager.BBS_fwd_q_list = self
+        self.tasker()
+
+    ##################################################
+    def _init_menubar(self):
+        menubar = Menu(self, tearoff=False)
+        self.config(menu=menubar)
+        MenuVerb = Menu(menubar, tearoff=False)
+        MenuVerb.add_command(label=self._getTabStr('del_all'), command=lambda : self._reset_fwd_statistic())
+        menubar.add_cascade(label=self._getTabStr('statistic'), menu=MenuVerb, underline=0)
+
+    def _close(self):
+        self._close_panel()
         self._root_win.toplevel_manager.BBS_fwd_q_list = None
         self.destroy()
+
+
+class FwdQEmbed(FwdQPanel, ttk.Frame):
+    """ PRIO 120 cut 2: the tabs in the BBS window - frames of its Operation notebook, the info line under them;
+        select(tab_frame) is the host's way to show a tab (a jump to a partner) """
+    _READ_AT_START = False          # a tab reads when it comes to the front, not when the window opens
+
+    def __init__(self, master, root_win, frames: dict, info_parent, select):
+        ttk.Frame.__init__(self, master)
+        self._init_vars(root_win)
+        self._select_host = select
+        self._make_info(info_parent)
+        self._init_panel(frames)
+
+    def _select_frame(self, frame):
+        self._select_host(frame)
+
+    def busy(self) -> bool:
+        """ PRIO 176: a page read of the tabs is out """
+        readers = (self._q_reader, self._p_reader, self._s_reader)
+        return any(getattr(r, 'busy', False) for r in readers) or self._conn_ticket > 0 \
+            or self._p_counter_ticket > 0
+
+    def close(self):
+        self._close_panel()

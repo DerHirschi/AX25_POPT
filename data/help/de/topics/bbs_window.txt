@@ -6,7 +6,17 @@ Das Fenster zeigt und prüft; die Einstellungen bleiben in den
 BBS-Einstellungen, die Mails im Nachrichten-Center.
 Betrieb > Übersicht: der Stand der Box wie in der Seitenleiste, mit allen
   Partnern. Klick auf „neu“ oder „Hold“ öffnet das Nachrichten-Center,
-  Rechtsklick auf einen Partner: FWD jetzt, Block, Block aufheben.
+  Rechtsklick auf einen Partner: FWD jetzt, Block, Block aufheben. Klick
+  auf einen Partner springt nach Betrieb > Partner.
+Betrieb > Warteschlange: die Forward-Warteschlange (FWD-ID, BID, von, an,
+  an BBS, Typ, Betreff, Größe, Flag, Zeit), Filter aktiv/alle. Knöpfe:
+  FWD starten (gewählte Zeilen, sonst alle Partner), Löschen, WP-Abfrage,
+  Hinweise ohne Weg. Die Zeile über der Statuszeile sagt, warum ein
+  Forward (nicht) startete.
+Betrieb > Partner: Port und Partner wählen; Port-Block, Zähler, Angaben
+  des Partners und die Ansicht Next-Q / FWD-Q / Verbindungen.
+Betrieb > Statistik: je Partner oder der Verbindungsverlauf (BOX/FWD).
+  „Statistik löschen …“ fragt vorher.
 Diagnose > Ereignisse: das Ereignisprotokoll der Box (Forward, Fehler,
   Block, Hold, Freigabe, Ablehnung, passiver Forward, Import), die neuesten
   2000. Filter nach Art, Partner und Stufe; „Pause“ hält die Liste an,

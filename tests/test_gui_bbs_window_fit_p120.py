@@ -1,9 +1,10 @@
 import cli  # noqa: F401  (import order: avoids circular imports)
 """
-PRIO 120 cut 1: the BBS window without cut widgets at 1280x720 and 1536x810, in all 11 GUI languages, every tab
-(Operation > Overview, Diagnostics > Events / Hold log / Receive errors / Counters), normal, with 10 % wider fonts and
+PRIO 120 cut 1/2: the BBS window without cut widgets at 1280x720 and 1536x810, in all 11 GUI languages, every tab
+(Operation > Overview / Queue / Partner / Statistics, Diagnostics > Events / Hold log / Receive errors / Counters),
+normal, with 10 % wider fonts and
 in every theme (fit_themes: built in + awdark/awlight); the tables filled with blown-up rows (P131: 2000 events,
-100 hold rows, 200 receive errors, long texts). FIT-REST: the tightest rest of the button rows in the log.
+100 hold rows, 200 receive errors, 5000 queue mails, 50 partners on 3 ports, long texts). FIT-REST: the tightest rest of the button rows in the log.
 Invented calls only.
 """
 import sys
@@ -15,6 +16,7 @@ from unittest.mock import patch
 
 from cfg.constant import LANG_IND
 from fit_themes import THEMES  # noqa: F401,E402  (the list of the host)
+from tests.bbs_fwdq_fake import FwdQFake, icons
 from tests.display_ok import display_ok
 
 SIZES = ((1280, 720), (1536, 810))
@@ -65,9 +67,11 @@ class TestBBSWindowFits(unittest.TestCase):
         cls.patches = [patch.object(ui_access, 'core_query_async', query_async),
                        patch.object(ui_access, 'snapshot', snapshot),
                        patch.object(ui_access, 'core_query_cancel', lambda *_a: None)]
+        cls.patches += list(FwdQFake().patches())
         for p in cls.patches:
             p.start()
-        cls.root_win = SimpleNamespace(main_win=cls.root, toplevel_manager=SimpleNamespace(bbs_win=None), style=None)
+        cls.root_win = SimpleNamespace(main_win=cls.root, toplevel_manager=SimpleNamespace(bbs_win=None), style=None,
+                                       guiIcon=icons())
 
     @classmethod
     def tearDownClass(cls):
