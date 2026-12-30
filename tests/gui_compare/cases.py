@@ -169,7 +169,8 @@ class CompareCase(unittest.TestCase):
     def setUpClass(cls):
         cls.results = {}
         cls.pair = None
-        if not only(cls.KEYS):
+        if not only(tuple(cls.KEYS) + tuple(f'noapply_{t}' for t in getattr(cls, 'NOAPPLY', ()))
+                    + tuple(getattr(cls, 'STATES', ())) + tuple(getattr(cls, 'CHANGES', ()))):
             raise unittest.SkipTest('no window of POPT_FUNK_GC_ONLY here')
         cls.pair = Pair(cls.LINE_S, role=cls.ROLE, open_query=cls.OPEN_QUERY, env=cls.ENV)
         cls.pair.start()

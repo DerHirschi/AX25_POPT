@@ -318,3 +318,129 @@ ACTIONS = {'sec_state': sec_state, 'sec_unban': sec_unban, 'sec_whitelist': sec_
            'port_state': port_state, 'port_t3': port_t3, 'gpio_state': gpio_state, 'gpio_max': gpio_max,
            'gpio_name': gpio_name, 'port_f4_state': port_f4_state, 'port_f4_t3': port_f4_t3,
            'port_f4_n2': port_f4_n2}
+
+
+# ---- value comparison (PRIO 176, 30.12.): "Apply" / "OK" without a change - the station notes every write of its
+# core (values.watch_writes), the test compares the lines of the action. Key 'do:noapply_<target>@remote'.
+NOAPPLY_LOAD_S = 6.0        # the window's first answers in (busy() is asked too) before the button is pressed
+NOAPPLY_AFTER_S = 4.0       # the core's answer to what the button sent
+SAVE_BUTTONS = ('_save_cfg', 'save_btn_cmd', '_save_btn', '_ok_btn_click', '_ok_btn')
+
+
+def _press_later(gui, finish, get_target, press):
+    t0 = time.monotonic()
+
+    def ready():
+        target = get_target()
+        if target is None or time.monotonic() - t0 < NOAPPLY_LOAD_S:
+            return None
+        busy = getattr(getattr(target, 'busy', None), '__call__', None)
+        return None if busy is not None and busy() else target
+
+    def act(target):
+        at = time.time()        # the test counts the core's lines from here (wall clock: the station's lines)
+        name = press(target)
+        gui.main_win.after(int(NOAPPLY_AFTER_S * 1000), lambda: finish({'pressed': name, 'at': at}))
+    _wait(gui, ready, act, lambda why: finish({'error': f'not ready: {why}'}))
+
+
+def _routing_tab(gui, key):
+    from gui_compare.windows import _routing_page
+    top = _routing_page(gui)
+    if top is None:
+        return None
+    top.show_tab(key)
+    return top.page(key)
+
+
+def noapply_rcheck(gui, finish):
+    """ routing > network > check: the limits' Apply as it stands """
+    _press_later(gui, finish, lambda: _routing_tab(gui, 'network.check'),
+                 lambda tab: (tab._apply(), '_apply')[1])
+
+
+def noapply_rflap(gui, finish):
+    """ routing > network > check: the flap damping's Apply as it stands """
+    _press_later(gui, finish, lambda: _routing_tab(gui, 'network.check'),
+                 lambda tab: (tab._flap_apply(), '_flap_apply')[1])
+
+
+def noapply_sett(name):
+    """ a settings window (open_settings_window(name)): its save / OK method as the button calls it """
+    def act(gui, finish):
+        win = {}
+
+        def target():
+            if 'w' not in win:
+                win['w'] = _tm(gui).open_settings_window(name)
+            return win['w']
+
+        def press(w):
+            for method in SAVE_BUTTONS:
+                fnc = getattr(w, method, None)
+                if callable(fnc):
+                    fnc()
+                    return method
+            return 'no save button'
+        _press_later(gui, finish, target, press)
+    return act
+
+
+def rcheck_state(gui, finish):
+    """ routing > network > check after the first answers: which controls are greyed (switches, limits, apply
+        buttons, flap) and the routing window's status line - the GUI guard of GCV-1 / GCV-3 """
+    def target():
+        return _routing_tab(gui, 'network.check')
+
+    def look(tab):
+        out = {}
+        boxes = [w for w in _all_children(tab) if w.winfo_class() in ('TCheckbutton', 'TSpinbox', 'TButton')]
+        for w in boxes:
+            try:
+                state = 'disabled' if w.instate(['disabled']) else 'normal'
+            except tk.TclError:
+                continue
+            out.setdefault(f'{w.winfo_class()} {state}', 0)
+            out[f'{w.winfo_class()} {state}'] += 1
+        win = getattr(_tm(gui), 'routingTab_win', None)
+        status = getattr(win, '_status_var', None)
+        return {'controls': out, 'status': status.get() if status is not None else None}
+    _press_later(gui, finish, target, look)
+
+
+def change_rflap(gui, finish):
+    """ routing > network > check: flap damping 'flaps' one up (inside its limits), Apply - can the remote GUI save
+        the flap damping at all (GCV-3 follow-up) """
+    def press(tab):
+        from core.routing.config import FLAP_DAMP_LIMITS
+        var = tab._flap_lim['flaps']
+        _d, low, high = FLAP_DAMP_LIMITS['flaps']
+        try:
+            old = int(str(var.get()).strip())
+        except ValueError:
+            return f'flaps field {var.get()!r}: nothing to change'
+        var.set(str(old + 1 if old < high else old - 1))
+        tab._flap_apply()
+        return f'flaps {old} -> {var.get()}'
+    _press_later(gui, finish, lambda: _routing_tab(gui, 'network.check'), press)
+
+
+def _all_children(w):
+    out, stack = [], [w]
+    while stack:
+        cur = stack.pop()
+        for c in cur.winfo_children():
+            out.append(c)
+            stack.append(c)
+    return out
+
+
+class _Actions(dict):
+    def __missing__(self, name):
+        if name.startswith('noapply_sett_'):
+            return noapply_sett(name[len('noapply_sett_'):])
+        raise KeyError(name)
+
+
+ACTIONS = _Actions(ACTIONS, noapply_rcheck=noapply_rcheck, noapply_rflap=noapply_rflap, rcheck_state=rcheck_state,
+                   change_rflap=change_rflap)

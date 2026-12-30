@@ -32,9 +32,10 @@ if os.environ.get('GC_OPEN_QUERY'):
     from core.ui_port.queries import QUERIES  # noqa: E402
     for _name in os.environ['GC_OPEN_QUERY'].split(','):
         QUERIES[_name].role, QUERIES[_name].local_only = 'viewer', False
-if os.environ.get('GC_BLOAT'):     # value comparison, load form: the live forms x GC_BLOAT (tests/tw_bloat_p147.py)
+from gui_compare.values import FORM_FACTOR, form as _form  # noqa: E402
+if FORM_FACTOR[_form()]:   # value comparison, forms x1 / x10: MH and UserDB in live form x factor (tw_bloat_p147)
     import tw_bloat_p147 as _bl  # noqa: E402
-    _f = int(os.environ['GC_BLOAT'])
+    _f = FORM_FACTOR[_form()]
     _bl.attach_mh(core, _bl.BASE['mh'] * _f)
     from UserDB.UserDBmain import USER_DB as _udb  # noqa: E402
     for _i in range(_bl.BASE['userdb'] * _f):
@@ -61,6 +62,8 @@ sec, acc = Sec(), Accounts()
 for _role, _call in ROLE_CALLS.items():
     acc.users[_call] = [_role, PW, 'h9' + _role[0], False]
 api = GuiApi(core, get_security=lambda: sec, login_fn=acc.login, account_fn=acc.state, lock=Lock())
+if os.environ.get('GC_SEED') == 'values':      # value comparison: every write of the core noted (writes.log)
+    values.watch_writes(POPT_CFG, api)
 from gui_compare.line import SlowLine  # noqa: E402
 # the slow line runs here, in front of the listener: its port is the Host the remote GUI names (allowed_hosts)
 line = SlowLine(None, delay=float(os.environ.get('GC_LINE_S', '0.1')))     # 0: no delay (TESTWACHE-132)

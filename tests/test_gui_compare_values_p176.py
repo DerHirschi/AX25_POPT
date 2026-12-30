@@ -15,7 +15,11 @@ Per window / page (KEYS, grows window by window):
               printed as GCVT-SLOW
 
 Switches (pi_suite passes POPT_FUNK_* only): POPT_FUNK_GC_ONLY (as P176), POPT_FUNK_GC_HOST (host column, default the
-host name), POPT_FUNK_GC_REF (code ref column), POPT_FUNK_GC_NOREF=1 (no factory pair: half the processes).
+host name), POPT_FUNK_GC_REF (code ref column), POPT_FUNK_GC_NOREF=1 (no factory pair: half the processes),
+POPT_FUNK_GC_FORM=klein|x1|x10 (the data form: a few entries, the live counts, x10 as P147; column 'load' of the
+GCVT lines), POPT_FUNK_GC_VDUMP=1 (every take as GCVJ lines).
+Also per class: NOAPPLY (Apply / OK without a change must write nothing in the core: gui_compare/values.watch_writes),
+STATES (a report of an action of both sides, GCVS), CHANGES (a change saved remote, the core's lines, GCVC).
 """
 import os
 import socket
@@ -26,33 +30,60 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from gui_compare import snap  # noqa: E402
+from gui_compare import snap, values  # noqa: E402
 from gui_compare.cases import CompareCase, SHOWN, classify, only  # noqa: E402
 from gui_compare.run import Pair  # noqa: E402
-from gui_compare.windows import VOLATILE  # noqa: E402
+from gui_compare.windows import ROUTING_PAGES, VOLATILE  # noqa: E402
 
 BUILD_MAX_S = 5.0
 BUILD_FACTOR = 10.0
 HOST = os.environ.get('POPT_FUNK_GC_HOST') or socket.gethostname()
 REF = os.environ.get('POPT_FUNK_GC_REF', '-')
-BLOAT = os.environ.get('POPT_FUNK_GC_BLOAT', '')
+FORM = os.environ.get('POPT_FUNK_GC_FORM', 'klein')     # klein | x1 | x10 (gui_compare/values.FORMS)
 
-# (window key, widget path or '*' for every value of the window) -> finding text as reported to the coordination
-# (only shrinks)
+# (window key, widget path or '*' for every value of the window) -> (forms, finding text as reported to the
+# coordination); only shrinks
 KNOWN = {
-    ('rpage:network.check', '*'): 'GCV-1 (30.12.): route check with 24 ways in live form - remote every switch off, '
-                                  'limits at their defaults, budget "0 B of 0 B", no ways; core/routing/'
-                                  'routing_ui_port._net_form empties a part over 1/8 of the budget (parts_cut: '
-                                  "'check' ~ 50 KB) and the tab draws the empty part as factory values",
+    ('rpage:network.check', '*'): (
+        ('x1', 'x10'),
+        'GCV-1 (30.12.): route check with 24 ways in live form - remote no core values (before 88264aadc the factory '
+        'values, since then greyed and blank); core/routing/routing_ui_port._net_form empties a part over 1/8 of the '
+        "budget (parts_cut: 'check' ~ 50 KB)"),
+    ('rpage:config.config', '.!notebook.!frame7.*'): (
+        ('klein', 'x1', 'x10'),
+        'GCV-2 (30.12.): routing > configuration > AXIP sharing - remote the factory values (switches, anomalies, '
+        'window, recheck 1-3), the other sub tabs show the core'),
+    # 'Apply' without a change (check_noapply, key 'noapply_<target>'): GCV-3 (remote Apply wrote the shown factory
+    # values) and GCV-4 (Apply unchanged saved the config) fixed by the GUI guard 88264aadc - the lists are as on the
+    # integration head e78b10b5b
 }
 
 
+def _match(key, path, entry) -> bool:
+    k, p = entry
+    return k == key and (p == path or (p.endswith('*') and path.startswith(p[:-1])))
+
+
 def known(key, path) -> bool:
-    return (key, path) in KNOWN or (key, '*') in KNOWN
+    """ a KNOWN entry of this form: the exact path, '*' (the whole window) or a prefix ending in '*' """
+    return any(FORM in forms and _match(key, path, entry) for entry, (forms, _t) in KNOWN.items())
+
+
+# table rows of a live counter (first cell): their numbers change between the two takes without meaning anything
+LIVE_ROWS = ('tic10',)
+
+
+def _live(kind, value):
+    if kind != 'tree':
+        return value
+    rows = [[d, t, [v[0]] + ['<LIVE>'] * (len(v) - 1) if v and str(v[0]) in LIVE_ROWS else v]
+            for d, t, v in value.get('rows', [])]
+    return dict(value, rows=rows)
 
 
 def _rows(take, key):
-    return {r[0]: [r[1], r[2]] for r in snap.drop_volatile(take.get('rows', []), VOLATILE.get(key, ()))}
+    return {r[0]: [r[1], _live(r[1], r[2])]
+            for r in snap.drop_volatile(take.get('rows', []), VOLATILE.get(key, ()))}
 
 
 def value_diffs(key, local, remote, ref_local=None):
@@ -118,13 +149,12 @@ class ValuesCase(CompareCase):
 
     @classmethod
     def setUpClass(cls):
-        if BLOAT:
-            cls.ENV = dict(cls.ENV, GC_BLOAT=BLOAT)
+        cls.ENV = dict(cls.ENV, GC_FORM=FORM)
         super().setUpClass()
         cls.ref = None
         cls.times = []
         if os.environ.get('POPT_FUNK_GC_NOREF') != '1':
-            cls.ref = Pair(cls.LINE_S, role=cls.ROLE, env={'GC_BLOAT': BLOAT} if BLOAT else {})
+            cls.ref = Pair(cls.LINE_S, role=cls.ROLE, env={'GC_FORM': FORM})
             cls.ref.start()
         cls._seed_report()
 
@@ -138,7 +168,7 @@ class ValuesCase(CompareCase):
             try:
                 with open(path, encoding='utf-8') as fh:
                     data = json.load(fh)
-                if 'back' in data:
+                if 'back' in data and 'runtime' in data:
                     break
             except (OSError, ValueError):
                 pass
@@ -157,7 +187,7 @@ class ValuesCase(CompareCase):
             cls.ref.stop()
             import shutil
             shutil.rmtree(cls.ref.base, ignore_errors=True)
-        load = 'x' + BLOAT if BLOAT else 'none'
+        load = FORM
         for key, lm, rm in getattr(cls, 'times', []):
             factor = round(rm / lm, 1) if lm else 0.0
             print(f'GCVT\t{time.strftime("%Y-%m-%d")}\t{REF}\t{HOST}\t{key}\t{load}\t{lm}\t{rm}\t{factor}',
@@ -198,20 +228,69 @@ class ValuesCase(CompareCase):
         bad = {w: found[w][:SHOWN] for w in ('error', 'leak', 'empty') if found.get(w)}
         self.assertEqual(({}, []), (bad, new[:SHOWN]), f'{key}: remote values differ from the core (value seed)')
         paths = {p for p, _t in diffs}
-        gone = sorted(p for (k, p) in KNOWN if k == key and (p not in paths if p != '*' else not paths))
+        gone = sorted(p for (k, p), (forms, _t) in KNOWN.items() if k == key and FORM in forms
+                      and not any(_match(key, path, (k, p)) for path in paths))
         self.assertEqual([], gone, f'{key}: fixed - take it out of KNOWN (the list only shrinks)')
+
+
+    def check_noapply(self, target):
+        """ 'Apply' / 'OK' pressed in the remote GUI without a change: the core must write nothing (no config area
+            changed, no config file saved); the commands sent are printed (GCVW) """
+        if f'noapply_{target}' not in only([f'noapply_{target}']):
+            self.skipTest('not in POPT_FUNK_GC_ONLY')
+        t0 = time.time()
+        local, remote, sec = self.pair.ask(f'do:noapply_{target}@remote', budget=60.0)
+        data = remote.get('data', {})
+        lines = values.read_writes(os.path.join(self.pair.out, 'writes.log'), float(data.get('at') or t0) - 0.05)
+        print(f'GCVW {target} {FORM}: pressed {data.get("pressed")} {data.get("error", "")}; core lines: {lines}',
+              file=sys.stderr)
+        self.assertNotIn('error', data, f'noapply {target}: the remote side did not press ({data})')
+        wrote = [line for line in lines if line.split(' ')[1] in ('cfg', 'save')]
+        if (f'noapply_{target}', '*') in KNOWN and FORM in KNOWN[(f'noapply_{target}', '*')][0]:
+            self.assertNotEqual([], wrote, f'noapply {target}: fixed - take it out of KNOWN')
+            return
+        self.assertEqual([], wrote, f'noapply {target}: Apply without a change wrote in the core')
+
+
+    def check_state(self, name):
+        """ a report, never red: what an action of both sides gives (e.g. rcheck_state: greyed controls, status) """
+        if name not in only([name]):
+            self.skipTest('not in POPT_FUNK_GC_ONLY')
+        local, remote, _sec = self.pair.ask(f'do:{name}', budget=60.0)
+        for side, take in (('local', local), ('remote', remote)):
+            print(f"GCVS {name} {FORM} {side}: {take.get('data')}", file=sys.stderr)
+
+
+    def check_change(self, name):
+        """ a report, never red: a change saved in the remote GUI (do:<name>@remote) and the core's lines (GCVC) """
+        if name not in only([name]):
+            self.skipTest('not in POPT_FUNK_GC_ONLY')
+        _local, remote, _sec = self.pair.ask(f'do:{name}@remote', budget=60.0)
+        data = remote.get('data', {})
+        lines = values.read_writes(os.path.join(self.pair.out, 'writes.log'), float(data.get('at') or 0) - 0.05)
+        print(f"GCVC {name} {FORM}: {data.get('pressed')} {data.get('error', '')}; core lines: {lines}",
+              file=sys.stderr)
 
 
 def add_methods(cls):
     import re
     for key in cls.KEYS:
         setattr(cls, 'test_' + re.sub(r'\W+', '_', key).strip('_'), lambda self, k=key: self.check(k))
+    for name in getattr(cls, 'STATES', ()):
+        setattr(cls, 'test_zy_state_' + name, lambda self, n=name: self.check_state(n))
+    for name in getattr(cls, 'CHANGES', ()):
+        setattr(cls, 'test_zzz_change_' + name, lambda self, n=name: self.check_change(n))
+    for target in getattr(cls, 'NOAPPLY', ()):
+        setattr(cls, 'test_zz_noapply_' + target, lambda self, t=target: self.check_noapply(t))
     return cls
 
 
 @add_methods
 class TestValues(ValuesCase):
-    KEYS = ('rpage:network.check',)
+    KEYS = tuple(f'rpage:{p}' for p in ROUTING_PAGES)      # window 1: routing, every tab
+    NOAPPLY = ('rcheck', 'rflap')
+    STATES = ('rcheck_state',)
+    CHANGES = ('change_rflap',)     # after the noapply tests (test order: zy, zz, zzz)
     LINE_S = 0.0
 
 

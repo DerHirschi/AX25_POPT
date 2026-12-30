@@ -184,14 +184,15 @@ def effective(cfg=None) -> dict:
     """ after the core started: {path: value} of the seeded fields that are back at their default (GCV-BACK) """
     if cfg is None:
         from cfg.popt_config import POPT_CFG as cfg
-    data = _read()
-    back = {}
-    for path, (default, new) in data.get('seeded', {}).items():
-        got = _get(cfg, path)
-        if got != new:
-            back[path] = [default, new, got]
-    data['back'] = back
-    _write(data)
+    with _LOCK:
+        data = _read()
+        back = {}
+        for path, (default, new) in data.get('seeded', {}).items():
+            got = _get(cfg, path)
+            if got != new:
+                back[path] = [default, new, got]
+        data['back'] = back
+        _write_now(__import__('json'), data)
     return back
 
 
@@ -199,8 +200,16 @@ def _out():
     return os.path.join(os.environ.get('GC_OUT', '.'), 'seed_values.json')
 
 
+_LOCK = __import__('threading').Lock()
+
+
 def _write(data):
     import json
+    with _LOCK:
+        _write_now(json, data)
+
+
+def _write_now(json, data):
     with open(_out() + '.tmp', 'w', encoding='utf-8') as fh:
         json.dump(data, fh, indent=1, default=str)
     os.replace(_out() + '.tmp', _out())
@@ -216,12 +225,24 @@ def _read() -> dict:
 
 
 # ---- runtime states (after the start) -------------------------------------------------------------------------
-# live form (KOORDINATION 30.12.: the live station had 23 ways): 24 ways, each with the full event history
-# (route_check.MAX_EVENTS) - so the 'check' part has its live size over the wire (PRIO 131 _net_form)
+# forms (KOORDINATION 30.12.): every window in three - 'klein' (a few ways), 'x1' (the live counts: 23 ways on the
+# live station, GCV-1), 'x10' (blown up as P147). Each way with the full event history (route_check.MAX_EVENTS).
+FORMS = ('klein', 'x1', 'x10')
+FORM_WAYS = {'klein': 3, 'x1': 24, 'x10': 240}
+FORM_FACTOR = {'klein': 0, 'x1': 1, 'x10': 10}      # tw_bloat_p147 factor of MH and UserDB (0: seed.seed_mh)
 _STATES = ('suspect', 'dead', 'probation')
-CHECK_WAYS = tuple((f'MD{i % 10}D{chr(65 + i)}', f'MD{(i + 3) % 10}N{chr(65 + i % 4)}', _STATES[i % 3])
-                   for i in range(24))
 
+
+def form() -> str:
+    got = os.environ.get('GC_FORM') or 'klein'
+    if got not in FORMS:
+        raise ValueError(f'GC_FORM {got!r}: one of {FORMS}')
+    return got
+
+
+def check_ways(n: int) -> list:
+    from tw_bloat_p147 import call
+    return [(call(2 * i, ssid=False), call(2 * (i % 8) + 1, ssid=False), _STATES[i % 3]) for i in range(n)]
 
 def _engine(core):
     get = getattr(core, 'get_routing_engine', None)
@@ -252,13 +273,12 @@ def seed_runtime(core, after, n=0):
 
 def _fill_check(eng, check):
     """ in a thread of its own: the engine's lock never waits in the Tk thread """
-    data = _read()
     try:
         from core.routing import route_check as rc
         now = time.time()
         done = []
         with eng.db.lock:
-            for dest, nbr, state in CHECK_WAYS:
+            for dest, nbr, state in check_ways(FORM_WAYS[form()]):
                 pair = rc.PairState(dest, nbr)
                 pair.state = getattr(rc, state.upper())
                 pair.since = pair.last = pair.last_check = now - 600
@@ -274,8 +294,58 @@ def _fill_check(eng, check):
             check.budget.append((now - 60, 1234))
             check.manual_budget.append((now - 60, 321))
             check.sent.update(auto=7, manual=3)
-        data['runtime'] = done
+        runtime = f'{form()}: {len(done)} ways, e.g. {done[:3]}'
     except Exception as ex:          # noqa: BLE001 - noted, the comparison goes on
-        data['runtime'] = f'route check not seeded: {ex!r}'
-    _write(data)
+        runtime = f'route check not seeded: {ex!r}'
+    with _LOCK:
+        data = _read()
+        data['runtime'] = runtime
+        _write_now(__import__('json'), data)
 
+
+
+# ---- writes of the core ("Apply" without a change must write nothing) -------------------------------------------
+SAVE_METHODS = ('save_MAIN_CFG_to_file', 'save_PORT_CFG_to_file', 'save_STAT_CFG_to_file', 'request_save')
+
+
+def writes_path() -> str:
+    return os.path.join(os.environ.get('GC_OUT', '.'), 'writes.log')
+
+
+def _note(text):
+    with open(writes_path(), 'a', encoding='utf-8') as fh:
+        fh.write(f'{time.time():.3f} {text}\n')
+
+
+def watch_writes(cfg, api):
+    """ station side: one line per config area change (cfg change listener), per save of a config file and per
+        command a remote client sends (GuiApi.request way 'command') - the test reads the lines of one action """
+    def changed(area, version=None):
+        lost = sorted(p for p in _read().get('seeded', {}) if p.split('.', 1)[0] == area and p not in
+                      _read().get('back', {}) and _get(cfg, p) != _read()['seeded'][p][1])
+        _note(f'cfg {area} {version}' + (f' lost {len(lost)} seeded: {lost[:40]}' if lost else ''))
+    cfg.add_change_listener(changed)
+    for name in SAVE_METHODS:
+        fnc = getattr(cfg, name, None)
+        if callable(fnc):
+            def saved(*a, _fnc=fnc, _name=name, **kw):
+                _note(f'save {_name}')
+                return _fnc(*a, **kw)
+            setattr(cfg, name, saved)
+    request = api.request
+
+    def req(way, token, body, *a, **kw):
+        if way not in ('query', 'events', 'events/attach', 'part', 'parts', 'ticket', 'logout') \
+                and isinstance(body, dict):
+            _note(f"cmd {way} {body.get('name')} {sorted((body.get('args') or {}).keys())[:12]}")
+        return request(way, token, body, *a, **kw)
+    api.request = req
+
+
+def read_writes(path: str = '', since: float = 0.0) -> list:
+    try:
+        with open(path or writes_path(), encoding='utf-8') as fh:
+            lines = fh.read().splitlines()
+    except OSError:
+        return []
+    return [line for line in lines if float(line.split(' ', 1)[0]) >= since]
