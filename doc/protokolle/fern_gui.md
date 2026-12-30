@@ -42,7 +42,9 @@ sind die JSON-Drahtform aus `core/ui_port/wire.py`; Fehler kommen als `{"error":
 - `web.sys`, `web.bbs`, `web.gui` aus dem Netz weiter öffnen (an, Host nicht mehr Loopback, Port, erlaubte Hosts,
   Grenzen hoch, `allow_plain`, `behind_proxy`, `sys_actions`): erlaubt mit Step-up, Hinweis „öffnet einen Listener“
   (`remote_listener`) und Audit mit den Schlüsseln. Nur `gui.remote_system` an, `gui.step_up` aus und
-  `gui.secrets_plain` bleiben am PoPT-Rechner.
+  `gui.secrets_plain` bleiben am PoPT-Rechner, dazu jede Änderung von `web.sys.net` (welche Quellen das System-Web
+  erreichen, P100; auch kein Import). Kommt `sys_actions` aus dem Netz an, sagt der Hinweis zusätzlich „System-Web
+  actions are ON“; der Kern schreibt eine Log-Warnung und ein eigenes Audit `web sys_actions_on` (R83).
 - `secret_read` (S4, §8): Ein Fern-admin sieht, was die lokale GUI zeigt, aber nur, wenn der Nutzer „anzeigen“
   wählt (`reveal`). Dann prüft der Kern Step-up (Schalter `gui.step_up`, ab Werk aus) und die Bremse (30 je Konto und
   Stunde) und schreibt das Audit `secret_read` mit den Feldnamen, nie den Werten. Hashes und Schlüssel bleiben `***`.
@@ -1028,7 +1030,9 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
       not in a list of net_admin - only `WEB_HARMLESS` (`aprs_map`, `map_tiles`, `map_max_age_min`) is free) is
       allowed with step-up `switch`, the notice `remote_listener` ("opens a listener", the keys) and an audit line
       `gui remote_listener` with the keys, never a value; narrowing is free; core_only stay only
-      `gui.remote_system` on, `gui.step_up` off and `gui.secrets_plain` either way (`gui_change`); a TLS file of any
+      `gui.remote_system` on, `gui.step_up` off, `gui.secrets_plain` either way (`gui_change`) and any change of
+      `web.sys.net` (P100, R83; an import keeps it local too); `sys.sys_actions` on adds to the notice
+      "System-Web actions are ON", a log warning and an audit line `web sys_actions_on` (R83); a TLS file of any
       listener needs `gui.remote_system`. Old and new are compared as the core runs them (normalized: a key left
       out is its default, SECURITY>CORE-131 MUSS 1). `cfg.set` of `routing` the same way (`net_admin.routing_widened`,
       step-up `switch` and notice, SECURITY>CORE-126/-129/-131): `routing.ip` per SERVER_NETROM_IP.md; outside it

@@ -2251,6 +2251,13 @@ def rule_switched_on(name, args) -> bool:
     return name in RULE_ON_CMDS and isinstance(rule, dict) and rule.get('enabled', False) is True
 
 
+# R83 (KOORDINATION point 7, DEV-Web review W2-1): web.sys.sys_actions on from the net stays allowed (existing
+# step-up, user line "remote admin may do everything"), but the core says what it means - in the notice, the log
+# and an audit line of its own (sys_actions_on), not only among the keys of remote_listener
+SYS_ACTIONS_KEY = 'web.sys.sys_actions'
+SYS_ACTIONS_TEXT = ' - System-Web actions are ON: a System-Web login may now run system actions of this computer'
+
+
 class _Plan(tuple):
     """ (kind, text) of plan_notice, with the keys for the audit line (decided before the job runs) """
     def __new__(cls, kind, text, keys=()):
@@ -2315,8 +2322,10 @@ def plan_notice(entry, args, rec):
             return None
         what = f' ({target})' if target else ''
         if kind == 'remote_listener':
-            return _Plan(kind, f'Remote GUI: {name} opens a listener{what} by {account} from the network',
-                         [e[len('web.'):] for e in ends])
+            text = f'Remote GUI: {name} opens a listener{what} by {account} from the network'
+            if SYS_ACTIONS_KEY in ends:     # R83 (KOORDINATION point 7): said on its own, the core's warning
+                text += SYS_ACTIONS_TEXT
+            return _Plan(kind, text, [e[len('web.'):] for e in ends])
         return kind, f'Remote GUI: {name}{what} by {account} from the network'
     except Exception as ex:     # noqa: BLE001  in doubt the notice (fail-closed for visibility)
         log_throttled(logger, logging.WARNING, ('net_admin_plan',), f'net admin: notice not decided: {ex!r}')
@@ -2335,6 +2344,9 @@ def after_dispatch(entry, args, rec, plan=None):
             keys = getattr(plan, 'keys', None)
             if keys:                                    # CORE-158: the audit line names the keys, never a value
                 get_security().audit('gui', plan[0], by=account, keys=[safe_text(k, 40) for k in keys[:16]])
+            if SYS_ACTIONS_KEY[len('web.'):] in (keys or ()):
+                logger.warning(f'net admin: web.sys.sys_actions switched on from the network by {account}')
+                get_security().audit('web', 'sys_actions_on', by=account)
         if name in REMOTE_SYSTEM:
             login = str(getattr(rec, 'id', ''))
             with _lock:
