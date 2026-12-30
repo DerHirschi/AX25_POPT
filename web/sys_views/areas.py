@@ -10,6 +10,13 @@ T, I, B, TIME, L = 'text', 'int', 'bool', 'time', 'list'
 
 def state(name, titles=None):
     """ a dict of state values as a two-column table: the keys in titles first (with their title), then the rest """
+    fnc = state_fnc(titles)
+    fmt(name)(fnc)
+    return fnc
+
+
+def state_fnc(titles=None):
+    """ the table of state() without a name (not registered) """
     titles = dict(titles or {})
 
     def fnc(value, offset=0):
@@ -24,7 +31,6 @@ def state(name, titles=None):
                                              else 'text')] for k in page]
         return {'cols': ['Feld', 'Wert'], 'rows': rows, 'total': len(keys), 'offset': first,
                 'more': first + len(page) < len(keys)}
-    fmt(name)(fnc)
     return fnc
 
 
@@ -34,7 +40,14 @@ AUTO_COLS = 10      # columns of an automatic table: the keys in the order they 
 def auto(name, key_title='Schlüssel'):
     """ a view without a fixed shape: a list of dicts as a table (columns: the keys as they come), a dict of dicts
     as a table with its key first, anything else as field / value """
-    as_state = state(name)
+    fnc = auto_fnc(key_title)
+    FORMATS[name] = fnc
+    return fnc
+
+
+def auto_fnc(key_title='Schlüssel'):
+    """ the table of auto() without a name (not registered): W2-2 shows the result of a command with it """
+    as_state = state_fnc()
 
     def fnc(value, offset=0):
         rows = None
@@ -52,8 +65,10 @@ def auto(name, key_title='Schlüssel'):
         cols = tuple((k, key_title if k == '_key' else str(k), 'time' if str(k).endswith(('_ts', 'since', 'until'))
                       else 'text') for k in keys)
         return table(rows, cols, offset)
-    FORMATS[name] = fnc
     return fnc
+
+
+RESULT_VIEW = auto_fnc('Schlüssel')     # W2-2: the result of a command (result=True), rows of text only
 
 
 # ------------------------------------------------------------------ Betrieb

@@ -164,6 +164,14 @@ def render(name, value, offset: int = 0):
         return {'cols': ['Fehler'], 'rows': [['Ansicht nicht lesbar']], 'total': 0, 'offset': 0, 'more': False}
 
 
+def render_with(fnc, value, offset: int = 0):
+    """ render() with a view function that has no name (W2-2: the result of a command) """
+    try:
+        return fnc(value, offset)
+    except Exception:       # noqa: BLE001 - never an error to the page
+        return {'cols': ['Fehler'], 'rows': [['Ansicht nicht lesbar']], 'total': 0, 'offset': 0, 'more': False}
+
+
 def views_for(role: str, names) -> list:
     names = set(names or ())
     return [{'name': v.name, 'title': v.title, 'group': v.group, 'queries': list(v.queries)}

@@ -29,7 +29,8 @@ GUI - role, local_only, net_admin, secret_gate and audit decide there, not here.
   remote lock, X-Act and CSRF, the account fresh from the UserDB, the role, the one action budget per user; the
   audit line sys_action names it 'ui:<name>' and only the area (never a value). The facade then decides as for
   the remote GUI (role, net_admin, step-up, notices of after_dispatch, its own audit). Its job_done comes to the
-  page with name, ok and the error text, never a result.
+  page with name, ok and the error text, never the raw result: a command with result=True (W2-2) sends its
+  result (redacted by the facade for the net) only as rows of text (sys_views.areas.RESULT_VIEW).
 - W2-1 (PLAN_P100_W2W3_R83, KOORDINATION 30.12.): besides CALLS the way 'call' takes every command of the login's
   catalog (web/sys_cmds.catalog: what its facade login offered, commands.names_for('net', role), minus the
   interactive streams and cfg.*), with the command's own least role for check 6 - no table of rights here. The
@@ -453,10 +454,16 @@ class SysBridge:
         fields = dict(fields)
         with self._lock:
             called = entry['calls'].pop(str(fields.get('id')), None)
-        if called is not None:          # W2: the end of a call - name, ok, error text; its result stays here
-            fields.pop('result', None)
+        if called is not None:          # W2: the end of a call - name, ok, error text
+            result = fields.pop('result', None)
             fields['call'] = True
             fields['name'] = called
+            if result is not None and called != FORM_COMMAND:
+                # W2-2: the result of a command with result=True (already redacted by the facade for the net,
+                # leaks.redact_result) only as rows of text, never the raw value
+                from web.sys_views.areas import RESULT_VIEW
+                from web.sys_views import render_with
+                fields['view'] = render_with(RESULT_VIEW, result)
             return dict(event, f=fields)
         if 'result' not in fields:
             return dict(event, f=fields)

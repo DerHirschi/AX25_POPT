@@ -537,7 +537,10 @@ class TestPage(unittest.TestCase):
         js = self.read('sys.js')
         for way in ('/api/ui/query', '/api/ui/events', '/api/ui/views'):
             self.assertIn(way, js)
-        self.assertNotIn("'/api/ui/call', {", js)      # W1/W2: no free command from the page (forms only)
+        # W2-2 (PLAN_P100_W2W3_R83): a command from the page at one place only - cmdSend, after the question
+        self.assertEqual(js.count("'/api/ui/call', {"), 1)
+        send = js[js.index('function cmdSend'):js.index('function cmdAnswer')]
+        self.assertLess(send.index('window.confirm(ask)'), send.index("'/api/ui/call', {"))
         self.assertNotIn('setInterval', js)             # no beat at all
         self.assertNotIn('innerHTML', js)               # text only
         self.assertIn("r.status === 413", js)            # P131: too large is shown
