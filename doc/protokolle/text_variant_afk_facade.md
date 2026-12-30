@@ -11,9 +11,10 @@ GUI: `gui/guiMain/frames/side_global.py` (combobox), `gui/guiMain/sysop_active.p
   wie `TEXT VAR <Name>|AUTO`. Das Event `text_variant` meldet jede Änderung, auch per CLI, DX-Modus, Automation
   und AFK.
 - **b2:** Mit `afk_variant` und `afk_min` an der Station (Einstellungen › Station › Texte) setzt der Kern diese
-  Variante, wenn `afk_min` Minuten kein `text.sysop_active` kam. Beim nächsten geht er auf Auto zurück.
-  - Eine Variante, die nicht vom AFK stammt (von Hand, DX-Modus, Automation), wird nie überschrieben und nie
-    beendet.
+  Variante, wenn `afk_min` Minuten kein `text.sysop_active` kam. Beim nächsten gilt wieder die Variante von
+  vorher, mit ihrer Herkunft (KOORDINATION GUI-602).
+  - Eine Variante von Hand (CLI, GUI) überdeckt AFK und gibt sie zurück. DX-Modus und Automation behalten ihre
+    Variante: dann kein AFK. Eine Variante, die während des AFK wechselt, bleibt.
   - Ohne GUI (kopflos) gibt es kein AFK.
   - Es zählen Clients ab Rolle **operator**, lokal und fern.
 
@@ -67,10 +68,14 @@ A station goes AFK only when all of these hold:
 - it has `afk_variant`;
 - a `text.sysop_active` came since this start (headless: never);
 - the last one is at least `afk_min` minutes old;
-- no variant is active.
+- no variant is active, or one set by hand (origin `cli` or `gui`). DX mode and automation (origin `''`) keep
+  theirs.
 
-Then the variant is set with origin `afk`. The start of the core forgets the last activity and ends an AFK
-variant.
+Then the variant before (name and origin) is remembered and the AFK variant is set with origin `afk`. The return
+(`text.sysop_active`) sets the remembered one again; auto when there was none. A change during the AFK (TEXT VAR,
+the GUI, DX mode: any origin but `afk`) forgets the remembered one, and that variant stays. The start of the core
+forgets the last activity and gives every AFK variant its remembered one back: no orphan AFK variant, nothing
+remembered stays (test `test_a_start_during_the_afk_leaves_no_orphan`).
 
 Station values (`cfg/station_text_cfg.normalize_station_text_cfg`):
 

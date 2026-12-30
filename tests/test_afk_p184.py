@@ -39,6 +39,7 @@ class Base(unittest.TestCase):
             self.addCleanup(p.stop)
         for call in STATIONS:
             st.set_active_variant(call, '')
+        tv._before.clear()
         self.addCleanup(lambda: [st.set_active_variant(c, '') for c in STATIONS])
         self.events = []
         self.addCleanup(tv.attach(SimpleNamespace(publish=lambda kind, **d: self.events.append((kind, d)))))
@@ -68,20 +69,38 @@ class TestAfk(Base):
                          [{'call': 'MD1ABC', 'variant': 'afk', 'origin': 'afk'},
                           {'call': 'MD1ABC', 'variant': '', 'origin': 'afk'}])
 
-    def test_hand_variant_is_never_overwritten(self):
+    def test_hand_variant_is_covered_and_given_back(self):
+        """ KOORDINATION GUI-602: the AFK covers a variant set by hand and gives it back with its origin """
         st.set_active_variant('MD1ABC', 'kurz', origin='gui')
         self.active(1000.0)
-        self.assertEqual(tv.afk_tick(now=1e6), [])
-        self.assertEqual(self.state(), ('kurz', 'gui'))
+        self.assertEqual(tv.afk_tick(now=1e6), ['MD1ABC'])
+        self.assertEqual(self.state(), ('afk', 'afk'))
         self.active(2e6)
-        self.assertEqual(self.state(), ('kurz', 'gui'))                     # the AFK ends only its own
+        self.assertEqual(self.state(), ('kurz', 'gui'))
+        st.set_active_variant('MD1ABC', 'kurz', origin='cli')                 # TEXT VAR the same
+        tv.afk_tick(now=2e6 + 3600)
+        self.active(3e6)
+        self.assertEqual(self.state(), ('kurz', 'cli'))
 
-    def test_dx_mode_variant_stays(self):
+    def test_dx_mode_or_automation_keeps_its_variant(self):
+        st.set_active_variant('MD1ABC', 'kurz')                             # DX mode / automation: origin ''
+        self.active(1000.0)
+        self.assertEqual(tv.afk_tick(now=1e6), [])
+        self.assertEqual(self.state(), ('kurz', ''))
+
+    def test_changed_during_the_afk_stays(self):
+        st.set_active_variant('MD1ABC', 'kurz', origin='gui')
         self.active(1000.0)
         tv.afk_tick(now=1e6)
         st.set_active_variant('MD1ABC', 'kurz')                             # DX mode took over meanwhile
         self.active(2e6)
         self.assertEqual(self.state(), ('kurz', ''))
+        self.assertEqual(tv._before, {})
+        st.set_active_variant('MD1ABC', '', origin='cli')
+        tv.afk_tick(now=3e6)
+        st.set_active_variant('MD1ABC', 'kurz', origin='cli')               # TEXT VAR during the AFK
+        self.active(4e6)
+        self.assertEqual(self.state(), ('kurz', 'cli'))                     # not the auto from before
 
     def test_a_start_forgets_the_gui(self):
         self.active(1000.0)
@@ -89,6 +108,17 @@ class TestAfk(Base):
         self.addCleanup(tv.attach(SimpleNamespace(publish=lambda *a, **k: None)))     # the core starts again
         self.assertEqual(self.state(), ('', ''))
         self.assertEqual(tv.afk_tick(now=2e6), [])
+
+    def test_a_start_during_the_afk_leaves_no_orphan(self):
+        """ GUI-602: a (core) start while AFK gives the variant from before back, nothing remembered stays """
+        st.set_active_variant('MD1ABC', 'kurz', origin='gui')
+        self.active(1000.0)
+        tv.afk_tick(now=1e6)
+        self.assertEqual(self.state(), ('afk', 'afk'))
+        self.addCleanup(tv.attach(SimpleNamespace(publish=lambda *a, **k: None)))
+        self.assertEqual(self.state(), ('kurz', 'gui'))
+        self.assertEqual(tv._before, {})
+        self.assertEqual(tv.afk_tick(now=2e6), [])                          # no GUI reported since the start
 
     def test_audit_only_when_a_remote_gui_ends_afk(self):
         """ CORE>GUI-63: no audit line per idle report (commands.AUDIT_OWN_LINE), one 'afk_end' of a remote GUI """

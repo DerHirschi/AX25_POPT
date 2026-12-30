@@ -20,11 +20,14 @@ local and remote. The same switch as the CLI command TEXT VAR <name>|AUTO.
 PRIO 184 (rest b2, idea.txt line 55): AFK by itself.
     text.sysop_active       command, operator, also from the network (a remote GUI as operator or admin counts, user
                        answer 2 of the sketch): the sysop pressed a key or used the mouse in a PoPT window. The GUI
-                       sends it at most once a minute. The next one after an AFK sets the variant back to auto
+                       sends it at most once a minute. The next one after an AFK gives the station its variant
+                       from before the AFK back, with its origin (auto when there was none)
     afk_tick()         the core tasker (30 s, core_tasker._30sec_task): a station with afk_variant gets it active
-                       when no text.sysop_active came for afk_min minutes - only when no variant is active (one set by
-                       hand, DX mode or automation is never overwritten) and only after a first text.sysop_active since
-                       this start (no GUI, headless: no AFK). The AFK ends only a variant it set itself.
+                       when no text.sysop_active came for afk_min minutes, also over a variant set by hand (CLI, GUI;
+                       remembered for the return, KOORDINATION GUI-602). DX mode and automation (origin '') keep
+                       their variant: no AFK then. Only after a first text.sysop_active since this start (no GUI,
+                       headless: no AFK). The AFK ends only a variant it set itself; one changed during the AFK (TEXT
+                       VAR, the GUI, DX mode) stays and the remembered one is forgotten. A start ends every AFK.
 
 Tk-free, Python >= 3.8.
 """
@@ -39,6 +42,8 @@ _events = [None]
 STATIONS_MAX = 20           # own stations in the answer's 'all'
 _afk_lock = threading.Lock()
 _afk = {'last': None, 'errors': 0.0}        # monotonic time of the last text.sysop_active (None: none since the start)
+_before = {}            # station -> (variant, origin) before its AFK (GUI-602): given back by the return
+HAND_ORIGINS = ('cli', 'gui')       # set by hand: the AFK may cover it (and gives it back)
 AFK_ERROR_S = 600.0
 
 
@@ -121,12 +126,16 @@ def _afk_cfg(call):
 
 
 def _end_afk() -> list:
-    """ every station whose variant the AFK set goes back to auto; their calls """
+    """ every station whose variant the AFK set gets the one from before back (auto without); their calls """
     from cli import station_texts
     ended = []
+    with _afk_lock:
+        before = dict(_before)
+        _before.clear()
     for call in _stations():
         if station_texts.get_active_origin(call) == 'afk' and station_texts.get_active_variant(call):
-            station_texts.set_active_variant(call, '', origin='afk')
+            variant, origin = before.get(call, ('', 'afk'))
+            station_texts.set_active_variant(call, variant, origin=origin if variant else 'afk')
             ended.append(call)
     return ended
 
@@ -138,7 +147,7 @@ def _sysop_active(core, client):
         _afk['last'] = time.monotonic()
     ended = _end_afk()
     for call in ended:
-        logger.info(f'UI: {call} back from AFK, text variant auto')
+        logger.info(f'UI: {call} back from AFK, text variant {station_texts_variant(call)}')
     if ended:
         _audit_afk_end(core, client, ended)
 
@@ -171,10 +180,18 @@ def afk_tick(now: float = None) -> list:
         went = []
         for call in _stations():
             variant, minutes = _afk_cfg(call)
-            if not variant or now - last < minutes * 60.0 or station_texts.get_active_variant(call):
+            if not variant or now - last < minutes * 60.0:
                 continue
+            active, origin = station_texts.get_active_variant(call) or '', station_texts.get_active_origin(call)
+            if active and origin not in HAND_ORIGINS:
+                continue                    # DX mode, automation - or already AFK
+            with _afk_lock:
+                _before[call] = (active, origin)
             if station_texts.set_active_variant(call, variant, origin='afk'):
                 went.append(call)
+            else:
+                with _afk_lock:
+                    _before.pop(call, None)
                 logger.info(f'UI: {call} AFK after {minutes} min, text variant {variant}')
         return went
     except Exception as ex:     # noqa: BLE001 - the core round goes on
@@ -185,7 +202,15 @@ def afk_tick(now: float = None) -> list:
         return []
 
 
+def station_texts_variant(call) -> str:
+    from cli import station_texts
+    return station_texts.get_active_variant(call) or 'auto'
+
+
 def _on_change(call, variant, origin):
+    if origin != 'afk':
+        with _afk_lock:
+            _before.pop(call, None)         # changed during the AFK (or after it): nothing to give back
     events = _events[0]
     if events is not None:
         events.publish('text_variant', call=call, variant=variant or '', origin=origin or '')
@@ -198,7 +223,7 @@ def attach(events):
     with _afk_lock:
         _afk['last'] = None                 # a start: no AFK until a GUI reports (CORE>GUI-61)
     station_texts.add_listener(_on_change)
-    _end_afk()                              # an AFK variant of a start before (in the same process): auto
+    _end_afk()              # an AFK variant of a start before (in the same process): the one from before, no orphan
 
     def detach():
         station_texts.remove_listener(_on_change)

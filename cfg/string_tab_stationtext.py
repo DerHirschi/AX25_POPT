@@ -184,11 +184,11 @@ _DE_EN = {
     'stx_afk': ('AFK', 'AFK'),
     'stx_afk_min': ('min', 'min'),
     'stx_afk_tip': ('Diese Variante setzt PoPT, wenn so viele Minuten keine Taste und keine Maus in einem '
-                    'PoPT-Fenster benutzt wurde (auch Fern-GUI). Bei der nächsten Eingabe wieder Auto. Eine von '
-                    'Hand gesetzte Variante bleibt. Ohne GUI kein AFK. „-“ = aus.',
+                    'PoPT-Fenster benutzt wurde (auch Fern-GUI). Bei der nächsten Eingabe gilt wieder die Variante '
+                    'von vorher. DX-Modus und Automation haben Vorrang. Ohne GUI kein AFK. „-“ = aus.',
                     'PoPT sets this variant after that many minutes without a key or the mouse in a PoPT window '
-                    '(remote GUI too). Back to auto with the next input. A variant set by hand stays. No GUI, no '
-                    'AFK. "-" = off.'),
+                    '(remote GUI too). With the next input the variant from before is back. DX mode and '
+                    'automation come first. No GUI, no AFK. "-" = off.'),
     'stx_err_afk_variant': ('AFK: Variante fehlt', 'AFK: variant missing'),
     'stx_err_afk_min': ('AFK: {}–{} min', 'AFK: {}–{} min'),
 }
@@ -779,32 +779,32 @@ _TR = {
     'stx_afk': ('AFK', 'AFK', 'AFK', 'AFK', 'AFK', 'AFK', 'AFK', 'AFK', 'AFK'),
     'stx_afk_min': ('min', 'min', 'min', 'min', 'min', 'min', 'min', 'min', 'min'),
     'stx_afk_tip': ('PoPT zet deze variant na zoveel minuten zonder toets of muis in een PoPT-venster (ook remote '
-                    'GUI). Bij de volgende invoer weer Auto. Een met de hand gezette variant blijft. Zonder GUI '
-                    'geen AFK. "-" = uit.',
+                    'GUI). Bij de volgende invoer geldt weer de variant van ervoor. DX-modus en automatisering gaan '
+                    'voor. Zonder GUI geen AFK. "-" = uit.',
                     'PoPT active cette variante après autant de minutes sans touche ni souris dans une fenêtre '
-                    'PoPT (GUI distante aussi). Retour à Auto à la prochaine saisie. Une variante choisie à la '
-                    "main reste. Sans GUI pas d'AFK. « - » = arrêt.",
+                    'PoPT (GUI distante aussi). À la prochaine saisie, la variante d\'avant revient. Le mode DX et '
+                    "l'automatisation passent avant. Sans GUI pas d'AFK. « - » = arrêt.",
                     'PoPT nastaví tuto variantu po tolika minutách bez klávesy a myši v okně PoPT (i vzdálené '
-                    'GUI). Při dalším vstupu zpět Auto. Ručně nastavená varianta zůstane. Bez GUI žádné AFK. „-“ = '
-                    'vypnuto.',
+                    'GUI). Při dalším vstupu platí opět předchozí varianta. Režim DX a automatizace mají přednost. '
+                    'Bez GUI žádné AFK. „-“ = vypnuto.',
                     'PoPT ustawia ten wariant po tylu minutach bez klawisza i myszy w oknie PoPT (także zdalne '
-                    'GUI). Przy następnym wejściu znów Auto. Wariant ustawiony ręcznie zostaje. Bez GUI brak AFK. '
-                    '„-” = wył.',
+                    'GUI). Przy następnym wejściu wraca poprzedni wariant. Tryb DX i automatyzacja mają '
+                    'pierwszeństwo. Bez GUI brak AFK. „-” = wył.',
                     'O PoPT ativa esta variante após tantos minutos sem tecla nem rato numa janela PoPT (também '
-                    'GUI remota). Na próxima entrada volta a Auto. Uma variante definida à mão fica. Sem GUI não '
-                    'há AFK. "-" = desligado.',
+                    'GUI remota). Na próxima entrada volta a variante anterior. O modo DX e a automação têm '
+                    'prioridade. Sem GUI não há AFK. "-" = desligado.',
                     'PoPT imposta questa variante dopo tanti minuti senza tasti né mouse in una finestra PoPT '
-                    '(anche GUI remota). Al prossimo input torna Auto. Una variante scelta a mano resta. Senza GUI '
-                    'niente AFK. «-» = spento.',
+                    '(anche GUI remota). Al prossimo input torna la variante di prima. Modalità DX e automazione '
+                    'hanno la precedenza. Senza GUI niente AFK. «-» = spento.',
                     'PoPT включает этот вариант через столько минут без клавиш и мыши в окне PoPT (и удалённый '
-                    'GUI). При следующем вводе снова Auto. Вариант, выбранный вручную, остаётся. Без GUI нет AFK. '
-                    '«-» = выкл.',
+                    'GUI). При следующем вводе снова действует прежний вариант. Режим DX и автоматизация в '
+                    'приоритете. Без GUI нет AFK. «-» = выкл.',
                     'PoPT вмикає цей варіант через стільки хвилин без клавіш і миші у вікні PoPT (і віддалений '
-                    'GUI). При наступному введенні знову Auto. Варіант, вибраний вручну, лишається. Без GUI немає '
-                    'AFK. «-» = вимк.',
+                    'GUI). При наступному введенні знову діє попередній варіант. Режим DX і автоматизація мають '
+                    'пріоритет. Без GUI немає AFK. «-» = вимк.',
                     'PoPT activa esta variante tras tantos minutos sin tecla ni ratón en una ventana de PoPT '
-                    '(también GUI remota). Con la siguiente entrada vuelve a Auto. Una variante elegida a mano se '
-                    'queda. Sin GUI no hay AFK. «-» = apagado.'),
+                    '(también GUI remota). Con la siguiente entrada vuelve la variante de antes. El modo DX y la '
+                    'automatización tienen prioridad. Sin GUI no hay AFK. «-» = apagado.'),
     'stx_err_afk_variant': ('AFK: variant ontbreekt', 'AFK : variante absente', 'AFK: varianta chybí',
                             'AFK: brak wariantu', 'AFK: variante em falta', 'AFK: variante mancante',
                             'AFK: нет варианта', 'AFK: немає варіанта', 'AFK: falta la variante'),
