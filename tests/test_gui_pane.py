@@ -157,8 +157,14 @@ class TestFoldPane(_Tk):
 
     def test_info_is_cut_with_ellipsis_full_text_kept(self):
         top, _pw, pane, _upper = self.build((600, 330))
+        # Windows fit (KOORDINATION>GUI-2-156): with a narrower font (Selawik / Segoe UI) the line fit 600 px whole -
+        # the window is made narrower than the text in the label's own font, so the cut is always needed
+        import tkinter.font as tkfont
+        need = tkfont.Font(root=self.root, font=pane._info_label.cget('font') or 'TkDefaultFont').measure(LONG_INFO)
+        top.geometry(f'{min(600, max(200, need * 2 // 3))}x330+0+0')
         pane.set_info(LONG_INFO)
         self.settle(top)
+        self.assertLess(pane._info_label.winfo_width(), need)          # the case is there
         shown = pane._info_label.cget('text')
         self.assertTrue(shown.endswith('…'), shown)
         self.assertEqual(pane._info_full, LONG_INFO)

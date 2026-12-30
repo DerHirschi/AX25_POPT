@@ -337,29 +337,42 @@ class TestTreeColumnsReachable(_Base):
         clock = Clock()
         ports = {0: Port('VHF', slave=slave_snapshot(clock)), 2: Port('NODE', master=master_snapshot(clock))}
         wider = []
+
+        def check(lang, width, height, forced=False):
+            win = self.make(ports)
+            win.geometry(f'{width}x{height}+0+0')
+            win.deiconify()
+            win.show_port(2)
+            win.tabs.select(win.master_tab)
+            for _ in range(3):
+                win.update()
+            for tree in (win.slave_tab.tree, win.master_tab.tree, win.event_tree):
+                self.assertTrue(str(tree.cget('xscrollcommand')), (lang, width, str(tree)))
+            tree = win.master_tab.tree
+            cols = sum(int(tree.column(c, 'width')) for c in w.MASTER_COLS)       # all shown, no #0
+            if cols > tree.winfo_width() + 4:
+                wider.append((lang, width))
+                first, last = tree.xview()
+                self.assertLess(float(last) - float(first), 1.0, (lang, width))     # there is more to the right
+                tree.xview_moveto(1.0)
+                win.update()
+                self.assertAlmostEqual(float(tree.xview()[1]), 1.0, places=3)        # ... and it can be reached
+            elif forced:
+                self.fail(f'{width} px: the master columns ({cols} px) fit the table ({tree.winfo_width()} px)')
+            win.destroy_win()
+            return cols
+
+        widest = 0
         for lang in range(len(LANG_IND)):
             self.LANG = lang
             for width, height in SIZES:
-                win = self.make(ports)
-                win.geometry(f'{width}x{height}+0+0')
-                win.deiconify()
-                win.show_port(2)
-                win.tabs.select(win.master_tab)
-                for _ in range(3):
-                    win.update()
-                for tree in (win.slave_tab.tree, win.master_tab.tree, win.event_tree):
-                    self.assertTrue(str(tree.cget('xscrollcommand')), (lang, width, str(tree)))
-                tree = win.master_tab.tree
-                cols = sum(int(tree.column(c, 'width')) for c in w.MASTER_COLS)       # all shown, no #0
-                if cols > tree.winfo_width() + 4:
-                    wider.append((lang, width))
-                    first, last = tree.xview()
-                    self.assertLess(float(last) - float(first), 1.0, (lang, width))     # there is more to the right
-                    tree.xview_moveto(1.0)
-                    win.update()
-                    self.assertAlmostEqual(float(tree.xview()[1]), 1.0, places=3)        # ... and it can be reached
-                win.destroy_win()
-        self.assertTrue(wider, 'the long languages should need the scroll at 1280x720 (else the test checks nothing)')
+                widest = max(widest, check(lang, width, height))
+        # Windows fit (KOORDINATION>GUI-2-157): with a narrower font (Selawik / Segoe UI) no language needs the side
+        # scroll at 1280x720 - the test makes its own case: a window half as wide as the columns, every language
+        for lang in range(len(LANG_IND)):
+            self.LANG = lang
+            check(lang, max(200, widest // 2), SIZES[0][1], forced=True)
+        self.assertTrue(wider)
 
 
 if __name__ == '__main__':
