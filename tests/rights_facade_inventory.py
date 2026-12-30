@@ -89,6 +89,7 @@ INVENTORY = {
     'bbs.fwd_paths': 'Q:operator:local',
     'bbs.fwd_q_delete': 'C:admin:admin',
     'bbs.fwd_q_partner': 'Q:admin:admin',
+    'bbs.fwd_q_reoffer': 'C:admin:admin',
     'bbs.fwd_q_state': 'Q:admin:admin',
     'bbs.fwd_q_stats': 'Q:admin:admin',
     'bbs.fwd_queue': 'Q:admin:admin',

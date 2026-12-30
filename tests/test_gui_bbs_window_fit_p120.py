@@ -79,12 +79,12 @@ class TestBBSWindowFits(unittest.TestCase):
             p.stop()
         cls.root.destroy()
 
-    def misfits(self, sizes=SIZES, rests=None):
+    def misfits(self, sizes=SIZES, rests=None, langs=None):
         from gui.bbs_gui.bbs_window import model as bm
         from gui.bbs_gui.bbs_window.window import BBSWindow
         from gui.gui_classes import guiCL_fit
         rows = []
-        for lang in range(len(LANG_IND)):
+        for lang in (range(len(LANG_IND)) if langs is None else langs):
             with patch(LANG, return_value=lang), patch(LANG_ROWS, return_value=lang):
                 win = BBSWindow(self.root_win)
                 try:
@@ -103,13 +103,16 @@ class TestBBSWindowFits(unittest.TestCase):
         return rows
 
     def test_fits(self):
-        self.assertEqual(self.misfits(), [])
+        # KOORDINATION Mac finding (R83): POPT_FUNK_FIT_PART='i.n' runs every n-th language (blocks of <= 5 min)
+        from fit_parts import env_slice
+        self.assertEqual(self.misfits(langs=env_slice(range(len(LANG_IND)), 'langs')), [])
 
     def test_fits_in_every_theme_with_wider_fonts(self):
         from tkinter import ttk
         from gui.gui_classes import guiCL_fit
         style = ttk.Style(self.root)
-        themes = list(__import__('fit_themes').ready(style))
+        from fit_parts import env_slice
+        themes = env_slice(__import__('fit_themes').ready(style), 'themes')     # POPT_FUNK_FIT_PART: a slice
         theme0 = style.theme_use()
         sizes = {n: tkfont.nametofont(n).cget('size') for n in guiCL_fit.NAMED_FONTS}
         rows, rests = [], []

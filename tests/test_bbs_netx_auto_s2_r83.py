@@ -812,6 +812,27 @@ class Window(unittest.TestCase):
         dlg.close()
         self.assertIsNone(dlg._auto_win)
 
+    def test_auto_changes_asked_again_without_answer(self):
+        """ NETMAP-LEER (R73): no answer is 'No answer' for now and asked again, never empty for good """
+        from gui.bbs_gui.bbs_settings import guiBBS_AutoChanges as ac
+        from gui.bbs_gui.bbs_settings.bbs_link import Request
+        good = self.link.query_then.return_value
+        bad = Request()
+        bad.finish(False, 'no answer from the core within 0.5 s', None)
+        self.link.query_then.return_value = bad
+        later = []
+        with mock.patch.object(ac, 'after_again', lambda w, again, fnc: later.append((again, fnc)) or True):
+            dlg, _cfg = self.box()
+            win = dlg.open_auto_changes()
+            self.assertEqual(win._tree.get_children(), ())
+            self.assertEqual(win._note.get(), 'bbs_ac_no_answer')
+            self.assertEqual(len(later), 1)
+            self.link.query_then.return_value = good
+            later[0][1]()                                                  # the wait is over: asked again
+        self.assertEqual(win._tree.get_children(), ('2', '1'))
+        self.assertEqual((len(later), later[0][0].failures), (1, 0))      # answered: no further ask
+        dlg.close()
+
 
 if __name__ == '__main__':
     unittest.main()

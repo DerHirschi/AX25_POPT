@@ -9,9 +9,15 @@ Operation > Overview: the state of the box as in the side panel, with all
   click on a partner: FWD now, block, unblock. A click on a partner jumps
   to Operation > Partner.
 Operation > Queue: the forward queue (FWD-ID, BID, from, to, to BBS, type,
-  subject, size, flag, time), filter active/all. Buttons: start FWD (the
-  rows chosen, else all partners), delete, WP query, no-route hints. The
-  line above the status line tells why a forward did (not) start.
+  subject, size, flag, time), filter active/all/given up. Buttons: start
+  FWD (the rows chosen, else all partners), delete, offer again, WP query,
+  no-route hints. The line above the status line tells why a forward did
+  (not) start.
+  Given up (flag EL): the partner answered the offer with "=" (later) or
+  not at all for 24 h or 120 times; it is not offered to that partner any
+  more and the sysop gets a PN. Likewise EO (resume at an offset) and EE
+  (error). The filter "given up" shows these rows, "Offer again" releases
+  the chosen ones.
 Operation > Partner: choose port and partner; port block, counters, the
   partner's details and the view Next-Q / FWD-Q / connections.
 Operation > Statistics: per partner or the connection history (BOX/FWD).

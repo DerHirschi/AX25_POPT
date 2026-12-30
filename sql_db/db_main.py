@@ -1505,6 +1505,28 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
         query_data = (fwd_id,)
         self._commit_query_bin(query, query_data)
 
+    def bbs_fwd_q_tries(self, fwd_id: str) -> int:
+        """ R83 (BBS): the column try of one forward entry (the '=' / missing answers so far); 0 if none """
+        res = self._send_query_bin("SELECT try FROM pms_fwd_q WHERE FWDID=%s;", (str(fwd_id),))
+        try:
+            return int(res[0][0] or 0)
+        except (IndexError, TypeError, ValueError):
+            return 0
+
+    def bbs_fwd_q_reoffer(self, fwd_ids: list, flags: tuple) -> list:
+        """ R83 (BBS 'Offer again'): forward entries with one of the given-up flags get 'F', try 0, tx_time NULL in
+            one transaction. -> [(FWDID, BID, fwd_bbs_call)] of the rows changed; other flags stay untouched """
+        ids, ids_data = self._in_list([str(f) for f in fwd_ids])
+        marks, flag_data = self._in_list(list(flags))
+        with self.transaction():
+            rows = self._send_query_bin("SELECT FWDID, BID, fwd_bbs_call FROM pms_fwd_q "
+                                        f"WHERE FWDID IN {ids} AND flag IN {marks};", ids_data + flag_data) or []
+            if rows:
+                done, done_data = self._in_list([r[0] for r in rows])
+                self._commit_query_bin(f"UPDATE pms_fwd_q SET flag='F', try=0, tx_time=NULL WHERE FWDID IN {done};",
+                                       done_data)
+        return [tuple(r) for r in rows]
+
     def bbs_outMsg_release_wait_by_list(self, fwd_id_list: list):
         # fwd_id_list = ['000784MD2BOX-DBO527', '000784MD2BOX-MD2BBS']
         # id_list = [str(x) for x in fwd_id_list]

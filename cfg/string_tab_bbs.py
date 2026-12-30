@@ -1492,6 +1492,9 @@ _DE_EN = {
     'bbs_fq_wp_btn': (
         'WP abfragen …',
         'WP query …'),
+    'bbs_fq_reoffer': (
+        'Erneut anbieten',
+        'Offer again'),
     'bbs_fq_hints_btn': (
         'Mögliche Antworten …',
         'Possible answers …'),
@@ -7772,6 +7775,16 @@ _TR_BBS = {
         'Перенаправлено после отказа {0} – здесь тоже отклонено. Второго перенаправления нет: недоставляемо.',
         'Перенаправлено після відмови {0} – тут теж відхилено. Другого перенаправлення немає: недоставне.',
         'Redirigido tras el rechazo de {0} – rechazado aquí también. Sin segunda redirección: no entregable.'),
+    'bbs_fq_reoffer': (
+        'Opnieuw aanbieden',
+        'Proposer à nouveau',
+        'Nabídnout znovu',
+        'Zaoferuj ponownie',
+        'Oferecer de novo',
+        'Offri di nuovo',
+        'Предложить снова',
+        'Запропонувати знову',
+        'Ofrecer de nuevo'),
     'bbs_fq_wp_btn': (
         'WP opvragen …',
         'Requête WP …',

@@ -32,7 +32,7 @@ PUBLIC_METHODS = [
     'bbs_check_mid_exists', 'bbs_count_active', 'bbs_del_fwdQ_by_FWDID', 'bbs_del_in_msg_by_BID',
     'bbs_del_in_msg_by_BID_list', 'bbs_del_old_pn_msg_by_call', 'bbs_del_out_msg_by_BID',
     'bbs_del_out_msg_by_BID_list', 'bbs_del_pn_in_msg_by_IDs', 'bbs_del_sv_msg_by_MID',
-    'bbs_fwd_paths_delete_older', 'bbs_get_MID',
+    'bbs_fwd_paths_delete_older', 'bbs_fwd_q_reoffer', 'bbs_fwd_q_tries', 'bbs_get_MID',
     'bbs_get_bl_msg_Tab_for_CLI', 'bbs_get_bl_msg_Tab_for_GUI', 'bbs_get_bl_msg_by_msg_id',
     'bbs_get_bl_msg_for_GUI', 'bbs_get_fwdPaths', 'bbs_get_fwdPaths_lowHop', 'bbs_get_fwdPaths_mostCurrent',
     'fwd_paths_migrate_columns',

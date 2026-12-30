@@ -10,6 +10,11 @@ Neu:
   lokale GUI zeigt; ein Operator sieht nur die Verläufe seiner laufenden Kanäle. Der Vorschreibtext ist zwischen
   lokaler und Fern-GUI geteilt. ACHTUNG Umstieg: Der QSO-Text, den die GUI bisher selbst gespeichert hat, ist nach
   dem Update einmal weg; er wird nicht übernommen.
+- BBS-Forward: Eine Mail, die ein Partner immer wieder mit '=' (später) oder gar nicht beantwortet, wird nach
+  24 h oder 120 Angeboten aufgegeben (Flag EL, Sysop-PN) statt endlos alle paar Minuten angeboten. In der
+  Warteschlange zeigt der Filter "given up" solche Mails, "Erneut anbieten" gibt sie wieder frei. Die FS-Antwort
+  steht jetzt im BBS-Log (INFO). Als Empfänger gibt PoPT das BID einer nie gekommenen Mail wieder frei, so dass
+  kein dauerhaftes '=' mehr entsteht.
 - Zeilenumbruch abschaltbar (PRIO 184): Im Menü Ansicht und unter Einstellungen › Allgemein › Anzeige gibt es zwei
   Schalter. „QSO-Umbruch bei 100 Zeichen“ aus: Eine QSO-Zeile bricht nicht mehr nach 100 Zeichen um, sondern erst am
   Fensterrand, auch in Kanälen im Hintergrund. „Monitor-Zeilenumbruch“ aus: Monitorzeilen brechen gar nicht um, unter

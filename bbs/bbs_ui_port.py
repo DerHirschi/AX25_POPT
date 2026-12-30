@@ -624,6 +624,29 @@ def _fwd_q_delete(core, fwd_ids, calls):
                    'core busy: deleted in the database, but the partners\' queues in memory were not cleared')
 
 
+@command('bbs.fwd_q_reoffer', role='admin', slow=True, local_only=True, key='', result=True,
+         args={'fwd_ids': list})
+def _fwd_q_reoffer(core, fwd_ids):
+    """ R83 user finding (bbs_forward.md 3.4.1): 'Offer again' for given-up forward entries (EL '=' / no answer too
+        long, EO, EE): DB in the worker thread, then the memory queue in the core round. -> rows changed """
+    if not 0 < len(fwd_ids) <= FWD_IDS_MAX or not all(isinstance(f, str) and 0 < len(f) <= 64 for f in fwd_ids):
+        raise ValueError(f'fwd_ids: 1..{FWD_IDS_MAX} texts')
+    bbs = _bbs(core)
+    if bbs is None:
+        raise JobFailed(OFF)
+    rows = bbs.fwd_reoffer_db(list(fwd_ids))
+
+    def memory():
+        mem = _bbs(core)
+        if mem is not None:
+            mem.fwd_reoffer_memory(rows)
+        _changed(core)
+    if rows:
+        _in_core_round(core, 'bbs.fwd_q_reoffer', memory,
+                       'core busy: offered again in the database, the queue in memory follows at its next build')
+    return len(rows)
+
+
 @command('bbs.timeout_reset', role='admin', local_only=True, args={'call': str})
 def _timeout_reset(core, call):
     """ the partner's forward timeout ends now (the queue window's 'reset timeout') """

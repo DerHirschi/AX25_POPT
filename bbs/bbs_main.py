@@ -9,6 +9,7 @@ H  = Send (Message is accepted but will be held)
 R  = Reject (Message is rejected)
 EE = There is an error in the line
 EO = OFFSET Error not implemented yet TODO
+EL = Given up: the partner answered '=' / nothing too long (R83, bbs_forward.md 3.4.1); 'Offer again' by hand
 DL = Deleted MSG
 
 flags MSG IN TAB :
@@ -4525,7 +4526,7 @@ class BBS:
             self.set_bbs_statistic(bbs_call, 'mail_tx_hold', 1)
         elif flag == 'R':
             self.set_bbs_statistic(bbs_call, 'mail_tx_rej', 1)
-        elif flag in ['EE', 'EO']:
+        elif flag in ['EE', 'EO', 'EL']:
             self.set_bbs_statistic(bbs_call, 'mail_tx_error', 1)
             #self._fwd_BBS_q[bbs_call]['bbs_fwd_error_c'] += 1
 
@@ -4627,6 +4628,8 @@ class BBS:
 
     def ack_next_fwd_q(self, fwd_id: str , flag: str):
         log_tag = self._logTag + f'ACK BBS-FWD-Next-Q({fwd_id})> '
+        if flag != 'SW':
+            self.__dict__.get('_fwd_later_c', {}).pop(fwd_id, None)    # R83: an answer other than later ends the count
         res     = self._db.bbs_ack_fwdQ_by_FWD_ID(fwd_id, flag)
         if not res:
             BBS_LOG.error(log_tag + f"No result fm DB for fwd_id: {fwd_id} - res: {res}")
@@ -4671,7 +4674,7 @@ class BBS:
         return
 
     def ack_fwd_q(self):
-        to_ack_flags = ['S+', 'S-', 'H', 'R', 'EE', 'EO']
+        to_ack_flags = ['S+', 'S-', 'H', 'R', 'EE', 'EO', 'EL']
         prio_flag    = 'S+'
         all_bid_s = {}
         for bbs_call, bbs_q_cfg in self._fwd_BBS_q.items():
@@ -6497,6 +6500,47 @@ class BBS:
         else:
             counts[fwd_id] = count
         return count
+
+    def note_fwd_later(self, fwd_id: str) -> tuple:
+        """ R83 user finding (bbs_forward.md 3.4.1): one more '=' / missing FS answer for this forward entry.
+            -> (count, hours): count = the answers of this kind in all, from the column try at the first one of this
+            run (kept over a restart), hours since that first one. BBSConnection gives the mail up ('EL') at its
+            limits; any other answer (ack_next_fwd_q) ends the count. """
+        counts = self.__dict__.setdefault('_fwd_later_c', {})
+        now = time.time()
+        entry = counts.get(fwd_id)
+        if entry is None:
+            try:
+                before = int(self._db.bbs_fwd_q_tries(fwd_id) or 0)
+            except (AttributeError, TypeError, ValueError):
+                before = 0
+            entry = counts[fwd_id] = [max(0, before), now]
+        entry[0] += 1
+        return entry[0], max(0.0, now - entry[1]) / 3600
+
+    FWD_GIVEN_UP = ('EL', 'EO', 'EE')       # R83: the flags 'Offer again' takes back to 'F'
+
+    def fwd_reoffer_db(self, fwd_ids: list) -> list:
+        """ R83: the sysop's 'Offer again', DB part (worker thread): given-up forward entries (EL / EO / EE) get 'F'
+            and try 0. -> [(FWDID, BID, partner)] of the rows changed, for fwd_reoffer_memory in the core round """
+        fwd_ids = [str(f) for f in fwd_ids or () if f]
+        if not fwd_ids:
+            return []
+        return list(self._db.bbs_fwd_q_reoffer(fwd_ids, self.FWD_GIVEN_UP) or [])
+
+    def fwd_reoffer_memory(self, rows: list) -> int:
+        """ R83: 'Offer again', core round: the counters of those entries end and a given-up memory entry goes, so
+            the next build loads the row again ('F'). -> rows taken """
+        for fwd_id, bid, call in rows or ():
+            self.__dict__.get('_fwd_later_c', {}).pop(fwd_id, None)
+            self.__dict__.get('_fwd_offset_c', {}).pop(fwd_id, None)
+            queue = self._fwd_BBS_q.get(call, {}).get('bbs_fwd_q', {})
+            if (queue.get(bid) or {}).get('flag', '') in self.FWD_GIVEN_UP:
+                del queue[bid]
+            BBS_LOG.info(self._logTag + f"Offer again: {bid} to {call} (sysop)")
+        if rows:
+            self._check_msg2fwd()
+        return len(rows or ())
 
     # KOORDINATION>BBS-83: the reasons of fwd_start, string keys in cfg/string_tab_bbs
     FWD_START_OK, FWD_START_NO_CFG = 'bbs_fwd_start_ok', 'bbs_fwd_start_no_cfg'

@@ -196,6 +196,7 @@ H  = Send (Message is accepted but will be held)
 R  = Reject (Message is rejected)
 EE = There is an error in the line
 EO = OFFSET Error not implemented yet TODO
+EL = Given up: '=' / no answer too long (R83), 'Offer again' by hand
 DL = Deleted MSG
 
 flags MSG IN TAB :

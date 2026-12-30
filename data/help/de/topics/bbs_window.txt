@@ -9,10 +9,15 @@ Betrieb > Übersicht: der Stand der Box wie in der Seitenleiste, mit allen
   Rechtsklick auf einen Partner: FWD jetzt, Block, Block aufheben. Klick
   auf einen Partner springt nach Betrieb > Partner.
 Betrieb > Warteschlange: die Forward-Warteschlange (FWD-ID, BID, von, an,
-  an BBS, Typ, Betreff, Größe, Flag, Zeit), Filter aktiv/alle. Knöpfe:
-  FWD starten (gewählte Zeilen, sonst alle Partner), Löschen, WP-Abfrage,
-  Hinweise ohne Weg. Die Zeile über der Statuszeile sagt, warum ein
-  Forward (nicht) startete.
+  an BBS, Typ, Betreff, Größe, Flag, Zeit), Filter aktiv/alle/given up.
+  Knöpfe: FWD starten (gewählte Zeilen, sonst alle Partner), Löschen,
+  Erneut anbieten, WP-Abfrage, Hinweise ohne Weg. Die Zeile über der
+  Statuszeile sagt, warum ein Forward (nicht) startete.
+  Aufgegeben (Flag EL): der Partner antwortete 24 h lang oder 120 Mal mit
+  „=“ (später) oder gar nicht auf das Angebot; die Mail wird ihm nicht mehr
+  angeboten, der Sysop bekommt eine PN. Ebenso EO (Fortsetzen ab Offset)
+  und EE (Fehler). Filter „given up“ zeigt diese Zeilen, „Erneut anbieten“
+  gibt die gewählten wieder frei.
 Betrieb > Partner: Port und Partner wählen; Port-Block, Zähler, Angaben
   des Partners und die Ansicht Next-Q / FWD-Q / Verbindungen.
 Betrieb > Statistik: je Partner oder der Verbindungsverlauf (BOX/FWD).

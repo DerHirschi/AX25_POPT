@@ -10,6 +10,7 @@ from tkinter import messagebox, ttk
 from gui.bbs_gui.bbs_settings import auto_changes_model as am
 from gui.bbs_gui.bbs_settings.bbs_link import when_done
 from gui.gui_classes.guiCL_tooltip import attach_texts
+from gui.guiMain.ask_again import AskAgain, after_again
 
 ROWS = 8
 WRAP = 420
@@ -80,6 +81,12 @@ class BBSAutoChangesDialog(tk.Toplevel):
             return
         ok = bool(res) and res[0] == 'ok'
         self.show(am.changes_of(res[1]) if ok else None)
+        # NETMAP-LEER (R73): without an answer it is asked again (2 s growing to 30 s), 'No answer' meanwhile
+        again = self.__dict__.setdefault('_again', AskAgain())
+        if ok:
+            again.answered()
+        else:
+            after_again(self, again, self.load)
 
     def show(self, rows):
         """ rows: the list of bbs.netx_state 'auto_changes', None without an answer """

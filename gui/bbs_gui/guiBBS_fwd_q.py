@@ -85,6 +85,11 @@ def conn_hist_entry(packed) -> dict:
 # the commands bbs.fwd_start / fwd_q_delete / timeout_reset / port_block_reset / statistic_reset.
 # Left: the connection history reads the MH list of the core (an MH query of DEV-Core is asked for).
 
+# KOORDINATION Mac finding (R83): on aqua a page of the BBS window has 1164 px at 1280 (Linux about 1250); the 19
+# columns of the statistic asked 1240 px and made every tab of the window too wide. The count columns start at the
+# width of their heading (heading_widths), the stretch columns share what is left; the kB headings are short
+# ('M-kB-RX' = mail data, 'kB-RX' = all data of the sessions, 'Err-RX'): 'Mail-RX (kB)' made it 18 px too wide
+STAT_COUNT_W = 40
 HEAD_PAD = 16          # px around a heading text: the theme's padding and the separator (TESTWACHE-166)
 
 
@@ -106,6 +111,9 @@ def heading_widths(tree, pad: int = HEAD_PAD):
             tree.column(col, width=need)
         tree.column(col, minwidth=need)
 
+
+GIVEN_UP_FILTER = 'given up'              # R83: the filter of the rows 'Offer again' takes
+GIVEN_UP_FLAGS = ('EL', 'EO', 'EE')       # = BBS.FWD_GIVEN_UP (test keeps them equal)
 
 class FwdQPanel:
     """ PRIO 120 cut 2: the three tabs of the forward queue (Queue, Partner/Routes, Statistic) and their logic, built
@@ -193,6 +201,12 @@ class FwdQPanel:
         # the list they were pushed 6 px out of the window by its fixed column widths (theme clam, +10 %)
         btn_frame = ttk.Frame(tree_frame, width=150)
         btn_frame.pack(side='right', fill='y', expand=False)
+        # R83 user finding: a mail given up after '=' / no answer too long (EL, EO, EE) goes out again. A bar under
+        # the list (it takes the height from the list), not in the button column: that one is full at 1280x720
+        reoffer_bar = ttk.Frame(tree_frame)
+        reoffer_bar.pack(side='bottom', fill='x', pady=(4, 0))
+        self._reoffer_btn = ttk.Button(reoffer_bar, text=self._getTabStr('bbs_fq_reoffer'), command=self._reoffer)
+        self._reoffer_btn.pack(side='left')
         self._tree = ttk.Treeview(tree_frame, columns=columns, show='tree headings')
         # add a scrollbar
         scrollbar = ttk.Scrollbar(tree_frame, orient='vertical', command=self._tree.yview)
@@ -245,7 +259,7 @@ class FwdQPanel:
         filter_f = ttk.Frame(btn_frame)
         filter_f.pack(fill='x', padx=5)
         ttk.Label(filter_f, text='Filter: ').pack(side='left', anchor='w')
-        opt = ['active', 'active', ' all']
+        opt = ['active', 'active', ' all', GIVEN_UP_FILTER]
         ttk.OptionMenu(filter_f,
                        self._fwd_q_filter_var,
                        *opt,
@@ -313,36 +327,37 @@ class FwdQPanel:
         self._stat_tree.heading('HELDTX', text='H-TX', command=lambda: self._sort_entry(self._stat_tree, 'HELDTX'))
         self._stat_tree.heading('REJRX', text='REJ-RX', command=lambda: self._sort_entry(self._stat_tree, 'REJRX'))
         self._stat_tree.heading('REJTX', text='REJ-TX', command=lambda: self._sort_entry(self._stat_tree, 'REJTX'))
-        self._stat_tree.heading('MERX', text='Error-RX', command=lambda: self._sort_entry(self._stat_tree, 'MERX'))
-        self._stat_tree.heading('METX', text='Error-TX', command=lambda: self._sort_entry(self._stat_tree, 'METX'))
+        self._stat_tree.heading('MERX', text='Err-RX', command=lambda: self._sort_entry(self._stat_tree, 'MERX'))
+        self._stat_tree.heading('METX', text='Err-TX', command=lambda: self._sort_entry(self._stat_tree, 'METX'))
 
-        self._stat_tree.heading('MAILDATARX', text='Mail-RX (kB)', command=lambda: self._sort_entry(self._stat_tree, 'MAILDATARX'))
-        self._stat_tree.heading('MAILDATATX', text='Mail-TX (kB)', command=lambda: self._sort_entry(self._stat_tree, 'MAILDATATX'))
-        self._stat_tree.heading('DATARX', text='Data-RX (kB)', command=lambda: self._sort_entry(self._stat_tree, 'DATARX'))
-        self._stat_tree.heading('DATATX', text='Data-TX (kB)', command=lambda: self._sort_entry(self._stat_tree, 'DATATX'))
+        self._stat_tree.heading('MAILDATARX', text='M-kB-RX', command=lambda: self._sort_entry(self._stat_tree, 'MAILDATARX'))
+        self._stat_tree.heading('MAILDATATX', text='M-kB-TX', command=lambda: self._sort_entry(self._stat_tree, 'MAILDATATX'))
+        self._stat_tree.heading('DATARX', text='kB-RX', command=lambda: self._sort_entry(self._stat_tree, 'DATARX'))
+        self._stat_tree.heading('DATATX', text='kB-TX', command=lambda: self._sort_entry(self._stat_tree, 'DATATX'))
         self._stat_tree.heading('CONN', text='Conn', command=lambda: self._sort_entry(self._stat_tree, 'CONN'))
         self._stat_tree.heading('CONNE', text='Conn E', command=lambda: self._sort_entry(self._stat_tree, 'CONNE'))
 
         self._stat_tree.column("BBS", anchor='w', stretch=tk.NO, width=80)
-        self._stat_tree.column("MAILRX", anchor='w', stretch=tk.YES, width=60)
-        self._stat_tree.column("MAILTX", anchor='w', stretch=tk.YES, width=60)
-        self._stat_tree.column("PNRX", anchor='w', stretch=tk.YES, width=60)
-        self._stat_tree.column("PNTX", anchor='w', stretch=tk.YES, width=60)
-        self._stat_tree.column("BLRX", anchor='w', stretch=tk.YES, width=60)
-        self._stat_tree.column("BLTX", anchor='w', stretch=tk.YES, width=60)
-        self._stat_tree.column("HELDRX", anchor='w', stretch=tk.YES, width=60)
-        self._stat_tree.column("HELDTX", anchor='w', stretch=tk.YES, width=60)
-        self._stat_tree.column("REJRX", anchor='w', stretch=tk.YES, width=60)
-        self._stat_tree.column("REJTX", anchor='w', stretch=tk.YES, width=60)
-        self._stat_tree.column("MERX", anchor='w', stretch=tk.YES, width=60)
-        self._stat_tree.column("METX", anchor='w', stretch=tk.YES, width=60)
+        self._stat_tree.column("MAILRX", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
+        self._stat_tree.column("MAILTX", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
+        self._stat_tree.column("PNRX", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
+        self._stat_tree.column("PNTX", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
+        self._stat_tree.column("BLRX", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
+        self._stat_tree.column("BLTX", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
+        self._stat_tree.column("HELDRX", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
+        self._stat_tree.column("HELDTX", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
+        self._stat_tree.column("REJRX", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
+        self._stat_tree.column("REJTX", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
+        self._stat_tree.column("MERX", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
+        self._stat_tree.column("METX", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
 
         self._stat_tree.column("MAILDATARX", anchor='w', stretch=tk.YES, width=80)
         self._stat_tree.column("MAILDATATX", anchor='w', stretch=tk.YES, width=80)
         self._stat_tree.column("DATARX", anchor='w', stretch=tk.YES, width=80)
         self._stat_tree.column("DATATX", anchor='w', stretch=tk.YES, width=80)
-        self._stat_tree.column("CONN", anchor='w', stretch=tk.YES, width=60)
-        self._stat_tree.column("CONNE", anchor='w', stretch=tk.YES, width=60)
+        self._stat_tree.column("CONN", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
+        self._stat_tree.column("CONNE", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
+        heading_widths(self._stat_tree)       # no heading cut; the counts start narrow (see STAT_COUNT_W)
         ##########################################################################################
         # Connection History TREE
         co_lable_f = ttk.Frame(cohi_frame)
@@ -947,6 +962,8 @@ class FwdQPanel:
                 el[10] not in ['F', 'S=', 'SW', '$']
             )):
                 continue
+            if active_filter == GIVEN_UP_FILTER and el[10] not in GIVEN_UP_FLAGS:
+                continue                                # R83: only what 'Offer again' can take
 
             image = self._fwd_Q_icon_tab.get(el[10], None)
 
@@ -1222,6 +1239,17 @@ class FwdQPanel:
         calls = [str(row[0]).upper() for row in self._s_rows if row]
         calls += [str(el[6]).upper() for el in self._data if len(el) > 6]
         return sorted({c for c in calls if c and c != 'NONE'})
+
+    def _reoffer(self):
+        """ R83 user finding: 'Offer again' for the chosen rows that were given up (EL / EO / EE); others stay """
+        chosen = {str(f) for f in self._selected_fwdid}
+        fwd_ids = sorted({str(el[0]) for el in self._data if len(el) > 10 and str(el[0]) in chosen
+                          and el[10] in GIVEN_UP_FLAGS})
+        if not fwd_ids:
+            return False
+        call_soon(self._root_win, 'bbs.fwd_q_reoffer', fwd_ids=fwd_ids)
+        self._update_fwdQ_tree(force_update=True)
+        return True
 
     def _del_fwd_id(self):
         if not self._selected_fwdid:

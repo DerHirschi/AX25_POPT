@@ -302,6 +302,7 @@ if sys.argv[3:] == ['bbs']:
     flags = []
     fake = types.SimpleNamespace(_APPLY_LOCK=threading.Lock(), _fwd_connections=[],
                                  set_pms_cfg=lambda: flags.append('reinit'))
+    fake.apply_cfg_change = lambda change, way: BBS.apply_cfg_change(fake, change, way)     # R83 A6: apply_cfg uses it
     bbs = types.SimpleNamespace(apply_cfg=lambda cfg, way='bbs.cfg_apply': BBS.apply_cfg(fake, cfg, way))
 run = WizardRun(fwd_wizard.build(POPT_CFG.get_BBS_cfg(), POPT_CFG.get_port_CFGs(), POPT_CFG.get_stat_CFGs()),
                 state={k: v for k, v in json.loads(sys.argv[2]).items() if k != 'connect'}, ctx={'bbs': bbs})
