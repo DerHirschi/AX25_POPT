@@ -49,9 +49,21 @@ def serial_ports(win) -> tuple:
         usual names only - this computer's ports are not the core's """
     if remote(win):
         return list(DEFAULT_PORTS), True
-    import serial.tools.list_ports
-    ports = [p.device for p in serial.tools.list_ports.comports()]
+    try:
+        import serial.tools.list_ports
+        ports = [p.device for p in serial.tools.list_ports.comports()]
+    except (OSError, ImportError) as ex:
+        # W-P2 (R82, Windows): comports() raised PermissionError [WinError 5] - the station settings window broke
+        # off in __init__ (guiStationSettings). The usual names, said once
+        global _PORTS_FAILED
+        if not _PORTS_FAILED:
+            _PORTS_FAILED = True
+            logger.warning(f'Settings: serial ports not listed, the usual names shown: {ex!r}')
+        return list(DEFAULT_PORTS), False
     return (ports or list(DEFAULT_PORTS)), False
+
+
+_PORTS_FAILED = False
 
 
 __all__ = ['remote', 'refuse_picker', 'serial_ports', 'DEFAULT_PORTS', 'PICKER_KEY', 'PORTS_KEY']
