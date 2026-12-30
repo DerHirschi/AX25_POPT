@@ -45,11 +45,12 @@ NET_COMMANDS = {'alarm.reset', 'chan.bell_ack', 'chan.set_rnr',
                 'ext.txlock_set',       # KOORDINATION DW-150 (R83 N2): admin, audited, Security reads R84
                 # PRIO 184 rest b1 (DEV-GUI, Security release asked over the coordination): operator, as TEXT VAR
                 'text.variant_set',
+                'pre.set',              # A12 (PRIO 169): operator, net_chan + own connection, own bucket
                 'text.sysop_active'}    # PRIO 184 rest b2 (Security release asked): operator, idle reset only
 NET_QUERIES = {'channels', 'ports', 'channel',
                'onewire.available', 'onewire.sensors',     # SECURITY>CONFIG-36: read only, operator
                'qso', 'chan.mine',                         # PRIO 108, as above (chan.mine: G1)
-               'qso.history_index',                        # A12 (PRIO 169): admin only
+               'qso.history_index', 'pre.get',             # A12 (PRIO 169): admin only / net_chan
                'converse.user_store',                      # SECURITY>CORE-116: admin
                'ext.carrier',                              # KOORDINATION R83 N3: admin
                'linkprobe.requests', 'linkprobe.known', 'linkprobe.blocked', 'linkprobe.settings',  # SECURITY>CORE-118
@@ -455,7 +456,7 @@ class TestS4Leaks(Base):
                 continue
             with self.subTest(name):
                 net = NetSession(self.core, q.role)
-                if name == 'qso':           # PRIO 108: a session without an own connection reads no channel at all
+                if name in ('qso', 'pre.get'):      # PRIO 108 / A12: no own connection, no channel at all
                     from core.ui_port.jobs import JobFailed
                     with self.assertRaisesRegex(JobFailed, 'channel not readable'):
                         net.query(name, **{a: SAMPLE_ARGS[a] for a in q.args})

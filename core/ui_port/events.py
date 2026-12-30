@@ -65,6 +65,7 @@ KINDS = {
     'cfg_changed':     ('area', 'version'),                 # S2: an area of the main config changed (coalesced)
     'qso_new':         ('ch_id', 'seq'),                    # S2: the QSO stream of a channel has new entries
     'mon_new':         ('seq',),                            # S2: the monitor stream has new frames
+    'pre_changed':     ('ch_id', 'rev', 'by', 'sent'),      # A12: the pre-write text of a channel (pre.get reads it)
     'port_cfg_applied': ('port_id', 'result', 'connections', 'effect', 'keys'),   # S2 + PRIO 157 (effect, keys)
     'bbs_attach_changed': (),                               # S2 (DEV-BBS, PRIO 88): attachment index/pending
     'bbs_changed':     ('what',),                           # S2 (DEV-BBS): forward partners / status changed

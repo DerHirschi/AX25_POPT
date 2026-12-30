@@ -354,6 +354,88 @@ class Index(Base):
         self.assertEqual(len(LocalClient(self.core).query('qso', ch_id=4)['entries']), 1)
 
 
+class Pre(Base):
+    def setUp(self):
+        super().setUp()
+        from core.ui_port.client import LocalClient, NetSession
+        p = mock.patch.object(N, '_peer_level', return_value='basic')
+        p.start()
+        self.addCleanup(p.stop)
+        self.local = LocalClient(self.core)
+        self.op = NetSession(self.core, 'operator', ACCOUNT)
+        self.connect(1, own=True)
+        self.connect(3)
+        self.events = []
+        self.core.ui_events.publish = lambda kind, **f: self.events.append((kind, f)) or 1
+
+    def test_set_get_rev_overwrote_sent(self):
+        got = H._pre_set(self.core, self.local.client_id, 1, 'hallo\n', 0, 3)
+        self.assertEqual(got, {'rev': 1, 'overwrote': False})
+        self.assertEqual(H._pre_get(self.core, self.op.client_id, 1),
+                         {'text': 'hallo\n', 'sent': 3, 'rev': 1, 'by': 'local'})
+        got = H._pre_set(self.core, self.op.client_id, 1, 'hallo\nwelt\t', 0, 99)      # old base, sent too big
+        self.assertEqual(got, {'rev': 2, 'overwrote': True})
+        rec = H._pre_get(self.core, self.local.client_id, 1)
+        self.assertEqual((rec['sent'], rec['by']), (len('hallo\nwelt\t'), self.op.client_id))
+        self.assertEqual([e[1]['rev'] for e in self.events if e[0] == 'pre_changed'], [1, 2])
+        H._pre_set(self.core, self.local.client_id, 1, 'hallo\nwelt\t', 2, len('hallo\nwelt\t'))
+        self.assertEqual(len(self.events), 2)           # nothing changed: no rev, no event
+
+    def test_refusals(self):
+        from cfg.constant import PARAM_MAX_PRE_LEN
+        from core.ui_port.commands import CommandRefused
+        from core.ui_port.jobs import JobFailed
+        for ch, text in ((0, 'x'), (1, 'a\x07b'), (1, 'x' * (PARAM_MAX_PRE_LEN + 1))):
+            with self.subTest(ch=ch, n=len(text)), self.assertRaises(CommandRefused):
+                H._pre_set(self.core, self.local.client_id, ch, text, 0, 0)
+        H._pre_set(self.core, self.local.client_id, 1, 'x' * PARAM_MAX_PRE_LEN, 0, 0)
+        with self.assertRaises(CommandRefused):
+            H._pre_set(self.core, self.op.client_id, 3, 'foreign', 0, 0)    # not the operator's channel
+        with self.assertRaises(JobFailed):
+            H._pre_get(self.core, self.op.client_id, 3)
+        from core.ui_port.commands import COMMANDS
+        from core.ui_port.queries import QUERIES
+        self.assertEqual((COMMANDS['pre.set'].role, QUERIES['pre.get'].role), ('operator', 'operator'))
+
+    def test_pre_survives_restart(self):
+        H._pre_set(self.core, self.local.client_id, 1, 'weiter', 0, 2)
+        self.restart()
+        self.assertEqual(self.hist.pre_get(1), {'text': 'weiter', 'sent': 2, 'rev': 1, 'by': 'local'})
+
+
+class ReviewFixesPre(Pre):
+    """ Auflage 5 (subagent review of rights, masks, audit, files): D1, D2 """
+
+    def test_d2_operator_never_gets_the_draft_of_an_ended_connection(self):
+        H._pre_set(self.core, self.local.client_id, 1, 'SYS geheim', 0, 0)       # the sysop on channel 1
+        self.assertEqual(H._pre_get(self.core, self.op.client_id, 1)['text'], 'SYS geheim')    # same connection
+        self.connect(1, uid='MD5NEW:MD2OPS', own=True)                          # a new one of the operator
+        got = H._pre_get(self.core, self.op.client_id, 1)
+        self.assertEqual((got['text'], got['by']), ('', ''))
+        self.assertEqual(H._pre_get(self.core, self.local.client_id, 1)['text'], 'SYS geheim')   # local: all
+        H._pre_set(self.core, self.op.client_id, 1, 'mein text', got['rev'], 0)
+        self.assertEqual(H._pre_get(self.core, self.op.client_id, 1)['text'], 'mein text')
+
+    def test_d1_audit_without_text_one_line_a_minute_and_own_bucket(self):
+        from core.ui_port import commands as C
+        audits = []
+        sec = SimpleNamespace(audit=lambda *a, **kw: audits.append((a, kw)))
+        with mock.patch('core.security.get_security', return_value=sec), mock.patch.dict(H._PRE_AUDIT, clear=True):
+            for i in range(5):
+                H._pre_set(self.core, self.op.client_id, 1, f'pw{i}', 0, 0)
+        self.assertEqual([a for a, _kw in audits], [('gui', 'pre_set')])
+        self.assertNotIn('pw0', json.dumps(audits))
+        self.assertEqual(C._audit_args('pre.set', {'ch_id': 1, 'text': 'pw0'})['text'], '***')
+        self.assertIn('pre.set', C.AUDIT_OWN_LINE)
+        from core.ui_port.commands import CommandRefused
+        with mock.patch.object(H._PRE_BUCKET, 'take', side_effect=[True, False]):
+            H._pre_set(self.core, self.op.client_id, 1, 'a', 0, 0)
+            with self.assertRaisesRegex(CommandRefused, 'too many'):
+                H._pre_set(self.core, self.op.client_id, 1, 'b', 0, 0)
+        H._pre_set(self.core, self.local.client_id, 1, 'local is not limited', 0, 0)
+
+
+
 class ReviewFixesFiles(Base):
     """ Auflage 5 review: D3 (loading), D4 (audit) """
 

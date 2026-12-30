@@ -33,6 +33,9 @@ import time
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
+from core.ui_port.commands import CommandRefused, command
+from core.ui_port.jobs import JobFailed
+from core.ui_port.queries import query
 
 HISTORY_DIR_NAME = 'history'
 QSO_FILE = 'qso.jsonl'
@@ -49,6 +52,9 @@ MON_KEEP = 500
 PRE_FILE_MAX = 8 << 20
 CH_MAX = 10000                  # a channel id from the file above it is not taken
 PRE_CH_MAX = 1000               # pre.* channels 1..PRE_CH_MAX-1 (review: no unbounded entries)
+PRE_SETS_PER_MIN = 60           # pre.set from the net per account (its own bucket: chan.send keeps its budget)
+PRE_LIMIT_TEXT = 'pre.set: too many changes, the next one in a moment'
+PRE_AUDIT_EVERY_S = 60.0        # the audit line 'pre_set': at most one per login and channel and minute
 DIRS = ('RX', 'TX', 'SYS', 'PRP_TX', 'PRP_RX')
 TEXT_FIELDS = ('uid', 'call', 'my_call', 'enc')
 FIELD_MAX = 200                 # uid / call / my_call / enc
@@ -543,3 +549,100 @@ def _hist(core) -> History:
         hist = st.history = History(st, '')
         hist.stopped = True
     return hist
+
+
+def _pre_check(core, client, ch_id, refused):
+    """ the channel rule of pre.*: channel 0 not shared; from the net below admin only a channel of net_chan.
+    -> (rec, owner, live): owner (uid, gen) of the connection on the channel now; live: the same for a net
+    caller below admin (he sees only the text of that connection), None for local and admin """
+    if type(ch_id) is not int or not 0 < ch_id < PRE_CH_MAX:
+        raise refused(NOT_SHARED_TEXT if ch_id == 0 else 'channel out of range')
+    from core.ui_port import net_chan
+    from core.ui_port.conn_gen import gen as conn_gen
+    rec = net_chan.client_rec(core, client)
+    conn = core.get_all_connections().get(ch_id)
+    owner = (str(getattr(conn, 'uid', '') or ''), conn_gen(conn)) if conn is not None else ('', 0)
+    live = None
+    if net_chan.net_below_admin(rec):
+        if net_chan.net_chan_refusal(core, rec, conn, ch_id):
+            raise refused(net_chan.NOT_READABLE)
+        live = owner
+    return rec, owner, live
+
+
+def _by(rec) -> str:
+    """ the facade's client id of the writer ('local' for the local GUI), never a token """
+    if rec is None or getattr(rec, 'origin', 'local') == 'local':
+        return 'local'
+    return str(getattr(rec, 'id', '') or 'net')[:FIELD_MAX]
+
+
+@query('pre.get', role='operator', args={'ch_id': int}, local_only=False, with_client=True)
+def _pre_get(core, client, ch_id):
+    """ {text, sent, rev, by}: the pre-write text of a channel (rev 0: none yet) """
+    _rec, _owner, live = _pre_check(core, client, ch_id, JobFailed)     # a refusal as qso's: no error line
+    return _hist(core).pre_get(ch_id, live)
+
+
+@command('pre.set', role='operator', local_only=False, with_client=True, result=True, key='ch_id',
+         args={'ch_id': int, 'text': str, 'base_rev': (int, 0), 'sent': (int, 0)})
+def _pre_set(core, client, ch_id, text, base_rev, sent):
+    """ the pre-write text of a channel -> {rev, overwrote}; the last writer wins; event pre_changed """
+    rec, owner, _live = _pre_check(core, client, ch_id, CommandRefused)
+    why = pre_refusal(text)
+    if why:
+        raise CommandRefused(why)
+    net = rec is None or rec.origin != 'local'
+    if net and not _take_pre(rec):
+        raise CommandRefused(PRE_LIMIT_TEXT)
+    by = _by(rec)
+    got, changed = _hist(core).pre_set(ch_id, text, base_rev, sent, by, owner)
+    if net and changed:
+        _audit_pre(rec, ch_id, len(text))
+    events = getattr(core, 'ui_events', None)
+    if changed and events is not None:
+        new = _hist(core).pre_get(ch_id)
+        events.publish('pre_changed', ch_id=ch_id, rev=got['rev'], by=by, sent=new['sent'])
+    return got
+
+
+_PRE_LOCK = threading.Lock()
+_PRE_AUDIT = {}             # (login id, ch_id) -> [time of the last line, changes since]
+
+
+def _take_pre(rec) -> bool:
+    """ review D1: pre.set from the net costs one of PRE_SETS_PER_MIN per account (its own bucket) """
+    from core.ui_port import net_chan
+    key = net_chan.account_key(getattr(rec, 'account', '')) or f"client:{getattr(rec, 'id', '?')}"
+    return _PRE_BUCKET.take(key, 1)
+
+
+def _audit_pre(rec, ch_id: int, length: int, clock=time.monotonic):
+    """ review D1 (as chan.send): its own audit line 'pre_set' - channel, length, the changes since the last
+    line; never the text, at most one per login and channel per PRE_AUDIT_EVERY_S (commands.AUDIT_OWN_LINE) """
+    key = (str(getattr(rec, 'id', '') or ''), int(ch_id))
+    now = clock()
+    with _PRE_LOCK:
+        last = _PRE_AUDIT.get(key)
+        if last is not None and now - last[0] < PRE_AUDIT_EVERY_S:
+            last[1] += 1
+            return
+        since = last[1] if last is not None else 0
+        if len(_PRE_AUDIT) > 4096:
+            _PRE_AUDIT.clear()
+        _PRE_AUDIT[key] = [now, 0]
+    try:
+        from core.security import get_security
+        from cfg.log_helpers import safe_text
+        get_security().audit('gui', 'pre_set', by=safe_text(str(getattr(rec, 'account', '') or '?'), 12),
+                             login=key[0], channel=key[1], length=int(length), repeated=since)
+    except Exception as ex:     # noqa: BLE001  the audit never breaks the write
+        log_throttled(logger, logging.WARNING, ('history_pre_audit',), f'History: pre_set audit failed: {ex!r}')
+
+
+def _pre_bucket():
+    from core.ui_port.net_chan import _Bucket
+    return _Bucket(PRE_SETS_PER_MIN / 60.0, PRE_SETS_PER_MIN)
+
+
+_PRE_BUCKET = _pre_bucket()

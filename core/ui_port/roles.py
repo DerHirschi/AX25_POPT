@@ -27,6 +27,7 @@ KIND_ROLE = {
     'prp': 'admin',                     # remote monitor and PRP answers of another station
     'cfg_changed': 'admin',             # names config areas (cfg.* is local only anyway)
     'qso_new': 'operator',              # channel and sequence number only (qso() itself is operator)
+    'pre_changed': 'operator',          # A12: channel, rev, writer id, sent - the text only via pre.get (net_chan)
     'mon_new': 'viewer',
     'port_cfg_applied': 'admin',        # answer to port.* (admin, local only)
     'bbs_attach_changed': 'operator',

@@ -108,6 +108,7 @@ class _TestRoleOperator(RoleCase):
         'prp.chan': 'local_only, not offered to this role over the network',
         'prp.stations': 'local_only, not offered to this role over the network',
         'qso': 'finding 29.12.: not sent: channel not readable',
+        'pre.get': 'A12 (PRIO 169): as qso - an operator without an own connection on the channel, wanted',
         'routing.debug_status': 'local_only, not offered to this role over the network',
         'routing.frames': 'local_only, not offered to this role over the network',
         'routing.health': 'local_only, not offered to this role over the network',

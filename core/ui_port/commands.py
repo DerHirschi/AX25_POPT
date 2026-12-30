@@ -374,9 +374,10 @@ AUDIT_REDACT = {
     'guestbook.add': ('pinned', 'text'),
     # R83 (DEV-Web review W2-1): the Priv login text sent to the peer node may hold its password (e.g. 'SYS <pw>')
     'chan.priv_login': ('login_cmd',),
+    'pre.set': ('text',),               # A12 review D1: the pre-write text may hold a password - its length only
 }
 AUDIT_LENGTH = {'prp.shell_client_send': ('line',),     # '<key>_len': the length of a redacted text
-                'guestbook.add': ('text',), 'chan.priv_login': ('login_cmd',)}
+                'guestbook.add': ('text',), 'chan.priv_login': ('login_cmd',), 'pre.set': ('text',)}
 # R80 (PRP_GPIO.md, SECURITY>CORE-163): per switching the audit names the pin - 'pin' here is a GPIO number, no PIN
 # code (SECRET_KEY would make it '***'). Only this entry: each new one needs a reading of DEV-Security (a test holds it)
 AUDIT_PLAIN = {'prp.gpio_client_send': ('pin',)}
@@ -424,7 +425,7 @@ AUDIT_ARGS_MAX = 300
 # writes 'chan_send' (call, ip, channel, length) summed per minute - never the QSO text, no line per QSO line
 # (DEV-Core, PRIO 108). text.sysop_active: a remote GUI's idle report once a minute; its own line 'afk_end' only when
 # it ends an AFK variant (core/text_variant_ui_port, CORE>GUI-63, PRIO 184 b2)
-AUDIT_OWN_LINE = frozenset({'chan.send', 'text.sysop_active'})
+AUDIT_OWN_LINE = frozenset({'chan.send', 'text.sysop_active', 'pre.set'})     # pre.set: history._audit_pre
 AUDIT_REFUSED_EVERY_S = 60.0
 _REFUSED_AUDIT = Throttle(AUDIT_REFUSED_EVERY_S)
 # SECURITY>RECHTE-49 SOLL 1: the audit store keeps at most MAX_AUDIT_LINES_DAY lines a day; a remote GUI that writes
