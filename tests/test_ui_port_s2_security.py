@@ -40,7 +40,8 @@ NET_COMMANDS = {'alarm.reset', 'chan.bell_ack', 'chan.set_rnr',
                 'linkprobe.request_accept', 'linkprobe.request_reject', 'linkprobe.request_block',
                 'linkprobe.unblock', 'linkprobe.known_add', 'linkprobe.known_del', 'linkprobe.status_set',
                 # R83 user bug (KOORDINATION release, Security reads R84): the connect dialog's lists, operator
-                'newconn.favs_store', 'newconn.history_add', 'newconn.history_del', 'newconn.history_clear'}
+                'newconn.favs_store', 'newconn.history_add', 'newconn.history_del', 'newconn.history_clear',
+                'ext.txlock_set'}       # KOORDINATION DW-150 (R83 N2): admin, audited, Security reads R84
 NET_QUERIES = {'channels', 'ports', 'channel',
                'onewire.available', 'onewire.sensors',     # SECURITY>CONFIG-36: read only, operator
                'qso', 'chan.mine',                         # PRIO 108, as above (chan.mine: G1)
@@ -51,6 +52,7 @@ NET_QUERIES = {'channels', 'ports', 'channel',
                'rgui.status',                              # GUI-287 (SECURITY via DEV-GUI): calls only for admins
                'ext.gpio_state',                           # SECURITY>DIREWOLF-39 (P182 F6): viewer, no pins
                'stat.qso_colors',                          # GUI-315: viewer, calls and colours only
+               'ext.txlock',                               # KOORDINATION DW-150 (R83 N2): admin
                'newconn.lists'}                            # R83 user bug (KOORDINATION, Security R84): operator
 
 

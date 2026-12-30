@@ -53,6 +53,8 @@ NET_NAMES = frozenset((
     # R83 user bug (KOORDINATION release, DEV-Security reads in R84): the connect dialog's favourites / history of
     # the station, operator (viewer nothing), each entry checked - calls, ports, SSIDs, no secret
     'newconn.lists', 'newconn.favs_store', 'newconn.history_add', 'newconn.history_del', 'newconn.history_clear',
+    # KOORDINATION DW-150 (R83 N2): the TX lock rules of the Dire Wolf ports, admin, audited (Security reads R84)
+    'ext.txlock', 'ext.txlock_set',
 ))
 LINKPROBE = tuple(n for n in NET_NAMES if n.startswith('linkprobe.'))
 PRIO108 = ('chan.send', 'chan.disconnect', 'chan.disconnect_all', 'chan.linkholder', 'chan.cli_remote')
@@ -64,6 +66,7 @@ NET_ROLES = {'alarm.reset': 'operator', 'chan.bell_ack': 'operator', 'chan.set_r
              **{n: 'admin' for n in LINKPROBE}, 'netrep.list': 'admin', 'netrep.get': 'admin',
              'bbs.mailsrv_state': 'admin', 'rgui.status': 'viewer', 'ext.gpio_state': 'viewer',
              'stat.qso_colors': 'viewer',
+             'ext.txlock': 'admin', 'ext.txlock_set': 'admin',     # KOORDINATION DW-150 (R83 N2)
              **{n: 'operator' for n in NET_NAMES if n.startswith('newconn.')}}    # R83 user bug (KOORDINATION)
 
 
