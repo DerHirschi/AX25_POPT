@@ -42,6 +42,7 @@ from gui.guiMain.ui_access import core_call_result, core_query_async, core_query
 
 DELAY_S = 2.0           # written this long after the last key (SKIZZE_P169 v2.6), not per key
 MAX_CHARS = PARAM_MAX_PRE_LEN   # the most the core takes (characters, KOORDINATION GUI-605)
+BAD_CHAR = -1           # pre_note: the text has a control character the core does not take (only newline and tab)
 GET, SET = 'pre.get', 'pre.set'
 
 
@@ -187,10 +188,11 @@ class PreShare:
     def _write(self, ch_id):
         self._dirty.pop(ch_id, None)
         text, sent = self._gui.pre_text(ch_id)
-        if len(text) > MAX_CHARS:
-            if self.too_long.get(ch_id) != len(text):
-                self.too_long[ch_id] = len(text)
-                self._gui.pre_note(ch_id, len(text))     # said, not cut: the other GUIs do not see it
+        why = len(text) if len(text) > MAX_CHARS else (BAD_CHAR if has_bad_char(text) else None)
+        if why is not None:
+            if self.too_long.get(ch_id) != why:
+                self.too_long[ch_id] = why
+                self._gui.pre_note(ch_id, why)          # said, not cut or cleaned: the other GUIs do not see it
             return
         if self.too_long.pop(ch_id, None) is not None:
             self._gui.pre_note(ch_id, None)
@@ -241,6 +243,11 @@ class PreShare:
         self._again.discard(ch_id)
         self.rev.pop(ch_id, None)
         self.show(ch_id)
+
+
+def has_bad_char(text: str) -> bool:
+    """ a control character the core refuses in pre.set (CORE>GUI: newline and tab only) """
+    return any((ord(c) < 32 and c not in '\n\t') or ord(c) == 127 for c in text)
 
 
 def _int(value) -> int:

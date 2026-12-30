@@ -299,6 +299,19 @@ class TestTooLong(_Base):
         self.assertTrue(self.share.keep_local(5))
         self.assertEqual(self.gui.notes, [(5, ps.MAX_CHARS * 2)])
 
+    def test_control_character_not_sent_said_then_shared_again(self):
+        self.gui.fields[2] = ('MD2ABC \x1b[31mrot', 0)
+        self.share.flush(2, force=True)
+        self.assertEqual(self.core.sets, [])
+        self.assertEqual(self.gui.notes, [(2, ps.BAD_CHAR)])
+        self.assertTrue(self.share.keep_local(2))
+        self.gui.fields[2] = ('MD2ABC\trot\nzwei', 0)               # newline and tab are fine
+        self.share.flush(2, force=True)
+        self.assertEqual(self.core.sets, [(2, 'MD2ABC\trot\nzwei', 0, 0)])
+        self.assertEqual(self.gui.notes[-1], (2, None))
+        self.assertTrue(ps.has_bad_char('a\x7fb'))
+        self.assertFalse(ps.has_bad_char('^Z\n'))                    # GUI-307 shows Ctrl-Z as two characters
+
     def test_channel_zero_and_refused_keep_local(self):
         self.core.refuse[4] = 'channel not readable'
         self.share.show(4)
@@ -410,18 +423,25 @@ class TestField(unittest.TestCase):
         self.root.update()
         self.assertFalse(self.frame._note_lbl.winfo_ismapped())
 
+    def test_note_line_control_character(self):
+        self.frame.pre_note(1, ps.BAD_CHAR)
+        self.root.update()
+        self.assertTrue(self.frame._note_lbl.winfo_ismapped())
+        self.assertNotIn('-1', self.frame._note_var.get())
+
     def test_note_fits_every_language(self):
         from cfg.string_tab_gui_r83 import STR_TABLE_GUI_R83
         import fnc.str_fnc as sf
         for lang in range(11):
-            with mock.patch.object(sf, 'get_strTab', lambda key, _l, **kw: STR_TABLE_GUI_R83[key][lang]):
-                self.frame.pre_note(1, 12345)
-            self.root.update()
-            self.root.update()
-            lbl = self.frame._note_lbl
-            self.assertLessEqual(lbl.winfo_rootx() + lbl.winfo_width(), self.frame.winfo_rootx() + ROOM, lang)
-            self.assertGreaterEqual(lbl.winfo_height(), lbl.winfo_reqheight() - 1, lang)    # wrapped, all shown
-            self.frame.pre_note(1, None)
+            for length in (12345, ps.BAD_CHAR):
+                with mock.patch.object(sf, 'get_strTab', lambda key, _l, **kw: STR_TABLE_GUI_R83[key][lang]):
+                    self.frame.pre_note(1, length)
+                self.root.update()
+                self.root.update()
+                lbl = self.frame._note_lbl
+                self.assertLessEqual(lbl.winfo_rootx() + lbl.winfo_width(), self.frame.winfo_rootx() + ROOM, lang)
+                self.assertGreaterEqual(lbl.winfo_height(), lbl.winfo_reqheight() - 1, lang)    # wrapped, all shown
+                self.frame.pre_note(1, None)
 
     def test_hint_fits_every_language(self):
         from cfg.string_tab_gui_r83 import STR_TABLE_GUI_R83

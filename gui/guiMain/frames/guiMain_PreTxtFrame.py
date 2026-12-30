@@ -324,8 +324,12 @@ class PreTxtFrame(ttk.Frame):
                 self._note_lbl.pack_forget()
             return
         from fnc.str_fnc import get_strTab
-        from gui.guiMain.pre_share import MAX_CHARS
-        self._note_var.set(get_strTab('pre_too_long', POPT_CFG.get_guiCFG_language()).format(length, MAX_CHARS))
+        from gui.guiMain.pre_share import BAD_CHAR, MAX_CHARS
+        lang = POPT_CFG.get_guiCFG_language()
+        if length == BAD_CHAR:
+            self._note_var.set(get_strTab('pre_bad_char', lang))
+        else:
+            self._note_var.set(get_strTab('pre_too_long', lang).format(length, MAX_CHARS))
         if not self._note_lbl.winfo_manager():
             self._note_lbl.pack(side='top', fill='x', padx=4, before=self._text_frame)
 

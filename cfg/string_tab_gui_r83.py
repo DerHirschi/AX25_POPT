@@ -421,6 +421,28 @@ _FULL_A12_HISTORY = {
         'не бачать. Скоротіть його, і він знову стане спільним.',
         'Texto preparado demasiado largo para compartir ({} de como máximo {} caracteres): solo visible aquí, las '
         'otras GUI no lo ven. Acórtalo y vuelve a compartirse.'),
+    'pre_bad_char': (
+        'Vorschreibtext enthält Steuerzeichen und wird nicht geteilt: nur hier sichtbar. Ohne sie wird er wieder '
+        'geteilt.',
+        'Pre-write text contains control characters and is not shared: seen only here. Without them it is shared '
+        'again.',
+        'Voorschrijftekst bevat stuurtekens en wordt niet gedeeld: alleen hier zichtbaar. Zonder wordt hij weer '
+        'gedeeld.',
+        'Le texte préparé contient des caractères de contrôle et n’est pas partagé : visible ici seulement. Sans eux, '
+        'il est à nouveau partagé.',
+        'Předepsaný text obsahuje řídicí znaky a nesdílí se: viditelný jen zde. Bez nich bude opět sdílen.',
+        'Tekst wstępny zawiera znaki sterujące i nie jest udostępniany: widoczny tylko tutaj. Bez nich znów będzie '
+        'udostępniany.',
+        'O texto preparado contém caracteres de controlo e não é partilhado: só visível aqui. Sem eles volta a ser '
+        'partilhado.',
+        'Il testo preparato contiene caratteri di controllo e non viene condiviso: visibile solo qui. Senza di essi '
+        'torna a essere condiviso.',
+        'Текст ввода содержит управляющие символы и не передаётся: виден только здесь. Без них он снова станет '
+        'общим.',
+        'Текст введення містить керівні символи й не передається: видно лише тут. Без них він знову стане '
+        'спільним.',
+        'El texto preparado contiene caracteres de control y no se comparte: solo visible aquí. Sin ellos vuelve a '
+        'compartirse.'),
     'pre_by_local': ('lokal', 'local', 'lokaal', 'locale', 'místní', 'lokalne', 'local', 'locale', 'локальный',
                      'локальний', 'local'),
 }
