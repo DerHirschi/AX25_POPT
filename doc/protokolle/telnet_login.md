@@ -274,8 +274,9 @@ An online session is checked against the Telnet access of its callsign (`TelnetS
 
 - every `ACCESS_CHECK_SEC` (2.0 s), and before input at most every `ACCESS_CHECK_INPUT_SEC` (0.5 s);
 - the session ends when the access became narrower: access mode off or changed to a narrower one, password
-  removed or replaced, user DB block, call block list, guest login switched off. A wider access (password →
-  callsign only) keeps it. An error in the check ends it (fail closed);
+  removed or replaced, user DB block, call block list, guest login switched off, "Remote-Zugriff grundsätzlich
+  erlaubt" switched off (E12.60, R83: it counts as a block of every call, also for new logins). A wider access
+  (password → callsign only) keeps it. An error in the check ends it (fail closed);
 - the user gets `*** Telnet access withdrawn. Bye.` (`MSG_REVOKED`); input after that goes nowhere.
 
 **Client EOF** (half close, e.g. `printf … | nc host port`): complete lines received before the EOF still run (at

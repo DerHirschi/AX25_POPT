@@ -261,8 +261,10 @@ class TelnetAuthenticator:
         # the rights block (RECHTE>TELNET-3): block list of the rights editor (call or base call) and the blocked
         # flag of the base entry or the own SSID entry - one check for PRP, telnet, BBS web and GUI login
         try:
-            from UserDB.rights_manager import blocked_reason
-            if blocked_reason(call, self._user_db):
+            from UserDB.rights_manager import blocked_reason, remote_access_off
+            # E12.60: "Remote-Zugriff grundsätzlich erlaubt" off is a block of every call (handbook: a station
+            # without remote access is disconnected); T7 ends online sessions with MSG_REVOKED through this
+            if remote_access_off() or blocked_reason(call, self._user_db):
                 return 'blocked'
         except Exception as ex:
             log_throttled(logger, logging.WARNING, ('telnet_auth_block', type(ex).__name__),

@@ -206,6 +206,14 @@ def blocked_reason(call_str: str, user_db=None, global_rights=None) -> str:
     return ''
 
 
+def remote_access_off(global_rights=None) -> bool:
+    """ True if "Remote-Zugriff grundsätzlich erlaubt" (global_rights remote_access_allowed) is off. Default
+    POPT_CFG; an error raises (the callers fail closed). The same test as is_remote_access_allowed. """
+    if global_rights is None:
+        global_rights = _cfg().global_rights
+    return not (global_rights or {}).get('remote_access_allowed', True)
+
+
 def is_blocked(call_str: str, user_db=None, global_rights=None) -> bool:
     """ True if the station must not get access (see blocked_reason). Defaults: USER_DB, POPT_CFG. """
     return bool(blocked_reason(call_str, user_db, global_rights))

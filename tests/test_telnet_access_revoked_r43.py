@@ -24,6 +24,24 @@ class _Stack(dauer._Stack):
         pass
 
 
+class TestRemoteAccessOff(unittest.TestCase):
+    def test_switch(self):
+        from UserDB.rights_manager import remote_access_off
+        for value, off in ((True, False), (False, True), (None, True), (0, True)):
+            with self.subTest(value):
+                self.assertIs(remote_access_off({'remote_access_allowed': value}), off)
+        self.assertIs(remote_access_off({}), False)                  # default: on (ab Werk an)
+
+    def test_mode_of(self):
+        auth = TelnetAuthenticator(SimpleNamespace(node_station=lambda: 'MD1NOD', telnet_cfg={'guest_login': True}),
+                                   None)
+        with mock.patch('UserDB.rights_manager.remote_access_off', return_value=True):
+            self.assertEqual(auth.mode_of('MD1ABC'), 'blocked')
+        with mock.patch('UserDB.rights_manager.remote_access_off', side_effect=RuntimeError('cfg')), \
+                self.assertLogs('PoPT', 'WARNING'):
+            self.assertEqual(auth.mode_of('MD1ABC'), 'unknown')      # fail closed
+
+
 class TestRunningSession(unittest.TestCase):
     def setUp(self):
         self.stack = _Stack()
@@ -97,6 +115,43 @@ class TestRunningSession(unittest.TestCase):
                 c.close()
         oks = [e for e in self.stack.log.recent(0) if e['k'] == 'login_ok' and e.get('c') == dauer.USERS[4]]
         self.assertEqual(oks, [], 'the telnet login itself is refused, not only the node link')
+
+    def _remote_off(self):
+        from cfg.popt_config import POPT_CFG
+        rights = dict(POPT_CFG.global_rights, remote_access_allowed=False)
+        return mock.patch.object(type(POPT_CFG), 'global_rights', new_callable=mock.PropertyMock, return_value=rights)
+
+    def test_remote_access_switched_off_ends_the_session(self):
+        """ E12.60: "Remote-Zugriff grundsätzlich erlaubt" off ends online sessions with MSG_REVOKED (call and
+            password login), no silent fall back, no failed logins counted """
+        c = self.stack.login(dauer.USERS[5])
+        p = self.password_login()
+        try:
+            with self._remote_off():
+                self.assert_ended(c)
+                got = p.read_until(b'access withdrawn', timeout=ACCESS_CHECK_SEC + 5)
+                self.assertIsNotNone(got, p.buf[-200:])
+                self.assertTrue(p.closed(10))
+            fails = [e for e in self.stack.log.recent(0) if e['k'] == 'login_fail']
+            self.assertEqual(fails, [])
+        finally:
+            c.close()
+            p.close()
+
+    def test_remote_access_switched_off_refuses_the_login(self):
+        with self._remote_off():
+            c = dauer.Client(self.stack.addr)
+            try:
+                self.assertIsNotNone(c.read_until(b'Call: ', timeout=5))
+                c.send(dauer.USERS[6].lower().encode() + b'\r\n')
+                got = c.read_until(b'Call: ', timeout=10) or c.buf
+                self.assertNotIn(b')>', got)
+            finally:
+                c.close()
+        oks = [e for e in self.stack.log.recent(0) if e['k'] == 'login_ok' and e.get('c') == dauer.USERS[6]]
+        self.assertEqual(oks, [])
+        c = self.stack.login(dauer.USERS[6])            # switched on again: the login goes
+        c.close()
 
     def test_own_ssid_entry_blocked(self):
         call = dauer.USERS[5] + '-7'
