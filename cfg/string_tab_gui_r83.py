@@ -377,6 +377,29 @@ _FULL_A12_HISTORY = {
         'Удалённый GUI загружает историю завершённых соединений: загружено {} из {} каналов.',
         'Віддалений GUI завантажує історію завершених з’єднань: завантажено {} з {} каналів.',
         'La GUI remota obtiene el historial de conexiones terminadas: {} de {} canales cargados.'),
+    # part b: the pre-write text is shared through the core - a hint line when another GUI changed it
+    'pre_hint': ('Vorschreibtext an anderer GUI geändert ({})', 'Pre-write text changed in another GUI ({})',
+                 'Voorschrijftekst in andere GUI gewijzigd ({})', 'Texte préparé modifié dans une autre GUI ({})',
+                 'Předepsaný text změněn v jiném GUI ({})', 'Tekst wstępny zmieniony w innym GUI ({})',
+                 'Texto preparado alterado noutra GUI ({})', 'Testo preparato cambiato in un’altra GUI ({})',
+                 'Текст ввода изменён в другом GUI ({})', 'Текст введення змінено в іншому GUI ({})',
+                 'Texto preparado cambiado en otra GUI ({})'),
+    'pre_take': ('Übernehmen', 'Take over', 'Overnemen', 'Reprendre', 'Převzít', 'Przejmij', 'Adotar', 'Adotta',
+                 'Принять', 'Прийняти', 'Adoptar'),
+    'pre_take_tip': (
+        'Den Text der anderen GUI hierher holen. Ohne Klick gilt dein Text, sobald du weiterschreibst.',
+        'Fetch the other GUI’s text here. Without a click your text counts as soon as you go on typing.',
+        'De tekst van de andere GUI hierheen halen. Zonder klik telt jouw tekst zodra je verder typt.',
+        'Récupérer ici le texte de l’autre GUI. Sans clic, votre texte compte dès que vous continuez à écrire.',
+        'Načíst sem text z druhého GUI. Bez kliknutí platí váš text, jakmile budete psát dál.',
+        'Pobierz tu tekst z drugiego GUI. Bez kliknięcia liczy się twój tekst, gdy tylko piszesz dalej.',
+        'Trazer para aqui o texto da outra GUI. Sem clique vale o seu texto assim que continuar a escrever.',
+        'Porta qui il testo dell’altra GUI. Senza clic vale il tuo testo appena continui a scrivere.',
+        'Взять сюда текст другого GUI. Без нажатия действует ваш текст, как только вы продолжите ввод.',
+        'Взяти сюди текст іншого GUI. Без натискання діє ваш текст, щойно ви продовжите введення.',
+        'Traer aquí el texto de la otra GUI. Sin clic vale tu texto en cuanto sigas escribiendo.'),
+    'pre_by_local': ('lokal', 'local', 'lokaal', 'locale', 'místní', 'lokalne', 'local', 'locale', 'локальный',
+                     'локальний', 'local'),
 }
 
 

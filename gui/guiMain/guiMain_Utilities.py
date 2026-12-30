@@ -639,6 +639,9 @@ class GuiUtilities:
         ch_vars.input_win_index = ind
 
     def _on_key_release_inp_txt(self, event=None):
+        share = getattr(self._root_cl, 'pre_share', None)
+        if share is not None:
+            share.typed(self._root_cl.channel_index)        # A12 / PRIO 169 b: written 2 s after the last key
         ind = str(int(float(self._inp_txt.index(tk.INSERT)))) + '.0'
         old_text = self._inp_txt.get(ind, self._inp_txt.index(tk.INSERT))
         text = zeilenumbruch(old_text)

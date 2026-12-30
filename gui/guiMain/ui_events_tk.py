@@ -466,6 +466,11 @@ class TkUiCollector:
         hears it and asks again (first the WX window of DEV-APRS, KOORDINATION>GUI-171); the others ignore it """
         self._to_windows(STATS_READY_METHOD, str(f.get('kind') or ''), str(f.get('provider') or ''))
 
+    def _ev_pre_changed(self, f: dict):
+        """ A12 / PRIO 169 b: another GUI wrote a channel's pre-write text (pre.set) - the main window takes it, or
+        shows a hint while its field has the focus (gui/guiMain/pre_share.py) """
+        self._call('pre_changed', f.get('ch_id'), f.get('rev'), f.get('by') or '')
+
     def _ev_text_variant(self, f: dict):
         """ PRIO 184 (rest b1): the active station text variant changed (CLI, GUI, DX mode, AFK) - the combobox of
         the side frame's global tab asks text.variants again """

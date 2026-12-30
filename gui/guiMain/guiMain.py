@@ -439,6 +439,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         # S2 (order 3): QSO and monitor as streams of the UI client, read on the collector's qso_new / mon_new
         from gui.guiMain.ui_streams_tk import StreamReader
         self.ui_streams = StreamReader(self)
+        # A12 / PRIO 169 b: the pre-write text of a channel is shared through the core (pre.get / pre.set)
+        from gui.guiMain.pre_share import PreShare
+        self.pre_share = PreShare(self)
         # set GUI Var to Port Handler
         self.core_boot.attach(self)
         # R71: a window on a station far away shows that connection in the status line (None for the local core)
@@ -1056,6 +1059,30 @@ class PoPT_GUI_Main(GuiAlarmMixin):
 
     text_variant_seq = 0        # PRIO 184 (rest b1): counts the events text_variant (side_global asks again)
 
+    # A12 / PRIO 169 b: hooks of gui/guiMain/pre_share.PreShare (the field: frames/guiMain_PreTxtFrame.py)
+    def pre_text(self, ch_id):
+        return self._pre_txt_frame.pre_text(ch_id)
+
+    def pre_apply(self, ch_id, text, sent):
+        self._pre_txt_frame.pre_apply(ch_id, text, sent)
+
+    def pre_hint(self, ch_id, by):
+        self._pre_txt_frame.pre_hint(ch_id, by)
+
+    def pre_focused(self, ch_id) -> bool:
+        return self._pre_txt_frame.pre_focused(ch_id)
+
+    def pre_local_channels(self) -> list:
+        """ channels whose own copy (gui_channel_vars) still has a text from before A12 """
+        return [ch for ch, ch_var in dict(self.channel_vars).items()
+                if ch and str(getattr(ch_var, 'input_win', '') or '').strip()]
+
+    def pre_changed(self, ch_id=None, rev=0, by=''):
+        """ UI event pre_changed: another GUI wrote the channel's pre-write text """
+        share = getattr(self, 'pre_share', None)
+        if share is not None:
+            share.changed(ch_id, rev, by)
+
     def text_variant_changed(self, _call=''):
         """ UI event text_variant: the global tab of the side frame asks text.variants again in its next round """
         self.text_variant_seq += 1
@@ -1539,6 +1566,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.on_channel_status_change()
 
     def _ch_btn_clk(self, ind: int):
+        share = getattr(self, 'pre_share', None)
+        if share is not None:
+            share.flush(int(self.channel_index or 0))   # A12 b: typed and not written yet: now, before the switch
         old_ch_vars = self.get_ch_var(ch_index=int(self.channel_index))
         old_ch_vars.input_win       = self.inp_txt.get('1.0', tk.END)
         old_ch_vars.input_win_tags  = get_all_tags(self.inp_txt)
@@ -1547,6 +1577,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         old_ch_vars.input_win_cursor_index = self.inp_txt.index(tk.INSERT)
         self.channel_index = int(ind)
         self.update_qso_Vars()
+        if share is not None:
+            share.show(self.channel_index)              # A12 b: the channel's text of the core (another GUI)
+            self._pre_txt_frame.show_hint_of(self.channel_index)
         self.ch_status_update()
         self.conn_btn_update()
         self._reset_noty_bell()

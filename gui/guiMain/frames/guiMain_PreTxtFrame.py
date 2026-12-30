@@ -37,6 +37,15 @@ class PreTxtFrame(ttk.Frame):
     def _init_frame(self):
         text_frame = ttk.Frame(self)
         text_frame.pack(fill='both', expand=True)
+        self._text_frame = text_frame
+        # A12 / PRIO 169 b: one line above the field when another GUI changed the channel's text while this field
+        # had the focus (gui/guiMain/pre_share.py); packed only then
+        self._hint_f = ttk.Frame(self)
+        self._hint_var = tk.StringVar(self)
+        ttk.Label(self._hint_f, textvariable=self._hint_var, anchor='w').pack(side='left', fill='x', expand=True,
+                                                                             padx=(4, 4))
+        self._hint_btn = ttk.Button(self._hint_f, command=self._take_hint)
+        self._hint_btn.pack(side='right', padx=(0, 2), pady=1)
         self._inp_txt = tk.Text(text_frame,
                                background=DEF_QSO_SYSMSG_BG,
                                foreground=DEF_QSO_SYSMSG_FG,
@@ -172,6 +181,9 @@ class PreTxtFrame(ttk.Frame):
 
                 #ch_vars.input_win = self._inp_txt.get('1.0', 'end-1c')
                 ch_vars.input_win_index = str(self._inp_txt.index(tk.INSERT))
+                share = getattr(self._gui_root, 'pre_share', None)
+                if share is not None:
+                    share.flush(ch_id, force=True)      # A12 b: the sent part moved, the other GUIs at once
 
                 if '.0' in self._inp_txt.index(tk.INSERT):
                     self._inp_txt.tag_remove('send', 'insert-1c', tk.INSERT)
@@ -242,6 +254,81 @@ class PreTxtFrame(ttk.Frame):
         ch_vars.input_win_index = str(self._inp_txt.index(tk.INSERT))
         if int(float(self._inp_txt.index(tk.INSERT))) != int(float(self._inp_txt.index(tk.END))) - 1:
             self._inp_txt.delete(tk.END, tk.END)
+
+    # ================================ A12 / PRIO 169 b: the shared pre-write text (gui/guiMain/pre_share.py)
+    def pre_text(self, ch_id: int) -> tuple:
+        """ (text, sent): the field of the channel shown, else the channel's ChVars """
+        from gui.guiMain.pre_share import index_to_offset
+        ch_vars = self._gui_root.get_ch_var(ch_index=ch_id)
+        if int(self._gui_root.channel_index or 0) == int(ch_id):
+            text = self._inp_txt.get('1.0', 'end-1c')
+        else:
+            text = str(ch_vars.input_win or '')
+            text = text[:-1] if text.endswith('\n') else text
+        sent = index_to_offset(text, ch_vars.input_win_index) if ch_vars.input_win_index else 0
+        return text, sent
+
+    def pre_apply(self, ch_id: int, text: str, sent: int):
+        """ the text of another GUI (or of the core at the start) into the field / the ChVars, the sent part marked
+        and Enter going on after it """
+        from gui.guiMain.pre_share import offset_to_index
+        ch_vars = self._gui_root.get_ch_var(ch_index=ch_id)
+        index = offset_to_index(text, sent)
+        ch_vars.input_win = text + '\n'
+        ch_vars.input_win_index = index
+        ch_vars.input_win_tags = {'send': ('1.0', index)} if sent else {}
+        ch_vars.input_win_cursor_index = tk.END
+        if int(self._gui_root.channel_index or 0) != int(ch_id):
+            return
+        txt = self._inp_txt
+        txt.delete('1.0', tk.END)
+        txt.insert(tk.END, text)
+        if sent:
+            txt.tag_add('send', '1.0', index)
+        txt.mark_set(tk.INSERT, tk.END)
+        self._line_limit()
+        txt.see(tk.END)
+
+    def pre_hint(self, ch_id: int, by):
+        """ the hint line for the channel shown; by None: away """
+        if int(self._gui_root.channel_index or 0) != int(ch_id or 0):
+            return
+        if by is None:
+            if self._hint_f.winfo_manager():
+                self._hint_f.pack_forget()
+            return
+        from fnc.str_fnc import get_strTab
+        lang = POPT_CFG.get_guiCFG_language()
+        who = get_strTab('pre_by_local', lang) if by == 'local' else str(by or '?')
+        self._hint_var.set(get_strTab('pre_hint', lang).format(who))
+        self._hint_btn.configure(text=get_strTab('pre_take', lang))
+        if not getattr(self, '_hint_tip', None):
+            from gui.gui_classes.guiCL_tooltip import Tooltip
+            self._hint_tip = Tooltip(self._hint_btn, lambda: get_strTab('pre_take_tip',
+                                                                        POPT_CFG.get_guiCFG_language()))
+        if not self._hint_f.winfo_manager():
+            self._hint_f.pack(side='top', fill='x', before=self._text_frame)
+
+    def pre_focused(self, ch_id: int) -> bool:
+        try:
+            return int(self._gui_root.channel_index or 0) == int(ch_id) and self.focus_get() is self._inp_txt
+        except (KeyError, tk.TclError):
+            return False            # a focus in a window being closed (Tk raises KeyError for its name)
+
+    def show_hint_of(self, ch_id: int):
+        """ channel switch: the hint line of the channel now shown, or none """
+        share = getattr(self._gui_root, 'pre_share', None)
+        hints = getattr(share, 'hints', {}) or {}
+        if self._hint_f.winfo_manager():
+            self._hint_f.pack_forget()
+        if ch_id in hints:
+            self.pre_hint(ch_id, hints[ch_id])
+
+    def _take_hint(self):
+        share = getattr(self._gui_root, 'pre_share', None)
+        ch_id = int(self._gui_root.channel_index or 0)
+        if share is not None:
+            share.take(ch_id)
 
     # ================================
     def get_inp_txt(self):
