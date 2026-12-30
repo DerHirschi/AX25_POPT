@@ -1827,9 +1827,18 @@ def _endpoint_hits(area, old, value) -> list:
 def _cfg_step_up(name, args) -> str:
     """ CORE-72: a network endpoint (b) or a secret (SOLL 2) the client sets: 'switch' """
     for area, old, value in _items3(name, args):
-        if _endpoint_hits(area, old, value) or new_leaves(old, value, _cfg_secret) or protection_off(area, old, value):
+        if _endpoint_hits(area, old, value) or new_leaves(*_secret_view(area, old, value), _cfg_secret) \
+                or protection_off(area, old, value):
             return 'switch'
     return ''
+
+
+def _secret_view(area, old, value) -> tuple:
+    """ SECURITY>CORE-187: in gpio_cfg the pins are no secret (leaks.gpio_unpinned, the place rule of the redact) """
+    from core.ui_port import leaks
+    if area == leaks.GPIO_AREA:
+        return leaks.gpio_unpinned(old), leaks.gpio_unpinned(value)
+    return old, value
 
 
 def _cfg_endpoints(name, args) -> list:

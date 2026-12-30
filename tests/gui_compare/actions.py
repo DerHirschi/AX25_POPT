@@ -199,5 +199,44 @@ def port_t3(gui, finish):
     _wait(gui, loaded, act, give_up)
 
 
+GPIO_MAX_NEW = 30      # CORE-257 / SECURITY>CORE-187: remote_max_s of pin_17 lowered (closing: open from the net)
+
+
+def gpio_state(gui, finish):
+    """ station side: what the core stored for pin_17 """
+    from cfg.popt_config import POPT_CFG
+    conf = (POPT_CFG.get_gpio_cfg() or {}).get('pin_17')
+    finish({'entry': conf if isinstance(conf, dict) else repr(conf)})
+
+
+def gpio_max(gui, finish):
+    """ remote side: settings window, page 'GPIO' - the pins its remote frame got from the mirror; pin 17 chosen,
+    remote_max_s lowered, Save as the button does it """
+    from gui.wizard.core_link import open_settings_page
+    win = open_settings_page(gui, 'all_sett', 'GPIO')
+    page = win.page('GPIO') if win is not None else None
+    if page is None:
+        finish({'error': 'no GPIO page'})
+        return
+
+    def loaded():
+        frame = getattr(page, 'remote_frame', None)
+        return frame if frame is not None and getattr(frame, '_pins', None) else None
+
+    def act(frame):
+        pins = [list(p) for p in frame._pins]
+        frame.select_bcm(17)
+        frame._vars['remote_max_s'].set(str(GPIO_MAX_NEW))
+        changed = frame.has_changes()
+        error_tab = win._save_cfg()
+        gui.main_win.after(3000, lambda: finish({'pins': pins, 'error_tab': error_tab, 'changed': changed,
+                                                 'errors': [str(e)[:120] for e in (frame.errors or [])]}))
+
+    def give_up(why):
+        frame = getattr(page, 'remote_frame', None)
+        finish({'error': f'no pin shown: {why}', 'mirror': repr(getattr(frame, '_gpio_cfg', None))[:300]})
+    _wait(gui, loaded, act, give_up)
+
+
 ACTIONS = {'sec_state': sec_state, 'sec_unban': sec_unban, 'sec_whitelist': sec_whitelist,
-           'port_state': port_state, 'port_t3': port_t3}
+           'port_state': port_state, 'port_t3': port_t3, 'gpio_state': gpio_state, 'gpio_max': gpio_max}

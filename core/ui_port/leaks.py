@@ -67,6 +67,53 @@ NOT_ADDR_KEYS = frozenset(('parm_axip_i_dupe_s', 'parm_axip_block_after', 'parm_
                            'parm_axip_block_answer_s', 'parm_axip_multicast', 'parm_axip_watch',
                            'parm_axip_watch_block', 'parm_telnet', 'max_per_ip', 'takeover_same_ip'))
 ADDR_KEY = _KeyRule(_ADDR_KEY_RE, NOT_ADDR_KEYS)
+# KOORDINATION>CORE-257 / SECURITY>CORE-187: the pins of this computer, bound to their place - only inside the area
+# gpio_cfg (its value under the key 'gpio_cfg', or the 'value' of an answer {'area': 'gpio_cfg', ...}) an entry
+# pin_<n> is no secret, and inside such an entry only 'pin' and 'pin_dir_in' (BCM number, direction). Every other
+# key there is checked as everywhere; outside the area 'pin', pin_<n> stay secrets. A test freezes it (DEV-Security)
+GPIO_AREA = 'gpio_cfg'
+GPIO_PIN_ENTRY = re.compile(r'pin_\d{1,2}\Z')
+GPIO_PIN_FIELDS = frozenset(('pin', 'pin_dir_in'))
+_IN_AREA, _IN_PIN = 'gpio_area', 'gpio_pin'
+
+
+def _area_of(container):
+    try:
+        return container.get('area')
+    except Exception:       # noqa: BLE001  an odd mapping: no area
+        return None
+
+
+def _child_ctx(container, k, ctx):
+    """ the place of the value under key k: _IN_AREA, _IN_PIN or None """
+    if k == GPIO_AREA or (k == 'value' and _area_of(container) == GPIO_AREA):
+        return _IN_AREA
+    if ctx == _IN_AREA and isinstance(k, str) and GPIO_PIN_ENTRY.match(k):
+        return _IN_PIN
+    return None
+
+
+def gpio_unpinned(area_value):
+    """ the gpio_cfg area for a check by key only (net_admin: is a secret set?): an entry pin_<n> under a neutral
+    name '#<n>', without its 'pin' / 'pin_dir_in' - the same place rule as the redact; anything else as it is """
+    if not (isinstance(area_value, dict) or hasattr(area_value, 'items')):
+        return area_value
+    out = {}
+    for k, v in area_value.items():
+        if isinstance(k, str) and GPIO_PIN_ENTRY.match(k) and (isinstance(v, dict) or hasattr(v, 'items')):
+            out['#' + k[4:]] = {ik: iv for ik, iv in v.items() if ik not in GPIO_PIN_FIELDS}
+        else:
+            out[k] = v
+    return out
+
+
+def _secret(k, ctx=None) -> bool:
+    """ SECRET_KEY for key k at its place (ctx): a GPIO pin of gpio_cfg is none """
+    if not isinstance(k, str):
+        return False
+    if (ctx == _IN_AREA and GPIO_PIN_ENTRY.match(k)) or (ctx == _IN_PIN and k in GPIO_PIN_FIELDS):
+        return False
+    return bool(SECRET_KEY.search(k))
 # a host name: labels and any top-level domain of letters (SOLL 4b) - but not a file name (x.txt, popt_cfg.popt)
 FILE_EXTS = ('py', 'pyc', 'txt', 'log', 'json', 'popt', 'cfg', 'ini', 'conf', 'md', 'rst', 'html', 'htm', 'css', 'js',
              'png', 'jpg', 'jpeg', 'gif', 'ico', 'svg', 'wav', 'mp3', 'ogg', 'zip', 'gz', 'tgz', 'bz2', 'xz', 'tar',
@@ -102,27 +149,27 @@ def _is_file_name(text: str) -> bool:
     return bool(FILE_NAME.match(last)) and len(dirs) <= 8 and all(DIR_PART.match(d) for d in dirs)
 
 
-def _walk(value, path, file_ctx=False):
-    """ (path, key, item, file_ctx): file_ctx - the item is the value of a file name key or an item of a list
-    under one (not deeper in a dict) """
+def _walk(value, path, file_ctx=False, ctx=None):
+    """ (path, key, item, file_ctx, ctx): file_ctx - the item is the value of a file name key or an item of a list
+    under one (not deeper in a dict); ctx - the place of the key (the gpio_cfg area, _child_ctx) """
     if isinstance(value, dict) or hasattr(value, 'items'):
         for key, item in value.items():
             sub = f'{path}.{key}' if path else str(key)
             is_file = isinstance(key, str) and bool(FILE_KEY.search(key))
-            yield sub, key, item, is_file
-            yield from _walk(item, sub, is_file)
+            yield sub, key, item, is_file, ctx
+            yield from _walk(item, sub, is_file, _child_ctx(value, key, ctx))
     elif isinstance(value, (list, tuple)):
         for i, item in enumerate(value):
-            yield f'{path}[{i}]', None, item, file_ctx
-            yield from _walk(item, f'{path}[{i}]', file_ctx)
+            yield f'{path}[{i}]', None, item, file_ctx, ctx
+            yield from _walk(item, f'{path}[{i}]', file_ctx, ctx)
 
 
 def find_secrets(value) -> list:
     found = []
     if isinstance(value, str):
         found.extend(_scan_str('', value))
-    for path, key, item, file_ctx in _walk(value, ''):
-        if isinstance(key, str) and SECRET_KEY.search(key):
+    for path, key, item, file_ctx, ctx in _walk(value, ''):
+        if _secret(key, ctx):
             found.append((path, 'secret key'))
         elif isinstance(key, str) and ADDR_KEY.search(key):
             found.append((path, 'address key'))
@@ -214,17 +261,17 @@ def mask_addresses(text: str) -> str:
 _KEY_OF_MASKED = re.compile(r'[\'"]?\s*[=:]\s*\*\*\*')
 
 
-def redact(value):
+def redact(value, _ctx=None):
     if isinstance(value, dict) or hasattr(value, 'items'):
-        return {k: (REDACTED if isinstance(k, str) and (SECRET_KEY.search(k) or ADDR_KEY.search(k))
-                    or _key_material(k, v) else redact(v))
+        return {k: (REDACTED if _secret(k, _ctx) or isinstance(k, str) and ADDR_KEY.search(k)
+                    or _key_material(k, v) else redact(v, _child_ctx(value, k, _ctx)))
                 for k, v in value.items()}
     if isinstance(value, (list, tuple)):
-        return [redact(v) for v in value]
+        return [redact(v, _ctx) for v in value]
     return value
 
 
-def redact_result(value):
+def redact_result(value, _ctx=None):
     """ redact() for an answer to a network client: the values of secret and address keys become '***', except
     a bool or None (pw_set, prp_set, with_secrets say whether, never what). A secret without such a key (a bare
     code, {'key': ...}) is not found here: such a command or query carries secret_result (commands.py).
@@ -233,11 +280,11 @@ def redact_result(value):
     if isinstance(value, dict) or hasattr(value, 'items'):
         return {k: _whitelist_result(v) if k == WHITELIST_KEY and _is_service_map(v)
                 else (v if v is None or isinstance(v, bool) else REDACTED)
-                if isinstance(k, str) and (SECRET_KEY.search(k) or ADDR_KEY.search(k) or KEY_MATERIAL.search(k))
-                else redact_result(v)
+                if _secret(k, _ctx) or isinstance(k, str) and (ADDR_KEY.search(k) or KEY_MATERIAL.search(k))
+                else redact_result(v, _child_ctx(value, k, _ctx))
                 for k, v in value.items()}
     if isinstance(value, (list, tuple)):
-        return [redact_result(v) for v in value]
+        return [redact_result(v, _ctx) for v in value]
     return value
 
 
@@ -276,16 +323,16 @@ def _whitelist_result(value) -> dict:
     return out
 
 
-def redact_secrets(value):
+def redact_secrets(value, _ctx=None):
     """ WEB>CORE-20 (cfg.get for an admin on a safe transport without reveal): only the secrets and key material
     '***' (SECRET_KEY, KEY_MATERIAL, NEVER_READ), the addresses stay; a bool or None stays (a state) """
     if isinstance(value, dict) or hasattr(value, 'items'):
         return {k: (v if v is None or isinstance(v, bool) else REDACTED)
-                if isinstance(k, str) and (SECRET_KEY.search(k) or KEY_MATERIAL.search(k) or NEVER_READ.search(k))
-                else redact_secrets(v)
+                if _secret(k, _ctx) or isinstance(k, str) and (KEY_MATERIAL.search(k) or NEVER_READ.search(k))
+                else redact_secrets(v, _child_ctx(value, k, _ctx))
                 for k, v in value.items()}
     if isinstance(value, (list, tuple)):
-        return [redact_secrets(v) for v in value]
+        return [redact_secrets(v, _ctx) for v in value]
     return value
 
 
@@ -297,9 +344,9 @@ NEVER_READ = re.compile(r'(?i)(hash\w*|sha\d*\w*|salt|host_?mask|priv\w*_?key|pa
                         r'|code_?secret)($|[_\-.])')
 
 
-def _masked_key(k, v) -> bool:
-    return isinstance(k, str) and bool(SECRET_KEY.search(k) or ADDR_KEY.search(k)) and not (v is None
-                                                                                          or isinstance(v, bool))
+def _masked_key(k, v, ctx=None) -> bool:
+    return isinstance(k, str) and bool(_secret(k, ctx) or ADDR_KEY.search(k)) and not (v is None
+                                                                                      or isinstance(v, bool))
 
 
 def reveal(value, path: str = ''):
@@ -311,7 +358,7 @@ def reveal(value, path: str = ''):
     return out, paths
 
 
-def _reveal(value, path, paths):
+def _reveal(value, path, paths, ctx=None):
     if isinstance(value, dict) or hasattr(value, 'items'):
         out = {}
         for k, v in value.items():
@@ -319,14 +366,14 @@ def _reveal(value, path, paths):
             if _key_material(k, v):          # never readable, also when no SECRET_KEY names it (CORE-69)
                 out[k] = REDACTED
                 continue
-            if _masked_key(k, v):
+            if _masked_key(k, v, ctx):
                 if NEVER_READ.search(k):
                     out[k] = REDACTED
                     continue
                 paths.append(sub)
-            out[k] = _reveal(v, sub, paths)
+            out[k] = _reveal(v, sub, paths, _child_ctx(value, k, ctx))
         return out
     if isinstance(value, (list, tuple)):
-        return [_reveal(v, f'{path}.{i}' if path else str(i), paths) for i, v in enumerate(value)]
+        return [_reveal(v, f'{path}.{i}' if path else str(i), paths, ctx) for i, v in enumerate(value)]
     return value
 

@@ -21,6 +21,20 @@ def free_udp_port() -> int:
         return s.getsockname()[1]
 
 
+GPIO_PIN = 17      # KOORDINATION>CORE-257 / SECURITY>CORE-187: one pin of this computer, remote switching allowed
+
+
+def seed_gpio():
+    """ GC_SEED_GPIO (tests/test_gui_compare_gpio_save_core257_p176.py only): gpio_cfg with pin_17 """
+    from cfg.popt_config import POPT_CFG
+    from cfg.default_config import getNew_gpio_pin_cfg
+    name, conf = getNew_gpio_pin_cfg(GPIO_PIN)
+    # as the local GPIO page stores an entry (every release field; an entry without them: see CORE-257 note)
+    conf.update(remote_read=True, remote_set=True, mqtt_read=False, mqtt_switch=False, remote_max_s=60,
+                remote_pulse_ms=5000, mqtt_max_s=0, remote_name='', mqtt_name='')
+    POPT_CFG.set_gpio_cfg({name: conf})
+
+
 def seed_cfg():
     from cfg.popt_config import POPT_CFG
     from cfg.default_config import getNew_port_cfg, getNew_station_cfg

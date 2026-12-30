@@ -19,6 +19,8 @@ from cfg.popt_config import POPT_CFG  # noqa: E402
 POPT_CFG.set_first_setup(True)
 from gui_compare import seed  # noqa: E402
 seed.seed_cfg()
+if os.environ.get('GC_SEED_GPIO'):          # CORE-257: gpio_cfg with one pin (that test only)
+    seed.seed_gpio()
 from core.popt_core import PoPTCore  # noqa: E402
 core = PoPTCore(gui_app=True)
 if os.environ.get('GC_OPEN_QUERY'):
