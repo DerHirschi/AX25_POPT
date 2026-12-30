@@ -139,6 +139,28 @@ class TestTxLockDialogFits(unittest.TestCase):
         self.assertIn('disabled', d._ok.state())
         self.assertIn('disabled', d._new.state())
 
+    def test_read_without_answer_is_asked_again(self):
+        """ R73 NETMAP-LEER: a read of ext.txlock without answer (timeout, refusal) is 'unknown', asked again after
+            the wait of gui/guiMain/ask_again; a real answer ends it and fills the form. Counter-check: once
+            answered, nothing more is asked """
+        from unittest import mock
+        from gui.settings.port_settings import txlock_views as tv
+        asked, waits = [], []
+        with mock.patch.object(tv.core_link, 'query_async', lambda _w, name, done, **_a: asked.append(done) or 1):
+            d = self.dialog(0)
+            self.addCleanup(d.close)
+            with mock.patch.object(d.top, 'after', lambda ms, fnc: waits.append(ms) or fnc()):
+                asked[-1](False, 'timeout', None)
+                self.assertEqual((len(asked), waits), (2, [2000]))
+                self.assertIn('timeout', d._msg.cget('text'))
+                self.assertIn('disabled', d._ok.state())
+                self.assertTrue(d._again.pending)
+                asked[-1](True, None, worst_answer())
+                self.assertFalse(d._again.pending)
+                self.assertNotIn('disabled', d._ok.state())
+                self.assertEqual(len(asked), 2)
+        self.assertEqual(len(d._form['rules']), tx_lock.RULES_MAX)
+
 
 if __name__ == '__main__':
     unittest.main()

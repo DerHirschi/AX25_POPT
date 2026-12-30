@@ -122,6 +122,8 @@ INVENTORY = {
     'gui/settings/port_settings/direwolf_views.py': (AGAIN, 'ext.dw_check (dw_audio button, dw_conf per input)'),
     'gui/settings/port_settings/tab.py': (USER, 'ext.dw_gpio_pins: again when GPIO is chosen again'),
     'gui/settings/port_settings/telnet_views.py': (USER, 'telnet.access_log: refresh button, filter'),
+    'gui/settings/port_settings/txlock_views.py': (AGAIN, 'ext.txlock (the read on open; ext.txlock_set: USER, '
+                                                          'the error shown, the next OK sends)'),
     'gui/settings/speech_block.py': (AGAIN, 'sound.voices (PRIO 193; voice_set / voice_test: USER, error shown)'),
     'gui/settings/web_apply.py': (WRAP, 'web.status None = unknown, read again by the callers'),
     'gui/UserDB/guiUserDB.py': (USER, 'per selection; userdb.sys_profiles at the next show'),

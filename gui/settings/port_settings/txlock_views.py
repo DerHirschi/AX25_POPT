@@ -11,6 +11,7 @@ text and OK / Cancel. One dialog per settings window (open() lifts an open one).
 import tkinter as tk
 from tkinter import ttk
 
+from gui.guiMain.ask_again import AskAgain, after_again
 from gui.settings import core_link
 from gui.settings.port_settings import txlock_model as tm
 from gui.settings.port_settings.common import show_state
@@ -38,6 +39,7 @@ class TxLockDialog:
         self._get, self._win = get, win
         self._form = tm.form_of({})
         self._sel = None                    # index of the rule shown on the right
+        self._again = AskAgain()            # the read of ext.txlock, again after a timeout (R73)
         self._loading = True
         self.top = top = tk.Toplevel(parent)
         top.title(get('dw_tl_title'))
@@ -138,7 +140,9 @@ class TxLockDialog:
             show_state(self._msg, 'down', self._get('dw_tl_refused').format(error or self._get('dw_tl_no_core')))
             self._ok.state(['disabled'])
             self._show()
+            after_again(self.top, self._again, self._load)  # no answer is 'unknown': asked again (NETMAP-LEER)
             return
+        self._again.answered()
         self.set_form(tm.form_of(answer))
 
     def set_form(self, form: dict):
