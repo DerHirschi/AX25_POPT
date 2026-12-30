@@ -335,7 +335,7 @@ class GlobalTab:
         label = ttk.Label(row, text=self._tr('gtab_glb_var'))
         label.pack(side='left', padx=(4, 2))
         self.variant_var = tk.StringVar(row, value=self._tr('gtab_glb_var_auto'))
-        box = ttk.Combobox(row, textvariable=self.variant_var, state='disabled', width=8,
+        box = ttk.Combobox(row, textvariable=self.variant_var, state='disabled', width=6,
                            values=(self._tr('gtab_glb_var_auto'),))
         box.pack(side='left', padx=(0, 2))
         box.bind('<<ComboboxSelected>>', lambda _e: self._on_variant())

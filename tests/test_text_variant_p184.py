@@ -192,7 +192,9 @@ if _TabBase is not None:
             self.tab.sync()
             self.assertEqual(len(self.asked), n + 1)
             self.assertEqual(self.tab.variant_var.get(), 'kurz')
-            self.assertIn('MD1ABC: kurz (gtab_glb_var_by_cli)', self.tab._variant_tip())
+            # the stand-in side frame gives the key back as text: the line 'now' with the real form of its text
+            with mock.patch.object(self.tab, '_tr', lambda k: '{call}: {variant}' if k == 'gtab_glb_var_now' else k):
+                self.assertIn('MD1ABC: kurz (gtab_glb_var_by_cli)', self.tab._variant_tip())
 
         def test_no_answer_disables(self):
             self.answer = None
