@@ -38,7 +38,7 @@ Targets and entry points:
                  stream with every 0xFF doubled (IAC IAC) comes out as the original (RFC 854).
     ansi         AnsiStrip.feed in pieces + flush (utf8 off/on), strip_ansi_bytes. Allowed: none. Oracle: no ESC in
                  the output; with utf8 no C1 control as UTF-8 (C2 80..9F) in the output (SECURITY>CORE-184).
-    remote_gui   Fern-GUI wire: wire.loads (bytes and str), error_from_wire, assemble.check_meta / _decode on what
+    remote_gui   Fern-GUI wire: wire.loads (bytes and str), client _error_text, assemble.check_meta / _decode on what
                  came out. Allowed: ValueError (loads: "ValueError for anything that is not wire data"; Broken is a
                  ValueError). Oracle: loads(dumps(v)) == v (TypeError of dumps allowed: a dict whose only key is
                  '__int_keys__' cannot travel by design). The transport itself is HTTP (http.server of the standard
@@ -527,7 +527,12 @@ def fuzz_remote_gui(data):
             raise OracleError('wire: loads(dumps(v)) != v for %r' % (str(value)[:80],))
         if isinstance(value, dict):
             if 'error' in value:
-                wire.error_from_wire(value)
+                # the product path of an answer with an error (core/ui_port/net/client.py: every answer goes
+                # through _error_text); wire.error_from_wire is used by tests only (lang1 30.12.: not fuzzed)
+                from core.ui_port.net.client import _error_text
+                text = _error_text(value.get('error') or 'QueryRefused', value.get('msg'))
+                if not isinstance(text, str):
+                    raise OracleError('client _error_text gave %r, not a text' % (type(text).__name__,))
             try:
                 assemble.check_meta(value, 4096, assemble.CLIENT_LIMIT)
             except assemble.Broken:

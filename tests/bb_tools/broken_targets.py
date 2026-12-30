@@ -110,3 +110,22 @@ def bad_invariant_world(seed):
                 errors.append('bad invariant: A sent %d bytes' % sent)
             return errors
     return BadInvariant(seed)
+
+
+def frozen_world(seed):
+    """ a link that makes no progress at the end check (the channel stands still once finish() starts): it must
+        stay red as 'not delivered' after SETTLE_TICKS idle ticks, not wait for SETTLE_MAX_TICKS """
+    from tests.bb_tools.statefuzz import Ax25World
+
+    class Frozen(Ax25World):
+        frozen = False
+
+        def finish(self):
+            self.frozen = True
+            return Ax25World.finish(self)
+
+        def tick(self, n=1):
+            if not self.frozen:
+                Ax25World.tick(self, n)
+    return Frozen(seed)
+

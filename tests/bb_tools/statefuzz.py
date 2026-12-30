@@ -41,7 +41,8 @@ def state_indices():
     return frozenset(v.stat_index for v in vars(tab).values()
                      if isinstance(v, type) and isinstance(getattr(v, 'stat_index', None), int))
 RESET_FLAGS = ('SABM', 'DISC', 'DM', 'FRMR')
-SETTLE_TICKS = 4000
+SETTLE_TICKS = 4000     # ticks (0.1 s) without any progress = not delivered (TICK of test_ax25_l2_two_station_sim)
+SETTLE_MAX_TICKS = 60000  # at most 6000 virtual s in all: paclen 32 / maxframe 1 needs ~3.3 s a frame (seed 8833)
 END_TICKS = 6000
 
 ACTIONS = ('connect', 'send_a', 'send_b', 'rnr_a', 'unrnr_a', 'rnr_b', 'unrnr_b', 'disc_a', 'disc_b',
@@ -275,17 +276,28 @@ class Ax25World:
             done_b = len(pair.b.rx_data) - pair.rx0['b'] >= len(pair.sent['a'])
             done_a = len(pair.a.rx_data) - pair.rx0['a'] >= len(pair.sent['b'])
             return done_a and done_b and not pair.a.tx_buf_unACK and not pair.b.tx_buf_unACK
-        for _ in range(SETTLE_TICKS):
-            if settled():
-                break
+        def progress():
+            pair = self.pair
+            if pair is None:
+                return None
+            return (len(pair.b.rx_data), len(pair.a.rx_data), len(pair.a.tx_buf_unACK), len(pair.b.tx_buf_unACK),
+                    pair.a.vs, pair.b.vs)
+        # lang1 30.12. (seed 8833): a slow link (paclen 32, maxframe 1) delivers, only slowly - a failure is a link
+        # that makes NO progress for SETTLE_TICKS, or one not done within SETTLE_MAX_TICKS
+        idle, last, ticks = 0, progress(), 0
+        while not settled() and idle < SETTLE_TICKS and ticks < SETTLE_MAX_TICKS:
             self.tick(1)
+            ticks += 1
             errors.extend(self.invariants())
             if errors:
                 return errors
+            now = progress()
+            idle = 0 if now != last else idle + 1
+            last = now
         if not settled():
             pair = self.pair
             errors.append('not delivered after %d ticks on an untouched link: A->B %d/%d, B->A %d/%d, states %s/%s'
-                          % (SETTLE_TICKS, len(pair.b.rx_data) - pair.rx0['b'], len(pair.sent['a']),
+                          % (ticks, len(pair.b.rx_data) - pair.rx0['b'], len(pair.sent['a']),
                              len(pair.a.rx_data) - pair.rx0['a'], len(pair.sent['b']),
                              pair.a.l3_state_id, pair.b.l3_state_id))
             return errors

@@ -149,6 +149,13 @@ class TestFuzzRunnerCounterChecks(_Timed):
         self.assertTrue(all(f['detail'].startswith('IndexError') for f in res.funds), res.funds)
 
 
+SEQ_8833 = [('connect', None), ('send_b', 1000), ('run', 1), ('send_b', 129), ('send_b', 127), ('send_a', 1),
+            ('port_off', None), ('send_a', 127), ('send_a', 1000), ('send_a', 127), ('send_a', 127), ('run', 60),
+            ('send_a', 1000), ('send_a', 129), ('send_a', 127), ('send_a', 1000), ('param_a', ('paclen', 32)),
+            ('rnr_b', None), ('unrnr_b', None), ('run', 200), ('param_a', ('maxframe', 1)), ('send_b', 128),
+            ('param_b', ('paclen', 256))]
+
+
 class TestStatefuzzCounterChecks(_Timed):
     def test_sequence_deterministic(self):
         self.assertEqual(statefuzz.generate(5, 50), statefuzz.generate(5, 50))
@@ -178,6 +185,19 @@ class TestStatefuzzCounterChecks(_Timed):
         self.assertTrue(rec['error'].startswith('bad invariant'), rec)
         self.assertLess(len(rec['small']), len(rec['actions']))
         self.assertIn('send_a', [a[0] for a in rec['small']])
+
+    def test_frozen_link_red_after_idle(self):
+        """ lang1 30.12.: the end check waits as long as the link makes progress; a link without progress is red
+            after SETTLE_TICKS idle ticks """
+        actions = [('connect', None), ('run', 20), ('rnr_b', None), ('send_a', 300), ('run', 5)]
+        fail = statefuzz.run_sequence(3, actions, world_factory=bt.frozen_world)
+        self.assertIsNotNone(fail)
+        self.assertIn('not delivered after %d ticks' % statefuzz.SETTLE_TICKS, fail['error'])
+
+    def test_slow_link_delivers_seed_8833(self):
+        """ lang1 30.12. (seeds 8301/8302): paclen 32 and maxframe 1 deliver 3638 bytes in ~408 virtual s - more
+            than the old fixed 400 s, a false 'not delivered' then """
+        self.assertIsNone(statefuzz.run_sequence(8833, SEQ_8833))
 
     def test_real_stations_smoke(self):
         recs = statefuzz.run_campaign(SMOKE_SEED, 2, steps=25)
