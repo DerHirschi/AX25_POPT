@@ -16,6 +16,17 @@ Gemeldet werden Status, Ports, Sensoren der Automation und Alarme. Ab Werk ist a
 Funk. Ohne das Python-Paket paho-mqtt (ab 2.1) startet MQTT nicht; PoPT läuft trotzdem normal, die Setup-Prüfung
 gibt einen Hinweis.
 
+**paho-mqtt nachinstallieren (R83):** paho-mqtt ist optional und wird nicht mit den anderen Paketen installiert.
+- **Installer:** `install_popt.sh` fragt „MQTT / Home Assistant?“; ohne Terminal setzt man `POPT_MQTT=1`. Bei Ja kommt
+  `paho-mqtt>=2.1,<2.2` ins venv, und `.popt_install` bekommt die Zeile `POPT_MQTT=1`. `update_popt.sh` hält paho dann
+  bei jedem Update nach.
+- **Updater:** Ohne Vermerk installiert `update_popt.sh` nichts. Fehlt paho bei eingeschaltetem MQTT, gibt es einen
+  deutlichen Hinweis mit dem pip-Befehl.
+- **Von Hand, im venv des Kerns:** `venv/bin/python -m pip install 'paho-mqtt>=2.1,<2.2'`. Beim Dienst (Weg A) ist es
+  `/opt/popt/app/venv/bin/python`. Danach PoPT neu starten.
+- **Einstellungsseite:** Einstellungen › MQTT zeigt oben „paho-mqtt fehlt, MQTT kann nicht starten“ mit dem pip-Befehl
+  für das venv des Kerns (Abfrage `mqtt.paho`, auch in der Fern-GUI).
+
 Befehle von HA gibt es nur, wenn „Befehle annehmen“ (`commands`) an ist. Das lässt sich nur am PoPT-Rechner
 einschalten. Erlaubt sind zwei Wege: einen Regelauslöser der Automation feuern (`cmd/rule/<name>`) und eine
 Nachricht ins Monitorfenster schreiben (`cmd/notify`, beginnt immer mit „MQTT: “). Alles andere wird verworfen.
@@ -191,7 +202,7 @@ Holder: `mqtt_client/mqtt_link.py`; `MqttService.status()` shows it (no user, no
 | State | Entered by | Leaves on | Next state |
 |---|---|---|---|
 | `off` | `enabled` off, empty host | switch on | `connecting` |
-| `no_paho` / `paho_old` | paho missing or older than 2.1 | install paho, restart | – |
+| `no_paho` / `paho_old` | paho missing or older than 2.1 | install paho (installer question, or the pip line of the settings page / `mqtt.paho`), restart | – |
 | `connecting` | start, end of a wait (not after `tls_failed`: that state stays during the attempt) | CONNACK | `connected`, `waiting`, `auth_failed`, `tls_failed` |
 | `connected` | CONNACK 0 | connection lost | `waiting` |
 | `waiting` | network error, other refusal | backoff over (2 s … 300 s, ±20 %) | `connecting` |

@@ -24,7 +24,7 @@ from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings import core_link
 from gui.settings import mqtt_model as mm
 from gui.settings.cfg_write import cfg_tx
-from gui.settings.port_settings.common import state_color
+from gui.settings.port_settings.common import show_state, state_color
 from gui.settings.settings_base import SettingsTab
 
 WRAP = 760
@@ -48,6 +48,7 @@ class MqttSettings(SettingsTab):
         self._show_password()
         self._greys()
         self._show_hints()
+        self._ask_paho()
 
     # ------------------------------------------------------------------ build
     def _build(self):
@@ -61,6 +62,11 @@ class MqttSettings(SettingsTab):
             # R5 (GUI-2>KOORDINATION-246): also the step-up and the CA file, in the same label (no new row)
             self._remote_label.configure(text=self._get('mqtt_s_remote') + ' ' + self._get('mqtt_s_remote_net'))
             self._remote_label.grid(row=1, column=0, columnspan=2, sticky='w', pady=(2, 0))
+        # R83 (user decision: paho-mqtt optional, offered by the installer): the core says whether its Python has
+        # paho (mqtt.paho) - without it MQTT cannot start; the line names the pip command for the core's venv
+        self._paho_label = ttk.Label(top, text='', wraplength=WRAP, justify='left')
+        self._paho_label.grid(row=2, column=0, columnspan=2, sticky='w', pady=(2, 0))
+        self._paho_label.grid_remove()
 
         error_label = ttk.Label(self, wraplength=WRAP, justify='left', padding=(10, 4))
         error_label.pack(side='bottom', fill='x')
@@ -166,6 +172,24 @@ class MqttSettings(SettingsTab):
             self._tooltips.append(Tooltip(widget, text))
 
     # ------------------------------------------------------------------ remote GUI
+    def _ask_paho(self):
+        """ mqtt.paho of the core (local and remote: the core's venv counts); no answer: no line """
+        try:
+            core_link.query_then(self, 'mqtt.paho', self._paho_answer)
+        except Exception:       # noqa: BLE001 - no main window / no client (tests): nothing to show
+            return
+
+    def _paho_answer(self, ok, _error=None, answer=None):
+        key = mm.paho_note(ok, answer)
+        try:
+            if not key:
+                self._paho_label.grid_remove()
+                return
+            show_state(self._paho_label, 'down', self._get(key).format(mm.paho_pip(answer)))
+            self._paho_label.grid()
+        except tk.TclError:     # the page closed before the answer: nothing to show
+            pass
+
     def _is_remote(self) -> bool:
         try:
             return bool(core_link.remote(self))

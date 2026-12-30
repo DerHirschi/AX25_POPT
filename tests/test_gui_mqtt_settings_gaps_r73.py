@@ -35,12 +35,19 @@ class Texts(unittest.TestCase):
                     self.assertIn(get_strTab(key, i), text)
 
 
-def _page(remote):
+LONG_PIP = "/opt/popt-station-name/app/venv/bin/python -m pip install 'paho-mqtt>=2.1,<2.2'"
+
+
+def _page(remote, paho='no_paho'):
+    """ R83: the paho notice shown (the longest case: missing, a long service path) - the page fits with it """
     from gui.settings.guiMqttSettings import MqttSettings
 
     class Page(MqttSettings):
         def _is_remote(self):
             return remote
+
+        def _ask_paho(self):
+            self._paho_answer(True, '', {'paho': paho, 'pip': LONG_PIP})
     return Page
 
 
@@ -77,6 +84,10 @@ class Page(PageFitTest):
         for remote in (False, True):
             with self.subTest(remote=remote):
                 self.assertFitsWiderFonts(_page(remote), langs=all_langs(), themes=THEMES)
+
+    def test_fits_with_the_old_paho_text(self):
+        """ R83: the longer of the two notices (paho too old) """
+        self.assertFitsWiderFonts(_page(True, 'paho_old'), langs=all_langs(), themes=THEMES)
 
 
 if __name__ == '__main__':

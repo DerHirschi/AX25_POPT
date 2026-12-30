@@ -37,6 +37,7 @@ AREA_MODULES = (
     'UserDB.addressbook_ui_port',            # DEV-UserDB (R62b): addressbook.* (message center address book)
     'UserDB.userdb_sync_ui_port',            # DEV-UserDB (PRIO 91): udbsync.* (UDS1 partners, keys, previews)
     'UserDB.rights_ui_port',                 # DEV-Rechte: rights levels (rights.level_*, rights.report)
+    'mqtt_client.mqtt_ui_port',              # DEV-Web (R83 MQTT install): mqtt.paho (paho-mqtt there? pip line)
     'core.wizard.wizard_ui_port',       # DEV-Plan-Wizard: wizard.apply, wizard.apply_result (Fern-S2)
     'prp.prp_ui_port',                       # DEV-PRP (PRP-57): prp.chan, prp.stations
     'prp.prp_ui_port_admin',                 # DEV-PRP (R56 2a): admin jobs, cache, live log

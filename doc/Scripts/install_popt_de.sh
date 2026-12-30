@@ -16,6 +16,7 @@
 # Without questions (all optional; only these values are taken, anything else stops the script):
 #   POPT_VARIANT=full|core|gui   POPT_BRANCH=master|ai-dev   POPT_SERVICE=A|B|N   POPT_SUDO=yes
 #   POPT_MESHTASTIC=0|1 (full and core only: optional Meshtastic add-on from requirements-meshtastic.txt)
+#   POPT_MQTT=0|1 (full and core only: optional paho-mqtt for MQTT / Home Assistant, "paho-mqtt>=2.1,<2.2")
 #   POPT_INSTANCE=<name> (PRIO 194: a second PoPT on this computer, a-z 0-9 -, at most 16; empty = the default
 #   names popt, /opt/popt, popt.service, ax25-popt.desktop; with a name: popt-<name>, /opt/popt-<name> ...)
 #   (sudo never runs without a terminal unless POPT_SUDO=yes)
@@ -114,13 +115,14 @@ read_install_file() {   # .popt_install: read line by line, never sourced; only 
             POPT_VARIANT) if choose "$val" full core gui; then SAVED_VARIANT="$val"; else BAD_LINES=1; fi ;;
             POPT_BRANCH)  if choose "$val" master ai-dev; then SAVED_BRANCH="$val"; else BAD_LINES=1; fi ;;
             POPT_MESHTASTIC) if choose "$val" 1; then SAVED_MESH=1; else BAD_LINES=1; fi ;;
+            POPT_MQTT) if choose "$val" 1; then SAVED_MQTT=1; else BAD_LINES=1; fi ;;
             POPT_INSTANCE) if valid_instance "$val"; then SAVED_INSTANCE="$val"; else BAD_LINES=1; fi ;;
             *) BAD_LINES=1 ;;
         esac
     done < "$file"
     if [ "${BAD_LINES:-0}" = 1 ]; then
-        t "⚠️ $file: lines with unknown keys or values were ignored (only POPT_VARIANT=full|core|gui, POPT_BRANCH=master|ai-dev, POPT_MESHTASTIC=1, POPT_INSTANCE=<name>)." \
-          "⚠️ $file: Zeilen mit unbekannten Schlüsseln oder Werten wurden ignoriert (nur POPT_VARIANT=full|core|gui, POPT_BRANCH=master|ai-dev, POPT_MESHTASTIC=1, POPT_INSTANCE=<Name>)."
+        t "⚠️ $file: lines with unknown keys or values were ignored (only POPT_VARIANT=full|core|gui, POPT_BRANCH=master|ai-dev, POPT_MESHTASTIC=1, POPT_MQTT=1, POPT_INSTANCE=<name>)." \
+          "⚠️ $file: Zeilen mit unbekannten Schlüsseln oder Werten wurden ignoriert (nur POPT_VARIANT=full|core|gui, POPT_BRANCH=master|ai-dev, POPT_MESHTASTIC=1, POPT_MQTT=1, POPT_INSTANCE=<Name>)."
     fi
 }
 
@@ -153,7 +155,7 @@ else
     PROJECT_DIR="$(pwd)/AX25_PoPT"
     EXISTING=0
 fi
-SAVED_VARIANT=""; SAVED_BRANCH=""; SAVED_MESH=0; SAVED_INSTANCE=""
+SAVED_VARIANT=""; SAVED_BRANCH=""; SAVED_MESH=0; SAVED_MQTT=0; SAVED_INSTANCE=""
 read_install_file "$PROJECT_DIR/.popt_install"
 
 # 2. variant and branch -----------------------------------------------------------------------------
@@ -204,6 +206,23 @@ if [ "$VARIANT" != gui ]; then
         MESH="$SAVED_MESH"
     fi
 fi
+# optional paho-mqtt for MQTT / Home Assistant (R83, user decision: optional, offered here): full and core only,
+# default no; the pin = mqtt_client/paho_check (2.1 is the last release for Python 3.8)
+MQTT=0
+PAHO_REQ='paho-mqtt>=2.1,<2.2'
+if [ "$VARIANT" != gui ]; then
+    if [ -n "${POPT_MQTT:-}" ]; then
+        choose "$POPT_MQTT" 0 1 || { t "❌ POPT_MQTT must be 0 or 1." "❌ POPT_MQTT muss 0 oder 1 sein."; exit 2; }
+        MQTT="$POPT_MQTT"
+    elif have_tty; then
+        echo ""
+        def=N; [ "$SAVED_MQTT" = 1 ] && def=Y
+        ask "$(t "MQTT / Home Assistant? (installs paho-mqtt) [y/N, Enter = $def]: " "MQTT / Home Assistant? (installiert paho-mqtt) [j/N, Enter = $def]: ")"
+        [[ "${REPLY:-$def}" =~ ^[JjYy]$ ]] && MQTT=1
+    else
+        MQTT="$SAVED_MQTT"
+    fi
+fi
 # instance name (PRIO 194): only for a second PoPT on this computer; empty = the default names (no migration)
 if [ -n "${POPT_INSTANCE+x}" ]; then
     INSTANCE="$POPT_INSTANCE"
@@ -228,7 +247,7 @@ SVC="popt$SFX"              # system user, system and user unit
 DESK_ID="ax25-popt$SFX"     # menu entry ax25-popt[-name].desktop, desktop icon AX25_PoPT[-name].desktop
 DESK_ICON="AX25_PoPT$SFX.desktop"
 
-MESH_TXT=""; [ "$MESH" = 1 ] && MESH_TXT=" + Meshtastic"
+MESH_TXT=""; [ "$MESH" = 1 ] && MESH_TXT=" + Meshtastic"; [ "$MQTT" = 1 ] && MESH_TXT="$MESH_TXT + MQTT"
 INST_TXT=""; [ -n "$INSTANCE" ] && INST_TXT=", $(t instance Instanz) $INSTANCE"
 t "➡️  $VARIANT, $BRANCH$MESH_TXT$INST_TXT" "➡️  $VARIANT, $BRANCH$MESH_TXT$INST_TXT"
 
@@ -330,9 +349,13 @@ if [ "$MESH" = 1 ]; then
         MESH=0
     fi
 fi
+if [ "$MQTT" = 1 ]; then
+    t "📦 MQTT / Home Assistant: $PAHO_REQ ..." "📦 MQTT / Home Assistant: $PAHO_REQ ..."
+    run venv/bin/python -m pip install "$PAHO_REQ"
+fi
 
 # 7. the choice is kept for update_popt.sh (two plain lines, read back line by line, never sourced) ------------
-{ printf 'POPT_VARIANT=%s\nPOPT_BRANCH=%s\n' "$VARIANT" "$BRANCH"; [ "$MESH" = 1 ] && echo 'POPT_MESHTASTIC=1'; [ -n "$INSTANCE" ] && echo "POPT_INSTANCE=$INSTANCE"; true; } | write_file .popt_install 600
+{ printf 'POPT_VARIANT=%s\nPOPT_BRANCH=%s\n' "$VARIANT" "$BRANCH"; [ "$MESH" = 1 ] && echo 'POPT_MESHTASTIC=1'; [ "$MQTT" = 1 ] && echo 'POPT_MQTT=1'; [ -n "$INSTANCE" ] && echo "POPT_INSTANCE=$INSTANCE"; true; } | write_file .popt_install 600
 
 # 8. start scripts -----------------------------------------------------------------------------------------
 case "$VARIANT" in
@@ -514,12 +537,13 @@ if [ "$SERVICE" = A ]; then
     run "$SYS_DIR/app/venv/bin/python" -m pip install --upgrade pip
     run "$SYS_DIR/app/venv/bin/python" -m pip install -r "$SYS_DIR/app/requirements-core.txt"
     [ "$MESH" = 1 ] && run "$SYS_DIR/app/venv/bin/python" -m pip install -r "$SYS_DIR/app/requirements-meshtastic.txt"
+    [ "$MQTT" = 1 ] && run "$SYS_DIR/app/venv/bin/python" -m pip install "$PAHO_REQ"
     run "$SYS_DIR/app/venv/bin/python" -m compileall -q "$SYS_DIR/app"
     run chmod -R u=rwX,g=rX,o= "$SYS_DIR/app"
     if [ "$DRY_RUN" = 1 ]; then echo "  [dry-run] write $SYS_DIR/app/update_popt.sh (copy of doc/Scripts/update_popt.sh)"
     else sed "s/^DEFAULT_LANG=.*/DEFAULT_LANG=$INST_LANG/" "$SYS_DIR/app/doc/Scripts/update_popt.sh" > "$SYS_DIR/app/update_popt.sh"
          chmod 750 "$SYS_DIR/app/update_popt.sh"; fi
-    { printf 'POPT_VARIANT=core\nPOPT_BRANCH=%s\n' "$BRANCH"; [ "$MESH" = 1 ] && echo 'POPT_MESHTASTIC=1'; [ -n "$INSTANCE" ] && echo "POPT_INSTANCE=$INSTANCE"; true; } | write_file "$SYS_DIR/app/.popt_install" 600
+    { printf 'POPT_VARIANT=core\nPOPT_BRANCH=%s\n' "$BRANCH"; [ "$MESH" = 1 ] && echo 'POPT_MESHTASTIC=1'; [ "$MQTT" = 1 ] && echo 'POPT_MQTT=1'; [ -n "$INSTANCE" ] && echo "POPT_INSTANCE=$INSTANCE"; true; } | write_file "$SYS_DIR/app/.popt_install" 600
     # station data first (only on request; rights of the source never taken), then the shipped parts as links
     if [ -d "$PROJECT_DIR/data" ] && [ "$PROJECT_DIR" != "$SYS_DIR/app" ]; then
         ask "   $(t "Copy the station data of $PROJECT_DIR/data to the service? (config, UserDB, keys) [y/N]: " "Stationsdaten aus $PROJECT_DIR/data für den Dienst kopieren? (Konfiguration, UserDB, Schlüssel) [j/N]: ")"

@@ -157,6 +157,7 @@ QUERY_ARGS = {
     'local_stations': {},
     'map.tile_source': {'mode': 'folder'},
     'mcast.state': {},
+    'mqtt.paho': {},
     'mesh.library': {},
     'meshchat.chunk_info': {'port_id': 0},
     'meshchat.dest_calls': {'port_id': 0},

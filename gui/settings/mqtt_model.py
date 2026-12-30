@@ -172,3 +172,24 @@ def hints(cfg, form: dict, password=KEEP, call='') -> list:
     prefix = clean_prefix(_text(form, 'prefix'))
     out.append(('mqtt_s_prefix_now', (effective_prefix({'prefix': prefix}, call),)))
     return out
+
+
+# R83 (user decision: paho-mqtt optional, offered by the installer): the core's answer of mqtt.paho -> the text
+# key of the notice on top of the page ('' = no notice: paho is there, or no answer - nothing known)
+PAHO_NOTES = {'no_paho': 'mqtt_s_paho_missing', 'paho_old': 'mqtt_s_paho_old'}
+PIP_MAX = 300
+PIP_GENERIC = "python3 -m pip install 'paho-mqtt>=2.1,<2.2'"
+
+
+def paho_note(ok, answer) -> str:
+    if ok is not True or not isinstance(answer, dict):
+        return ''
+    return PAHO_NOTES.get(answer.get('paho'), '')
+
+
+def paho_pip(answer) -> str:
+    """ the pip command of the answer (one line, at most PIP_MAX characters); else the generic one """
+    pip = answer.get('pip') if isinstance(answer, dict) else None
+    if not isinstance(pip, str) or not pip.strip() or len(pip) > PIP_MAX or any(c in pip for c in '\r\n\t'):
+        return PIP_GENERIC
+    return pip.strip()

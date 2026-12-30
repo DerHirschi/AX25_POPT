@@ -58,6 +58,32 @@ STR_TABLE_MQTT = {
         'Віддалений GUI: вимкнене тут увімкнути не можна.',
         'GUI remota: lo que está apagado no se puede activar aquí.'),
 
+    # R83: the notice on top when the core's Python has no (or too old) paho-mqtt - {} = the pip command
+    'mqtt_s_paho_missing': (
+        'paho-mqtt fehlt, MQTT kann nicht starten. Im venv des Kerns installieren: {}',
+        'paho-mqtt is missing, MQTT cannot start. Install it in the core\'s venv: {}',
+        'paho-mqtt ontbreekt, MQTT kan niet starten. Installeer het in de venv van de kern: {}',
+        'paho-mqtt manque, MQTT ne peut pas démarrer. L’installer dans le venv du cœur : {}',
+        'paho-mqtt chybí, MQTT nemůže spustit. Nainstalujte do venv jádra: {}',
+        'Brak paho-mqtt, MQTT nie może wystartować. Zainstaluj w venv rdzenia: {}',
+        'Falta o paho-mqtt, o MQTT não pode iniciar. Instale no venv do núcleo: {}',
+        'Manca paho-mqtt, MQTT non può avviarsi. Installarlo nel venv del nucleo: {}',
+        'Нет paho-mqtt, MQTT не может запуститься. Установите в venv ядра: {}',
+        'Немає paho-mqtt, MQTT не може запуститися. Встановіть у venv ядра: {}',
+        'Falta paho-mqtt, MQTT no puede iniciarse. Instálelo en el venv del núcleo: {}'),
+    'mqtt_s_paho_old': (
+        'paho-mqtt ist zu alt (mindestens 2.1), MQTT kann nicht starten. Im venv des Kerns erneuern: {}',
+        'paho-mqtt is too old (2.1 at least), MQTT cannot start. Update it in the core\'s venv: {}',
+        'paho-mqtt is te oud (minstens 2.1), MQTT kan niet starten. Vernieuw het in de venv van de kern: {}',
+        'paho-mqtt est trop ancien (au moins 2.1), MQTT ne peut pas démarrer. Le mettre à jour dans le venv du cœur : {}',
+        'paho-mqtt je příliš starý (alespoň 2.1), MQTT nemůže spustit. Aktualizujte ve venv jádra: {}',
+        'paho-mqtt jest za stary (co najmniej 2.1), MQTT nie może wystartować. Zaktualizuj w venv rdzenia: {}',
+        'O paho-mqtt é antigo demais (pelo menos 2.1), o MQTT não pode iniciar. Atualize no venv do núcleo: {}',
+        'paho-mqtt è troppo vecchio (almeno 2.1), MQTT non può avviarsi. Aggiornarlo nel venv del nucleo: {}',
+        'paho-mqtt слишком старый (нужен 2.1+), MQTT не может запуститься. Обновите в venv ядра: {}',
+        'paho-mqtt застарий (потрібен 2.1+), MQTT не може запуститися. Оновіть у venv ядра: {}',
+        'paho-mqtt es demasiado antiguo (al menos 2.1), MQTT no puede iniciarse. Actualícelo en el venv del núcleo: {}'),
+
     # ------------------------------------------------------------------ field labels (DE/EN = cfg/schema/mqtt.py)
     'mqtt_s_enabled': (
         'MQTT an', 'MQTT on', 'MQTT aan', 'MQTT activé', 'MQTT zapnuto', 'MQTT włączone', 'MQTT ligado',

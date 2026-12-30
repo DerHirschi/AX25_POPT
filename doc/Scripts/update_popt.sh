@@ -51,6 +51,57 @@ popt_running_here() {     # popt_running_here DIR [UNIT]  (UNIT: popt or popt-<i
     return 1
 }
 
+PAHO_REQ='paho-mqtt>=2.1,<2.2'      # = install_popt.sh (POPT_MQTT=1), the pin of mqtt_client/paho_check
+
+mqtt_on_in_cfg() {      # mqtt_on_in_cfg PYTHON: rc 0 MQTT on in data/popt_cfg.popt, 1 off, 2 not readable here
+    # a restricted unpickler: plain values only (no class of the file is ever built - nothing of it runs)
+    "$1" -I -c '
+import pickle, sys
+OK = {("builtins", "set"), ("builtins", "frozenset"), ("__builtin__", "set"), ("__builtin__", "frozenset"),
+      ("datetime", "datetime"), ("datetime", "date"),
+      ("datetime", "time"), ("datetime", "timedelta"), ("collections", "OrderedDict")}
+class Plain(pickle.Unpickler):
+    def find_class(self, module, name):
+        if (module, name) in OK:
+            return super().find_class(module, name)
+        raise pickle.UnpicklingError("not plain")
+try:
+    with open("data/popt_cfg.popt", "rb") as f:
+        cfg = Plain(f).load()
+except FileNotFoundError:
+    sys.exit(1)
+except Exception:
+    sys.exit(2)
+mqtt = cfg.get("mqtt_cfg") if isinstance(cfg, dict) else None
+sys.exit(0 if isinstance(mqtt, dict) and mqtt.get("enabled") is True else 1)
+' 2>/dev/null
+}
+
+mqtt_paho() {   # mqtt_paho PYTHON WANTED: R83 - paho-mqtt kept only when .popt_install says POPT_MQTT=1
+    local py="$1" want="$2" rc=0
+    if [ "$want" = 1 ]; then
+        t "📦 MQTT / Home Assistant: $PAHO_REQ ..." "📦 MQTT / Home Assistant: $PAHO_REQ ..."
+        "$py" -m pip install --upgrade "$PAHO_REQ" || t "⚠️ paho-mqtt could not be installed - MQTT will not start." \
+                                                         "⚠️ paho-mqtt ließ sich nicht installieren - MQTT startet nicht."
+        return 0
+    fi
+    "$py" -I -c 'import paho.mqtt.client' >/dev/null 2>&1 && return 0
+    mqtt_on_in_cfg "$py" || rc=$?
+    [ "$rc" = 1 ] && return 0
+    echo ""
+    if [ "$rc" = 0 ]; then
+        t "⚠️⚠️ MQTT is switched on, but paho-mqtt is missing in the venv - MQTT will NOT start." \
+          "⚠️⚠️ MQTT ist eingeschaltet, aber paho-mqtt fehlt im venv - MQTT startet NICHT."
+    else
+        t "⚠️ paho-mqtt is missing in the venv (the configuration could not be read here): if MQTT is on, it will not start." \
+          "⚠️ paho-mqtt fehlt im venv (die Konfiguration ließ sich hier nicht lesen): ist MQTT an, startet es nicht."
+    fi
+    t "   Install it:  $py -m pip install '$PAHO_REQ'" "   Installieren:  $py -m pip install '$PAHO_REQ'"
+    t "   Or answer the MQTT question of install_popt.sh with yes (then every update keeps it)." \
+      "   Oder die MQTT-Frage von install_popt.sh mit Ja beantworten (dann hält jedes Update es nach)."
+    return 0
+}
+
 main() {
     set -euo pipefail
 
@@ -118,7 +169,7 @@ main() {
     fi
 
     # PRIO 166: variant and branch of install_popt.sh - read line by line, never sourced, fixed values only
-    local variant=full saved_branch="" mesh=0 line key val
+    local variant=full saved_branch="" mesh=0 mqtt=0 line key val
     if [ -f .popt_install ]; then
         while IFS= read -r line || [ -n "$line" ]; do
             key="${line%%=*}"; val="${line#*=}"
@@ -126,6 +177,7 @@ main() {
                 POPT_VARIANT=full|POPT_VARIANT=core|POPT_VARIANT=gui) variant="$val" ;;
                 POPT_BRANCH=master|POPT_BRANCH=ai-dev) saved_branch="$val" ;;
                 POPT_MESHTASTIC=1) mesh=1 ;;
+                POPT_MQTT=1) mqtt=1 ;;
                 POPT_INSTANCE=*) [ "$val" = "$inst" ] || t "⚠️ .popt_install: invalid POPT_INSTANCE ignored." "⚠️ .popt_install: ungültiger POPT_INSTANCE ignoriert." ;;
                 ''|'#'*) ;;
                 *) t "⚠️ .popt_install: line ignored (unknown key or value)." "⚠️ .popt_install: Zeile ignoriert (unbekannter Schlüssel oder Wert)." ;;
@@ -253,6 +305,7 @@ main() {
         rm -rf venv
         mv venv.new venv
     fi
+    [ "$variant" = gui ] || mqtt_paho "$dir/venv/bin/python" "$mqtt"
 
     # 5. clean up, menu entry, refresh this copy ------------------------------------------------------
     local old
