@@ -11,13 +11,17 @@ Counter-checks: without the per-key throttle test_per_key_once_in_window is red,
 test_area_cap_and_more_line, without printable test_text_printable.
 Example values: RFC 5737 addresses, ports 10093+n, calls MD<n>xxx.
 """
+import ast
 import logging
+import os
+import re
 import time
 import unittest
 from types import SimpleNamespace
 
 import cli  # noqa: F401  (import order: avoids circular imports)
 from ax25.ax25_ports import port_events as pe
+from core.security import net_mask as _NM
 from core.statistics import sched_provider as sp
 from core.statistics.port_provider import PortStatProvider
 from cfg.string_tab_stat import STR_TABLE_STAT
@@ -276,6 +280,89 @@ class TestSched(unittest.TestCase):
         self.assertIs(sp.make(core)._planner(), planner)
         for key in ('stat_area_sched', 'stat_sched_none', 'stat_e_sched_error', 'stat_e_sched_refused'):
             self.assertEqual(len(STR_TABLE_STAT[key]), 11, key)
+
+
+class TestSchedReasonNoAddress(unittest.TestCase):
+    """ SECURITY>CORE-182 KANN: the reason of a sched event is res[1] of an action. Every reason the planner and
+    its actions write from source (schedule/*.py) is a fixed code: no IP address, host name or host:port. An
+    f-string reason may only fill in a REASON_* code or type(ex).__name__ - a later action with an address in
+    its reason turns this red. """
+    HOSTPORT = re.compile(r'[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+:\d{1,5}|\blocalhost\b|(?<![\w])[a-z0-9-]+\.[a-z]{2,}\b',
+                          re.IGNORECASE)
+
+    @staticmethod
+    def _is_result(node):
+        return isinstance(node, ast.Name) and node.id in ('SKIPPED', 'ERROR')
+
+    def _reasons(self, tree):
+        """ (lineno, reason node) of 'return SKIPPED|ERROR, x', '_record(.., SKIPPED|ERROR, x)' and
+        '.report(eid, r, x)' """
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Return) and isinstance(node.value, ast.Tuple) and len(node.value.elts) == 2 \
+                    and self._is_result(node.value.elts[0]):
+                yield node.lineno, node.value.elts[1]
+            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                args = node.args
+                if node.func.attr == '_record':
+                    for i, arg in enumerate(args[:-1]):
+                        if self._is_result(arg):
+                            yield node.lineno, args[i + 1]
+                elif node.func.attr == 'report' and len(args) >= 3:
+                    yield node.lineno, args[2]
+
+    def _allowed_value(self, node):
+        if isinstance(node, ast.Name):
+            return node.id.startswith('REASON_')
+        return (isinstance(node, ast.Attribute) and node.attr == '__name__' and isinstance(node.value, ast.Call)
+                and isinstance(node.value.func, ast.Name) and node.value.func.id == 'type')
+
+    def _check_text(self, where, text):
+        for m in _NM._ADDR.finditer(text):
+            self.assertFalse(_NM._is_address(m), f'{where}: address in reason {text!r}')
+        self.assertIsNone(self.HOSTPORT.search(text), f'{where}: host in reason {text!r}')
+
+    def test_reasons_from_source_have_no_address(self):
+        import schedule
+        folder = os.path.dirname(os.path.abspath(schedule.__file__))
+        seen = 0
+        for name in sorted(os.listdir(folder)):
+            if not name.endswith('.py'):
+                continue
+            with open(os.path.join(folder, name), encoding='utf-8') as f:
+                tree = ast.parse(f.read(), name)
+            for node in ast.walk(tree):           # the codes: module constants REASON_* = '...'
+                if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) \
+                        and isinstance(node.value.value, str) \
+                        and any(isinstance(t, ast.Name) and t.id.startswith('REASON_') for t in node.targets):
+                    self._check_text(f'{name}:{node.lineno}', node.value.value)
+            for line, node in self._reasons(tree):
+                where = f'{name}:{line}'
+                seen += 1
+                if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                    self._check_text(where, node.value)
+                elif isinstance(node, ast.JoinedStr):
+                    for part in node.values:
+                        if isinstance(part, ast.Constant):
+                            self._check_text(where, part.value)
+                        else:
+                            self.assertTrue(self._allowed_value(part.value),
+                                            f'{where}: free value in an f-string reason')
+        self.assertGreater(seen, 20)              # the scan found the planner's reasons at all
+
+    def test_scan_sees_an_address(self):
+        """ counter-check: the scan reports an address, a host:port and a free f-string value """
+        tree = ast.parse("def a(h):\n    return SKIPPED, 'peer 192.0.2.7 down'\n"
+                         "def b(h):\n    return ERROR, 'no route to md1xxx.example:10093'\n"
+                         "def c(h):\n    return ERROR, f'down: {h}'\n")
+        nodes = [n for _l, n in self._reasons(tree)]
+        self.assertEqual(len(nodes), 3)
+        with self.assertRaises(AssertionError):
+            self._check_text('a', nodes[0].value)
+        with self.assertRaises(AssertionError):
+            self._check_text('b', nodes[1].value)
+        self.assertFalse(self._allowed_value(nodes[2].values[1].value))
+        for ok in ('send_brake: 1 per 10 min for this entry', 'exception', 'backup: busy', 'conn_not_started'):
+            self._check_text('ok', ok)
 
 
 if __name__ == '__main__':
