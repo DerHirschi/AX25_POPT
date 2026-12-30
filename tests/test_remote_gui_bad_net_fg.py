@@ -352,7 +352,7 @@ class TestEarlyJobDoneOfAnOlderLogin(unittest.TestCase):
     def bind(self, c, job_id):
         got = []
         ticket = c._tickets.new('channel', lambda *a: got.append(a), None, 10.0)
-        c._ctl_request = lambda gen, way, body, sent_matters=False: (200, {'ok': True, 'job_id': job_id})
+        c._ctl_request = lambda gen, way, body, sent_matters=False, **_kw: (200, {'ok': True, 'job_id': job_id})
         c._send_query(c._gen, ticket, 'channel', {'name': 'channel'})
         c.poll()
         return got
