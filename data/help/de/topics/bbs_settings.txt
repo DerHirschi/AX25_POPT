@@ -71,12 +71,25 @@ NETX-Austausch (Knopf im Partner-Reiter, je Partner):
    teilen (Rufzeichen, keine Adressen), Abstand wöchentlich oder monatlich.
    Nutzerdaten teilen (statt WP): die eigene Nutzer-DB als UDS1-Daten statt
    WP-Zeilen, nur mit einem eingetragenen Sync-Partner der Nutzer-DB und
-   PoPT ab 2.127.103; ältere Partner bekommen weiter WP-Zeilen. Was ankommt,
+   PoPT ab 2.127.102; ältere Partner bekommen weiter WP-Zeilen. Was ankommt,
    landet erst in der Vorschau der Nutzer-DB.
  NETX-Automodus (Knopf "Austausch / Umleiten ...", Gruppe NETX; ab Werk aus):
    "vorschlagen" zeigt im Routen-Audit kürzere gemeldete Wege (B11) und tote
    Wege (B12) und schickt dir einmal die Woche eine Sysop-PN dazu. Es wird
    nichts geändert; den Entwurf speicherst du selbst.
+   "anwenden (Grenzen)" fragt vorher und trägt dazu B11 selbst ein: das Ziel
+   kommt in die BBS-Regel des Partners, der es zweimal signiert gemeldet
+   hat (7 Tage Abstand, 7 Tage durchgehend vorgeschlagen), nur wenn noch
+   kein Partner eine Regel dafür hat. Grenzen: 1 je 24 h, 3 je 7 Tage,
+   3 je Partner, 10 insgesamt. Jede Änderung: Sysop-PN und Audit.
+   Selbsttest: hängt eine Mail an das Ziel über 24 h (Fenster offen) oder
+   wird der Partner nach 7 Tagen schlechter erreicht (mehr als 1,5 x so
+   viele Fehlstunden + 5 Punkte, ab 6 Versuchsstunden), nimmt PoPT sie
+   zurück; das Ziel ruht dann 30 Tage. "Automatische Änderungen ..." zeigt
+   die Liste, "Zurücknehmen" macht eine von Hand rückgängig. Zurück auf
+   "aus" oder "vorschlagen" nimmt alle zurück. Ein Import schaltet
+   "anwenden" nie ein. Ein älteres PoPT liest 2 als "aus" und nimmt nichts
+   zurück: vorher hier auf "aus" stellen.
 Erreichbarkeit (Knopf "Erreichbarkeit ..." im Partner-Reiter, je Partner):
  Raster Wochentag x Stunde der letzten 8 Wochen: # erreicht, + gemischt,
    . nicht erreicht, ~ außerhalb des Anruffensters, leer unbekannt (wie

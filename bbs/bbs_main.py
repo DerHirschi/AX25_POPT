@@ -1163,39 +1163,66 @@ class BBS:
                                                       persist=bool(self.__dict__.get('_service_persist')))
         return state
 
-    def netx_auto_suggestions(self, now=None) -> tuple:
-        """ (B11 list, B12 list) of bbs_netx_auto from the route data, as the route audit has them """
-        from bbs import bbs_netx_auto
+    def netx_auto_inputs(self, now=None) -> tuple:
+        """ (route data, its analysis) as the route audit has them; (src, None) without a section 'reported' """
         from core.route_audit import rules
         from core.statistics import bbs_routes_provider as br
         now = time.time() if now is None else now
         src = self.get_fwd_route_data(now)
         if not src.get('reported'):
+            return src, None
+        return src, br.analyse(src, now, rules.settings())
+
+    def netx_auto_suggestions(self, now=None) -> tuple:
+        """ (B11 list, B12 list) of bbs_netx_auto from the route data, as the route audit has them """
+        from bbs import bbs_netx_auto
+        src, res = self.netx_auto_inputs(now)
+        if res is None:
             return [], []
-        res = br.analyse(src, now, rules.settings())
         return (bbs_netx_auto.b11(res['pairs'], src['reported'], bbs_netx_auto.working(res['partners']), res['own']),
                 bbs_netx_auto.b12(res['pairs'], src['reported'], res['own']))
 
     def _netx_auto_task(self, now=None) -> int:
-        """ hourly: at stage 1 the weekly sysop PN with the open B11/B12 suggestions (none: no PN) """
-        from bbs import bbs_netx_auto
+        """ hourly: the stage 2 check (3.6.2: also the switch-off after stage 2); at stage >= 1 the weekly sysop PN
+            with the open B11/B12 suggestions (none: no PN) """
+        from bbs import bbs_netx_auto, bbs_netx_auto_run
         now = time.time() if now is None else now
         if now < self.__dict__.get('_netx_auto_next', 0):
             return 0
         self._netx_auto_next = now + self.NETX_AUTO_EVERY_S
-        if self.netx_auto_stage() < 1:
-            return 0
+        stage = self.netx_auto_stage()
+        done = 0
+        try:
+            done = bbs_netx_auto_run.check(self, stage, now)
+        except Exception as ex:      # noqa: BLE001 - the stage 2 check never stops the cron
+            log_throttled(BBS_LOG, logging.ERROR, ('netx_auto_s2', type(ex).__name__),
+                          self._logTag + f'NETX stage 2 check failed: {ex!r}')
+        if stage < 1:
+            return done
         state = self.get_netx_auto_state()
         if not bbs_netx_auto.pn_due(state.get('pn_ts'), now):
-            return 0
+            return done
         s11, s12 = self.netx_auto_suggestions(now)
         state.set('pn_ts', now)
         state.save()
         text = bbs_netx_auto.pn_text(s11, s12, lambda ts: time.strftime('%Y-%m-%d', time.gmtime(ts)))
         if not text:
-            return 0
+            return done
         self.send_sysop_msg('NETX suggestions', text)
-        return 1
+        return done + 1
+
+    def route_auto_undo(self, cid: int) -> dict:
+        """ bbs.route_auto_undo (3.6.2): one automatic change of stage 2 undone by the sysop -> {ok, state, error} """
+        from bbs import bbs_netx_auto_run
+        return bbs_netx_auto_run.undo(self, cid)
+
+    def route_auto_changes(self) -> list:
+        """ the automatic changes of stage 2, newest first (bbs.netx_state 'auto_changes') """
+        from bbs import bbs_netx_auto
+        state = self.__dict__.get('_netx_auto_state')
+        if state is None and self.netx_auto_stage() < 1:
+            return []
+        return bbs_netx_auto.change_rows(self.get_netx_auto_state().data().get('changes'))
 
     def netx_send_now(self, call: str, way: str = 'bbs.netx_send_now') -> int:
         """ the sysop's 'send now' for one partner (3.2): whole runs, at most one a UTC day per kind. One audit
@@ -1220,7 +1247,8 @@ class BBS:
     def netx_state(self) -> dict:
         """ {box: {key: value}, partners: [{call, keys, popt, version, capable, sid_known, sendable,
             kinds: {kind: {seq, ts}}, throttle}],
-            reader: counts, sender: counts} - numbers and calls only, no address """
+            reader: counts, sender: counts, auto_changes: [stage 2 changes, newest first]} - numbers and calls
+            only, no address """
         from bbs.bbs_cfg_compat import new_key
         from bbs.bbs_netx_software import partner_capable
         sid = self.get_partner_sid()
@@ -1242,7 +1270,8 @@ class BBS:
         reader = self.__dict__.get('_netx_reader')
         return {'box': {k: self._netx_box_key(k) for k in self.NETX_BOX_KEYS}, 'partners': partners,
                 'reader': dict(reader.counts) if reader is not None else {},
-                'sender': dict(sender.counts) if sender is not None else {}}
+                'sender': dict(sender.counts) if sender is not None else {},
+                'auto_changes': self.route_auto_changes()}
 
     def netx_set(self, call: str, key: str, value) -> tuple:
         """ one NETX switch -> (ok, errors): a partner key (call given) or a box key (call ''), saved over
@@ -6852,19 +6881,30 @@ class BBS:
             Errors (bbs/bbs_cfg_check.check_all): nothing set, nothing saved. Else the config is set and saved, and
             the BBS reinits; pending=True while a forward session runs (the reinit waits for its end). way: the
             command for the audit of the sharing switches (bbs_share_audit, one line per change). """
-        from bbs import bbs_share_audit
+        return self.apply_cfg_change(lambda _old: (cfg, ''), way)[:3]
+
+    def apply_cfg_change(self, change, way: str) -> tuple:
+        """ apply_cfg for a change made on the config as it is at that moment: change(cfg) -> (new cfg or None,
+            note) runs under _APPLY_LOCK, so no save of another path is lost in between (NETX stage 2, 3.6.2).
+            -> (ok, errors, pending, note); new None: nothing written, (False, [], False, note) """
+        from bbs import bbs_cfg_compat, bbs_share_audit
         with self._APPLY_LOCK:
+            before = POPT_CFG.get_BBS_cfg()
+            cfg, note = change(before)
+            if cfg is None:
+                return False, [], False, note
             ok, errors, _warnings, new = bbs_cfg_check.prepare(cfg, POPT_CFG)
             if not ok:
-                return False, errors, False
-            before = POPT_CFG.get_BBS_cfg()
+                return False, errors, False, note
             POPT_CFG.set_BBS_cfg(new)
             self.set_pms_cfg()
             POPT_CFG.request_save()
             pending = bool(self._fwd_connections)
         bbs_share_audit.audit(before, new, way)
         bbs_swap.audit(before, new, way)        # PRIO 185 / SECURITY>BBS-144 b: rule numbers, never a value
-        return True, [], pending
+        if bbs_cfg_compat.new_key(before or {}, 'route_auto') != bbs_cfg_compat.new_key(new or {}, 'route_auto'):
+            self._netx_auto_next = 0            # 3.6.2: the stage changed - the next cron step checks at once
+        return True, [], pending, note
 
     PARTNER_STATE = {ST_ERROR: 'error', ST_BLOCKED: 'blocked', ST_OFF: 'pms'}
 

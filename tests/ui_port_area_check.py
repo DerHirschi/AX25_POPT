@@ -40,6 +40,7 @@ NET_RELEASED = frozenset((     # names DEV-Security released for the network (S3
     'text.variants', 'text.variant_set', 'text.sysop_active',
     # KOORDINATION>BBS-588 (P120 diagnostics, admin; rx read / delete audited by file name; Security reads it in R84)
     'bbs.hold_log', 'bbs.rx_errors', 'bbs.rx_error_read', 'bbs.rx_error_delete', 'bbs.fwdneg_log',
+    'bbs.route_auto_undo',                          # KOORDINATION>BBS-587 F3 (NETX stage 2, admin, audited)
 ))
 
 

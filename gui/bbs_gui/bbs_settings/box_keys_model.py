@@ -21,7 +21,9 @@ GROUPS = (('bbs_bk_grp_wp', ('wp_server',)),
           ('bbs_bk_grp_autopath', ('pn_auto_path_pn_only', 'pn_auto_path_days')),
           ('bbs_bk_grp_netx', ('netx_change_update', 'netx_change_quiet_min', 'netx_tell_ip_links', 'route_auto')))
 KEYS = tuple(key for _group, keys in GROUPS for key in keys)
-CHOICES = {'route_auto': ('bbs_bk_route_auto_0', 'bbs_bk_route_auto_1')}     # value i -> text key [i] (R83 A6)
+# value i -> text key [i] (R83 A6); 2 = stage 2 'apply with limits' (bbs_netx.md 3.6.2): asks first (ASK_FIRST)
+CHOICES = {'route_auto': ('bbs_bk_route_auto_0', 'bbs_bk_route_auto_1', 'bbs_bk_route_auto_2')}
+ASK_FIRST = {('route_auto', 2): 'bbs_bk_route_auto_warn'}
 NUMBERS = tuple(key for key in KEYS if k1_form.is_number(key) and key not in CHOICES)
 
 

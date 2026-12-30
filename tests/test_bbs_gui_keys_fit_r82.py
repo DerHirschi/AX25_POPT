@@ -75,8 +75,17 @@ class GuiKeysFit(TestWindow):
                                                                        gen.winfo_height() - gen.winfo_reqheight()))
                             self.assertGreaterEqual(btn.winfo_width(), btn.winfo_reqwidth(), (lang, theme, w))
                             seen += 1
-                        rows += self._dialog_rows('box dialog', gen.open_box_keys(), theme, lang)
+                        box = gen.open_box_keys()
+                        rows += self._dialog_rows('box dialog', box, theme, lang)
+                        auto = box.open_auto_changes()          # R83 A6 stage 2: 12 rows, the longest note
+                        auto.show([{'id': i, 'ts': 1766900000 + i, 'target': 'MD9BBS', 'partner': 'MD22BBS',
+                                    'state': ('active', 'kept', 'undone', 'by_hand')[i % 4],
+                                    'reason': ('stuck', 'worse', 'switch_off')[i % 3]} for i in range(1, 13)])
+                        auto._note.set(max((auto._tr(k) for k in ('bbs_ac_err_by_hand', 'bbs_ac_err_failed',
+                                                                  'bbs_ac_err_unknown', 'bbs_ac_no_answer')), key=len))
+                        rows += self._dialog_rows('auto changes', auto, theme, lang)
                         gen._box_keys_win.close()
+                        self.assertIsNone(box._auto_win)
                         route = win._tab_list['routing_settings']           # BBS-267 1: the longer hints
                         win._tabControl.select(route)
                         win.update()

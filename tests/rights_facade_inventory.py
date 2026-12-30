@@ -139,6 +139,7 @@ INVENTORY = {
     'bbs.reach_apply': 'C:admin:admin',
     'bbs.reach_decline': 'C:admin:admin',
     'bbs.reach_profile': 'Q:admin:admin',
+    'bbs.route_auto_undo': 'C:admin:net',
     'bbs.route_why': 'Q:operator:local',
     'bbs.route_why_box': 'Q:operator:local',
     'bbs.rubrics': 'Q:operator:local',

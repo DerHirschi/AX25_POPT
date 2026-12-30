@@ -85,7 +85,9 @@ class BBSHousekeepingSettings(SettingsTab):
             self._box_keys_win.lift()
             return self._box_keys_win
         from gui.bbs_gui.bbs_settings.guiBBS_BoxKeys import BBSBoxKeysDialog
-        self._box_keys_win = BBSBoxKeysDialog(self, self._pms_cfg, self._get, on_close=self._box_keys_closed)
+        from gui.bbs_gui.bbs_settings.bbs_link import link_of
+        self._box_keys_win = BBSBoxKeysDialog(self, self._pms_cfg, self._get, on_close=self._box_keys_closed,
+                                              link=link_of(self._root_win))
         return self._box_keys_win
 
     def _box_keys_closed(self):

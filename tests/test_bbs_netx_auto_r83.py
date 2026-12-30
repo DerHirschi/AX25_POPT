@@ -52,9 +52,9 @@ def _evaluate(src, rule):
 
 
 class Stage(unittest.TestCase):
-    def test_only_0_and_1(self):
-        self.assertEqual([na.stage(v) for v in (0, 1)], [0, 1])
-        for bad in (2, -1, True, False, '1', None, 1.0):
+    def test_only_0_1_and_2(self):
+        self.assertEqual([na.stage(v) for v in (0, 1, 2)], [0, 1, 2])       # 2: stage 2 since R83 (3.6.2)
+        for bad in (3, -1, True, False, '1', None, 1.0):
             with self.subTest(bad=bad):
                 self.assertEqual(na.stage(bad), 0)
 
@@ -287,11 +287,11 @@ class Dialog(unittest.TestCase):
         from gui.bbs_gui.bbs_settings import box_keys_model as bm
         self.assertIn('route_auto', bm.KEYS)
         self.assertNotIn('route_auto', bm.NUMBERS)
-        self.assertEqual([bm.choice_index('route_auto', v) for v in (0, 1, 2, True, None)], [0, 1, 0, 0, 0])
+        self.assertEqual([bm.choice_index('route_auto', v) for v in (0, 1, 3, True, None)], [0, 1, 0, 0, 0])
         cfg = {}
         self.assertEqual(bm.apply_form(cfg, bm.form_from_widgets({'route_auto': 1})), ['route_auto'])
         self.assertEqual(cfg, {'route_auto': 1})
-        self.assertEqual(bm.check_form({'route_auto': 2}), [('route_auto', 'bbs_err_k1_range', '2')])
+        self.assertEqual(bm.check_form({'route_auto': 3}), [('route_auto', 'bbs_err_k1_range', '3')])
 
 
 if __name__ == '__main__':

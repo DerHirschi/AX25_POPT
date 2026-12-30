@@ -21,7 +21,7 @@ from bbs import bbs_netx_send as ns
 from test_gui_listener_loopback_r66 import Env
 from test_gui_net_api_r66 import PW
 
-TOP = {'box', 'partners', 'reader', 'sender'}
+TOP = {'box', 'partners', 'reader', 'sender', 'auto_changes'}    # R83 A6 stage 2 (3.6.2): calls, ids, times
 PARTNER = {'call', 'keys', 'popt', 'version', 'capable', 'sid_known', 'sendable', 'kinds', 'throttle'}
 BOX = {'netx_tell_ip_links', 'netx_change_update', 'netx_change_quiet_min'}
 PKEYS = {'netx', 'netx_routes', 'netx_links', 'netx_udb', 'netx_interval'}

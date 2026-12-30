@@ -393,6 +393,15 @@ def _netx_set(core, call, name, value):
     return {'ok': ok, 'errors': _errors(errors)}
 
 
+@command('bbs.route_auto_undo', role='admin', slow=True, local_only=False, result=True, key='id', args={'id': int})
+def _route_auto_undo(core, id):     # noqa: A002 - the name of the argument on the wire
+    """ {ok, state, error}: one automatic change of NETX stage 2 undone (bbs_netx.md 3.6.2; C:admin:net,
+        KOORDINATION>BBS-587 F3, audited as bbs_route_auto_undo) """
+    if isinstance(id, bool) or not isinstance(id, int) or id <= 0:
+        raise JobFailed('route_auto_undo: id')
+    return plain_out(_bbs(core).route_auto_undo(id))
+
+
 @command('bbs.netx_send_now', role='admin', slow=True, local_only=True, result=True, key='call',
          args={'call': str})
 def _netx_send_now(core, call):

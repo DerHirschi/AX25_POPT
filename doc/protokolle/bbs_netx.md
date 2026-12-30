@@ -562,8 +562,8 @@ Stage 2 applies **only B11** in v1 (KOORDINATION>BBS-587 F1): the suggestion kin
 partner) and `second` (it has no target of its own) stay suggestions, as everything else. Factory and kept value
 `route_auto` stay `0`; `2` is the third choice of the list ("apply with limits"). Choosing it asks first (a warning
 in the dialog, the remote GUI the same, the CLI prints it; no step-up, user 29.12.: no new step-up rules) and is
-audited as every box key. Code `bbs/bbs_netx_auto.py` (pure parts), `BBS._netx_auto_task`, state in
-`data/bbs/netx_auto.json`. Reviewed before the build by an own reviewer (KOORDINATION>BBS-587 F4); Security reads
+audited as every box key. Code `bbs/bbs_netx_auto.py` (pure parts), `bbs/bbs_netx_auto_run.py` (the check and
+the undo with config, audit, log, PN; one lock per box), `BBS._netx_auto_task`, state in `data/bbs/netx_auto.json`. Reviewed before the build by an own reviewer (KOORDINATION>BBS-587 F4); Security reads
 it in R84.
 
 - **What a change is:** T into `pn_fwd_bbs_out` of P - and nothing else. v1 **only adds**: T must stand in no
@@ -574,9 +574,11 @@ it in R84.
 - **Saved** under `BBS._APPLY_LOCK` on the config as it is at that moment (read, add, check, save in one step: no
   lost update of a sysop save in between), over `apply_cfg(way='bbs.route_auto')` with every check of
   `bbs_cfg_check`. Before it is saved, the route choice is asked for a PN `@T` on the new config
-  (`route_why`): only when it picks P is the change saved - else (P has `pn_fwd_alter_path`, `pn_fwd` off, a
-  block of P matches T, a rule of an earlier pass wins) it stays a suggestion. A refused save is no change, does
-  not count for the limits, is logged at most once a day, and after 3 refusals T pauses 30 days.
+  (`route_why`, `route_why_box` on a shallow copy of the box that reads the new config): only when it picks P is
+  the change saved - else (P has `pn_fwd_alter_path`, `pn_fwd` off, a block of P matches T, a rule of an earlier
+  pass wins) it stays a suggestion. A refused save (the route check, a config error, T meanwhile in a rule) is no
+  change, does not count for the limits, is logged at most once a day, and after 3 refusals in a row T pauses 30
+  days. `BBS.apply_cfg_change(change, way)` is the save path: `change(cfg)` runs under the lock.
 - **When (all must hold, checked hourly by the task `netx_auto`):**
   - `route_auto == 2` (exactly the int; anything else is not stage 2);
   - T looks like a box call (`bbs_cfg_check` call rule, with a digit; no distribution, region or `*`), is no own
@@ -587,8 +589,9 @@ it in R84.
     observation" alternative (an R: line can be forged by any box whose mail passes us);
   - the two runs were **received** (our clock, not P's `gen`) at least **7 days apart** (`RUNS_APART_DAYS`), and
     the newer within the last 30 days;
-  - the own way: `hops_Q` is the **smallest** hop count of the own pairs dest T via Q over the last 30 days (not the
-    newest pair; one forged R: path cannot raise it), and B11's condition `hops_Q > hops_P + 1` holds with it;
+  - the own way: `hops_Q` is the **smallest** hop count of the own paths to T over **any configured partner but
+    P** in the last 30 days (not the newest pair; one forged R: path cannot raise it), and B11's condition
+    `hops_Q > hops_P + 1` holds with it;
   - the suggestion (T, P) was found in every check since stage 2 is on for at least **7 days** (`SEEN_DAYS`; first
     seen time per (T, P) in the state file; the days never start on stage 0/1; dropped at the first check without
     it or with its data unreadable; a gap of more than 2 h without a check - also a restart - starts them anew);
@@ -622,7 +625,8 @@ it in R84.
   left it (T in P's list, in no other partner's list); else `state 'by_hand'`, the answer says so, nothing
   written. Audit `bbs_route_auto_undo` (id, target, by: sysop / self_check / switch_off). The list of the changes
   comes with `bbs.netx_state` (`auto_changes`, newest first: id, ts, target, partner, state active / kept / undone
-  / by_hand, reason of an undo).
+  / by_hand, reason (`b11`, `stuck`, `worse`, `switch_off`, `sysop`, `by_hand`), undo_ts, by). An undo pauses T
+  for 30 days (every way). Answer `{ok, state, error}`, error `unknown` / `not_open` / `by_hand` / `failed`.
 - **Switching off:** when `route_auto` leaves 2 (to 0 or 1, by the GUI, the remote GUI, the CLI or an import), the
   next check (at once after a settings save, else within the hour) takes back every active and kept change,
   newest first, as above (by `switch_off`), one sysop PN with the list. A stored value the version does not know
@@ -641,9 +645,12 @@ it in R84.
   itself - which the sysop allowed by making P a partner and turning stage 2 on; mail P takes and then drops is
   not seen by the self-check (the reach store sees P reached), only mail held over 24 h is. The limits bound
   it: 1 a day, 3 a week, 3 per partner, 10 in all.
-- **GUI:** dialog "Exchange / reroute ...", group NETX: the list `route_auto` gets the third value (asks first), and
-  a button "Automatic changes ..." opens a small window: a list (time, target, partner, state), the button "Undo"
-  (asks first), "Close"; 8 rows, only the list scrolls. Full fit, P176 register.
+- **GUI:** BBS settings > Housekeeping > dialog "Exchange / reroute ...", group NETX: the list `route_auto` gets the
+  third value "apply (limits)" (asks when it is picked and the stored value is not 2 already; No goes back), and
+  a button "Automatic changes ..." opens a small window (`gui/bbs_gui/bbs_settings/guiBBS_AutoChanges.py`): a list
+  (time, target, partner, state), the button "Undo" (asks first; only active / kept), "Close"; 8 rows, only the
+  list scrolls. Texts `cfg/string_tab_netx_auto.py`. Full fit (in `test_bbs_gui_keys_fit_r82`), P176 register
+  `bbs:auto_changes`.
 - Tests: `test_bbs_netx_auto_s2_r83` - every condition with its counter test, and: forged R: lines (a pair via P,
   inflated hops via Q), a run of P brought by another box (`via != P`), an unsigned run, runs received less than 7
   days apart, `gen` old or in the future, the clock moved back, a jump forward, rolling 24 h, MAX_ACTIVE with kept,

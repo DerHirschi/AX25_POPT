@@ -888,6 +888,19 @@ def _incoming_mode_never_opens(old, new, kept):
     new['incoming_mode'] = result
 
 
+def _route_auto_never_applied(old, new, kept):
+    """ NETX automatic mode (bbs_netx.md 3.6.2): a file never switches stage 2 (apply with limits) on - its 2 is
+    taken as 1 (suggest) unless the local value is 2 already; 0 and 1 of the file are taken (it may lower it). The
+    bool rule of IMPORT_NEVER_SWITCHED_ON would turn the int into False. kept gets the path when 2 became 1. """
+    if not isinstance(new, dict) or 'route_auto' not in new:
+        return
+    before = old.get('route_auto') if isinstance(old, dict) else None
+    after = new['route_auto']
+    if after == 2 and type(after) is int and not (before == 2 and type(before) is int):
+        new['route_auto'] = 1
+        kept.append('bbs_main.route_auto')
+
+
 _LINK_ID = ('name', 'call', 'mode', 'port_id', 'via')
 _BLN_LINE_ID = ('id', 'group', 'text', 'ports')
 
@@ -1783,6 +1796,8 @@ def _build_section(cfg, name, payload, mode, stripped_paths, kept=None, weaker=N
         if key in new and key in payload:
             for path in paths:
                 _never_switched_on(old.get(key), new[key], path)
+    if 'bbs_main' in new and 'bbs_main' in payload:
+        _route_auto_never_applied(old.get('bbs_main'), new['bbs_main'], kept if kept is not None else [])
     if not local and 'security' in new and 'security' in payload:
         _incoming_mode_never_opens(old.get('security'), new['security'], kept if kept is not None else [])
     if not local and 'prp_cfg' in new and 'prp_cfg' in payload:

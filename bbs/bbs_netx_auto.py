@@ -5,8 +5,12 @@ route_auto (bbs_cfg_compat NEW_KEYS, default 0):
 
     0  off       no section 'reported' in fwd_route_data, no B11/B12, no PN
     1  suggest   B11/B12 in the route audit (core/route_audit/rules.py, kind bbs) and a weekly sysop PN
+    2  apply     as 1, and B11 only is applied with limits (3.6.2): T into pn_fwd_bbs_out of P, only added, undone
+                 by the self-check, by hand (bbs.route_auto_undo) or when the stage leaves 2
 
-Nothing here changes a route: a suggestion is shown, the sysop takes it over himself (the route audit's draft).
+Stages 0/1 change no route: a suggestion is shown, the sysop takes it over himself (the route audit's draft).
+Stage 2: the pure parts here (basis, seen times, limits, pick, self-check, the state), BBS._netx_auto_task does
+the I/O (config under BBS._APPLY_LOCK, audit, PN).
 reported() reads the store, AutoState keeps data/netx_auto.json (0600: the time of the last PN); the rest is pure
 (no Tk, no I/O). A reported row never goes into the own tables
 (3.5.1 "never mixed"); it is only the reason of a suggestion, the reporter and its date named.
@@ -26,7 +30,7 @@ import time
 from bbs import bbs_netx
 from cfg.logger_config import BBS_LOG
 
-STAGES = (0, 1)
+STAGES = (0, 1, 2)
 REPORT_DAYS = 30
 RUNS = 2                    # B11: at least two reports of P in a row
 DAY = 86400.0
@@ -54,7 +58,10 @@ def _runs(store, call: str, skind: str, now: float, n: int) -> list:
         ts = bbs_netx.gen_epoch(got.get('gen'))
         if ts is None or now - ts > REPORT_DAYS * DAY:
             break
-        out.append({'gen': ts, 'signed': bool(got.get('signed')), 'rows': data.get('rows') or []})
+        received = got.get('received')
+        out.append({'gen': ts, 'signed': bool(got.get('signed')), 'rows': data.get('rows') or [],
+                    'received': float(received) if _ts_ok(received) else None,
+                    'via': bbs_netx.base(got.get('via') or '')})
     return out
 
 
@@ -191,14 +198,284 @@ def working(partners: dict):
     return ok
 
 
+# ---------------------------------------------------------------- stage 2 (3.6.2): apply B11 with limits
+# constants on purpose (KOORDINATION>BBS-587 F2), named in the spec and the handbook
+RUNS_APART_DAYS = 7         # the two signed runs of P received at least so far apart
+SEEN_DAYS = 7               # the suggestion found in every check for so long
+GAP_S = 2 * 3600.0          # no check for longer (a restart, a clock jump): the seen days start anew
+PAUSE_DAYS = 30             # T after an undo
+REFUSE_MAX = 3              # refused saves of T in a row -> T pauses PAUSE_DAYS
+MAX_DAY = 1                 # changes in 24 h (rolling, undone ones too)
+MAX_WEEK = 3                # changes in 7 days (rolling)
+MAX_ACTIVE = 10             # changes active + kept
+MAX_PER_PARTNER = 3         # changes active + kept per partner P
+STUCK_H = 24                # a mail to T waits in P's queue so long (window open): undo at once
+CHECK_DAYS = 7              # the self-check compares after so many days ...
+CHECK_MAX_DAYS = 14         # ... or keeps after so many without MIN_TRIED_H tried hours
+MIN_TRIED_H = 6
+WORSE_FACTOR = 1.5          # undo if after > base * WORSE_FACTOR + WORSE_MIN
+WORSE_MIN = 0.05
+STORED_MAX = 50             # stored changes; the oldest finished ones go first
+OPEN_STATES = ('active', 'kept')
+STATES = ('active', 'kept', 'undone', 'by_hand')
+UNDO_BY = ('sysop', 'self_check', 'switch_off')
+
+
+def box_call(call, own: str, partners) -> bool:
+    """ T may be a target of stage 2: a box call (the call rule of bbs_cfg_check, with a digit, no SSID; no
+        distribution, region or '*'), not the own call and no configured partner """
+    from bbs.bbs_cfg_check import check_call
+    call = str(call or '')
+    if not call or call != call.strip().upper() or any(c in call for c in '.*#@-'):
+        return False
+    if check_call(call, ssid=False)[1] or not any(c.isdigit() for c in call):
+        return False
+    return call != bbs_netx.base(own) and call not in {bbs_netx.base(p) for p in partners or ()}
+
+
+def ruled_targets(fwd_cfg) -> set:
+    """ every call in the pn_fwd_bbs_out of any partner (a rule of the sysop, or an own change) """
+    out = set()
+    for p_cfg in (fwd_cfg or {}).values():
+        for call in (p_cfg or {}).get('pn_fwd_bbs_out') or ():
+            out.add(str(call).strip().upper())
+    return out
+
+
+def own_min_hops(paths, dest: str, not_via: str, now: float, partners=None):
+    """ the smallest hop count of the own paths to dest over any configured partner but not_via, seen in the last
+        REPORT_DAYS (not the newest pair: a forged R: path cannot raise it); None without such a path """
+    best = None
+    for p in paths or ():
+        via = bbs_netx.base(p.get('via') or '')
+        if p.get('dest') != dest or p.get('loop') or via == not_via or (partners is not None and via not in partners):
+            continue
+        seen, hops = p.get('seen'), p.get('hops')
+        if not _ts_ok(seen) or now - min(seen, now) > REPORT_DAYS * DAY or _num(hops) is None:
+            continue
+        best = hops if best is None else min(best, hops)
+    return best
+
+
+def basis(sug, rep, paths, fwd_cfg, own: str, now: float):
+    """ the stage 2 basis of one B11 suggestion (3.6.2 "When"), the suggestion with 'own_min' or None:
+        both runs of P signed, delivered by P (via == P), received RUNS_APART_DAYS apart, the newer in the last
+        REPORT_DAYS; the smallest own way to T over another partner longer than hops_P + 1; T a box call in no
+        rule of any partner """
+    dest, call = sug.get('dest'), sug.get('via')
+    if not box_call(dest, own, fwd_cfg) or dest in ruled_targets(fwd_cfg) or call not in (fwd_cfg or {}):
+        return None
+    entry = next((e for e in rep or () if e.get('call') == call), None)
+    runs = (entry or {}).get('routes') or []
+    if len(runs) < RUNS:
+        return None
+    runs = runs[:RUNS]
+    if not all(r.get('signed') and r.get('via') == call and _ts_ok(r.get('received')) for r in runs):
+        return None
+    got = sorted(min(r['received'], now) for r in runs)     # a time in the future counts as now (fail closed)
+    if got[-1] - got[0] < RUNS_APART_DAYS * DAY or now - got[-1] > REPORT_DAYS * DAY:
+        return None
+    hops_p = sug.get('rep_hops')
+    if (fwd_cfg[call] or {}).get('noConnect'):
+        return None
+    hops_q = own_min_hops(paths, dest, call, now, {bbs_netx.base(c) for c in fwd_cfg})
+    if _num(hops_p) is None or hops_q is None or hops_q <= hops_p + 1:
+        return None
+    return dict(sug, own_min=hops_q)
+
+
+def seen_key(dest: str, call: str) -> str:
+    return f'{dest}>{call}'
+
+
+def seen_update(seen, keys, now: float, last_check, was_on: bool) -> dict:
+    """ the first seen time per (T, P) key of the stage 2 checks: kept only while found in every check; anew after
+        a gap of more than GAP_S, a clock moved back, or when stage 2 was not on at the last check """
+    fresh = not was_on or not _ts_ok(last_check) or last_check > now or now - last_check > GAP_S
+    seen = {} if fresh else dict(seen or {})
+    return {k: (seen[k] if _ts_ok(seen.get(k)) and seen[k] <= now else now) for k in keys}
+
+
+def _ago(ts, now: float) -> float:
+    """ how long ago, a time in the future counting as now (fail closed: it stays in every window) """
+    return max(0.0, now - ts) if _ts_ok(ts) else 0.0
+
+
+def limits_ok(changes, call: str, now: float) -> str:
+    """ '' or the limit that holds the next change of P back (rolling windows, 3.6.2) """
+    made = [c for c in changes or ()]
+    if sum(1 for c in made if _ago(c.get('ts'), now) < DAY) >= MAX_DAY:
+        return 'day'
+    if sum(1 for c in made if _ago(c.get('ts'), now) < 7 * DAY) >= MAX_WEEK:
+        return 'week'
+    open_ = [c for c in made if c.get('state') in OPEN_STATES]
+    if len(open_) >= MAX_ACTIVE:
+        return 'active'
+    if sum(1 for c in open_ if c.get('partner') == call) >= MAX_PER_PARTNER:
+        return 'partner'
+    return ''
+
+
+def paused(pauses, dest: str, now: float) -> bool:
+    until = (pauses or {}).get(dest)
+    return _ts_ok(until) and until > now
+
+
+def pick(cands, seen, changes, pauses, now: float):
+    """ the one change of this check (B11 order: fewest hops, then the call) or None """
+    open_targets = {c.get('target') for c in changes or () if c.get('state') in OPEN_STATES}
+    for c in sorted(cands or (), key=lambda x: (x['rep_hops'], x['dest'], x['via'])):
+        first = (seen or {}).get(seen_key(c['dest'], c['via']))
+        if not _ts_ok(first) or now - first < SEEN_DAYS * DAY:
+            continue
+        if c['dest'] in open_targets or paused(pauses, c['dest'], now) or limits_ok(changes, c['via'], now):
+            continue
+        return c
+    return None
+
+
+def rule_still(fwd_cfg, target: str, call: str) -> bool:
+    """ the rule is as the change left it: T in P's list and in no other partner's list """
+    if target not in [str(x).strip().upper() for x in ((fwd_cfg or {}).get(call) or {}).get('pn_fwd_bbs_out') or ()]:
+        return False
+    return not any(target in [str(x).strip().upper() for x in (p_cfg or {}).get('pn_fwd_bbs_out') or ()]
+                   for other, p_cfg in (fwd_cfg or {}).items() if other != call)
+
+
+def with_target(cfg: dict, target: str, call: str, add: bool):
+    """ a copy of the BBS config with T added to / taken out of P's pn_fwd_bbs_out, None if P is gone """
+    import copy
+    new = copy.deepcopy(cfg)
+    p_cfg = (new.get('fwd_bbs_cfg') or {}).get(call)
+    if not isinstance(p_cfg, dict):
+        return None
+    rules = [str(x).strip().upper() for x in p_cfg.get('pn_fwd_bbs_out') or ()]
+    rules = (rules + [target]) if add else [x for x in rules if x != target]
+    p_cfg['pn_fwd_bbs_out'] = rules
+    return new
+
+
+def failed_share(tried) -> tuple:
+    """ (tried hours, failed share 0..1 or None) of a (tried, failed) count """
+    n, failed = tried
+    return n, (failed / n if n else None)
+
+
+def self_check(change, now: float, tried_since) -> tuple:
+    """ the 7 day self-check of an active change: ('undo', 'worse') / ('keep', '') / ('', '') (wait).
+        tried_since = (tried hours, failed hours) of P since the change """
+    age = _ago(change.get('ts'), now)
+    if age < CHECK_DAYS * DAY:
+        return '', ''
+    n, after = failed_share(tried_since)
+    if n >= MIN_TRIED_H:
+        base = change.get('base') if _share_ok(change.get('base')) else 0.0
+        return ('undo', 'worse') if after > base * WORSE_FACTOR + WORSE_MIN else ('keep', '')
+    return ('keep', '') if age >= CHECK_MAX_DAYS * DAY else ('', '')
+
+
+def _share_ok(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 1
+
+
+def trim(changes) -> list:
+    """ at most STORED_MAX, the oldest finished ones go first (open ones are never dropped) """
+    changes = list(changes or ())
+    while len(changes) > STORED_MAX:
+        done = [c for c in changes if c.get('state') not in OPEN_STATES]
+        if not done:
+            break
+        changes.remove(min(done, key=lambda c: c.get('ts') or 0))
+    return changes
+
+
+def change_rows(changes) -> list:
+    """ the list of bbs.netx_state 'auto_changes', newest first """
+    keys = ('id', 'ts', 'target', 'partner', 'state', 'reason', 'undo_ts', 'by')
+    return [{k: c.get(k) for k in keys} for c in sorted(changes or (), key=lambda c: -(c.get('id') or 0))]
+
+
+def set_pn(c, reason_text: str) -> str:
+    return '\n'.join([
+        'NETX automatic mode, stage 2 (apply with limits): a route was changed.', '',
+        f"Mail to {c['dest']} now goes over {c['via']} (rule: BBS {c['dest']} at partner {c['via']}).",
+        reason_text, '',
+        'The box checks it: a mail to the target held in the queue for more than 24 h, or a worse reach of the '
+        'partner after 7 days, undoes it.',
+        'Undo by hand: BBS settings > Housekeeping > Exchange / reroute > Automatic changes ...'])
+
+
+def undo_pn(rows, by: str) -> str:
+    head = {'self_check': 'the self-check undid an automatic change.',
+            'switch_off': 'stage 2 was switched off: the automatic changes were taken back.',
+            'sysop': 'an automatic change was undone.'}[by]
+    lines = [f'NETX automatic mode: {head}', '']
+    for r in rows:
+        lines.append(f"{r['target']} over {r['partner']}: {r.get('reason') or by}")
+    lines += ['', 'Mails already in the queue of the partner stay there; the message center reroutes them.',
+              'The target pauses for 30 days.']
+    return '\n'.join(lines)
+
+
+def lost_pn(broken: bool) -> str:
+    what = 'was broken (set aside as .bad)' if broken else 'was missing'
+    return '\n'.join([
+        f'NETX automatic mode, stage 2: the state file {FILE_NAME} {what}. Stage 2 starts empty.',
+        'The list of automatic changes is lost; the rules of the partners still show them (the security audit '
+        "lines 'bbs_route_auto_set' name them). Check pn_fwd_bbs_out of the partners."])
+
+
 # ---------------------------------------------------------------- state (data/netx_auto.json)
 def _ts_ok(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0
 
 
+def _call_ok(value) -> bool:
+    return isinstance(value, str) and 0 < len(value) <= 10 and value.isalnum() and value == value.upper()
+
+
+def _clean_change(c):
+    if not isinstance(c, dict) or not _num(c.get('id')) or not _ts_ok(c.get('ts')):
+        return None
+    if not _call_ok(c.get('target')) or not _call_ok(c.get('partner')) or c.get('state') not in STATES:
+        return None
+    out = {'id': c['id'], 'ts': float(c['ts']), 'target': c['target'], 'partner': c['partner'], 'state': c['state'],
+           'base': float(c['base']) if _share_ok(c.get('base')) else None,
+           'reason': str(c.get('reason') or '')[:40], 'by': c.get('by') if c.get('by') in UNDO_BY else '',
+           'stuck_s': float(c['stuck_s']) if _ts_ok(c.get('stuck_s')) else 0.0,
+           'undo_ts': float(c['undo_ts']) if _ts_ok(c.get('undo_ts')) else None}
+    return out
+
+
 def _clean(data) -> dict:
+    """ the known keys with valid values only: pn_ts (stage 1 PN), s2_on / check_ts (stage 2 at the last check),
+        seen {'T>P': first seen}, pauses {T: until}, refused {T: [n, last, logged]}, changes [...], next_id """
     data = data if isinstance(data, dict) else {}
-    return {'pn_ts': data['pn_ts']} if _ts_ok(data.get('pn_ts')) else {}
+    out = {}
+    for key in ('pn_ts', 'check_ts'):
+        if _ts_ok(data.get(key)):
+            out[key] = float(data[key])
+    if data.get('s2_on') is True:
+        out['s2_on'] = True
+    seen = data.get('seen')
+    if isinstance(seen, dict):
+        out['seen'] = {k: float(v) for k, v in list(seen.items())[:PARTNERS_MAX * 4]
+                       if isinstance(k, str) and '>' in k and len(k) <= 21 and _ts_ok(v)}
+    pauses = data.get('pauses')
+    if isinstance(pauses, dict):
+        out['pauses'] = {k: float(v) for k, v in list(pauses.items())[:STORED_MAX * 4] if _call_ok(k) and _ts_ok(v)}
+    refused = data.get('refused')
+    if isinstance(refused, dict):
+        out['refused'] = {k: [int(v[0]), float(v[1]), float(v[2])] for k, v in list(refused.items())[:STORED_MAX]
+                          if _call_ok(k) and isinstance(v, (list, tuple)) and len(v) == 3 and _num(v[0]) is not None
+                          and _ts_ok(v[1]) and _ts_ok(v[2])}
+    changes = data.get('changes')
+    if isinstance(changes, list):
+        out['changes'] = trim([c for c in (_clean_change(x) for x in changes[:STORED_MAX * 2]) if c])
+    nid = _num(data.get('next_id'))
+    if nid is not None and nid > 0:
+        out['next_id'] = nid
+    return out
 
 
 class AutoState:
@@ -207,18 +484,37 @@ class AutoState:
         self._persist = persist
         self._lock = threading.Lock()
         self._data = {}
+        self.load_status = 'ok'     # 'missing' / 'broken' at the start (stage 2: one sysop PN, 3.6.2 Restart)
         if persist:
             self._load()
 
     def _load(self):
         try:
             with open(self._path, encoding='utf-8') as f:
-                self._data = _clean(json.load(f))
+                raw = json.load(f)
+            if not isinstance(raw, dict):
+                raise ValueError('not an object')
+            self._data = _clean(raw)
         except FileNotFoundError:
-            self._data = {}
+            self._data, self.load_status = {}, 'missing'
         except (OSError, ValueError) as ex:
-            BBS_LOG.warning(LOG_TAG + f'{FILE_NAME} not read, starting empty: {ex!r}')
-            self._data = {}
+            BBS_LOG.warning(LOG_TAG + f'{FILE_NAME} not read, set aside as .bad, starting empty: {ex!r}')
+            self._data, self.load_status = {}, 'broken'
+            try:
+                os.replace(self._path, self._path + '.bad')
+            except OSError:
+                pass                        # it stays; the next save writes over it
+
+    def data(self) -> dict:
+        """ a copy of the whole state (the stage 2 check works on it and puts it back with update) """
+        import copy
+        with self._lock:
+            return copy.deepcopy(self._data)
+
+    def update(self, data: dict):
+        with self._lock:
+            self._data = _clean(data)
+
 
     def get(self, key: str):
         with self._lock:

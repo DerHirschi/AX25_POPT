@@ -71,12 +71,23 @@ NETX exchange (button in the partner tab, per partner):
    and links (calls, no addresses), interval weekly or monthly.
    Share user data (instead of WP): the own user DB as UDS1 data instead of
    WP lines, only with a registered sync partner of the user DB and PoPT
-   from 2.127.103; older partners keep getting WP lines. What comes in goes
+   from 2.127.102; older partners keep getting WP lines. What comes in goes
    to the preview of the user DB first.
  NETX automatic mode (button "Exchange / reroute ...", group NETX; off by
    default): "suggest" shows shorter reported ways (B11) and dead ways (B12)
    in the route audit and sends you a sysop PN about them once a week.
    Nothing is changed; you save the draft yourself.
+   "apply (limits)" asks first and also enters B11 itself: the target goes
+   into the BBS rule of the partner that reported it twice, signed (7 days
+   apart, suggested for 7 days in a row), only while no partner has a rule
+   for it. Limits: 1 per 24 h, 3 per 7 days, 3 per partner, 10 in all.
+   Each change: a sysop PN and the audit. Self-check: a mail to the target
+   held over 24 h (window open), or the partner reached worse after 7 days
+   (more than 1.5 x the failed hours + 5 points, from 6 tried hours), and
+   PoPT takes it back; the target then pauses 30 days. "Automatic changes
+   ..." shows the list, "Undo" takes one back by hand. Back to "off" or
+   "suggest" takes all back. An import never switches "apply" on. An older
+   PoPT reads 2 as "off" and takes nothing back: set "off" here first.
 Reachability (button "Reachability ..." in the partner tab, per partner):
  Grid weekday x hour of the last 8 weeks: # reached, + mixed, . not
    reached, ~ outside the call window, blank unknown (as FWDINFO <call>

@@ -34,6 +34,12 @@ def _bbs_box_keys(gui):
     return win._tab_list['hk_settings'].open_box_keys()
 
 
+def _bbs_auto_changes(gui):
+    """ R83 A6 stage 2: BBS settings > Housekeeping > 'Exchange / reroute ...' > 'Automatic changes ...' (the list of
+        bbs.netx_state, the undo asks first; the driver closes only this window) """
+    return _bbs_box_keys(gui).open_auto_changes()
+
+
 def _bbs_swap(gui):
     """ PRIO 185 S3: BBS settings > Reject / Hold > 'SWAP rules ...' (the settings window stays, the driver closes
         only the dialog) """
@@ -184,6 +190,7 @@ DIALOGS = {
     'window:dw_txlock': _dw_txlock,
     'routing:neighbour_check': _routing_neighbour_check,
     'bbs:box_keys': _bbs_box_keys,
+    'bbs:auto_changes': _bbs_auto_changes,
     'bbs:swap': _bbs_swap,
     'bbs:netx': _bbs_netx,
     'window:guestbook_entries': _guestbook,

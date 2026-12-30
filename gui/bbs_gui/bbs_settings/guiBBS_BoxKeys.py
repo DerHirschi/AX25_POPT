@@ -2,7 +2,8 @@
 The dialog 'Exchange / reroute ...' of the BBS settings (KOORDINATION>BBS-262 b): the box keys of
 bbs/bbs_cfg_compat.NEW_KEYS that had no place in the GUI, in three groups - WP server, reroute (automatic reroute,
 no-route reroute and block days), NETX for all partners (change update, quiet time, IP links, the automatic mode
-of bbs_netx.md 3.6 as a list: off / suggest). Opened by a button of
+of bbs_netx.md 3.6 as a list: off / suggest / apply with limits - the last asks first, 3.6.2 - and the button
+'Automatic changes ...' of stage 2, guiBBS_AutoChanges). Opened by a button of
 a tab (no new tab, the main frame never scrolls); the help of each field is its tooltip.
 
 wp_server and netx_tell_ip_links share data of the station: a warning line under each (every change is audited,
@@ -11,7 +12,7 @@ over bbs.cfg_apply); K1: only a change is written. A number out of range keeps t
 line. Cancel / Escape drops the change. Model: box_keys_model (pure).
 """
 import tkinter as tk
-from tkinter import ttk
+from tkinter import messagebox, ttk
 
 from bbs.bbs_share_const import SHARING      # constants only (KOORDINATION>BBS-278, runtime_import)
 from gui.bbs_gui.bbs_settings import box_keys_model as bm
@@ -23,10 +24,13 @@ WRAP = 420
 
 
 class BBSBoxKeysDialog(tk.Toplevel):
-    def __init__(self, tab, cfg: dict, tr, on_close=None):
-        """ tab: the opening tab; cfg: the window's config copy (written by OK); tr: text getter """
+    def __init__(self, tab, cfg: dict, tr, on_close=None, link=None):
+        """ tab: the opening tab; cfg: the window's config copy (written by OK); tr: text getter; link: the
+            BbsLink of the window (the list of 'Automatic changes ...') """
         tk.Toplevel.__init__(self, tab)
         self._cfg = cfg if isinstance(cfg, dict) else {}
+        self._link = link
+        self._auto_win = None
         self._tr = tr
         self._on_close = on_close
         self._tips = []
@@ -36,6 +40,7 @@ class BBSBoxKeysDialog(tk.Toplevel):
         self._vars = {}
         self._widgets = {}
         self._choices = {}
+        self._last = {}                 # the choice shown before a pick (No of a question goes back)
         self._note = tk.StringVar(self, value='')
         self._build(bm.form_from_cfg(self._cfg))
         self.bind('<Escape>', lambda _e: self.close())
@@ -71,7 +76,13 @@ class BBSBoxKeysDialog(tk.Toplevel):
             widget = ttk.Combobox(group, textvariable=var, values=texts, state='readonly',
                                   width=max(len(t) for t in texts) + 2)
             widget.grid(row=line, column=1, sticky='e', padx=(6, 0), pady=2)
+            widget.bind('<<ComboboxSelected>>', lambda _e, k=key, v=value: self._chosen(k, v))
+            self._last[key] = var.get()
             self._tips.append(attach_texts(label, self._tr(bm.tip_key(key))))
+            if key == 'route_auto':             # 3.6.2: the list of stage 2 (one line under the choice)
+                btn = ttk.Button(group, text=self._tr('bbs_bk_auto_btn'), command=self.open_auto_changes)
+                btn.grid(row=line + 1, column=1, sticky='e', padx=(6, 0), pady=(0, 2))
+                self._tips.append(attach_texts(btn, self._tr('bbs_bk_tip_auto_btn')))
         elif k1_form.is_number(key):
             low, high = k1_form.bounds(key)
             var = tk.StringVar(self, value=str(value))
@@ -87,6 +98,29 @@ class BBSBoxKeysDialog(tk.Toplevel):
         self._tips.append(attach_texts(widget, self._tr(bm.tip_key(key))))
         self._vars[key] = var
         self._widgets[key] = widget
+
+    def _chosen(self, key, stored) -> bool:
+        """ a choice with a question (ASK_FIRST): asked when it is picked, not when it was stored so; No goes back """
+        var = self._vars[key]
+        index = self._value(key, var)
+        ask = bm.ASK_FIRST.get((key, index))
+        if ask and stored != index and var.get() != self._last.get(key):
+            if not messagebox.askyesno(self._tr('bbs_bk_title'), self._tr(ask), parent=self):
+                var.set(self._last.get(key, self._choices[key][0]))
+                return False
+        self._last[key] = var.get()
+        return True
+
+    def open_auto_changes(self):
+        if self._auto_win is not None:
+            self._auto_win.lift()
+            return self._auto_win
+        from gui.bbs_gui.bbs_settings.guiBBS_AutoChanges import BBSAutoChangesDialog
+        self._auto_win = BBSAutoChangesDialog(self, self._link, self._tr, on_close=self._auto_closed)
+        return self._auto_win
+
+    def _auto_closed(self):
+        self._auto_win = None
 
     def _value(self, key, var):
         if key in self._choices:
@@ -111,6 +145,8 @@ class BBSBoxKeysDialog(tk.Toplevel):
         return True
 
     def close(self):
+        if self._auto_win is not None:
+            self._auto_win.close()
         if callable(self._on_close):
             self._on_close()
         self.destroy()
