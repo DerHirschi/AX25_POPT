@@ -229,6 +229,13 @@ class BoxCLI(DefaultCLI):
             except Exception:
                 self._tn_proven = False
         bbs = self._port_handler.get_bbs()
+        if self._bbs is None:
+            # N21 (NB12.02): the BBS has no call or no region (a box made with --add-station before the BBS
+            # settings): __init__ logged it once; the caller gets a short note and the session ends - before, the
+            # first new-user step ran into None (send_sysop_msg) and the L4 cron failed on every round
+            self.change_cli_state(2)
+            self._crone_state_index = 100  # Quit State
+            return "\r\r # BBS not set up yet (no BBS call or region), please try later \r\r"
         if any((
                 not hasattr(bbs, 'get_new_pn_count_by_call'),
                 not hasattr(bbs, 'get_pms_cfg'),
