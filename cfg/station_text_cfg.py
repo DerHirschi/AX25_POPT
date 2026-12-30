@@ -10,6 +10,9 @@ port_mode     'replace' (default): the port variant replaces the text; 'append':
               the text chosen by state/schedule (TNN: CTEXT.TXT, then CTEXT.<port>)
 schedule      [{'variant', 'from' 'HH:MM', 'to' 'HH:MM', 'days': 'all' or [0..6]}], first match wins
 kinds         text kinds that use variants (default all: ctx btx itx litx atx)
+afk_variant   PRIO 184 (rest b2): the variant the core sets when the sysop has been away afk_min minutes (no key and
+              no mouse in a PoPT window, local or remote GUI); '' / missing = no AFK. Never over a variant set by hand
+afk_min       minutes, AFK_MIN_RANGE (default AFK_MIN_DEFAULT); only with afk_variant
 
 Invalid parts are dropped, never the whole entry; the limits keep a config file from growing the list
 of files read per connect.
@@ -23,6 +26,8 @@ PORT_MODES = ('replace', 'append')
 MAX_VARIANTS = 8
 MAX_WINDOWS = 8
 MAX_PORT_ID = 99
+AFK_MIN_RANGE = (5, 720)
+AFK_MIN_DEFAULT = 30
 _NAME_RE = re.compile(r'^[a-z0-9_-]{1,16}\Z')
 _HHMM_RE = re.compile(r'^([01][0-9]|2[0-3]):[0-5][0-9]\Z')
 
@@ -89,7 +94,22 @@ def normalize_station_text_cfg(raw) -> dict:
         chosen = [k for k in TEXT_KINDS if k in kinds]
         if chosen != list(TEXT_KINDS):
             out['kinds'] = chosen
+    afk = raw.get('afk_variant')
+    if valid_variant(afk) and afk in names:
+        out['afk_variant'] = afk
+        out['afk_min'] = afk_minutes(raw.get('afk_min'))
     return out
+
+
+def afk_minutes(value) -> int:
+    """ PRIO 184 (rest b2): the AFK minutes in AFK_MIN_RANGE, AFK_MIN_DEFAULT for anything that is no number """
+    if isinstance(value, bool):
+        return AFK_MIN_DEFAULT
+    try:
+        value = int(value)
+    except (TypeError, ValueError):
+        return AFK_MIN_DEFAULT
+    return max(AFK_MIN_RANGE[0], min(AFK_MIN_RANGE[1], value))
 
 
 # ---------------------------------------------------------------------------

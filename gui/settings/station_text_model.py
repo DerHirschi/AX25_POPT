@@ -23,8 +23,8 @@ errors: list of (field, string key, format args) like gui/settings/port_settings
 import re
 from datetime import datetime
 
-from cfg.station_text_cfg import (MAX_VARIANTS, MAX_WINDOWS, PORT_NO_CTEXT, TEXT_KINDS,
-                                  normalize_station_text_cfg, valid_variant)
+from cfg.station_text_cfg import (AFK_MIN_DEFAULT, AFK_MIN_RANGE, MAX_VARIANTS, MAX_WINDOWS, PORT_NO_CTEXT,
+                                  TEXT_KINDS, normalize_station_text_cfg, valid_variant)
 import cli.station_text_rules as station_texts     # pure rules, no runtime state (R61)
 
 ALL_DAYS = list(range(7))
@@ -50,7 +50,9 @@ def form_from_cfg(text_cfg, load, call: str) -> dict:
                          'days': list(ALL_DAYS) if days == 'all' else list(days)})
     return {'variants': variants, 'ports': dict(cfg.get('port_variant', {})),
             'port_mode': cfg.get('port_mode', 'replace'), 'schedule': schedule,
-            'orig': list(cfg.get('variants', [])), 'kinds': cfg.get('kinds')}
+            'orig': list(cfg.get('variants', [])), 'kinds': cfg.get('kinds'),
+            # PRIO 184 (rest b2): the AFK variant ('' = off) and its minutes
+            'afk_variant': cfg.get('afk_variant', ''), 'afk_min': cfg.get('afk_min', AFK_MIN_DEFAULT)}
 
 
 def names(form) -> list:
@@ -91,6 +93,8 @@ def rename_variant(form, old: str, new: str) -> str:
     for row in form['schedule']:
         if row['variant'] == old:
             row['variant'] = new
+    if form.get('afk_variant') == old:
+        form['afk_variant'] = new
     return ''
 
 
@@ -102,6 +106,8 @@ def remove_variant(form, name: str):
         if value == name:
             form['ports'][port] = ''
     form['schedule'] = [row for row in form['schedule'] if row['variant'] != name]
+    if form.get('afk_variant') == name:
+        form['afk_variant'] = ''                # the AFK of a removed variant is off
 
 
 def add_window(form) -> str:
@@ -128,7 +134,20 @@ def validate(form) -> list:
     for port, value in form['ports'].items():
         if value not in ('', PORT_NO_CTEXT) and value not in known:
             errors.append((f'ports.{port}', 'stx_err_port_variant', (port,)))
+    afk = form.get('afk_variant') or ''
+    if afk and afk not in known:
+        errors.append(('afk_variant', 'stx_err_afk_variant', ()))
+    if afk and not _afk_minutes_ok(form.get('afk_min')):
+        errors.append(('afk_min', 'stx_err_afk_min', AFK_MIN_RANGE))
     return errors
+
+
+def _afk_minutes_ok(value) -> bool:
+    try:
+        value = int(str(value).strip())
+    except (TypeError, ValueError):
+        return False
+    return AFK_MIN_RANGE[0] <= value <= AFK_MIN_RANGE[1]
 
 
 def to_cfg(form) -> dict:
@@ -142,6 +161,9 @@ def to_cfg(form) -> dict:
            'port_mode': form.get('port_mode', 'replace'), 'schedule': schedule}
     if form.get('kinds') is not None:
         raw['kinds'] = form['kinds']
+    if form.get('afk_variant'):
+        raw['afk_variant'] = form['afk_variant']
+        raw['afk_min'] = str(form.get('afk_min', '')).strip()
     return normalize_station_text_cfg(raw)
 
 

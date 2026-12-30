@@ -531,6 +531,7 @@ INVENTORY = {
     'stats.port_reset': 'C:admin:admin',
     'stats.providers': 'Q:viewer:local',
     'sys.serial_ports': 'Q:admin:admin',
+    'sysop.active': 'C:operator:net',
     'telnet.access_log': 'Q:admin:admin',
     'text.expand': 'Q:operator:local',
     'text.variant_set': 'C:operator:net',

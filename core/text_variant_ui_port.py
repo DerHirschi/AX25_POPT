@@ -17,14 +17,29 @@ local and remote. The same switch as the CLI command TEXT VAR <name>|AUTO.
     text_variant       event, operator: {call, variant, origin} after every change (also from the CLI, DX mode,
                        automation, the AFK) - the menu button follows it
 
+PRIO 184 (rest b2, idea.txt line 55): AFK by itself.
+    sysop.active       command, operator, also from the network (a remote GUI as operator or admin counts, user
+                       answer 2 of the sketch): the sysop pressed a key or used the mouse in a PoPT window. The GUI
+                       sends it at most once a minute. The next one after an AFK sets the variant back to auto
+    afk_tick()         the core tasker (30 s, core_tasker._30sec_task): a station with afk_variant gets it active
+                       when no sysop.active came for afk_min minutes - only when no variant is active (one set by
+                       hand, DX mode or automation is never overwritten) and only after a first sysop.active since
+                       this start (no GUI, headless: no AFK). The AFK ends only a variant it set itself.
+
 Tk-free, Python >= 3.8.
 """
+import threading
+import time
+
 from cfg.logger_config import logger
 from core.ui_port.commands import CommandRefused, command
 from core.ui_port.queries import query
 
 _events = [None]
 STATIONS_MAX = 20           # own stations in the answer's 'all'
+_afk_lock = threading.Lock()
+_afk = {'last': None, 'errors': 0.0}        # monotonic time of the last sysop.active (None: none since the start)
+AFK_ERROR_S = 600.0
 
 
 def _stations() -> list:
@@ -96,6 +111,61 @@ def _variant_set(core, client, call, variant):
     logger.info(f"UI: station text variant of {call} set to {name or 'auto'} by {who} ({where})")
 
 
+def _afk_cfg(call):
+    """ (variant, minutes) of the station's AFK, ('', 0) without """
+    from cfg.popt_config import POPT_CFG
+    get = getattr(POPT_CFG, 'get_station_text_cfg', None)
+    cfg = get(call) if callable(get) else {}
+    variant = cfg.get('afk_variant') if isinstance(cfg, dict) else ''
+    return (variant, int(cfg.get('afk_min') or 0)) if variant else ('', 0)
+
+
+def _end_afk() -> list:
+    """ every station whose variant the AFK set goes back to auto; their calls """
+    from cli import station_texts
+    ended = []
+    for call in _stations():
+        if station_texts.get_active_origin(call) == 'afk' and station_texts.get_active_variant(call):
+            station_texts.set_active_variant(call, '', origin='afk')
+            ended.append(call)
+    return ended
+
+
+@command('sysop.active', role='operator', local_only=False, args={}, with_client=True)
+def _sysop_active(core, client):
+    """ the sysop is at a PoPT window (key or mouse); ends an AFK variant """
+    with _afk_lock:
+        _afk['last'] = time.monotonic()
+    for call in _end_afk():
+        logger.info(f'UI: {call} back from AFK, text variant auto')
+
+
+def afk_tick(now: float = None) -> list:
+    """ core tasker (30 s): the stations that went AFK now; never raises """
+    try:
+        from cli import station_texts
+        with _afk_lock:
+            last = _afk['last']
+        if last is None:
+            return []
+        now = time.monotonic() if now is None else now
+        went = []
+        for call in _stations():
+            variant, minutes = _afk_cfg(call)
+            if not variant or now - last < minutes * 60.0 or station_texts.get_active_variant(call):
+                continue
+            if station_texts.set_active_variant(call, variant, origin='afk'):
+                went.append(call)
+                logger.info(f'UI: {call} AFK after {minutes} min, text variant {variant}')
+        return went
+    except Exception as ex:     # noqa: BLE001 - the core round goes on
+        now_m = time.monotonic()
+        if now_m - _afk['errors'] >= AFK_ERROR_S:
+            _afk['errors'] = now_m
+            logger.warning(f'UI: AFK check failed ({type(ex).__name__}: {ex})')
+        return []
+
+
 def _on_change(call, variant, origin):
     events = _events[0]
     if events is not None:
@@ -106,7 +176,10 @@ def attach(events):
     """ the core's start (PoPTCore._init_parts): the event text_variant from now on; returns the detach function """
     from cli import station_texts
     _events[0] = events
+    with _afk_lock:
+        _afk['last'] = None                 # a start: no AFK until a GUI reports (CORE>GUI-61)
     station_texts.add_listener(_on_change)
+    _end_afk()                              # an AFK variant of a start before (in the same process): auto
 
     def detach():
         station_texts.remove_listener(_on_change)
