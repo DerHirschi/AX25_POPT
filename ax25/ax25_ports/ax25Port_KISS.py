@@ -124,9 +124,6 @@ class _KissStreamRx:
 MODEM_LINES_MISSING = frozenset(e for e in (errno.ENOTTY, errno.EINVAL, getattr(errno, 'ENOTSUP', None)) if e)
 
 
-FLUSH_WAIT_S = 1.0      # R82 Mac: flush (tcdrain) waits until the other end has read everything
-
-
 def _flush_quiet(device):
     try:
         device.flush()
@@ -134,19 +131,19 @@ def _flush_quiet(device):
         logger.debug(f"serial flush: {e!r}")
 
 
-def flush_bounded(device, log_tag: str = '', wait_s=None) -> bool:
+def flush_bounded(device, wait_s: float, log_tag: str = '') -> bool:
     """ flush() of a serial device that never hangs the caller. On macOS a pty nobody reads (and a TNC that
-        holds CTS) keeps tcdrain blocked for ever, so close_device() hung (R82 Mac). After wait_s the rest of the
-        output is discarded (tcflush, never blocks), which also ends the waiting flush. False: rest discarded """
+        holds CTS) keeps tcdrain blocked for ever, so close_device() hung (R82 Mac). After wait_s (the port's
+        close wait or the line time of the rest, KISSSerial._close_flush_wait) the rest of the output is discarded
+        (tcflush, never blocks), which also ends the waiting flush. False: rest discarded """
     if not hasattr(device, 'flush'):
         return True
-    wait_s = FLUSH_WAIT_S if wait_s is None else wait_s
     th = threading.Thread(target=_flush_quiet, args=(device,), name='serial-flush', daemon=True)
     th.start()
     th.join(wait_s)
     if not th.is_alive():
         return True
-    logger.warning(log_tag + f"serial output not sent within {wait_s:.0f} s (nobody reads the line?): "
+    logger.warning(log_tag + f"serial output not sent within {wait_s:.1f} s (nobody reads the line?): "
                              f"rest discarded before close")
     try:
         device.reset_output_buffer()
@@ -317,7 +314,7 @@ class KISSSerial(TxConfirmPortMixin, DeviceReopenMixin, _KissLiveParams, _KissSt
                     logger.info(self._logTag + f"TNC rest after KISS end: {len(rest)} bytes")
                     logger.debug(self._logTag + f"TNC rest: {rest[:80].hex()}")
             else:
-                flush_bounded(device, self._logTag)
+                flush_bounded(device, self._close_flush_wait(device), self._logTag)
         except Exception as e:
             _log_close_error(self.port_id, e)
         try:
@@ -326,6 +323,22 @@ class KISSSerial(TxConfirmPortMixin, DeviceReopenMixin, _KissLiveParams, _KissSt
         except Exception as e:
             _log_close_error(self.port_id, e)
         self.device_is_running = False
+
+    def _close_flush_wait(self, device) -> float:
+        """ seconds the flush before close may take (review KOORDINATION, R82): at least the close wait of the port
+            (parm_kiss_close_wait, B25), longer when the bytes still queued need more line time (twice their
+            time at the baud rate, at most the serial write timeout). Rest unknown: the write timeout """
+        low = kiss_close_wait_s(self._port_cfg)
+        baud = self._port_param[1]
+        most = serial_write_timeout(self._port_cfg, baud)
+        try:
+            rest = max(0, int(device.out_waiting))
+            baud = int(baud)
+        except Exception:
+            return max(low, most)
+        if baud <= 0:
+            return max(low, most)
+        return max(low, min(2.0 * rest * 10 / baud, most))
 
     def set_kiss_access(self, pers: int, slot: int) -> bool:
         """ DAMA slave (PLAN_PROTOKOLL P7d): persistence/slot time only; never ends the port (WARNING) """
