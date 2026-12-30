@@ -18,6 +18,7 @@ from core.routing.config import get_node_stations, get_own_calls, resolve_node_c
     LOCAL_LINK_TYPES, AUTO_LIMITS, BEACON_LIMITS, get_station_ports, normalize_auto_cfg, getNew_link_cfg, \
     normalize_beacon_cfg
 from core.routing.config import CTEXT_HOLD_MAX, ctext_hold_default
+from core.routing.config import getNew_axip_share_cfg
 from core.routing.config_check import validate, has_errors, merge_configs, ERROR
 import core.routing.param_doc as param_doc   # R78 arch_s2: the allowed form (as gui/routing/param_tips)
 from core.routing.constants import PARAM_LIMITS
@@ -115,6 +116,25 @@ def _port_no(pid):
     except (TypeError, ValueError):
         return None
 
+MASK = '***'                    # leaks.REDACTED: the core's mark for a value it does not send (GCV-2)
+MASKABLE = {'ip': 'ip', 'axip_share': 'share'}          # routing sections the net may get masked -> their page
+MASK_TITLES = {'ip': 'rt_cfg_ip', 'axip_share': 'rt_cfg_axip_share'}
+
+
+def lock_tree(widget, locked: bool):
+    """ GCV-2: every input of a page greyed (or free again); labels and frames have no state """
+    for child in widget.winfo_children():
+        try:
+            if hasattr(child, 'state') and child.winfo_class().startswith('T') and child.winfo_class() not in (
+                    'TFrame', 'TLabelframe', 'TLabel', 'TNotebook'):
+                child.state(['disabled'] if locked else ['!disabled'])
+            elif child.winfo_class() in ('Listbox', 'Entry', 'Text', 'Spinbox', 'Checkbutton', 'Button'):
+                child.configure(state=tk.DISABLED if locked else tk.NORMAL)
+        except tk.TclError:
+            pass                        # a widget without that state
+        lock_tree(child, locked)
+
+
 class ConfigTab(ttk.Frame):
     parts = ('peers', 'auto')           # automatic links are listed with the configured ones
 
@@ -126,6 +146,7 @@ class ConfigTab(ttk.Frame):
         s = self._getTabStr
         self._base = self._mcfg.get_routing_cfg()
         self._cfg = copy.deepcopy(self._base)
+        self._unmask()                      # GCV-2: before the pages read the sections
         self._audit_base = am.load(self._mcfg)     # route audit thresholds (own config key, NETROM-92)
         self._dirty = False
         self._loading = False
@@ -869,7 +890,30 @@ class ConfigTab(ttk.Frame):
         self._update_auto_ports()
 
     # ================================================================ fill / collect
+    def _unmask(self):
+        """ GCV-2 (Testwache, remote GUI): a section the core sent masked ('***' for the whole dict: ip without a
+        plain transport, axip_share always) showed - and was about to save - the factory values. Its page is locked
+        and the draft carries the mark back (the core keeps what is stored); the fields show the factory values
+        only so the widgets have something, greyed. """
+        self._masked = {key for key in MASKABLE if self._cfg.get(key) == MASK or self._base.get(key) == MASK}
+        defaults = {'ip': getNew_ip_cfg, 'axip_share': getNew_axip_share_cfg}
+        for key in self._masked:
+            if not isinstance(self._cfg.get(key), dict):
+                self._cfg[key] = defaults[key]()
+        if not hasattr(self, '_pages'):     # __init__: the pages come later, _fill_all locks them
+            return
+        locked = getattr(self, '_locked_pages', set())
+        for key, page in MASKABLE.items():
+            if (key in self._masked) != (page in locked):  # only what this locked is freed again
+                lock_tree(self._pages[page], key in self._masked)
+                locked ^= {page}
+        self._locked_pages = locked
+        if self._masked:
+            self._state.configure(text=self._getTabStr('rt_cfg_masked').format(
+                parts=', '.join(self._getTabStr(MASK_TITLES[k]) for k in sorted(self._masked))))
+
     def _fill_all(self):
+        self._unmask()
         self._loading = True
         cfg = self._cfg
         ip_cfg = cfg.get('ip') or getNew_ip_cfg()
@@ -1041,6 +1085,8 @@ class ConfigTab(ttk.Frame):
                                                      for pid, (box, _n) in self._auto_modes.items()}, values)
         cfg['axip_share'] = sm.collect(dict({key: var.get() for key, var in self._share.items()},
                                             allow=self._share_allowed()))
+        for key in getattr(self, '_masked', ()):     # GCV-2: the core's mark again - it keeps its stored values
+            cfg[key] = MASK
         return cfg
 
     @staticmethod

@@ -349,6 +349,13 @@ _FULL_R83_CHECK_REMOTE = {
         'ligação remota: listas longas encurtadas: {parts}', 'connessione remota: liste lunghe accorciate: {parts}',
         'удалённое соединение: длинные списки сокращены: {parts}',
         'віддалене з’єднання: довгі списки скорочено: {parts}', 'conexión remota: listas largas acortadas: {parts}'),
+    'rt_cfg_masked': (
+        'Vom Kern verdeckt, gesperrt: {parts}', 'hidden by the core, locked: {parts}',
+        'door de kern verborgen, vergrendeld: {parts}', 'masqué par le noyau, verrouillé : {parts}',
+        'skryto jádrem, zamčeno: {parts}', 'ukryte przez rdzeń, zablokowane: {parts}',
+        'oculto pelo núcleo, bloqueado: {parts}', 'nascosto dal core, bloccato: {parts}',
+        'скрыто ядром, заблокировано: {parts}', 'приховано ядром, заблоковано: {parts}',
+        'oculto por el núcleo, bloqueado: {parts}'),
     'rt_check_nothing_changed': (
         'Nichts geändert – nichts gespeichert', 'nothing changed – nothing saved',
         'niets gewijzigd – niets opgeslagen', 'rien de modifié – rien enregistré', 'nic nezměněno – nic neuloženo',
