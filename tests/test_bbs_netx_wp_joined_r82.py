@@ -332,7 +332,7 @@ class Reader(_Box):
 
     def test_l6_other_lines_skipped(self):
         text = 'Hallo\nkein WP\n' + self.joined()
-        with assert_no_logs(self, 'PoPT', level='ERROR'):
+        with assert_no_logs(self, 'BBS', level='ERROR'), assert_no_logs(self, 'PoPT', level='ERROR'):
             self.assertTrue(self.box._read_netx_wp(self.record(text)))
         self.assertEqual(self.applied[0][0], ['MD2AA', 'MD2AB', 'MD2AC'])
 
@@ -349,8 +349,9 @@ class Reader(_Box):
         self.addCleanup(shutil.rmtree, peer, True)
         reader = rd.Reader(NetRepStore(peer, clock=lambda: self.now), nx.SeqStore(peer, persist=False), 'MD9BBS',
                            allowed=lambda c, k: True)
-        with assert_no_logs(self, 'PoPT', level='WARNING'):
-            self.assertEqual(reader.read(self.record(self.joined())), 'stored')
+        text = self.joined()
+        with assert_no_logs(self, 'BBS', level='WARNING'), assert_no_logs(self, 'PoPT', level='WARNING'):
+            self.assertEqual(reader.read(self.record(text)), 'stored')
 
 
 if __name__ == '__main__':
