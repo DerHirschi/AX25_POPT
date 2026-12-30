@@ -189,6 +189,16 @@ class TestUnits(unittest.TestCase):
             os.chmod(path, 0o600)
         os.chmod(folder, 0o777)
         self.assertEqual(len(cw.tls_folder_notes((cert, key))), 1)
+        # one folder by two names (macOS: /var is a link to /private/var): still one note
+        alias = os.path.join(self.tmp, 'alias')
+        os.symlink(folder, alias)
+        self.assertEqual(len(cw.tls_folder_notes((os.path.join(alias, 'c.pem'), cert, key))), 1)
+        # counter check: a link into another open folder is a second folder, a second note
+        other = os.path.join(self.tmp, 'open2')
+        os.makedirs(other)
+        os.chmod(other, 0o777)
+        os.symlink(cert, os.path.join(other, 'c.pem'))
+        self.assertEqual(len(cw.tls_folder_notes((os.path.join(other, 'c.pem'), key))), 2)
         cfg = FakeCfg()
         self.assertEqual(self.run_web(cfg, 'bbs', 'on', host='0.0.0.0', tls=f'{cert},{key}'), 0)
         self.assertTrue(any('could be swapped' in line for line in self.out), self.out)
@@ -202,7 +212,11 @@ class TestUnits(unittest.TestCase):
         cwd = os.getcwd()
         os.chdir(self.tmp)
         try:
-            self.assertEqual(cw.parse_tls('cert.pem, key.pem'), (self.cert, self.key))
+            # the code takes abspath (no realpath); getcwd gives the real folder - on macOS /private/var for /var
+            got = cw.parse_tls('cert.pem, key.pem')
+            self.assertTrue(all(os.path.isabs(p) for p in got), got)
+            self.assertEqual(tuple(os.path.realpath(p) for p in got),
+                             (os.path.realpath(self.cert), os.path.realpath(self.key)))
         finally:
             os.chdir(cwd)
 

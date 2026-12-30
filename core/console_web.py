@@ -257,11 +257,16 @@ def tls_folder_notes(paths, name: str = os.name) -> list:
             if folder not in folders:
                 folders.append(folder)
     notes = []
+    seen = set()
     for folder in folders:
         try:
-            mode = os.stat(folder).st_mode
+            st = os.stat(folder)
         except OSError:
             continue            # the file was found readable just before; the web start reports what is missing
+        if (st.st_dev, st.st_ino) in seen:
+            continue            # one folder by two names (macOS /var -> /private/var): one note
+        seen.add((st.st_dev, st.st_ino))
+        mode = st.st_mode
         if mode & stat.S_IWOTH and not mode & stat.S_ISVTX:
             notes.append(f"note: anyone may write to {folder} (no sticky bit): the TLS file there could be swapped")
     return notes
