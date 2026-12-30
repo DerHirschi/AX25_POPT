@@ -230,9 +230,10 @@ class TestLoaderShare(unittest.TestCase):
             self.assertTrue(TestRemoteMirror.wait(lambda: len(asked) >= 2))
             self.assertEqual(asked[:2], ['port_cfgs', 'stat_cfgs'])    # GUI-279: every config area, these first
             self.assertTrue(TestRemoteMirror.wait(lambda: 'digi_cfg' in asked))
-            self.assertNotIn('guestbook', asked)                # a data area: never ahead
-            mirror.get_CFG_by_key('guestbook')                  # ... asked by a window: in the loader
-            self.assertTrue(TestRemoteMirror.wait(lambda: 'guestbook' in asked))
+            self.assertNotIn('conn_history', asked)             # a data area: never ahead
+            mirror.get_CFG_by_key('conn_history')               # ... asked by a window: in the loader
+            self.assertTrue(TestRemoteMirror.wait(lambda: 'conn_history' in asked))
+            self.assertTrue(TestRemoteMirror.wait(lambda: 'guestbook' in asked))    # GCV-9: a config area, read
             self.assertFalse(any(threads))                      # all of it in the loader
             before = len(asked)
             mirror.get_digi_CFG()                               # read already: no request

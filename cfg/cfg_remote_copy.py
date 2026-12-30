@@ -55,7 +55,9 @@ PATH_LEN = 200
 # a pause between two requests, and never the data areas (large, read by their own windows): those only on demand,
 # in the loader too - a read meanwhile gets what the copy holds (empty at first)
 FIRST = ('port_cfgs', 'stat_cfgs')
-DATA_AREAS = frozenset(('conn_history', 'net_live_edges', 'guestbook', 'bbs_fwd_statistics'))
+# GCV-9 (Testwache 30.12.): 'guestbook' is the node CLI guestbook's four settings (its entries are in the database),
+# a config area like the others: read at the login, a window before that gets the factory copy (tainted, GUI-42)
+DATA_AREAS = frozenset(('conn_history', 'net_live_edges', 'bbs_fwd_statistics'))
 PAUSE_S = 0.25            # >= the GUI thread's wait for the line (net client TK_LOCK_WAIT_S)
 LOAD_WAIT_S = 1.0          # GUI-279 (b): the GUI thread's cfg.get asks again while the line is busy, this long
 GUI_QUIET_S = 0.5          # the login's reads wait while the GUI thread read the config this recently (it goes first)

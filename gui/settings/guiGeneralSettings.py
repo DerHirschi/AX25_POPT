@@ -441,6 +441,12 @@ class GeneralSettings(SettingsTab):
         if self.errors:
             return False
         parts = model.changed_parts(result, *current)
+        # GCV-9 (Testwache 30.12.): only the parts whose fields were changed in this form - a part the user did not
+        # touch is never written, also when the config it was built from changed since (a remote copy that came
+        # later, another sysop)
+        start = model.collect(self._start_form, *current)[0]
+        parts &= model.changed_parts(result, start['gui'], start['unit'], start['log'], start.get('shutdown'),
+                                     start.get('guestbook'))
         with cfg_tx(self) as tx:
             if 'gui' in parts:
                 tx.set_guiPARM_main(result['gui'])
