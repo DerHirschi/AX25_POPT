@@ -11,6 +11,9 @@ import unittest
 
 from fnc.str_fnc import get_strTab
 from settings_fit_base import THEMES, PageFitTest, all_langs
+from fit_rest import Tracker
+
+TRACK = Tracker('Settings > MQTT with the paho notice (R83)')
 
 LANGS = ('de', 'en', 'nl', 'fr', 'cz', 'pl', 'pt', 'it', 'ru', 'ua', 'esp')
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -56,6 +59,11 @@ def _tips(page):
 
 
 class Page(PageFitTest):
+    @classmethod
+    def tearDownClass(cls):
+        TRACK.report()
+        super().tearDownClass()
+
     def build_one(self, remote):
         _top, page = self.build(_page(remote), 1200, 660)
         return page
@@ -86,8 +94,15 @@ class Page(PageFitTest):
                 self.assertFitsWiderFonts(_page(remote), langs=all_langs(), themes=THEMES)
 
     def test_fits_with_the_old_paho_text(self):
-        """ R83: the longer of the two notices (paho too old) """
-        self.assertFitsWiderFonts(_page(True, 'paho_old'), langs=all_langs(), themes=THEMES)
+        """ R83: the longer of the two notices (paho too old); the tightest rest goes to the log (FIT-REST) """
+        from tkinter import ttk
+
+        def measured(page):
+            top = page.winfo_toplevel()
+            top.update()
+            TRACK.add((ttk.Style(page).theme_use(), page._lang, top.winfo_width()), top)
+        self.assertFitsWiderFonts(_page(True, 'paho_old'), prepare=measured, langs=all_langs(), themes=THEMES)
+        self.assertGreaterEqual(len(TRACK.rows), len(all_langs()))
 
 
 if __name__ == '__main__':
