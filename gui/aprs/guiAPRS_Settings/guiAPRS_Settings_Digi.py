@@ -7,6 +7,7 @@ from cfg.logger_config import logger
 from fnc.str_fnc import get_strTab
 from ax25aprs.aprs_limits_constant import DIGI_MAX_HOPS_DEFAULT, DIGI_MAX_HOPS_RANGE
 from gui.aprs import aprs_ui
+from gui.aprs.aprs_cfg_same import same_cfg
 
 
 def _hops(value) -> int:
@@ -170,7 +171,12 @@ class APRSdigiSettings(ttk.Frame):
                 'digi_ports':         [port_id for port_id, var in self._digi_port_vars.items() if var.get()]
             }
 
-            self._root_win.set_area_cfg('aprs_digi', new_cfg)      # written by aprs.settings_save
+            merged = dict(self._digi_cfg)
+            merged.update(new_cfg)                  # keys of the area the tab does not show stay
+            if same_cfg(merged, self._digi_cfg):
+                return False                        # GCV-8: unchanged - nothing written, no restart
+            self._root_win.set_area_cfg('aprs_digi', merged)      # written by aprs.settings_save
+            self._digi_cfg = merged
             logger.info("APRS Digipeater Config gespeichert")
             return True
 

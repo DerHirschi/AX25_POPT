@@ -201,8 +201,57 @@ class TestSettingsWindow(unittest.TestCase):
         self.assertEqual(self.station.calls[0], ('save_conf',))
         self.assertEqual(self.station.calls[-1][0], 'reinit')
         self.client.deliver(self.main)                                      # after_save of the server tab
-        win._save_btn()                                                     # the second save sends what changed since
-        self.assertEqual(self.client.calls[-1][1]['ais'], {})
+        win._save_btn()                                                     # the second save: nothing changed since
+        self.assertEqual([c[0] for c in self.client.calls], ['aprs.settings_save'])    # GCV-8: no second command
+
+    def full_store(self):
+        """ GCV-8: a whole config as a station holds it, with values off the factory defaults """
+        from cfg.default_config import getNew_APRS_ais_cfg, getNew_APRS_DIGI_cfg, getNew_APRS_IGate_cfg
+        ais = getNew_APRS_ais_cfg()
+        ais.update(ais_call='MD9OWN', be_tracer_station='MD9OWN', be_tracer_port=1, be_tracer_wide=4,
+                   be_tracer_interval=7, ais_host=['192.0.2.7', 10152])
+        digi = getNew_APRS_DIGI_cfg()
+        digi.update(digi_active=False, digi_dup_time=45, digi_max_hops=3)
+        igate = getNew_APRS_IGate_cfg()
+        igate.update(igate_active=False, igate_max_distance=55, igate_dup_time=40)
+        self.store.update(aprs_ais=ais, aprs_digi=digi, aprs_igate=igate)
+        return {k: dict(v) for k, v in self.store.items() if k.startswith('aprs_')}
+
+    def test_unchanged_save_writes_nothing(self):
+        """ GCV-8 (Testwache 30.12.): 'Save' without a change sends no command and writes nothing - before, the
+        tracer tab wrote be_tracer_wide as text ('4' for 4) and Digi / IGate wrote their areas and a restart """
+        before = self.full_store()
+        win = self.window()
+        win._save_btn()
+        win._ok_btn()
+        self.assertEqual(self.client.calls, [])
+        self.assertEqual(self.store['writes'], [])
+        self.assertEqual({k: v for k, v in self.store.items() if k.startswith('aprs_')}, before)
+        self.assertNotIn('reinit', [c[0] for c in self.station.calls])
+
+    def test_tracer_wide_is_a_number(self):
+        """ GCV-8: a changed WIDE count goes as a number, the other areas stay unwritten """
+        self.full_store()
+        win = self.window()
+        win._tab_list['aprs_tracer_settings']._be_wide_var.set('5')
+        win._save_btn()
+        args = self.client.calls[0][1]
+        self.assertEqual(args['ais'], {'be_tracer_wide': 5})
+        self.assertEqual(args['areas'], {})
+        self.assertTrue(args['reinit'])
+        self.assertEqual(self.store['aprs_ais']['be_tracer_wide'], 5)
+        self.assertEqual(self.store['aprs_digi']['digi_dup_time'], 45)
+
+    def test_changed_digi_keeps_its_other_keys(self):
+        """ GCV-8: a changed area is written with the keys the tab does not show """
+        self.full_store()
+        self.store['aprs_digi']['digi_extra_mark'] = 'kept'
+        win = self.window()
+        win._tab_list['aprs_digi_settings']._digi_dup_time_var.set(50)
+        win._save_btn()
+        digi = self.client.calls[0][1]['areas']['aprs_digi']
+        self.assertEqual((digi['digi_dup_time'], digi['digi_extra_mark'], digi['digi_ports']), (50, 'kept', []))
+        self.assertNotIn('aprs_igate', self.client.calls[0][1]['areas'])
 
     def test_ok_saves_and_closes(self):
         """ N162 (user decision 25.12.): OK saves like 'Save' and closes the window """

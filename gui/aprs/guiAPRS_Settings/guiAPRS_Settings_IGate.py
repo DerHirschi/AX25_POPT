@@ -6,6 +6,7 @@ from gui.settings.port_settings.radio_ports import radio_cfg_ids
 from cfg.logger_config import logger
 from fnc.str_fnc import get_strTab
 from gui.aprs import aprs_ui
+from gui.aprs.aprs_cfg_same import same_cfg
 
 
 class APRSigateSettings(ttk.Frame):
@@ -150,7 +151,12 @@ class APRSigateSettings(ttk.Frame):
                 'igate_ports': [port_id for port_id, var in self._igate_port_vars.items() if var.get()]
             }
 
-            self._root_win.set_area_cfg('aprs_igate', new_cfg)     # written by aprs.settings_save
+            merged = dict(self._igate_cfg)
+            merged.update(new_cfg)                  # keys of the area the tab does not show stay
+            if same_cfg(merged, self._igate_cfg):
+                return False                        # GCV-8: unchanged - nothing written, no restart
+            self._root_win.set_area_cfg('aprs_igate', merged)      # written by aprs.settings_save
+            self._igate_cfg = merged
             return True
 
         except (tk.TclError, ValueError) as ex:

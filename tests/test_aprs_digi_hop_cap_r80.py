@@ -121,6 +121,7 @@ class Settings(unittest.TestCase):
         tab._digi_max_hops_var = var(9)
         tab._digi_port_vars = {'0': var(True)}
         tab._root_win = mock.Mock()
+        tab._digi_cfg = {}                          # the stored area (GCV-8: only a change is handed over)
         self.assertTrue(tab.save_config())
         area, cfg = tab._root_win.set_area_cfg.call_args[0]
         self.assertEqual((area, cfg['digi_max_hops']), ('aprs_digi', 7))

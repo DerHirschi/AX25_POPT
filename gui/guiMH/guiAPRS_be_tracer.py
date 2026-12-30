@@ -300,7 +300,7 @@ class BeaconTracer(ttk.Frame):
         ais_cfg = dict(aprs_ui.cfg(self).get_CFG_aprs_ais())        # the mirror's copy is shared: never in place
         ais_cfg['be_tracer_port']           = int(self._be_port_var.get())
         ais_cfg['be_tracer_station']        = self._be_stat_var.get()
-        ais_cfg['be_tracer_wide']           = self._be_wide_var.get()
+        ais_cfg['be_tracer_wide']           = int(self._be_wide_var.get())     # GCV-8: a number, as stored
         path = get_list_fm_viaStr(self._be_via_var.get())
         ais_cfg['be_tracer_via']            = list(path)
         ais_cfg['be_tracer_interval']       = int(self._be_interval_var.get())

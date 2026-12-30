@@ -7,6 +7,7 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import lob_gen, get_strTab
 from gui.aprs import aprs_ui
+from gui.aprs.aprs_cfg_same import same_cfg
 from gui.settings.settings_nav import NavNotebook
 from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_AIS import APRSaisSettings
 from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_Beacon import APRSbeaconSettings
@@ -126,7 +127,12 @@ class APRSSettingsMain(tk.Toplevel):
                 self._root_win.sysMsg_to_monitor(
                     self._getTabStr('setting_saved').format(self._getTabStr(strTab_name))
                 )
-        changed = {k: v for k, v in self._ais_cfg.items() if k not in self._ais_base or self._ais_base[k] != v}
+        changed = {k: v for k, v in self._ais_cfg.items()
+                   if k not in self._ais_base or not same_cfg({k: self._ais_base[k]}, {k: v})}
+        if not changed and not self._areas_out and not reinit:
+            self._saved(True)                   # GCV-8: nothing changed - nothing written, the station keeps running
+            return
+        reinit = True                           # a real change restarts as every 'Save' did before GCV-8
         job, why = aprs_ui.call_then_try(self, 'aprs.settings_save', self._saved, ais=copy.deepcopy(changed),
                                          areas=copy.deepcopy(self._areas_out), reinit=reinit)
         if job:
@@ -195,6 +201,10 @@ class APRSSettingsMain(tk.Toplevel):
 
     def get_aprs_cfg(self):
         return self._ais_cfg
+
+    def get_aprs_base(self) -> dict:
+        """ the aprs_ais values as the core holds them (at the open, after each 'Save'); read only """
+        return self._ais_base
 
     def _lock_tabs(self):
         """ user 29.12. (PRIO 199): the APRS server alone makes no sense before the APRS-IS uplink - its page

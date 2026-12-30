@@ -11,6 +11,7 @@ from cfg.default_config import getNew_APRS_beacon_cfg
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from gui.aprs import aprs_ui
+from gui.aprs.aprs_cfg_same import same_cfg
 from gui.settings.port_settings.radio_ports import radio_cfg_ids
 from fnc.ax25_fnc import validate_ax25Call
 from fnc.str_fnc import get_strTab
@@ -540,10 +541,13 @@ class APRSbeaconSettings(ttk.Frame):
     #############################################
 
     def save_config(self):
+        """ the beacons into the window's aprs_ais copy; True (the station restarts its beacons) only when they
+        differ from the last saved ones (GCV-8: an unchanged 'Save' writes nothing) """
         # self._set_NOCALL_tab()
         self._get_data_fm_vars()
         self._root_win.set_beacon_cfg(dict(self._beacon_cfg))
-        return True
+        saved = self._root_win.get_aprs_base().get('aprs_beacons', {})     # as the core holds them
+        return not same_cfg(self._root_win.get_aprs_cfg().get('aprs_beacons', {}), saved)
 
     #############################################
     def get_icon_tab(self):

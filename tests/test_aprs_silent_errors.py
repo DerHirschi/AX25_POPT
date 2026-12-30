@@ -38,6 +38,9 @@ class TestIGateDigi(_TkCase):
         saved = self.root_win.set_area_cfg = mock.Mock()
         mod = __import__(f'gui.aprs.guiAPRS_Settings.{module}', fromlist=[cls])
         tab = getattr(mod, cls)(self.root, self.root_win)
+        self.assertFalse(tab.save_config())                 # GCV-8: unchanged - nothing handed over
+        self.assertEqual(saved.call_count, 0)
+        getattr(tab, var_name).set(77)
         self.assertTrue(tab.save_config())
         self.assertEqual(saved.call_count, 1)
         getattr(tab, var_name).set('3x')                    # typo in a number field
