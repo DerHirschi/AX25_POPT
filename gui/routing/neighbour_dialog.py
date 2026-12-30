@@ -7,7 +7,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 
 from cfg.popt_config import POPT_CFG
-from core.routing import param_doc
+import core.routing.param_doc as param_doc   # R82 arch_s2: the allowed form (as gui/routing/param_tips)
 from core.routing.config import REACH_LIMITS, STABILITY_LIMITS
 from fnc.str_fnc import get_strTab
 from gui.gui_classes.guiCL_info import info_icon
