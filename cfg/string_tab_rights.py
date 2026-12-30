@@ -243,6 +243,11 @@ _DE_EN = {
         'User-DB: Die Änderungen an {} wurden nicht gespeichert ({}). Der Eintrag zeigt jetzt den gespeicherten Stand.',
         'User DB: the changes to {} were not saved ({}). The entry now shows what is stored.',
     ),
+    'userdb_own_call_block': (
+        'User-DB: {} ist ein eigenes Rufzeichen und wird nie gesperrt (Sie würden sich selbst aussperren). '
+        'Die übrigen Änderungen sind gespeichert.',
+        'User DB: {} is an own call and is never blocked (you would lock yourself out). The other changes are saved.',
+    ),
     'sysweb_pw_saved': (
         'Sysop-Zugang: neues Passwort für {} gespeichert (Fern-GUI und System-Web).',
         'Sysop access: new password for {} saved (remote GUI and system web).',
@@ -978,6 +983,24 @@ _TR_RIGHTS = {
         'От 10 до 128 символов, для admin не меньше 12, без управляющих символов, без пробела в начале или в конце. Свой пароль, не от telnet, PRP, SYS-входа или BBS-веба. Пароль не должен содержать позывной.',
         'Від 10 до 128 символів, для admin щонайменше 12, без керувальних символів, без пробілу на початку чи в кінці. Власний пароль, не від telnet, PRP, SYS-входу чи BBS-вебу. Пароль не повинен містити позивний.',
         'De 10 a 128 caracteres, para admin al menos 12, sin caracteres de control, sin espacio al inicio ni al final. Una contraseña propia, no la de telnet, PRP, login SYS o web BBS. La contraseña no debe contener el indicativo.',
+    ),
+    'userdb_own_call_block': (
+        'User-DB: {} is een eigen roepnaam en wordt nooit geblokkeerd (u zou uzelf buitensluiten). De '
+        'overige wijzigingen zijn opgeslagen.',
+        'User-DB : {} est un indicatif propre et n’est jamais bloqué (vous vous excluriez vous-même). Les '
+        'autres modifications sont enregistrées.',
+        'User-DB: {} je vlastní značka a nikdy se neblokuje (zablokovali byste sami sebe). Ostatní změny jsou uloženy.',
+        'User-DB: {} to własny znak wywoławczy i nigdy nie jest blokowany (zablokowałbyś sam siebie). '
+        'Pozostałe zmiany zostały zapisane.',
+        'User-DB: {} é um indicativo próprio e nunca é bloqueado (bloquear-se-ia a si mesmo). As restantes '
+        'alterações foram guardadas.',
+        'User-DB: {} è un nominativo proprio e non viene mai bloccato (ti chiuderesti fuori da solo). Le '
+        'altre modifiche sono salvate.',
+        'User-DB: {} — собственный позывной, он никогда не блокируется (вы заблокировали бы себя). Остальные '
+        'изменения сохранены.',
+        'User-DB: {} — власний позивний, він ніколи не блокується (ви заблокували б себе). Решту змін збережено.',
+        'User-DB: {} es un indicativo propio y nunca se bloquea (se bloquearía a sí mismo). Los demás '
+        'cambios se guardaron.',
     ),
     'userdb_entry_not_saved': (
         'User-DB: de wijzigingen aan {} zijn niet opgeslagen ({}). Het item toont nu de opgeslagen stand.',

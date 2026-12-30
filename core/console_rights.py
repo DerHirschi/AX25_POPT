@@ -240,12 +240,15 @@ def run_telnet_mode(call: str, mode: str, dry_run=False, yes=False, out=print, s
 
 # ---------------------------------------------------------------- --block
 
-def _own_calls() -> set:
+def _own_calls():
+    """ the base calls of the own stations; None when the station config cannot be read (E12.58 follow-up: the
+        callers refuse a block then - fail closed, one rule with rights_manager.own_station_call) """
     try:
         from cfg.popt_config import POPT_CFG
         return {str(c).upper().split('-')[0] for c in POPT_CFG.get_stat_CFG_keys()}
-    except Exception:       # noqa: no config, no own calls to protect
-        return set()
+    except Exception as ex:     # noqa: BLE001 - refused by the callers, see above
+        logger.warning(f"Console-Rights: own calls not known ({type(ex).__name__}), block refused")
+        return None
 
 
 def set_block(call: str, on: bool, user_db=None, notes=None, dry_run=False, own_calls=None, ok_to_open=None) -> str:
@@ -257,8 +260,11 @@ def set_block(call: str, on: bool, user_db=None, notes=None, dry_run=False, own_
     call, error = _checked_call(call, user_db)
     if error:
         return error
-    own = _own_calls() if own_calls is None else {str(c).upper().split('-')[0] for c in own_calls}
-    if on and call.split('-')[0] in own:
+    if on and own_calls is None:
+        from UserDB.rights_manager import own_station_call
+        if own_station_call(call):          # also an unreadable station config (fail closed)
+            return f'{call} is an own call: blocking it would lock the sysop out'
+    elif on and call.split('-')[0] in {str(c).upper().split('-')[0] for c in own_calls}:
         return f'{call} is an own call: blocking it would lock the sysop out'
     entry = _stored_entry(user_db, call)
     old = bool(getattr(entry, 'blocked', False)) if entry is not None else False
@@ -498,7 +504,11 @@ def run_rights_block(calls: str, action: str, dry_run=False, yes=False, out=prin
     if action not in ADD_REMOVE:
         out("--rights-block CALL[,CALL] add|remove")
         return EXIT_ERROR
-    given, invalid, own = rbl.parse(calls, _own_calls() if action == 'add' else ())
+    own_calls = _own_calls() if action == 'add' else ()
+    if own_calls is None:
+        out("Block list not changed: the own calls are not known (station config not readable)")
+        return EXIT_ERROR
+    given, invalid, own = rbl.parse(calls, own_calls)
     if invalid:
         out(f"Block list not changed: invalid call(s) {', '.join(invalid)}")
         return EXIT_ERROR

@@ -18,7 +18,7 @@ import copy
 
 from gui.guiMain import ui_access
 from gui.guiMain.ui_access import core_call, core_call_then, core_query
-from UserDB.userdb_fields import SYMBOLS_MAX
+from UserDB.userdb_fields import OWN_CALL_BLOCK, SYMBOLS_MAX
 
 NOT_SENT = 'refused by the core'     # flush: the command was refused at once (the reason is in the log)
 PW_KEPT = '\x00kept'        # 'a password is stored' - never sent, never shown
@@ -259,6 +259,15 @@ class UserDbAccess:
 
         def after(ok, error=''):
             if not ok:          # R71 #6: not stored - the fields count as changed again (sent again next time)
+                if error == OWN_CALL_BLOCK and fields.get('blocked'):
+                    # E12.58: an own call is never blocked (the core refused all) - the rest goes again at once
+                    # without 'blocked', then done hears the refusal (never blocked=True again and again)
+                    shown.pop('blocked', None)
+                    entry.blocked = False
+                    entry._shown['blocked'] = False
+                    entry._shown.update(shown)
+                    self.flush(entry, lambda ok2, error2='': done and done(False, OWN_CALL_BLOCK if ok2 else error2))
+                    return
                 entry._shown.update(shown)
             if done is not None:
                 done(ok, error)

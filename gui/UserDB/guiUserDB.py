@@ -16,7 +16,7 @@ from gui.UserDB.guiUserDB_peer_params import GuiPeerParams
 from gui.UserDB.guiUserDB_prp import GUI_PRP_Options
 from gui.UserDB.guiUserDB_rights import GUI_PRP_Rights
 from gui.UserDB.userdb_access import UserDbAccess
-from UserDB.userdb_fields import ANSI_MODES
+from UserDB.userdb_fields import ANSI_MODES, OWN_CALL_BLOCK
 from gui.UserDB import overview_model as ovm
 from gui.guiMsgBoxes import AskMsg, InfoMsg, WarningMsg
 from gui.gui_classes.guiCL_row_menu import RowMenu, remote_gpio_entry, station_monitor_entry
@@ -1159,6 +1159,12 @@ class UserDB(tk.Toplevel):
         def fields_sent(ok, error):
             if not ok and error == 'userdb_bbs_pw_short' and not self._quit:
                 WarningMsg(self._getTabStr('userdb_bbs_pw'), self._getTabStr('userdb_bbs_pw_short'))
+            elif not ok and error == OWN_CALL_BLOCK:
+                # E12.58: said even on 'OK' (window closing) - the other changes go with the next save
+                WarningMsg(self._getTabStr('user_db'), self._getTabStr(OWN_CALL_BLOCK).format(
+                    getattr(self.current_ent, 'call_str', '') or ''))
+                if not self._quit:
+                    self._reload_entry(getattr(self.current_ent, 'call_str', '') or '')
             elif not ok and not self._quit:     # R71 #6: never a silent loss (own account or last admin from afar)
                 call = getattr(self.current_ent, 'call_str', '') or ''
                 WarningMsg(self._getTabStr('user_db'),

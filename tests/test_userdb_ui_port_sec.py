@@ -124,7 +124,7 @@ class Hunt(TestUserDbWindow):
                 with self.subTest(call):
                     res = self.run_job(self.admin, 'userdb.entry_set', call=call, fields={'blocked': True, 'Name': 'X'})
                     self.assertFalse(res['ok'])
-                    self.assertIn('own call', str(res.get('error')))
+                    self.assertIn('userdb_own_call_block', str(res.get('error')))      # a code (E12.58 GUI)
                     ent = self.db.get_entry(call, add_new=False)
                     self.assertFalse(getattr(ent, 'blocked', False))
                     self.assertNotEqual(ent.Name, 'X')                      # nothing of the change stored
@@ -139,6 +139,17 @@ class Hunt(TestUserDbWindow):
                 self.assertLogs('PoPT', 'WARNING'):
             self.assertFalse(self.run_job(self.admin, 'userdb.entry_set', call='MD7OWN',
                                           fields={'blocked': True})['ok'])  # fail closed
+
+    def test_access_says_own_call(self):
+        """ E12.58 follow-up: userdb.access own_call - the rights tab greys 'blocked' out; fail closed """
+        from cfg.popt_config import POPT_CFG
+        with mock.patch.object(POPT_CFG, 'get_stat_CFG_keys', return_value=['MD1ABC-3']):
+            self.assertIs(self.admin.query('userdb.access', call='MD1ABC')['own_call'], True)
+        with mock.patch.object(POPT_CFG, 'get_stat_CFG_keys', return_value=['MD7OWN']):
+            self.assertIs(self.admin.query('userdb.access', call='MD1ABC')['own_call'], False)
+        with mock.patch.object(POPT_CFG, 'get_stat_CFG_keys', side_effect=RuntimeError('cfg')), \
+                self.assertLogs('PoPT', 'WARNING'):
+            self.assertIs(self.admin.query('userdb.access', call='MD1ABC')['own_call'], True)
 
     def test_delete_admin_only(self):
         """ KOORDINATION (128): deleting is not undone - admin only """

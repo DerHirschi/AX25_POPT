@@ -286,23 +286,20 @@ def _privat_brake(call: str, now: float) -> bool:
         return True
 
 
-def _audit(base: str, on: bool, result: str, checked: bool):
+def _audit(base: str, on: bool, result: str):
     """ UDB PRIVAT into the security audit (archive, Security KANN 1) and the log; no other data """
-    logger.info(f"UI audit: UDB PRIVAT {safe_text(base, 12)} {'on' if on else 'off'} {result}"
-                f"{'' if checked else ' (no password stored: not checked)'}")
+    logger.info(f"UI audit: UDB PRIVAT {safe_text(base, 12)} {'on' if on else 'off'} {result}")
     try:
         from core.security import get_security
-        get_security().audit('userdb', 'udb_privat', call=base, on=bool(on), result=result, checked=bool(checked))
+        get_security().audit('userdb', 'udb_privat', call=base, on=bool(on), result=result)
     except Exception as ex:             # noqa: no security core (tests, tools): the log line above stays
         logger.debug(f"FT-UDB: no audit: {type(ex).__name__}")
 
 
-def set_private(db, call: str, on: bool, now: float = None, checked: bool = True) -> str:
+def set_private(db, call: str, on: bool, now: float = None) -> str:
     """ UDB PRIVAT [ON|OFF]: the reply line; braked (PRIVAT_PER_HOUR), every change audited; the entry is never
         made by this. ON takes the entry out of every file and is saved at once by udb_file.set_private (Security
-        SOLL 2, PRIO 67).
-        checked=False: OFF without a password stored for the call (the CLI asks a login where one is) - allowed,
-        the audit says so, so the sysop sees an unwanted OFF (Security SOLL 3) """
+        SOLL 2, PRIO 67). OFF only after the BBS login (the CLI checks it, E12.76) """
     import time
     from UserDB.sync import udb_file
     base = str(call or '').strip().upper().split('-')[0]
@@ -313,12 +310,10 @@ def set_private(db, call: str, on: bool, now: float = None, checked: bool = True
     if result == 'none':
         return 'No entry for your call'
     if result != '':                    # 'save' and anything unknown: never reported as kept (fail closed)
-        _audit(base, on, 'not saved', checked)
+        _audit(base, on, 'not saved')
         logger.warning(f"FT-UDB: UDB PRIVAT {safe_text(base, 12)} not kept ({safe_text(result, 8)})")
         return 'Error: not saved, please try again later'
-    _audit(base, on, 'ok', checked)
-    if not checked:
-        logger.warning(f"FT-UDB: UDB PRIVAT OFF of {safe_text(base, 12)} without a password check")
+    _audit(base, on, 'ok')
     return 'Your entry is never in a user DB file' if on else 'Your entry may be in a user DB file again'
 
 
