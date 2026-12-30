@@ -3,8 +3,11 @@ NETX T1 (bbs_netx.md 3.9.2): parser of FBB WP update lines (FBB docwp.htm), repl
 
     On <yymmdd> <CALL>/<U|G|I> @ <haddr> zip <zip> <name> <qth>
 
-One line per entry; a missing /X is read as /G. '?' is an unknown field and is never returned. 7-bit printable
-only; a line over LINE_MAX characters or of any other shape is skipped and counted. Query lines (a call and '?',
+One line per entry; a missing /X is read as /G. '?' is an unknown field and is never returned. Printable Latin-1
+only (no control sign); call, home BBS and zip strict ASCII, name and QTH free text (a UTF-8 sign is mended, see
+_free, then spelled out in 7 bit by ascii7; KOORDINATION>BBS-290); a line over LINE_MAX characters or of any other shape is skipped and counted.
+A call is 2-6 signs A-Z/0-9 like everywhere in the BBS (bbs_submit.CALL_RE, AX.25): CB calls with three or more
+letters before the digit, without a digit or of digits only are calls (BBS-290, the ham pattern dropped them). Query lines (a call and '?',
 no '@') are counted and returned apart: only the WP server answers them (T4). At most MAIL_MAX bytes and
 LINES_MAX lines of a mail are read. Pure: no DB, no network, no clock but the one given.
 
@@ -32,12 +35,29 @@ FUTURE_DAYS = 1
 
 WpResult = namedtuple('WpResult', 'rows queries skipped cut')
 
-_CALL = r'[A-Z0-9]{1,2}[0-9][A-Z0-9]{0,4}'
+CALL = r'[A-Z0-9]{2,6}'      # = bbs_submit.CALL_RE / fnc.ax25_fnc (CB-capable), also bbs_wp_out and bbs_wp_server
+_CALL = CALL
 _LINE_RE = re.compile(r'^On (\d{6}) (' + _CALL + r')(?:-\d{1,2})?(?:/([UGI]))? @ (\S+) zip (\S+)(?: (\S+))?(?: (.+))?\Z')
 _QUERY_RE = re.compile(r'^(?:ON \d{6} )?(' + _CALL + r')(?:-\d{1,2})?(?:/[UGI])? \?\Z')
 _HADDR_RE = re.compile(r'^' + _CALL + r'(?:\.#?[A-Z0-9-]{1,8}){0,6}\Z')
 _ZIP_RE = re.compile(r'^[A-Za-z0-9-]{1,10}\Z')
-_PRINTABLE = re.compile(r'^[\x20-\x7e]*\Z')
+_PRINTABLE = re.compile(r'^[\x20-\x7e\xa0-\xff]*\Z')       # printable Latin-1 (BBS-290: a name with an umlaut)
+_ASCII = {'ä': 'ae', 'ö': 'oe', 'ü': 'ue', 'Ä': 'Ae', 'Ö': 'Oe', 'Ü': 'Ue', 'ß': 'ss', 'é': 'e', 'è': 'e',
+          'à': 'a', 'ç': 'c', 'ñ': 'n', 'ø': 'o', 'å': 'a', 'Æ': 'Ae', 'æ': 'ae'}
+
+
+def ascii7(text) -> str:
+    """ 7-bit printable ASCII: common letters spelled out, anything else dropped, no '?' (that means unknown) """
+    out = ''.join(_ASCII.get(ch, ch) for ch in str(text or ''))
+    return ' '.join(''.join(ch for ch in out if ' ' <= ch <= '~' and ch != '?').split())
+
+
+def _free(value: str) -> str:
+    """ name / QTH (free text): a UTF-8 text read as Latin-1 ('JÃ¼rgen') becomes 'Jürgen'; Latin-1 stays """
+    try:
+        return value.encode('latin-1').decode('utf-8')
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        return value
 
 
 def _date(text: str):
@@ -78,10 +98,13 @@ def parse_line(line: str, today: datetime.date):
         if not _ZIP_RE.match(zip_code):
             return 'skip', None
         row['zip'] = zip_code
+    # BBS-290: free text spelled out in 7 bit ('Jürgen' -> 'Juergen'; the user DB keeps 7 bit and dropped the sign)
+    name = ascii7(_free(name)) if _known(name) else ''
     if _known(name):
         row['name'] = name[:NAME_MAX]
-    if qth is not None and _known(qth.strip()):
-        row['qth'] = qth.strip()[:QTH_MAX]
+    qth = ascii7(_free(qth)) if qth is not None else ''
+    if _known(qth):
+        row['qth'] = qth[:QTH_MAX]
     return 'row', row
 
 

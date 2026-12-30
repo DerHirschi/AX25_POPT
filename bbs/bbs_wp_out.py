@@ -29,6 +29,7 @@ import threading
 import time
 
 from bbs.bbs_cfg_compat import new_key
+from bbs.bbs_wp import CALL as _WP_CALL, ascii7     # one call pattern for WP in and out (KOORDINATION>BBS-290)
 from cfg.logger_config import BBS_LOG
 
 FILE_NAME = 'bbs_wp_out.json'
@@ -43,22 +44,14 @@ ZIP_MAX = 10
 DAY_S = 86400
 INTERVAL_S = {'daily': DAY_S, 'weekly': 7 * DAY_S}
 SUBJECT = 'WP Update'
-_CALL_RE = re.compile(r'^[A-Z0-9]{1,2}[0-9][A-Z0-9]{0,4}\Z')
-_HADDR_RE = re.compile(r'^[A-Z0-9]{1,2}[0-9][A-Z0-9]{0,4}(?:\.#?[A-Z0-9-]{1,8}){0,6}\Z')
+_CALL_RE = re.compile(r'^' + _WP_CALL + r'\Z')
+_HADDR_RE = re.compile(r'^' + _WP_CALL + r'(?:\.#?[A-Z0-9-]{1,8}){0,6}\Z')
 _ZIP_RE = re.compile(r'^[A-Za-z0-9-]{1,10}\Z')
-_ASCII = {'ä': 'ae', 'ö': 'oe', 'ü': 'ue', 'Ä': 'Ae', 'Ö': 'Oe', 'Ü': 'Ue', 'ß': 'ss', 'é': 'e', 'è': 'e',
-          'à': 'a', 'ç': 'c', 'ñ': 'n', 'ø': 'o', 'å': 'a', 'Æ': 'Ae', 'æ': 'ae'}
 
 
 def _call(value) -> str:
     call = str(value or '').strip().upper().split('-')[0]
     return call if _CALL_RE.match(call) else ''
-
-
-def ascii7(text) -> str:
-    """ 7-bit printable ASCII: common letters spelled out, anything else dropped, no '?' (that means unknown) """
-    out = ''.join(_ASCII.get(ch, ch) for ch in str(text or ''))
-    return ' '.join(''.join(ch for ch in out if ' ' <= ch <= '~' and ch != '?').split())
 
 
 def wp_line(row: dict) -> str:

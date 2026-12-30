@@ -48,14 +48,16 @@ class Lines(unittest.TestCase):
 
     def test_haddr(self):
         self.assertEqual(one('On 261227 MD5USR/U @ md2bbs.#ab.deu.eu zip 1 A B')[1]['haddr'], 'MD2BBS.#AB.DEU.EU')
-        for bad in ('MD2BBS;RM', 'NOCALL.#AB', 'MD2BBS..EU', 'MD2BBS.' + 'A' * 9):
+        for bad in ('MD2BBS;RM', 'NOCALL7.#AB', 'MD2BBS..EU', 'MD2BBS.' + 'A' * 9):   # BBS-290: 'NOCALL' is a CB call
             with self.subTest(bad=bad):
                 self.assertEqual(one(f'On 261227 MD5USR/U @ {bad} zip 1 A B'), ('skip', None))
 
     def test_too_long_and_control_characters(self):
         self.assertEqual(one('On 261227 MD5USR/U @ MD2BBS zip 1 A ' + 'B' * 120), ('skip', None))
         self.assertEqual(one('On 261227 MD5USR/U @ MD2BBS zip 1 A B\x07'), ('skip', None))
-        self.assertEqual(one('On 261227 MD5USR/U @ MD2BBS zip 1 Jürgen B'), ('skip', None))     # 7 bit only
+        # KOORDINATION>BBS-290: name / QTH are free text - an umlaut no longer drops the line
+        self.assertEqual(one('On 261227 MD5USR/U @ MD2BBS zip 1 Jürgen B')[1]['name'], 'Juergen')
+        self.assertEqual(one('On 261227 MD5USR/U @ MD2BBS zip 1 A B\x9b'), ('skip', None))      # C1 control: skip
 
     def test_dates(self):
         self.assertEqual(one('On 261229 MD5USR/U @ MD2BBS zip 1 A B')[0], 'row')        # 1 day ahead: ok

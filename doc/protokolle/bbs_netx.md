@@ -588,8 +588,16 @@ means "as before".
 - **Parser** (`bbs/bbs_wp.py`, replaces the unused `extract_wp_data`): one line per entry,
   `On <yymmdd> <CALL>/<U|G|I> @ <haddr> zip <zip> <name> <qth>` (FBB `docwp.htm`), a missing `/X` is read as `/G`.
   Fields: call (call pattern, SSID dropped), `haddr` (H address pattern, ≤ 64), `zip` (`[A-Za-z0-9-]{1,10}` or
-  `?`), name (first word, ≤ 12), qth (rest, ≤ 30); `?` = unknown, an unknown field is never stored. 7-bit
-  printable only; a line over 120 characters or with any other shape is skipped (counted). Query lines (`… ?`)
+  `?`), name (first word, ≤ 12), qth (rest, ≤ 30); `?` = unknown, an unknown field is never stored. Printable
+  Latin-1 only (no C0, DEL, C1); a line over 120 characters or with any other shape is skipped (counted).
+  - **Call pattern** (KOORDINATION>BBS-290, live: nearly every line of the CB net was skipped): 2-6 signs `A-Z0-9`,
+    as everywhere in the BBS (`bbs_submit.CALL_RE`, AX.25, the user DB's `valid_call`): CB calls with three or more
+    letters before the digit, without a digit or of digits only are calls. The H address starts with such a call.
+    One pattern for WP in, WP out (3.8) and the WP server (3.11): `bbs_wp.CALL`.
+  - **Name and QTH are free text**: a sign outside ASCII no longer drops the line. A UTF-8 text (read as Latin-1:
+    `MÃ¼nchen`) is mended, then the field is spelled out in 7 bit (`München` → `Muenchen`, other signs go), as the
+    WP line and the user DB keep it. Call, H address and zip stay strict ASCII: a sign outside it skips the line.
+  - Tests: `test_bbs_wp_cb_calls_r82` (the live shapes, CB calls, UTF-8/Latin-1 names, out and server). Query lines (`… ?`)
   are recognised and counted, answered only by the WP server (T4, R80). At most 64 KiB and 1000 lines per mail.
   The date may not be more than 1 day ahead (else skipped); it is the time of the fields.
 - **Sources and ranks** (`userdb_sync.md` 5.2, applied by DEV-UserDB's merge, never written by the BBS itself):
