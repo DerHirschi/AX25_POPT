@@ -320,6 +320,14 @@ class TestAuditOfAdd(unittest.TestCase):
         for odd in (1, 0, None, 'True'):
             self.assertEqual(commands._audit_args('guestbook.add', {'pinned': odd})['pinned'], leaks.REDACTED)
 
+    def test_text_never_only_its_length(self):
+        """ SECURITY>GUI-2-33 SOLL: the net_command audit keeps the length of the entry's text, never the text """
+        from core.ui_port import commands, leaks
+        text = 'Vy 73 TwSecret9Q \x1b[31m' + 'x' * 4000
+        out = commands._audit_args('guestbook.add', {'call': 'MD2AAA', 'text': text, 'pinned': True})
+        self.assertEqual(out, {'call': 'MD2AAA', 'text': leaks.REDACTED, 'text_len': len(text), 'pinned': True})
+        self.assertNotIn('TwSecret9Q', repr(out))
+
 
 class TestOwnCalls(unittest.TestCase):
     def test_own_calls_are_the_base_calls(self):

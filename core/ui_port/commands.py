@@ -357,9 +357,12 @@ AUDIT_REDACT = {
     # station) - never its text; '<key>_len' (AUDIT_LENGTH) gives its length
     'prp.shell_client_send': ('line',),
     'bbs.wp_ask_start': ('calls',),     # SECURITY (T4): never the calls, only their number (bbs_wp_ask audit)
-    'guestbook.add': ('pinned',),       # R82 GUI-2-172: a switch whose name holds 'pin' - kept as a bool (AUDIT_SWITCH)
+    # R82 GUI-2-172: 'pinned' a switch whose name holds 'pin' - kept as a bool (AUDIT_SWITCH); SECURITY>GUI-2-33:
+    # never the entry's text (up to 4096 raw characters before clean_text), only its length (AUDIT_LENGTH)
+    'guestbook.add': ('pinned', 'text'),
 }
-AUDIT_LENGTH = {'prp.shell_client_send': ('line',)}     # '<key>_len': the length of a redacted text
+AUDIT_LENGTH = {'prp.shell_client_send': ('line',),     # '<key>_len': the length of a redacted text
+                'guestbook.add': ('text',)}
 # R80 (PRP_GPIO.md, SECURITY>CORE-163): per switching the audit names the pin - 'pin' here is a GPIO number, no PIN
 # code (SECRET_KEY would make it '***'). Only this entry: each new one needs a reading of DEV-Security (a test holds it)
 AUDIT_PLAIN = {'prp.gpio_client_send': ('pin',)}
