@@ -81,6 +81,14 @@ KNOWN = {
     ('sett:aprs_sett', '*'): (
         ('x10',),
         'GCV-12 (31.12.): x10 only - the remote GUI has no stations, no ports and the APRS factory values (stations / ports / aprs_ais not in its mirror)'),
+    ('noapply_page_port', '*'): (
+        ('x10',),
+        'GCV-13 (31.12.): settings > port, OK unchanged in the remote GUI (x10) - port_cfgs.0 parm_baud / '
+        'parm_kiss_is_on changed, port.apply_cfg reinit (and guestbook of GCV-9)'),
+    ('noapply_page_stat_settings', '*'): (
+        ('x10',),
+        'GCV-14 (31.12.): settings > stations, OK unchanged in the remote GUI (x10) - stat.texts_save with '
+        'deletes, digi_cfg written'),
     ('settings:ft_settings', '.!notebook.!frame3.!frame5.!spinbox'): (
         ('klein', 'x1', 'x10'),
         'GCV-6 (30.12.): settings > file transfer > share, "upload total" - remote the factory '
@@ -466,6 +474,15 @@ class TestValuesNoApply(ValuesCase):
     KEYS = ()
     LINE_S = 0.0
     NOAPPLY = NOAPPLY_ALL
+
+
+@add_methods
+class TestValuesNoApplyB(ValuesCase):
+    """ KOORDINATION 31.12. (GCV-12, class B): OK unchanged on the pages whose values the remote GUI lacks in x10 -
+        port, stations, APRS, then the settings window as a whole; the lines carry the port / station counts """
+    KEYS = ()
+    LINE_S = 0.0
+    NOAPPLY = ('page_port', 'page_stat_settings', 'sett_aprs_sett', 'sett_all_sett')
 
 
 @add_methods

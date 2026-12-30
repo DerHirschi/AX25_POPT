@@ -386,6 +386,31 @@ def noapply_sett(name):
     return act
 
 
+def noapply_page(page):
+    """ a page of the settings window (all_sett): shown, then OK as the button calls it - only this page visited """
+    def act(gui, finish):
+        win = {}
+
+        def target():
+            if 'w' not in win:
+                win['w'] = _tm(gui).open_settings_window('all_sett')
+                if win['w'] is not None and hasattr(win['w'], 'show_tab'):
+                    win['shown'] = win['w'].show_tab(page)
+            return win['w']
+
+        def press(w):
+            if not win.get('shown'):
+                return f'page {page} not shown'
+            for method in ('_ok_btn', '_save_btn'):
+                fnc = getattr(w, method, None)
+                if callable(fnc):
+                    fnc()
+                    return f'{page}:{method}'
+            return 'no save button'
+        _press_later(gui, finish, target, press)
+    return act
+
+
 def rcheck_state(gui, finish):
     """ routing > network > check after the first answers: which controls are greyed (switches, limits, apply
         buttons, flap) and the routing window's status line - the GUI guard of GCV-1 / GCV-3 """
@@ -437,6 +462,8 @@ def _all_children(w):
 
 class _Actions(dict):
     def __missing__(self, name):
+        if name.startswith('noapply_page_'):
+            return noapply_page(name[len('noapply_page_'):])
         if name.startswith('noapply_sett_'):
             return noapply_sett(name[len('noapply_sett_'):])
         raise KeyError(name)

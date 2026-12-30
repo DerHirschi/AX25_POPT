@@ -318,13 +318,54 @@ def _note(text):
         fh.write(f'{time.time():.3f} {text}\n')
 
 
+SIZE_AREAS = ('port_cfgs', 'stat_cfgs', 'aprs_ais')
+
+
 def watch_writes(cfg, api):
     """ station side: one line per config area change (cfg change listener), per save of a config file and per
         command a remote client sends (GuiApi.request way 'command') - the test reads the lines of one action """
+    def size(area):
+        try:
+            value = cfg.get_CFG_by_key(area)
+        except Exception:       # noqa - a report, the core's own errors are not the test's
+            return None
+        return len(value) if isinstance(value, (dict, list)) else None
+    # GCV-12 / class B (31.12.): ports and stations are no seeded values - a write of these areas notes the entry
+    # count before and after, so an emptied area shows (aprs_ais besides: its seeded values come with 'lost')
+    sizes = {area: size(area) for area in SIZE_AREAS}
+
+    def flat(area):
+        out = {}
+
+        def walk(value, path):
+            if isinstance(value, dict):
+                for key, item in value.items():
+                    walk(item, f'{path}.{key}')
+            else:
+                out[path] = repr(value)[:40]
+        try:
+            walk(cfg.get_CFG_by_key(area), area)
+        except Exception:       # noqa - a report
+            pass
+        return out
+    flats = {area: flat(area) for area in SIZE_AREAS}
+
     def changed(area, version=None):
         lost = sorted(p for p in _read().get('seeded', {}) if p.split('.', 1)[0] == area and p not in
                       _read().get('back', {}) and _get(cfg, p) != _read()['seeded'][p][1])
-        _note(f'cfg {area} {version}' + (f' lost {len(lost)} seeded: {lost[:40]}' if lost else ''))
+        grown = ''
+        if area in SIZE_AREAS:
+            now = size(area)
+            grown = f' entries {sizes.get(area)}->{now}'
+            if now is not None and sizes.get(area) is not None and now < sizes[area]:
+                grown += ' SHRUNK'
+            sizes[area] = now
+            before, after = flats.get(area, {}), flat(area)
+            moved = sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k))
+            grown += f' changed {len(moved)}' + (
+                f": {[f'{k} {before.get(k)}->{after.get(k)}' for k in moved[:12]]}" if moved else '')
+            flats[area] = after
+        _note(f'cfg {area} {version}' + grown + (f' lost {len(lost)} seeded: {lost[:40]}' if lost else ''))
     cfg.add_change_listener(changed)
     for name in SAVE_METHODS:
         fnc = getattr(cfg, name, None)
@@ -338,7 +379,11 @@ def watch_writes(cfg, api):
     def req(way, token, body, *a, **kw):
         if way not in ('query', 'events', 'events/attach', 'part', 'parts', 'ticket', 'logout') \
                 and isinstance(body, dict):
-            _note(f"cmd {way} {body.get('name')} {sorted((body.get('args') or {}).keys())[:12]}")
+            args = body.get('args') or {}
+            sized = {k: len(v) for k, v in args.items() if isinstance(v, (list, dict, tuple))} \
+                if isinstance(args, dict) else {}
+            _note(f"cmd {way} {body.get('name')} {sorted(args.keys())[:12] if isinstance(args, dict) else ''}"
+                  + (f' sizes {sized}' if sized else ''))
         return request(way, token, body, *a, **kw)
     api.request = req
 
