@@ -51,18 +51,19 @@ _ROWS = {
         'Тестова сторінка йде на ціль і за вимкненого принтера.',
         'Linux: el usuario necesita el grupo "lp" (paralelo/USB) o "dialout" (serie). '
         'La página de prueba va al destino aunque la impresora esté desactivada.'),
+    # N22 (KOORDINATION R83): echo printing has no effect yet (printer stage 2 after the release) - the tab is grey
     'prn_hint_echo': (
-        'Mitdrucken kommt mit einer späteren Version; die Einstellungen werden schon gespeichert.',
-        'Echo printing comes with a later version; the settings are saved already.',
-        'Meeprinten komt in een latere versie; de instellingen worden al opgeslagen.',
-        'L\'impression en continu arrive dans une version ultérieure ; les réglages sont déjà enregistrés.',
-        'Průběžný tisk přijde v pozdější verzi; nastavení se už ukládá.',
-        'Drukowanie na bieżąco pojawi się w późniejszej wersji; ustawienia są już zapisywane.',
-        'A impressão contínua chega numa versão posterior; as definições já são guardadas.',
-        'La stampa continua arriverà in una versione successiva; le impostazioni sono già salvate.',
-        'Печать по ходу появится в следующей версии; настройки уже сохраняются.',
-        'Друк під час роботи з\'явиться в наступній версії; налаштування вже зберігаються.',
-        'La impresión continua llega en una versión posterior; los ajustes ya se guardan.'),
+        'Mitdrucken folgt in einer späteren Version.',
+        'Echo printing follows in a later version.',
+        'Meeprinten volgt in een latere versie.',
+        'L\'impression en continu suivra dans une version ultérieure.',
+        'Průběžný tisk přijde v pozdější verzi.',
+        'Drukowanie na bieżąco pojawi się w późniejszej wersji.',
+        'A impressão contínua chega numa versão posterior.',
+        'La stampa continua arriverà in una versione successiva.',
+        'Печать по ходу появится в следующей версии.',
+        'Друк під час роботи з\'явиться в наступній версії.',
+        'La impresión continua llegará en una versión posterior.'),
     # ------------------------------------------------------------------ form errors
     'prn_err_field': (
         '{}: ungültiger Wert', '{}: invalid value', '{}: ongeldige waarde', '{} : valeur invalide',

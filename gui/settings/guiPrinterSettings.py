@@ -65,9 +65,24 @@ class PrinterSettings(SettingsTab):
             # wrap at the width of the page: fewer lines, the target tab is the tallest (B-0400)
             page.bind('<Configure>', lambda e: hint.configure(wraplength=max(WRAP, e.width - 30)), add='+')
         elif tab_key == 'prn_tab_echo':
+            # N22 (KOORDINATION R83): echo printing has no effect yet (printer stage 2 after the release) - every
+            # field grey, the stored values stay as they are (a disabled field saves its value unchanged)
+            self._grey(page)
             ttk.Label(page, text=self._get('prn_hint_echo'), wraplength=WRAP, justify='left').grid(
                 row=row, column=0, columnspan=3, sticky='w', pady=(8, 0))
         return page
+
+    @classmethod
+    def _grey(cls, widget):
+        for child in widget.winfo_children():
+            try:
+                child.state(['disabled'])
+            except (AttributeError, tk.TclError):
+                try:
+                    child.configure(state='disabled')
+                except tk.TclError:
+                    pass
+            cls._grey(child)
 
     def _build_field(self, frame, key, typ, row) -> int:
         text = pm.label(key, self._lang)
