@@ -732,8 +732,10 @@ class TestSysPage(unittest.TestCase):
         # PRIO 100 W2: POST /api/ui/form saves a settings form; the password once more goes to pendingWay
         # ('/api/sudo' of the actions or '/api/ui/step_up' of the facade)
         # PRIO 100 W2-2: POST /api/ui/call sends a command of the catalog, on a click after the question (cmdSend)
+        # PRIO 100 W2-3: POST /api/ui/row a row action, on a click after the question (rowSend); the bridge reads
+        # the row again (fingerprint)
         self.assertEqual(posts, {'/api/login', '/api/logout', '/api/act/', '/api/ui/query', '/api/ui/form',
-                                 '/api/ui/call'})
+                                 '/api/ui/call', '/api/ui/row'})
         self.assertIn("api('POST', pendingWay,", js)
         self.assertEqual(set(re.findall(r"pendingWay = '([^']+)'", js)), {'/api/sudo', '/api/ui/step_up'})
         self.assertEqual(set(re.findall(r"\bact\('([a-z_]+)'", js)), {'bbs_hold_release', 'bbs_mail_trash', 'sec_unban', 'web_account_down', 'login_unlock'})

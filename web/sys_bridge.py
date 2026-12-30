@@ -86,6 +86,7 @@ CALL_TARGET_KEYS = ('area', 'call', 'name')   # the args shown in the audit (nam
 TARGET_MAX = 32                     # characters of a target name in the audit
 PASSWORD_MAX = 256
 FORM_BODY = ('form', 'version', 'changes')      # W2: the only keys of a form save
+ROW_BODY = ('query', 'act', 'key', 'fp', 'offset')  # W2-3: the only keys of a row action
 
 
 class _SecurityVia:
@@ -257,14 +258,89 @@ class SysBridge:
         status, answer = self.api.request('query', entry['token'], {'name': name, 'args': args}, entry['ctl'], req.ip)
         if status == 200 and isinstance(answer, dict):
             if 'value' in answer:
-                answer['view'] = render(name, answer.pop('value'), offset)
+                value = answer.pop('value')
+                answer['view'] = self._with_acts(render(name, value, offset), name, value, offset,
+                                                 self._row_allowed(req, entry, name))
             elif answer.get('job_id') is not None:
+                allowed = self._row_allowed(req, entry, name)
                 with self._lock:
                     jobs = entry['jobs']
                     while len(jobs) >= JOBS_MAX:
                         jobs.pop(next(iter(jobs)))
-                    jobs[str(answer['job_id'])] = offset
+                    jobs[str(answer['job_id'])] = (offset, allowed)
         return self._answer(status, answer, name)
+
+    # ------------------------------------------------------------------ W2-3 row actions
+    def _row_allowed(self, req, entry, name) -> frozenset:
+        """ the commands of the row actions of query name this session may try now (calls_for) """
+        from web.sys_views import ROW_ACTS
+        if name not in ROW_ACTS:
+            return frozenset()
+        calls = set(self.calls_for(req, entry))
+        return frozenset(a.command for a in ROW_ACTS[name][1] if a.command in calls)
+
+    @staticmethod
+    def _with_acts(view, name, value, offset, allowed):
+        """ the view with its row actions (key, fingerprint, ids per row) - none if the rows cannot be read """
+        if not isinstance(view, dict) or not allowed:
+            return view
+        from web.sys_views import row_acts
+        try:
+            acts = row_acts(name, value, offset, allowed)
+        except Exception as ex:     # noqa: BLE001 - fail closed: the table without actions
+            log_throttled(logger, logging.ERROR, ('sysweb_row_acts', ex.__class__.__name__),
+                          f'SYS-Web bridge: row actions of {safe_text(str(name), 64)} not built '
+                          f'({ex.__class__.__name__})')
+            return view
+        if acts and len(acts.get('row_acts', ())) == len(view.get('rows', ())):
+            view = dict(view, **acts)
+        return view
+
+    def row(self, req):
+        """ POST: a row action - the row is read again through the facade; gone or redacted: 403 'target',
+        changed since the page showed it (fingerprint): 409 'changed'; then the command through _send """
+        from web.sys_views import PAGE_ROWS, PAGED, ROW_ACTS, row_target
+        gate = self.gate
+        body = req.json()
+        query = body.get('query') if isinstance(body, dict) else None
+        act_id = body.get('act') if isinstance(body, dict) else None
+        spec = ROW_ACTS.get(query) if isinstance(query, str) else None
+        act = next((a for a in spec[1] if a.id == act_id), None) if spec is not None else None
+        role = self._role_of(req, act.command) if (act is not None and gate is not None) else None
+        if role is None:
+            if gate is not None:
+                gate.audit(req, 'ui:?', 'row=' + _target_text(query), 'refused', 'unknown')
+            return json_response({'error': 404, 'key': 'call'}, 404)
+        name = 'ui:' + act.command
+        refused = gate.admit(req, name, role)
+        if refused is not None:
+            return refused
+        offset = body.get('offset', 0)
+        if any(k not in ROW_BODY for k in body) or not isinstance(body.get('key'), dict) \
+                or not isinstance(body.get('fp'), str) or len(body['fp']) > 64 \
+                or type(offset) is not int or offset < 0:
+            gate.audit(req, name, '', 'refused', 'body')
+            return json_response({'error': 400, 'key': 'body'}, 400)
+        entry = self._entry(req)
+        if entry is None:
+            return json_response({'error': 503, 'key': 'facade'}, 503)
+        args = {'offset': offset, 'limit': PAGE_ROWS} if PAGED.get(query) else {}
+        try:
+            status, answer = self.api.request('query', entry['token'], {'name': query, 'args': args}, entry['ctl'],
+                                              req.ip)
+        except Exception as ex:     # noqa: BLE001 - fail closed
+            gate.audit(req, name, 'row=' + _target_text(query), 'failed', ex.__class__.__name__[:32])
+            return json_response({'error': 500, 'key': 'row'}, 500)
+        if status != 200 or not isinstance(answer, dict) or 'value' not in answer:
+            gate.audit(req, name, 'row=' + _target_text(query), 'refused', 'read')
+            if status == 200:       # a slow read (job): no row action on it
+                return json_response({'error': 503, 'key': 'row'}, 503)
+            return self._answer(status, answer, query)
+        act, cmd_args, err = row_target(query, answer['value'], offset, act_id, body['key'], body['fp'])
+        if err is not None:
+            gate.audit(req, name, 'row=' + _target_text(query), 'refused', err[1])
+            return json_response({'error': err[0], 'key': err[1]}, err[0])
+        return self._send(req, entry, act.command, cmd_args)
 
     def call(self, req):
         """ W2: one facade command of CALLS or of the login's catalog (W2-1), after the ActionGate checks 1-7 """
@@ -469,8 +545,10 @@ class SysBridge:
             return dict(event, f=fields)
         result = fields.pop('result')
         with self._lock:
-            offset = entry['jobs'].pop(str(fields.get('id')), 0)
-        view = render(str(fields.get('name', '')), result, offset)
+            job = entry['jobs'].pop(str(fields.get('id')), 0)
+        offset, allowed = job if isinstance(job, tuple) else (job, frozenset())
+        name = str(fields.get('name', ''))
+        view = self._with_acts(render(name, result, offset), name, result, offset, allowed)
         if view is not None:
             fields['view'] = view
         return dict(event, f=fields)
@@ -632,6 +710,7 @@ def install_bridge(sys_api, core):
     app.route('GET', '/api/ui/commands', _locked(sys_api, 'commands'), role='sysop')
     app.route('GET', '/api/ui/form', _locked(sys_api, 'form'), role='sysop')
     app.route('POST', '/api/ui/form', _locked(sys_api, 'form_save'), role='sysop')
+    app.route('POST', '/api/ui/row', _locked(sys_api, 'row'), role='sysop')
     hooks.append(lambda: sys_api.bridge is not None and sys_api.bridge.tick())
     return bridge
 

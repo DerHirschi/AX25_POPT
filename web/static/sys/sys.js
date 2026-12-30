@@ -685,11 +685,17 @@
     const table = document.createElement('table');
     const head = document.createElement('tr');
     t.cols.forEach(function (c) { head.appendChild(el('th', c)); });
+    // W2-3: row actions - per row its key and fingerprint from the bridge; the bridge reads the row again
+    const acts = Array.isArray(t.acts) && Array.isArray(t.row_acts) && t.row_acts.length === t.rows.length ? t.acts : null;
+    if (acts) { head.appendChild(el('th', 'Aktion')); }
     const thead = document.createElement('thead');
     thead.appendChild(head);
     const tbody = document.createElement('tbody');
-    fill(tbody, t.rows.map(function (cells) { return row(cells.map(function (c) { return String(c); })); }),
-      t.cols.length, 'keine Einträge');
+    fill(tbody, t.rows.map(function (cells, i) {
+      const tr = row(cells.map(function (c) { return String(c); }));
+      if (acts) { tr.appendChild(rowActCell(name, t, acts, t.row_acts[i], cells)); }
+      return tr;
+    }), t.cols.length + (acts ? 1 : 0), 'keine Einträge');
     table.appendChild(thead); table.appendChild(tbody); wrap.appendChild(table); card.appendChild(wrap);
     const from = t.total ? t.offset + 1 : 0;
     const foot = el('p', from + '–' + (t.offset + t.rows.length) + ' von ' + t.total, 'mute small');
@@ -706,6 +712,50 @@
       foot.appendChild(next);
     }
     card.appendChild(foot);
+  }
+  function rowActCell(name, t, acts, ra, cells) {
+    const td = document.createElement('td');
+    if (!ra || !ra.key || !Array.isArray(ra.acts)) { return td; }
+    acts.forEach(function (a) {
+      if (ra.acts.indexOf(a.id) < 0) { return; }
+      const b = el('button', a.label, 'link');
+      b.type = 'button';
+      b.addEventListener('click', function () { rowSend(name, t, a, ra, cells); });
+      td.appendChild(b);
+    });
+    return td;
+  }
+  function rowSend(name, t, a, ra, cells) {
+    const what = Object.keys(ra.key).map(function (k) { return k + ' = ' + fieldText(ra.key[k]); }).join(', ');
+    if (!window.confirm(a.label + ' (' + a.command + ')?\n\n' + what + '\n' + cells.slice(0, 4).join(' · '))) { return; }
+    const send = function () {
+      $('ui-msg').textContent = a.label + ': wird gesendet …';
+      api('POST', '/api/ui/row', { query: name, act: a.id, key: ra.key, fp: ra.fp, offset: t.offset || 0 })
+        .then(function (r) { rowAnswer(a, r, send); }).catch(offline);
+    };
+    send();
+  }
+  function rowAnswer(a, r, again) {
+    const d = r.data || {};
+    if (r.status === 200 && d.job_id !== undefined && d.job_id !== null) {
+      uiCalls[String(d.job_id)] = 'row:' + a.label; $('ui-msg').textContent = a.label + ': gesendet, warte auf den Kern …';
+      return;
+    }
+    if (r.status === 401) { showLogin('Sitzung beendet – bitte neu anmelden.'); return; }
+    if (r.status === 403 && d.error === 'StepUpRequired') {
+      pending = again; pendingWay = '/api/ui/step_up';
+      $('sudo').hidden = false; $('sudo-pw').value = ''; $('sudo-pw').focus();
+      $('ui-msg').textContent = 'Bitte das Passwort noch einmal eingeben.'; return;
+    }
+    if (r.status === 403 && typeof d.error === 'number' && (!d.key || d.key === 'local')) {
+      showLogin('Sitzung beendet – bitte neu anmelden.'); return;
+    }
+    const why = { changed: 'Die Zeile hat sich inzwischen geändert – neu geladen, bitte noch einmal prüfen.',
+      target: 'Diese Zeile gibt es so nicht mehr – neu geladen.', rate: 'Zu viele Aktionen – bitte eine Minute warten.',
+      role: 'Nicht für deine Rolle.', call: 'Nicht verfügbar (Schalter System-Web-Aktionen in der GUI).',
+      body: 'Ungültige Eingabe.', row: 'Die Zeile ließ sich nicht neu lesen.' };
+    $('ui-msg').textContent = a.label + ': ' + (why[d.key] || ('abgelehnt' + (d.msg ? ': ' + d.msg : ' (' + r.status + ')') + '.'));
+    if (d.key === 'changed' || d.key === 'target') { loadUi(); }
   }
   // one answer of POST /api/ui/query: false when the session ended
   function uiAnswer(name, r) {
@@ -764,6 +814,11 @@
           const form = uiCalls[String(f.id)];
           delete uiCalls[String(f.id)];
           if (form.indexOf('cmd:') === 0) { cmdDone(form.slice(4), f.ok === true, f.error, f.view); return; }
+          if (form.indexOf('row:') === 0) {         // W2-3: a row action ended - say so, show the rows anew
+            $('ui-msg').textContent = form.slice(4) + ': ' + (f.ok === true ? 'erledigt.' : 'fehlgeschlagen' + (f.error ? ': ' + f.error : '.'));
+            if (current === 'ui') { loadUi(); }
+            return;
+          }
           formDone(form, f.ok === true, f.error);
           return;
         }

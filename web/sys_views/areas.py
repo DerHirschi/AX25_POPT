@@ -3,7 +3,7 @@ System-Web W1 views of the areas (PRIO 100, SKIZZE_SYSWEB_P100 §4): read only, 
 Which login sees a view decides the facade (names_for('net', role) and each query's own check). Only queries whose
 read changes nothing (test: READ_ONLY_FREE).
 """
-from web.sys_views import FORMATS, PAGE_ROWS, add, cell, fmt, keyed, rows_view, table
+from web.sys_views import FORMATS, PAGE_ROWS, RowAct, add, cell, fmt, keyed, row_act, rows_view, table
 
 T, I, B, TIME, L = 'text', 'int', 'bool', 'time', 'list'
 
@@ -204,6 +204,20 @@ add('ui_ft', 'Dateiübertragungen', 'System', ('ft.rows',))
 rows_view('ft.rows', (('key', 'Nr', T), ('ch', 'Kanal', I), ('call', 'Gegenstation', T), ('name', 'Datei', T),
                       ('dir', 'Richtung', T), ('proto', 'Protokoll', T), ('state', 'Zustand', T), ('pct', '%', T),
                       ('size', 'Größe', T), ('left', 'Rest', T)))
+
+# ------------------------------------------------------------------ W2-3 row actions (the row is the target)
+# key: the columns that name the row; the facade decides each command again (role, net_admin, step-up)
+# fp_cols: what makes the row this target - not its counters and timestamps (W2-3 review B: no 409 on every beat)
+row_act('channels', ('ch_id',), (RowAct('disconnect', 'Trennen', 'chan.disconnect',
+                                        {'ch_id': 'ch_id', 'uid': '?uid', 'gen': '?gen'}),),
+        fp_cols=('my_call', 'to_call', 'port_id', 'port_name', 'uid', 'gen'))
+row_act('bbs.fwd_queue', ('fwdid',), (RowAct('dequeue', 'Aus der Warteschlange', 'bbs.msg_dequeue',
+                                             {'fwd_ids': ['fwdid']}),))
+row_act('bbs.partner_states', ('call',), (RowAct('fwd', 'Forward starten', 'bbs.fwd_start', {'call': 'call'}),),
+        fp_cols=('mode',))
+row_act('automation.rules_list', ('id',), (RowAct('off', 'Ausschalten', 'automation.rules_switch_off',
+                                                  {'rule_id': 'id'}, when=lambda r: r.get('enabled') is True),))
+row_act('linkprobe.blocked', ('call',), (RowAct('unblock', 'Freigeben', 'linkprobe.unblock', {'call': 'call'}),))
 
 # queries whose read changes something: never a view (test)
 READ_SIDE_EFFECTS = ('aprs.tracer_rows', 'monitor', 'mh.conn_hist', 'routing.frames', 'converse.trace')

@@ -18,6 +18,11 @@ System-Web W1 (PRIO 100, berichte/SKIZZE_SYSWEB_P100.md §3, §4): views - what 
 - Never a view of a query whose read changes something (aprs.tracer_rows takes the alarm marks, monitor switches
   the stream on): a view only reads (test).
 - Texts are German like the rest of System-Web (web/static/sys).
+- W2-3 row actions (PLAN_P100_W2W3_R83 W2-3): row_act(query, key, acts) names, for a view whose row is the target,
+  which facade command a row offers and which of its columns become the arguments (RowAct.args: arg -> column,
+  [column] for a list of one, '?column' optional, ('=', value) a fixed value). The page gets per row its key, its fingerprint
+  (row_fp of the raw row) and the actions; the bridge reads the row again before the command (row_target): a row
+  that is not there any more is refused, a changed one is 409. A redacted row (row_redacted) has no action.
 
 Tk-free, standard library only (Python >= 3.8).
 """
@@ -145,6 +150,134 @@ VIEWS = []          # in the order of the navigation
 PAGED = {}          # query name -> True: the bridge passes offset and limit (PAGE_ROWS) as its arguments
 
 
+ROW_ACTS = {}       # query name -> (key columns, (RowAct, ...), fingerprint columns or None: the whole row)
+RAW_ROWS = {}       # query name -> fnc(value, offset, whole) -> the raw rows (dicts) of the page, or all of them
+FP_LEN = 16
+KEY_MAX = 64        # characters of one key value of a row
+
+
+class RowAct:
+    __slots__ = ('id', 'label', 'command', 'args', 'when')
+
+    def __init__(self, act_id, label, command, args, when=None):
+        self.id, self.label, self.command, self.args, self.when = act_id, label, command, dict(args), when
+
+    def args_of(self, row) -> dict:
+        out = {}
+        for arg, col in self.args.items():
+            if isinstance(col, tuple) and col[:1] == ('=',):
+                out[arg] = col[1]
+            elif isinstance(col, list):
+                out[arg] = [row.get(col[0])]
+            elif col.startswith('?'):      # optional: left out when the row has no value
+                if row.get(col[1:]) is not None:
+                    out[arg] = row.get(col[1:])
+            else:
+                out[arg] = row.get(col)
+        return out
+
+    def fits(self, row) -> bool:
+        try:
+            return self.when is None or self.when(row) is True
+        except Exception:       # noqa: BLE001 - a row the rule cannot read gets no action
+            return False
+
+
+def row_act(query, key, acts, fp_cols=None):
+    """ fp_cols: the columns the fingerprint covers (what makes the row this target: a counter or a timestamp
+    that ticks would else give a 409 on every busy row); None: the whole row """
+    if query in ROW_ACTS:
+        raise ValueError(f'{query}: second row actions')
+    if query not in RAW_ROWS:
+        raise ValueError(f'{query}: row actions need a rows_view')
+    fp_cols = None if fp_cols is None else tuple(sorted(set(fp_cols) | set(key)))
+    ROW_ACTS[query] = (tuple(key), tuple(acts), fp_cols)
+
+
+def row_fp(row, cols=None) -> str:
+    """ the fingerprint of a raw row (or of its columns cols): any change of one of those values changes it;
+    a row that cannot be written as JSON: '' (no action, fail closed) """
+    import hashlib
+    if cols is not None and isinstance(row, dict):
+        row = {c: row.get(c) for c in cols}
+    try:
+        text = json.dumps(row, ensure_ascii=False, sort_keys=True, separators=(',', ':'), default=str)
+    except (TypeError, ValueError):
+        return ''
+    return hashlib.sha256(text.encode('utf-8')).hexdigest()[:FP_LEN]
+
+
+def _key_value_ok(value) -> bool:
+    return type(value) in (str, int) and len(str(value)) <= KEY_MAX
+
+
+def _has_mark(value) -> bool:
+    if isinstance(value, str):
+        return value == REDACTED or '***' in value
+    if isinstance(value, dict):
+        return any(_has_mark(v) for v in value.values())
+    if isinstance(value, (list, tuple)):
+        return any(_has_mark(v) for v in value)
+    return False
+
+
+def row_redacted(row) -> bool:
+    """ a row the facade redacted anywhere (viewer/operator '*', '***'): never a target """
+    return not isinstance(row, dict) or _has_mark(row)
+
+
+def row_key(row, key):
+    """ {column: value} of the key columns, None if one is no plain value (then no action) """
+    out = {}
+    for col in key:
+        value = row.get(col)
+        if not _key_value_ok(value):
+            return None
+        out[col] = value
+    return out
+
+
+def row_acts(query, value, offset, allowed) -> dict:
+    """ {'acts': [{id, label, command}], 'row_acts': [{key, fp, acts} | None per row of the page]} for the
+    commands in allowed (the ones this login may try); {} without row actions """
+    spec = ROW_ACTS.get(query)
+    if spec is None:
+        return {}
+    key, acts, fp_cols = spec
+    acts = [a for a in acts if a.command in allowed]
+    if not acts:
+        return {}
+    out = []
+    for row in RAW_ROWS[query](value, offset, False):
+        ident = row_key(row, key) if not row_redacted(row) else None
+        fp = row_fp(row, fp_cols) if ident is not None else ''
+        ids = [a.id for a in acts if a.fits(row)] if fp else []
+        out.append({'key': ident, 'fp': fp, 'acts': ids} if ids else None)
+    return {'acts': [{'id': a.id, 'label': a.label, 'command': a.command} for a in acts], 'row_acts': out}
+
+
+def row_target(query, value, offset, act_id, key, fp):
+    """ (RowAct, args, None) or (None, None, (status, why)): the row with this key in the answer read now """
+    spec = ROW_ACTS.get(query)
+    act = None if spec is None else next((a for a in spec[1] if a.id == act_id), None)
+    if act is None:
+        return None, None, (404, 'act')
+    cols, fp_cols = spec[0], spec[2]
+    if not isinstance(key, dict) or set(key) != set(cols) or not all(_key_value_ok(v) for v in key.values()):
+        return None, None, (400, 'key')     # W2-3 review: a key value of the page as strict as the row's
+    try:
+        rows = RAW_ROWS[query](value, offset, True)
+    except Exception:       # noqa: BLE001 - an answer that cannot be read: no target
+        rows = []
+    found = [r for r in rows if isinstance(r, dict) and row_key(r, cols) == key]
+    if len(found) != 1 or row_redacted(found[0]) or not act.fits(found[0]):
+        return None, None, (403, 'target')
+    now = row_fp(found[0], fp_cols)
+    if not now or now != fp:
+        return None, None, (409, 'changed')
+    return act, act.args_of(found[0]), None
+
+
 def fmt(name):
     def put(fnc):
         if name in FORMATS:
@@ -201,6 +334,23 @@ def rows_view(name, cols, path=(), keys=None, key=None, paged=False):
     fmt(name)(fnc)
     if paged:
         PAGED[name] = True
+
+    def raw(value, offset=0, whole=False):
+        """ W2-3: the raw rows as the table shows them (whole: every row of the answer, not only the page) """
+        rows = pick(value, path)
+        if key is not None:
+            rows = keyed(rows, key)
+        rows = rows_of(rows)
+        if not paged and not whole:
+            try:
+                first = max(int(offset), 0)
+            except (TypeError, ValueError):
+                first = 0
+            rows = rows[first:first + PAGE_ROWS]
+        elif paged:
+            rows = rows[:PAGE_ROWS]
+        return [conv(r) if conv is not None else r for r in rows]
+    RAW_ROWS[name] = raw
     return fnc
 
 
