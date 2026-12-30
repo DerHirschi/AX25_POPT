@@ -80,11 +80,13 @@ class TestStationTexts(Base):
 
 class TestFacade(Base):
     def test_query(self):
-        self.assertEqual(self.query(), {'call': 'MD1ABC', 'stations': ['MD1ABC', 'MD2XYZ'],
-                                        'variants': ['kurz', 'nacht'], 'active': '', 'origin': ''})
+        one = {'call': 'MD1ABC', 'variants': ['kurz', 'nacht'], 'active': '', 'origin': ''}
+        self.assertEqual(self.query(), dict(one, stations=['MD1ABC', 'MD2XYZ'], all=[
+            one, {'call': 'MD2XYZ', 'variants': [], 'active': '', 'origin': ''}]))
         st.set_active_variant('MD1ABC', 'nacht', origin='cli')
         got = self.query(call='md1abc-7')               # the channel's call with SSID
         self.assertEqual((got['call'], got['active'], got['origin']), ('MD1ABC', 'nacht', 'cli'))
+        self.assertEqual(self.query(call='MD2XYZ')['all'][0]['active'], 'nacht')    # every station (GUI-602)
         self.assertEqual(self.query(call='MD2XYZ')['variants'], [])
 
     def test_set_and_event(self):
@@ -145,7 +147,7 @@ if _TabBase is not None:
                 st.set_active_variant(call, '')
             self.asked, self.sent = [], []
             self.answer = {'call': 'MD1ABC', 'stations': ['MD1ABC'], 'variants': ['kurz', 'nacht'], 'active': '',
-                           'origin': ''}
+                           'origin': ''}           # no 'all' (as an older core): the one station
             import gui.guiMain.frames.side_global as sg
             self.sg = sg
 
@@ -170,18 +172,43 @@ if _TabBase is not None:
                 self.addCleanup(p.stop)
             super().setUp()
 
+        def labels(self, menu):
+            return [menu.entrycget(i, 'label') for i in range(menu.index('end') + 1)]
+
         def test_values_and_switch(self):
+            """ one own station: a flat menu, a check (radio entry) at the active variant """
             tab = self.tab
             self.assertEqual(self.asked[0], ('text.variants', {'call': 'MD1ABC-2'}))
-            self.assertEqual(tuple(tab.variant_box.cget('values')), ('gtab_glb_var_auto', 'kurz', 'nacht'))
-            self.assertEqual(str(tab.variant_box.cget('state')), 'readonly')
-            tab.variant_var.set('nacht')
-            tab._on_variant()
+            menu = tab.variant_menu
+            self.assertEqual(self.labels(menu), ['gtab_glb_var_auto', 'kurz', 'nacht'])
+            self.assertEqual({menu.type(i) for i in range(3)}, {'radiobutton'})
+            self.assertEqual(str(tab.variant_box.cget('state')), 'normal')
+            self.assertEqual(tab._variant_vars['MD1ABC'].get(), '')         # auto checked
+            menu.invoke(2)
             self.assertEqual(self.sent, [{'call': 'MD1ABC', 'variant': 'nacht'}])
             self.assertEqual(tab.variant_var.get(), 'nacht')
-            tab.variant_var.set('gtab_glb_var_auto')
-            tab._on_variant()
+            self.assertEqual(tab._variant_vars['MD1ABC'].get(), 'nacht')
+            tab.variant_menu.invoke(0)
             self.assertEqual(self.sent[-1], {'call': 'MD1ABC', 'variant': ''})
+            n = len(self.sent)
+            tab.variant_menu.invoke(0)                          # already auto: nothing sent
+            self.assertEqual(len(self.sent), n)
+
+        def test_several_stations_one_submenu_each(self):
+            """ KOORDINATION GUI-602: per own station a submenu with a check at its active variant """
+            names = ['sehr_lange_variante_%d' % i for i in range(4)]
+            self.answer['all'] = [{'call': f'MD{i}ABC', 'variants': names, 'active': names[i % 4] if i else '',
+                                   'origin': 'cli' if i else ''} for i in range(1, 7)]
+            self.answer.update(call='MD1ABC', active=names[1], origin='cli', variants=names)
+            self.tab._ask_variants(force=True)
+            menu = self.tab.variant_menu
+            self.assertEqual([menu.type(i) for i in range(menu.index('end') + 1)], ['cascade'] * 6)
+            self.assertEqual(self.tab.variant_var.get(), 'sehr…')                 # cut, the menu has it whole
+            sub = menu.nametowidget(menu.entrycget(2, 'menu'))
+            self.assertEqual(self.labels(sub), ['gtab_glb_var_auto'] + names)
+            self.assertEqual(self.tab._variant_vars['MD3ABC'].get(), names[3])
+            sub.invoke(1)
+            self.assertEqual(self.sent[-1], {'call': 'MD3ABC', 'variant': names[0]})
 
         def test_asks_again_after_the_event_only(self):
             n = len(self.asked)
@@ -195,6 +222,43 @@ if _TabBase is not None:
             # the stand-in side frame gives the key back as text: the line 'now' with the real form of its text
             with mock.patch.object(self.tab, '_tr', lambda k: '{call}: {variant}' if k == 'gtab_glb_var_now' else k):
                 self.assertIn('MD1ABC: kurz (gtab_glb_var_by_cli)', self.tab._variant_tip())
+
+        def test_fits_with_six_stations_and_long_names(self):
+            """ GUI-290 / KOORDINATION GUI-602: the global tab (~425 x 130 px) with 6 own stations and long variant
+            names, the longest active one shown: 11 languages x every theme, +10 % fonts """
+            import tkinter as tk
+            from tkinter import font, ttk
+            from fnc.str_fnc import get_strTab
+            from tests.test_gui_side_pages import _themes
+            names = [f'Urlaubsvariante_{i}_lang' for i in range(6)]
+            self.answer = {'call': 'MD1ABC', 'stations': [], 'variants': names, 'active': names[5], 'origin': 'cli',
+                           'all': [{'call': f'MD{i}ABCDE-15', 'variants': names, 'active': names[i - 1],
+                                    'origin': 'gui'} for i in range(1, 7)]}
+            self.root.deiconify()
+            bad = {}
+            fonts = [font.nametofont(n) for n in ('TkDefaultFont', 'TkTextFont', 'TkHeadingFont')]
+            sizes = [f.cget('size') for f in fonts]
+            try:
+                for theme in _themes(self.root):
+                    ttk.Style(self.root).theme_use(theme)
+                    for scale in (1.0, 1.1):
+                        for f, size in zip(fonts, sizes):
+                            f.configure(size=int(round(size * scale)))
+                        for lang in range(11):
+                            self.side._getTabStr = lambda k, lang=lang: get_strTab(k, lang)
+                            frame = tk.Frame(self.root)
+                            with mock.patch.object(self.sg, 'dx_of', return_value=None):
+                                tab = self.sg.GlobalTab(frame, self.side, self.main)
+                            tab._ask_variants(force=True)
+                            self.root.update()
+                            w, h = tab.frame.winfo_reqwidth(), tab.frame.winfo_reqheight()
+                            if w > 425 or h > 130 or tab.variant_menu.index('end') != 5:
+                                bad[f'{theme} x{scale} lang {lang}'] = (w, h)
+                            frame.destroy()
+            finally:
+                for f, size in zip(fonts, sizes):
+                    f.configure(size=size)
+            self.assertEqual(bad, {})
 
         def test_no_answer_disables(self):
             self.answer = None

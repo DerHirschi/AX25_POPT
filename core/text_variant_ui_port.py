@@ -1,19 +1,21 @@
 """
 PRIO 184 (rest b1, idea.txt line 53, sketch DEV-GUI/SKIZZE_P184_REST.md, agreed with DEV-Core CORE>GUI-61): the active
-station text variant (cli/station_texts: C-, bye-, info-, news text) from the GUI - the combobox in the side frame,
+station text variant (cli/station_texts: C-, bye-, info-, news text) from the GUI - the menu button in the side frame,
 local and remote. The same switch as the CLI command TEXT VAR <name>|AUTO.
 
     text.variants      query, operator, also from the network: {call} ->
-                       {call, stations, variants, active, origin}
+                       {call, stations, variants, active, origin, all}
                        call ''  the first own station (the main station); stations: every own station call
                        variants: the station's known variants (Settings > Station > Texts), active: '' = auto
                        origin: who set the active one - 'cli', 'gui', 'afk', '' (DX mode, automation ...)
+                       all: [{call, variants, active, origin}] of every own station (at most STATIONS_MAX) - the
+                       menu button of the side frame, one submenu per station (KOORDINATION GUI-602)
     text.variant_set   command, operator, also from the network: {call, variant} - variant '' = auto.
                        Refused (CommandRefused) for a call that is no own station and for a variant the station
                        does not know (with none configured: any valid name, as TEXT VAR). Logged with the client,
                        its account and its origin (the facade also writes its net audit line)
     text_variant       event, operator: {call, variant, origin} after every change (also from the CLI, DX mode,
-                       automation, the AFK) - the combobox follows it
+                       automation, the AFK) - the menu button follows it
 
 Tk-free, Python >= 3.8.
 """
@@ -22,6 +24,7 @@ from core.ui_port.commands import CommandRefused, command
 from core.ui_port.queries import query
 
 _events = [None]
+STATIONS_MAX = 20           # own stations in the answer's 'all'
 
 
 def _stations() -> list:
@@ -55,15 +58,20 @@ def _known(call: str):
     return cfg.get('variants') if isinstance(cfg, dict) else None
 
 
-def state(call: str) -> dict:
+def _one(call: str) -> dict:
     from cli import station_texts
-    return {'call': call, 'stations': _stations(), 'variants': list(_known(call) or ()),
-            'active': station_texts.get_active_variant(call) or '', 'origin': station_texts.get_active_origin(call)}
+    return {'call': call, 'variants': list(_known(call) or ()), 'active': station_texts.get_active_variant(call) or '',
+            'origin': station_texts.get_active_origin(call)}
+
+
+def state(call: str) -> dict:
+    stations = _stations()
+    return dict(_one(call), stations=stations, all=[_one(c) for c in stations[:STATIONS_MAX]])
 
 
 @query('text.variants', role='operator', local_only=False, args={'call': (str, '')})
 def _variants(core, call):
-    """ {call, stations, variants, active, origin} - see the module text """
+    """ {call, stations, variants, active, origin, all} - see the module text """
     return state(_station(call))
 
 
