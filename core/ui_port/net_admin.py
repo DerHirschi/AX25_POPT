@@ -1495,8 +1495,20 @@ GPIO_LIMIT_DEFAULT = {'remote_max_s': 3600, 'remote_pulse_ms': 5000, 'mqtt_max_s
 GPIO_ZERO_UNLIMITED = frozenset({'remote_max_s'})       # 0 = no time limit; remote_pulse_ms/mqtt_max_s 0 = closed
 GPIO_SENSORS_KEY = 'remote_sensors'     # {sensor name: True or {'remote_read': True, 'pin': n}} (R72 remote GPIO)
 GPIO_GROW_ONLY = frozenset({'taken_despite'})
+# KOORDINATION>CORE-258 B (R82): the remote GPIO page writes the name fields with every save; an entry made by the pin
+# setup has none - a name field new in the entry with its default (empty) opens nothing. A name that is not empty
+# still opens (switch). = remote_gpio.REMOTE_PIN_DEFAULTS / mqtt_gate.MQTT_PIN_DEFAULTS (a test holds it)
+GPIO_NEW_DEFAULTS = {'remote_name': '', 'mqtt_name': ''}
 GPIO_MARKS_CLOSE = frozenset({'bus', 'alt', 'busy'})    # taken_despite: a pin the remote GPIO never switches
 GPIO_MARK_OPENS = 'unknown'     # its state is not readable: the remote GPIO may use it (DEV-Direwolf, SECURITY>CORE-95)
+
+
+def _gpio_new_default(key, value) -> bool:
+    default = GPIO_NEW_DEFAULTS.get(key, _NO_DEFAULT)
+    return type(value) is type(default) and value == default
+
+
+_NO_DEFAULT = object()
 
 
 def _gpio_field_opens(key, was, now) -> bool:
@@ -1613,6 +1625,8 @@ def gpio_device_hits(old, new) -> list:
                 if key not in GPIO_CLOSE_SWITCHES:      # a remote switch left out is off; any other field left
                     hits.append(f'{pin}.{key}')         # out falls back to a default (taken_despite: CORE-93)
                 continue
+            if key not in was and _gpio_new_default(key, conf[key]):
+                continue                                # CORE-258 B: a name field new with its empty default
             if _gpio_field_opens(key, was.get(key), conf.get(key)):
                 hits.append(f'{pin}.{key}')
     return hits

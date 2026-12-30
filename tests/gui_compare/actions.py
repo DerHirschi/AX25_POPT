@@ -238,5 +238,30 @@ def gpio_max(gui, finish):
     _wait(gui, loaded, act, give_up)
 
 
+GPIO_NAME = 'Relais 1'  # CORE-258 B counter-check: a name set from the net without the switch is refused
+
+
+def gpio_name(gui, finish):
+    """ remote side: as gpio_max, but a remote name typed in for pin 17 (opens: needs the switch) """
+    from gui.wizard.core_link import open_settings_page
+    win = open_settings_page(gui, 'all_sett', 'GPIO')
+    page = win.page('GPIO') if win is not None else None
+    if page is None:
+        finish({'error': 'no GPIO page'})
+        return
+
+    def loaded():
+        frame = getattr(page, 'remote_frame', None)
+        return frame if frame is not None and getattr(frame, '_pins', None) else None
+
+    def act(frame):
+        frame.select_bcm(17)
+        frame._vars['remote_name'].set(GPIO_NAME)
+        error_tab = win._save_cfg()
+        gui.main_win.after(3000, lambda: finish({'error_tab': error_tab}))
+    _wait(gui, loaded, act, lambda why: finish({'error': f'no pin shown: {why}'}))
+
+
 ACTIONS = {'sec_state': sec_state, 'sec_unban': sec_unban, 'sec_whitelist': sec_whitelist,
-           'port_state': port_state, 'port_t3': port_t3, 'gpio_state': gpio_state, 'gpio_max': gpio_max}
+           'port_state': port_state, 'port_t3': port_t3, 'gpio_state': gpio_state, 'gpio_max': gpio_max,
+           'gpio_name': gpio_name}

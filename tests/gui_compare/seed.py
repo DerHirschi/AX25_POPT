@@ -29,6 +29,9 @@ def seed_gpio():
     from cfg.popt_config import POPT_CFG
     from cfg.default_config import getNew_gpio_pin_cfg
     name, conf = getNew_gpio_pin_cfg(GPIO_PIN)
+    if os.environ.get('GC_SEED_GPIO') == 'setup':     # CORE-258 B: as the pin setup makes it (no release fields)
+        POPT_CFG.set_gpio_cfg({name: conf})
+        return
     # as the local GPIO page stores an entry (every release field; an entry without them: see CORE-257 note)
     conf.update(remote_read=True, remote_set=True, mqtt_read=False, mqtt_switch=False, remote_max_s=60,
                 remote_pulse_ms=5000, mqtt_max_s=0, remote_name='', mqtt_name='')
