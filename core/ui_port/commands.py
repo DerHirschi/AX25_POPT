@@ -37,6 +37,7 @@ Rules:
 Tk-free, standard library only (Python >= 3.8).
 """
 import logging
+import math
 import threading
 
 from cfg.log_helpers import Throttle, log_throttled
@@ -67,6 +68,9 @@ NET_MAX_STR = 4096
 NET_MAX_ITEMS = 1000
 NET_MAX_DEPTH = 8
 NET_MAX_BYTES = 65536
+# R83 (DEV-Web review W2-1): a number from the network fits in 64 bits (an int of 60 000 digits costs seconds in
+# str(), ** or a range), a float is finite (inf/nan pass every < / > check)
+NET_MAX_INT = 2 ** 63 - 1
 
 NET_ERROR = 'the command failed (details in the log of the station)'   # S1, off since 29.12. (error_text)
 
@@ -89,6 +93,14 @@ def _check_size(name, value, depth=0):
     if isinstance(value, str):
         if len(value) > NET_MAX_STR:
             raise CommandRefused(f'{name}: a text argument is too long')
+    elif isinstance(value, bool):
+        return
+    elif isinstance(value, int):
+        if not -NET_MAX_INT - 1 <= value <= NET_MAX_INT:
+            raise CommandRefused(f'{name}: a number argument is too large')
+    elif isinstance(value, float):
+        if not math.isfinite(value):
+            raise CommandRefused(f'{name}: a number argument is not finite')
     elif isinstance(value, dict):
         if len(value) > NET_MAX_ITEMS:
             raise CommandRefused(f'{name}: too many items in an argument')
