@@ -169,10 +169,10 @@ class UserDBtreeview(tk.Toplevel):
         """ PRIO 67 stage 2 (N5): open and show only, the row under the mouse; deleting is done in the user DB
             window (button with its question) """
         self._row_menu = RowMenu(self._tree, (
-            *call_menu.call_entries(self._root_win, 'uDB_call', ('connect', 'route')),      # PRIO 149 stage 2
             ('action', 'rm_open_userdb', lambda call: open_userdb(self._root_win, call), 'uDB_call'),
             station_monitor_entry(self._root_win, 'uDB_call'),
-            remote_gpio_entry(self._root_win, 'uDB_call'),
+            remote_gpio_entry(self._root_win, 'uDB_call'), ('sep',),
+            *call_menu.call_entries(self._root_win, 'uDB_call', ('connect', 'route')),      # PRIO 149 stage 2
         ), self._getTabStr)
 
     #####################################################
