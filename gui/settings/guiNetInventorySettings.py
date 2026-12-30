@@ -64,9 +64,10 @@ class NetInventorySettings(SettingsTab):
         follow_width(hint)
         nb = ttk.Notebook(self)
         nb.grid(row=3, column=0, sticky='nsew')
-        nb.add(self._build_sources(nb), text=f" {self._get('ni_sources')} ")
+        # tab texts without padding spaces: the tab row was 15-19 px too wide on macOS aqua +10 % (MAC_FIT_R82 F4)
+        nb.add(self._build_sources(nb), text=self._get('ni_sources'))
         for tab_key, keys in nm.TABS.items():
-            nb.add(self._build_numbers(nb, tab_key, keys), text=f' {self._get(tab_key)} ')
+            nb.add(self._build_numbers(nb, tab_key, keys), text=self._get(tab_key))
         error_label = ttk.Label(self, wraplength=WRAP_WIDE, justify='left')
         error_label.grid(row=4, column=0, sticky='we', pady=(4, 0))
         follow_width(error_label)
