@@ -84,6 +84,21 @@ def _dw_all_hints(gui):
     return view._hints_win
 
 
+def _dw_txlock(gui):
+    """ R83 N2: Settings > Port, a port of type DIREWOLF, its status tab's button "TX lock ..." - the dialog with the
+        rules of the TX lock between Dire Wolf ports (the rules come from the core: ext.txlock) """
+    win = _tm(gui).open_settings_window('all_sett')
+    win.show_tab('port')
+    page = win.page('port')
+    tab = next((t for t in page._tab_list.values() if getattr(t, '_dw_view', None) is not None), None)
+    if tab is None:
+        page._new_port_btn_cmd()
+        tab = page._tab_list[max(page._tab_list)]
+        tab._type_var.set('DIREWOLF')
+        tab._on_type_change()
+    return tab._dw_view.open_txlock().top
+
+
 def _dw_monitor(gui):
     """ P180 (KOORDINATION>DIREWOLF-49): the Direwolf monitor is a pane of the main window, no window of its own - the
         driver closes what it takes, so a second view in a Toplevel with the pane's own sources (local: the
@@ -166,6 +181,7 @@ DIALOGS = {
     'bbs:noroute_hints': _fwd_q_dialog('open_noroute_hints'),
     'bbs:reach': _bbs_reach,
     'window:dw_all_hints': _dw_all_hints,
+    'window:dw_txlock': _dw_txlock,
     'routing:neighbour_check': _routing_neighbour_check,
     'bbs:box_keys': _bbs_box_keys,
     'bbs:swap': _bbs_swap,

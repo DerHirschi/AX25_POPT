@@ -609,6 +609,9 @@ class DirewolfView:
             btn.grid(row=0, column=col, padx=(0, 6))
             self._buttons[key] = btn
         self.gpio_btn = self._build_gpio(buttons, col=9)       # after the leftover button's place
+        # R83 N2 (user): the rules of the TX lock between Dire Wolf ports in a dialog - no new tab, no new page
+        self.txlock_btn = ttk.Button(buttons, text=self._get('dw_tl_btn'), command=self.open_txlock)
+        self.txlock_btn.grid(row=0, column=10, padx=(0, 6))
         # only for a Dire Wolf left over from an earlier PoPT run (PID file), local only (KOORDINATION)
         self._leftover_btn = ttk.Button(buttons, text=self._get('dw_btn_end_leftover'), command=self._end_leftover)
         self._leftover_shown = False
@@ -642,6 +645,11 @@ class DirewolfView:
                          command=lambda: self._open_gpio(core_link.owner_of(self._win())))
         btn.grid(row=0, column=col, padx=(12, 6))
         return btn
+
+    def open_txlock(self):
+        """ R83 N2: the dialog with the rules of the TX lock (gui/settings/port_settings/txlock_views.py) """
+        from gui.settings.port_settings.txlock_views import open_dialog
+        return open_dialog(self.prog_frame, self._get, self._win())
 
     @staticmethod
     def _open_gpio(owner):

@@ -44,6 +44,7 @@ from cfg.station_info_cfg import getNew_station_info_cfg, normalize_station_info
 from cfg.mail_srv_cfg import getNew_mail_srv_cfg, normalize_mail_srv_cfg
 from cfg.station_text_cfg import STAT_KEY as STATION_TEXT_KEY, normalize_station_text_cfg
 from cfg.ext_process_cfg import normalize_ext_process_cfg, refused_adevice
+from cfg.txlock_cfg import getNew_txlock_cfg, normalize_txlock_cfg
 from cfg.ft_cfg import getNew_ft_cfg, normalize_ft_cfg
 from cfg.db_cfg import getNew_db_cfg, getNew_db_maint_cfg, normalize_db_cfg, normalize_db_maint_cfg
 from cfg.web_cfg import AREAS as WEB_AREAS, RANGES as WEB_RANGES, getNew_web_cfg, normalize_web_cfg
@@ -255,6 +256,7 @@ class Main_CFG:
             # route audit thresholds + hidden suggestions (cfg/route_audit_cfg.py, DEV-Statistik PRIO 73 R6)
             'route_audit_cfg': getNew_route_audit_cfg,
             'ext_process': list,               # managed programs, e.g. Direwolf (cfg/ext_process_cfg.py, DEV-Direwolf)
+            'txlock_cfg': getNew_txlock_cfg,   # TX lock between Dire Wolf ports, none = off (cfg/txlock_cfg.py, R83)
             'ft_cfg': getNew_ft_cfg,            # file transfer reception (cfg/ft_cfg.py, DEV-FileTransfer)
             'db_cfg': getNew_db_cfg,           # database backend + login (cfg/db_cfg.py), restart needed
             'db_maint_cfg': getNew_db_maint_cfg,   # nightly DB backup/check (core/db_nightjob.py)
@@ -635,6 +637,16 @@ class Main_CFG:
                           f"pass the check (letters, digits, : , . _ - = per device); the stored values stay")
             return False
         self._config['ext_process'] = new
+
+    # TX lock between Dire Wolf ports (DEV-Direwolf, R83 N2; cfg/txlock_cfg.py). Set by ext.txlock_set (admin)
+    def get_txlock_cfg(self) -> dict:
+        """ {'rules': [...]}, a normalized copy; factory: no rule (the lock is off) """
+        return normalize_txlock_cfg(self._config.get('txlock_cfg', {}))
+
+    @_locked
+    def set_txlock_cfg(self, txlock_cfg: dict):
+        """ Normalized and stored; call request_save() afterwards to have it on disk soon. """
+        self._config['txlock_cfg'] = normalize_txlock_cfg(txlock_cfg)
 
     # File transfer (DEV-FileTransfer; cfg/ft_cfg.py)
     def get_ft_cfg(self) -> dict:

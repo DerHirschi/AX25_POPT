@@ -34,6 +34,7 @@ WRITER_AREAS = {
     'set_guestbook_cfg':        ('guestbook',),
     'set_printer_cfg':          ('printer_cfg',),
     'set_ext_process_cfg':      ('ext_process',),
+    'set_txlock_cfg':           ('txlock_cfg',),
     'set_ft_cfg':               ('ft_cfg',),
     'set_db_cfg':               ('db_cfg',),
     'set_db_maint_cfg':         ('db_maint_cfg',),

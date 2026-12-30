@@ -62,6 +62,7 @@ import sys
 import threading
 import time
 
+from cfg.logger_config import logger
 from core.ext_process.fec_airtime import fec_args  # noqa: F401  (moved there, R82; the name stays here)
 from core.ui_port import leaks
 from core.ui_port.commands import command
@@ -281,6 +282,72 @@ def _gpio_state(core, port):
             _gpio_state_cache.clear()
         _gpio_state_cache[port] = (now, answer)
     return answer
+
+
+# ---------------------------------------------------------------------------- TX lock between ports (R83 N2)
+def _dw_ports():
+    """ {port id: (name, instance)} of the ports linked to a Dire Wolf of PoPT - the ports a rule may name """
+    out = {}
+    for pid, pcfg in (_cfg().get_port_CFGs() or {}).items():
+        if isinstance(pid, int) and isinstance(pcfg, dict) and pcfg.get('parm_ext_instance'):
+            out[pid] = (str(pcfg.get('parm_PortName', '') or ''), str(pcfg.get('parm_ext_instance')))
+    return out
+
+
+@query('ext.txlock', role='admin', local_only=False)
+def _txlock(core):
+    """ R83 N2 (P182 A): the rules of the TX lock between Dire Wolf ports and what they act on - {'rules': [...],
+        'ports': [{'id', 'name', 'instance'}] (the ports a rule may name), 'active': bool (a rule switched on),
+        'state': {port id: tx_lock state()} (only while active)}. Admin, also over the net (no secret: port numbers,
+        names, numbers of the rules) """
+    from cfg.txlock_cfg import rules_of
+    from core.ext_process import tx_lock
+    ports = _dw_ports()
+    lock = tx_lock.ACTIVE
+    return {'rules': rules_of(_cfg().get_txlock_cfg()),
+            'ports': [{'id': pid, 'name': name, 'instance': inst} for pid, (name, inst) in sorted(ports.items())],
+            'active': lock is not None,
+            'state': {} if lock is None else {pid: lock.state(pid) for pid in sorted(ports)}}
+
+
+def _rules_text(rules) -> str:
+    """ the rules for the audit line, short and without secrets: '1,2 tx mutual 300/60000 on; ...' """
+    return '; '.join(f"{','.join(map(str, r.get('ports') or []))} {r.get('events')} {r.get('direction')} "
+                     f"{r.get('hold_ms')}/{r.get('max_ms')} {'on' if r.get('on', True) else 'off'}"
+                     for r in rules or []) or 'none'
+
+
+@command('ext.txlock_set', role='admin', local_only=False, args={'rules': list}, key='', with_client=True)
+def _txlock_set(core, rules, client=None):
+    """ R83 N2: the rules of the TX lock between Dire Wolf ports - checked (tx_lock.check_rules: only ports with a
+        Dire Wolf of PoPT), stored, saved soon and taken at once (tx_lock.install). [] or only switched-off rules:
+        the lock is off. Admin, also over the net (KOORDINATION DW-150: admin is enough, no remote_system, no step-up);
+        audited as every command (S5) and with an audit line of the old and new rules """
+    from cfg.txlock_cfg import RULE_KEYS, normalize_txlock_cfg
+    from core.ext_process import tx_lock
+    from core.ext_process.core_setup import apply_txlock
+    raw = list(rules or [])
+    errors = tx_lock.check_rules(raw, port_ids=list(_dw_ports()))
+    errors += [f'txlock.rules[{i}]: unknown key {sorted(set(r) - set(RULE_KEYS))[0]!r}' for i, r in enumerate(raw)
+               if isinstance(r, dict) and set(r) - set(RULE_KEYS)][:2]
+    new = normalize_txlock_cfg({'rules': raw})
+    if errors:
+        raise JobFailed('; '.join(errors[:4]))
+    cfg = _cfg()
+    old = cfg.get_txlock_cfg()['rules']
+    cfg.set_txlock_cfg(new)
+    cfg.request_save()
+    try:
+        from core.security import get_security
+        get_security().audit('ext', 'txlock_set', by=str(client or 'local'), old=_rules_text(old),
+                             new=_rules_text(new['rules']))
+    except Exception as ex:     # noqa: BLE001  the rules are set; the S5 audit of the command has it too
+        logger.warning(f"Dire Wolf: TX lock audit line not written: {ex!r}")
+    errors = apply_txlock(new)
+    if errors:
+        raise JobFailed('stored, not taken: ' + '; '.join(errors[:4]))
+    logger.info(f"Dire Wolf: TX lock rules set ({len(new['rules'])}, "
+                f"{sum(1 for r in new['rules'] if r['on'])} on)")
 
 
 @query('ext.timing_auto_log', role='admin', args={'port': int}, local_only=True)

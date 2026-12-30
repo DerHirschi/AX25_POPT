@@ -33,22 +33,12 @@ import threading
 import time
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
-EVENTS = ('tx', 'rx', 'both')
-DIRECTIONS = ('mutual', 'one_way')
-HOLD_MS = 300
-MAX_MS = 60000
-HOLD_MS_MAX = 10000
-MAX_MS_RANGE = (1000, 600000)
+# the limits and the rule's keys: cfg/txlock_cfg (pure, the settings dialog reads them without the core, R83 N2)
+from cfg.txlock_cfg import (DIRECTIONS, EVENTS, HOLD_MS, HOLD_MS_MAX, MAX_MS, MAX_MS_RANGE,  # noqa: F401
+                            PORTS_PER_RULE_MAX, RULES_MAX, new_rule)
+
 GUARD_S = 0.5               # a claim covers its air time plus this (TXDELAY, persistence wait of Dire Wolf)
 WAIT_FRESH_S = 2.0          # a refused port keeps its turn while it asks again within this
-RULES_MAX = 16
-PORTS_PER_RULE_MAX = 8
-
-
-def new_rule(**kw) -> dict:
-    rule = dict(ports=[], events='tx', direction='mutual', hold_ms=HOLD_MS, max_ms=MAX_MS, on=True)
-    rule.update(kw)
-    return rule
 
 
 def _is_int(v) -> bool:

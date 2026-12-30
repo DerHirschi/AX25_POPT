@@ -200,6 +200,7 @@ IMPORT_PURE = frozenset((
                                         # release_port_instance work on the given config (cfg_tx), manager=None
     'core.ext_process.direwolf_gen',    # values, checks and conf text of Dire Wolf without files (CONFIG-94)
     'core.ext_process.fec_airtime',     # R82 (DIREWOLF-56/57): FEC air time of Dire Wolf, stdlib only, no I/O, no lock;
+    'cfg.txlock_cfg',                 # R83 N2: limits and normalizer of the TX lock rules (stdlib only, no state)
                                         # read_conf is the caller's (loaded by direwolf_gen & co.)
     # R60 (DEV-TNC): the TNC2-EMU settings page; constants and checks in tnc_emu.emu_const (a _const module)
     'ax25.ax25_ports.tnc_emu.config',   # from the legacy list, proven pure: limits, normalize/validate of the config

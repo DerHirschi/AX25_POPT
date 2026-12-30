@@ -239,6 +239,8 @@ INVENTORY = {
     'ext.timing_advice': 'Q:admin:admin',
     'ext.timing_auto_log': 'Q:admin:admin',
     'ext.timing_auto_undo': 'C:admin:remote_system+step_up',
+    'ext.txlock': 'Q:admin:net',
+    'ext.txlock_set': 'C:admin:net',
     'free_ssids': 'Q:operator:local',
     'ft.abort': 'C:operator:local',
     'ft.answer': 'C:operator:local',

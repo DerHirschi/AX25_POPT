@@ -12,10 +12,36 @@ from core.ext_process.port_relink import PortRelinker, ports_of
 from core.ext_process.profiles import load_instances
 
 
+def apply_txlock(txlock_cfg=None) -> list:
+    """ R83 N2: the TX lock between Dire Wolf ports (core/ext_process/tx_lock) from the config key 'txlock_cfg'
+        (None: read it). No rule switched on (factory): the lock is off, tx_lock.ACTIVE None. Returns the errors;
+        a set the check refuses is not taken (the lock stays as it was). Never raises """
+    from core.ext_process import tx_lock
+    try:
+        from cfg.txlock_cfg import rules_of
+        if txlock_cfg is None:
+            from cfg.popt_config import POPT_CFG
+            txlock_cfg = POPT_CFG.get_txlock_cfg()
+        rules = rules_of(txlock_cfg)
+        errors = tx_lock.install(rules)
+    except Exception as ex:     # noqa: BLE001  the start goes on, the lock stays as it was
+        logger.error(f"PH: TX lock between Dire Wolf ports not set: {ex!r}", exc_info=True)
+        return [repr(ex)]
+    if errors:
+        logger.warning(f"PH: TX lock between Dire Wolf ports: rules not taken ({'; '.join(errors[:4])})")
+    elif tx_lock.ACTIVE is not None:
+        on = [r for r in rules if r.get('on', True)]
+        logger.info(f"PH: TX lock between Dire Wolf ports on: {len(on)} rule(s), ports "
+                    f"{sorted({p for r in on for p in r['ports']})}")
+    return errors
+
+
 def create_ext_process(cfg_list) -> Optional[ExtProcessManager]:
     """ Load the instances, start the supervisor and all autostart instances (not waiting:
         the ports wait for their instance, so the waits run in parallel, not as a sum).
-        None if the manager itself cannot be created (all users accept None). """
+        None if the manager itself cannot be created (all users accept None). R83 N2: the TX lock between the
+        Dire Wolf ports first (before the ports start; it holds no process) """
+    apply_txlock()
     try:
         manager = ExtProcessManager(pid_registry=PidRegistry())
     except Exception as ex:

@@ -119,6 +119,7 @@ READER_AREAS = {
     'get_guestbook_cfg':        'guestbook',
     'get_printer_cfg':          'printer_cfg',
     'get_ext_process_cfg':      'ext_process',
+    'get_txlock_cfg':           'txlock_cfg',
     'get_ft_cfg':               'ft_cfg',
     'get_db_cfg':               'db_cfg',
     'get_db_maint_cfg':         'db_maint_cfg',

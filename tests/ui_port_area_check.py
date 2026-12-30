@@ -32,6 +32,7 @@ NET_RELEASED = frozenset((     # names DEV-Security released for the network (S3
     'netrep.list', 'netrep.get',                    # SECURITY>BBS-105 (NETX S2, admin, address values masked)
     'bbs.mailsrv_state',                            # KOORDINATION>BBS-226 (Security 770, admin, addresses masked)
     'ext.gpio_state',                               # SECURITY>DIREWOLF-39 (P182 F6, viewer, no pins, no program)
+    'ext.txlock', 'ext.txlock_set',                 # KOORDINATION DW-150 (R83 N2, admin, audited; Security R84)
 ))
 
 
