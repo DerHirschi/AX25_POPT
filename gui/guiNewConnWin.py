@@ -50,6 +50,12 @@ def radio_port_rows(ports) -> list:
     return sorted(out)
 
 
+def is_masked(text) -> bool:
+    """ an address the core masked for a network client ('***', the security area's '***#<hex>' tokens,
+    core/ui_port/leaks.REDACTED): never written back as an address """
+    return str(text or '').strip().startswith('***')
+
+
 def trim_conn_history(hist: dict, limit: int = CONN_HISTORY_MAX) -> dict:
     """ Keep the newest `limit` entries in place (dict insertion order: oldest first). """
     for key in list(hist.keys())[:max(0, len(hist) - limit)]:
@@ -722,6 +728,7 @@ class NewConnWin(PoPTToplevel):
         if self._pending is not None:
             return                              # Fern-GUI S2: the last connect still waits for its job_done
         axip_address    = ('', 0)
+        axip_store      = None      # (call, host, port) typed by hand: into the UserDB once the core took the connect
         # PRIO 142 F2: the target field (may still hold 'MD7USR MD9DIG') and the via field
         addrs_str       = join_target(self._call_txt_inp_var.get(), [self._via_var.get()])
         try:
@@ -782,9 +789,11 @@ class NewConnWin(PoPTToplevel):
                                 axip_ip = get_ip_by_hostname(ip)     # was the empty axip_ip
                     else:
 
-                        if axip_port.isdigit() and not self._operator:     # the port as int; not from the net
-                            self._call('userdb.set_axip', call=str(dest_call), host=str(axip_ip_inp),
-                                       port=int(axip_port))
+                        # R83 user bug part 2: stored once the core took the connect (_on_ui_event) - its
+                        # connection has made the UserDB entry then; before, a station without one lost the
+                        # address it was typed with (set_axip only writes an existing entry). Never a masked value
+                        if axip_port.isdigit() and not self._operator and not is_masked(axip_ip_inp):
+                            axip_store = (str(dest_call), str(axip_ip_inp), int(axip_port))
 
                     if axip_port.isdigit() and check_ip_add_format(axip_ip):
                         axip_address = axip_ip, int(axip_port)
@@ -806,7 +815,7 @@ class NewConnWin(PoPTToplevel):
                                     port_id=int(self._port_index), axip_host=str(axip_address[0]),
                                     axip_port=int(axip_address[1]), ch_msg=ch_id)
                 if job_id:
-                    self._pending = (job_id, addrs_str, hist_ent, ch_id)
+                    self._pending = (job_id, addrs_str, hist_ent, ch_id, axip_store)
                     self.after(JOB_POLL_MS, self._poll_ui)
 
     # ------------------------------------------------------------ N191 'Local (internal)'
@@ -904,7 +913,7 @@ class NewConnWin(PoPTToplevel):
         job_id = self._call('chan.connect', ch_id=int(ch_id), dest_call=str(dest_call), own_call=str(own_call),
                             via=[], port_id=nl.LOCAL_PORT_ID, local=True, ch_msg=ch_id)
         if job_id:
-            self._pending = (job_id, key, nl.hist_entry(own_call, dest_call, key), ch_id)
+            self._pending = (job_id, key, nl.hist_entry(own_call, dest_call, key), ch_id, None)
             self.after(JOB_POLL_MS, self._poll_ui)
 
     def _help_text(self) -> str:
@@ -959,11 +968,14 @@ class NewConnWin(PoPTToplevel):
     def _on_ui_event(self, kind, fields):
         if kind != 'job_done' or self._pending is None or fields.get('id') != self._pending[0]:
             return
-        _job, addrs_str, hist_ent, ch_id = self._pending
+        _job, addrs_str, hist_ent, ch_id, axip_store = self._pending
         self._pending = None
         if not fields.get('ok'):
             self._main.sysMsg_to_qso(str(fields.get('error') or '*** Error. No connection.'), ch_id)
             return
+        if axip_store is not None:      # the connection is there, its UserDB entry too: the typed address stays
+            call, host, port = axip_store
+            self._call('userdb.set_axip', call=call, host=host, port=port)
         if addrs_str in self._conn_hist:
             del self._conn_hist[addrs_str]      # bring the newest entry up in the list
         self._conn_hist[addrs_str] = stamp(hist_ent)       # PRIO 142: 'last' orders the list 'Recent'

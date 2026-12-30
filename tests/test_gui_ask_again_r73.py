@@ -88,6 +88,8 @@ INVENTORY = {
     'gui/msgcenter/center_win.py': (USER, 'bbs.template_save: row menu one-shot, failure in the status line'),
     'gui/msgcenter/port_model.py': (TICK, 'tree every REFRESH_MS, lists per selection'),
     'gui/netmap/frames.py': (AGAIN, 'net.graph & co (_NetFrame)'),
+    'gui/new_conn_lists.py': (USER, 'newconn.lists: asked at each opening of the connect dialog; a failure is '
+                                    'logged, the lists kept, the next opening asks'),
     'gui/planner/window.py': (TICK, 'sched.history on refresh, old records kept'),
     'gui/plots/guiLiveConnPath.py': (AGAIN, 'net.live_edges'),
     'gui/plots/statistic/facade_hub.py': (TICK, 'the statistics hub asks per round'),

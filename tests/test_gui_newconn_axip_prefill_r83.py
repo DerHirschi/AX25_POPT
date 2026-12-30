@@ -112,6 +112,8 @@ class TestMaskedNeverWrittenBack(_Axip):
         win._axip_ip_var.set('10.0.0.66')
         win._axip_port_var.set('10096')
         win._process_new_conn_win()
+        self.ui.finish(ok=True)                         # the core took the connect: now it is stored (part 2)
+        win._ui_sub.drain()
         stored = self.ui.calls_named('userdb.set_axip')
         self.assertEqual([(a['call'], a['host'], a['port']) for a in stored], [('MD6NEW', '10.0.0.66', 10096)])
 

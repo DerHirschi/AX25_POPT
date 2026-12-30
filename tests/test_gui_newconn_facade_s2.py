@@ -123,7 +123,9 @@ class TestDialog(unittest.TestCase):
         self.assertIn('refused', self.qso[0][0])
         win.destroy_win()
 
-    def test_typed_axip_address_goes_to_the_userdb_first(self):
+    def test_typed_axip_address_goes_to_the_userdb_after_the_connect(self):
+        """ R83 user bug part 2: userdb.set_axip once the core took the connect (its connection made the UserDB
+        entry then; before it a new station lost the address) """
         win = self.open()
         win._set_port_index(2)
         win._call_txt_inp_var.set('MD5XYZ')
@@ -132,11 +134,15 @@ class TestDialog(unittest.TestCase):
         with mock.patch.object(nc, 'get_ip_by_hostname', return_value='192.0.2.20'):
             win._process_new_conn_win()
         names = [n for n, _a, _id in self.ui.calls]
-        self.assertEqual(names, ['userdb.set_axip', 'chan.connect'])
-        self.assertEqual(self.ui.calls_named('userdb.set_axip'), [{'call': 'MD5XYZ', 'host': '192.0.2.20',
-                                                                    'port': 10093}])
+        self.assertEqual(names, ['chan.connect'])
         args = self.ui.calls_named('chan.connect')[0]
         self.assertEqual((args['port_id'], args['axip_host'], args['axip_port']), (2, '192.0.2.20', 10093))
+        self.ui.finish(ok=True)
+        win._ui_sub.drain()
+        names = [n for n, _a, _id in self.ui.calls]
+        self.assertEqual(names, ['chan.connect', 'userdb.set_axip'])
+        self.assertEqual(self.ui.calls_named('userdb.set_axip'), [{'call': 'MD5XYZ', 'host': '192.0.2.20',
+                                                                    'port': 10093}])
         win.destroy_win()
 
     def test_without_ui_client_the_dialog_opens_and_says_why(self):
