@@ -21,14 +21,14 @@ from bbs import bbs_wp_out as wo
 from core.netrep.store import NetRepStore
 from log_assert import assert_no_logs
 
-OWN = {'call': 'MD2BBS', 'bbs': 'MD2BBS.#AB.DEU.EU', 'sw': 'PoPT/2.127.101'}
+OWN = {'call': 'MD2BBX', 'bbs': 'MD2BBX.#AB.DEU.EU', 'sw': 'PoPT/2.127.101'}
 ON = {'netx': True, 'netx_routes': True, 'netx_links': False, 'wp_out': 'on', 'wp_out_interval': 'daily',
       'regio': '#CD.DEU.EU'}
 DAY = 86400
 
 
 def _row(i, qth='Musterstadt'):
-    return {'rev': i, 'call': f'MD2A{chr(64 + i)}', 'haddr': 'MD2BBS.#AB.DEU.EU', 'zip': '12345', 'name': 'Anna',
+    return {'rev': i, 'call': f'MD2A{chr(64 + i)}', 'haddr': 'MD2BBX.#AB.DEU.EU', 'zip': '12345', 'name': 'Anna',
             'qth': qth, 'changed_date': datetime.date(2026, 12, 1)}
 
 
@@ -61,7 +61,7 @@ class _Box(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.dir, True)
         b = object.__new__(BBS)
         b._logTag = 't '
-        b._pms_cfg = {'user': 'MD2BBS'}
+        b._pms_cfg = {'user': 'MD2BBX'}
         b._own_bbs_address = OWN['bbs']
         b._fwd_cfg = {'MD9BBS': dict(ON)}
         self.mails = []
@@ -111,7 +111,7 @@ class Joined(_Box):
         text = self.texts()[0]
         head, block = text.split(nx.BEGIN)
         lines = head.split('\n')
-        self.assertEqual(lines[:3], [f'On 261201 MD2A{c}/U @ MD2BBS.#AB.DEU.EU zip 12345 Anna Musterstadt'
+        self.assertEqual(lines[:3], [f'On 261201 MD2A{c}/U @ MD2BBX.#AB.DEU.EU zip 12345 Anna Musterstadt'
                                      for c in 'ABC'])
         self.assertEqual(lines[3:], ['', ''])            # one empty line, then the block
         self.assertEqual(nx.parse(text)[0], 'ok')
@@ -300,15 +300,15 @@ class Reader(_Box):
         from bbs.bbs_wp_in import WpIn
         self.applied = []
         self.box._wp_in = WpIn(own_calls=['MD9BBS'], apply=self._apply)
-        self.box._fwd_cfg['MD2BBS'] = dict(ON)          # the receiving box knows the sender as a partner
+        self.box._fwd_cfg['MD2BBX'] = dict(ON)          # the receiving box knows the sender as a partner
 
     def _apply(self, rows, rank, partner, now):
         self.applied.append((sorted(r['call'] for r in rows), rank, partner))
         return {'taken': len(rows)}
 
-    def record(self, text, sender='NETX', partner='MD2BBS'):
-        return {'sender': sender, 'sender_bbs': OWN['bbs'], 'partner': partner, 'bid': 'N0001MD2BBS',
-                'path': ['R:270104/0330Z @:MD2BBS.#AB.DEU.EU'], 'msg': text.replace('\n', '\r').encode()}
+    def record(self, text, sender='NETX', partner='MD2BBX'):
+        return {'sender': sender, 'sender_bbs': OWN['bbs'], 'partner': partner, 'bid': 'N0001MD2BBX',
+                'path': ['R:270104/0330Z @:MD2BBX.#AB.DEU.EU'], 'msg': text.replace('\n', '\r').encode()}
 
     def joined(self):
         self.netx_run()
@@ -316,7 +316,7 @@ class Reader(_Box):
 
     def test_wp_part_read_rank_w(self):
         self.assertTrue(self.box._read_netx_wp(self.record(self.joined())))
-        self.assertEqual(self.applied, [(['MD2AA', 'MD2AB', 'MD2AC'], 'W', 'MD2BBS')])
+        self.assertEqual(self.applied, [(['MD2AA', 'MD2AB', 'MD2AC'], 'W', 'MD2BBX')])
         self.assertEqual(self.box._wp_in.stats['netx_part'], 1)
 
     def test_counter_tests_who(self):

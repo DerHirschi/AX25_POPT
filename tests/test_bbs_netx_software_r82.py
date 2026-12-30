@@ -51,10 +51,10 @@ class Capable(unittest.TestCase):
 
     def test_partner_without_sid(self):
         sid = PartnerSid(tempfile.gettempdir(), persist=False)
-        self.assertFalse(ns.partner_capable(sid, 'MD2BBS'))
-        self.assertFalse(ns.partner_capable(None, 'MD2BBS'))
-        sid.note('MD2BBS', 'PoPTBOX', '2.127.99')
-        self.assertTrue(ns.partner_capable(sid, 'MD2BBS'))
+        self.assertFalse(ns.partner_capable(sid, 'MD2BBX'))
+        self.assertFalse(ns.partner_capable(None, 'MD2BBX'))
+        sid.note('MD2BBX', 'PoPTBOX', '2.127.99')
+        self.assertTrue(ns.partner_capable(sid, 'MD2BBX'))
 
 
 class Box(unittest.TestCase):
@@ -65,9 +65,9 @@ class Box(unittest.TestCase):
         b._logTag = 't '
         b._pms_cfg = {'user': 'MD1OWN'}
         b._own_bbs_address = 'MD1OWN.#AB.DEU.EU'
-        b._fwd_cfg = {'MD2BBS': dict(ON), 'MD3BBS': dict(ON), 'MD4BBS': dict(ON), 'MD5BBS': dict(ON)}
+        b._fwd_cfg = {'MD2BBX': dict(ON), 'MD3BBS': dict(ON), 'MD4BBS': dict(ON), 'MD5BBS': dict(ON)}
         sid = b._partner_sid = PartnerSid(self.dir, persist=False)
-        sid.note('MD2BBS', 'PoPTBOX', '2.127.99')
+        sid.note('MD2BBX', 'PoPTBOX', '2.127.99')
         sid.note('MD3BBS', 'PoPTBOX', '2.127.96')       # older than the reader
         sid.note('MD4BBS', 'FBB', '7.0.10')             # other software, netx on
         # MD5BBS: no SID yet
@@ -79,26 +79,26 @@ class Box(unittest.TestCase):
         return [c for c, _p in self.box._netx_partners()]
 
     def test_only_capable_partners(self):
-        self.assertEqual(self.partners(), ['MD2BBS'])
+        self.assertEqual(self.partners(), ['MD2BBX'])
 
     def test_extended_list_takes_the_other_software(self):
         with mock.patch.dict(ns.NETX_SOFTWARE, {'FBB': (7, 0)}):
-            self.assertEqual(self.partners(), ['MD2BBS', 'MD4BBS'])
-        self.assertEqual(self.partners(), ['MD2BBS'])
+            self.assertEqual(self.partners(), ['MD2BBX', 'MD4BBS'])
+        self.assertEqual(self.partners(), ['MD2BBX'])
 
     def test_lower_minimum_takes_the_older_popt(self):
         with mock.patch.dict(ns.NETX_SOFTWARE, {'POPTBOX': (2, 127, 90)}):
-            self.assertEqual(self.partners(), ['MD2BBS', 'MD3BBS'])
+            self.assertEqual(self.partners(), ['MD2BBX', 'MD3BBS'])
 
     def test_state_shows_capable_and_sid(self):
         state = {p['call']: p for p in self.box.netx_state()['partners']}
         self.assertEqual({c: (p['capable'], p['sid_known'], p['sendable']) for c, p in state.items()},
-                         {'MD2BBS': (True, True, True), 'MD3BBS': (False, True, False),
+                         {'MD2BBX': (True, True, True), 'MD3BBS': (False, True, False),
                           'MD4BBS': (False, True, False), 'MD5BBS': (False, False, False)})
 
     def test_wp_goes_without_netx(self):
         """ BBS-265 1: WP on, NETX off -> the WP mail goes, no NETX mail (and none to the FBB box either) """
-        self.box._fwd_cfg = {'MD2BBS': {'wp_out': 'on', 'regio': '#CD.DEU.EU'},
+        self.box._fwd_cfg = {'MD2BBX': {'wp_out': 'on', 'regio': '#CD.DEU.EU'},
                              'MD4BBS': {'wp_out': 'on', 'regio': '#EF.DEU.EU'}}
         udb = mock.Mock()
         udb.wp_rows.side_effect = lambda cursor, limit: ([dict(call='MD5USR', haddr='MD1OWN.#AB.DEU.EU', zip='1',

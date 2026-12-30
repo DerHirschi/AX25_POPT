@@ -55,15 +55,15 @@ def box_with_state():
     folder = tempfile.mkdtemp()
     b = object.__new__(BBS)
     b._logTag = 't '
-    b._pms_cfg = {'user': 'MD2BBS', 'netx_change_update': True}
-    b._own_bbs_address = 'MD2BBS.#AB.DEU.EU'
+    b._pms_cfg = {'user': 'MD2BBX', 'netx_change_update': True}
+    b._own_bbs_address = 'MD2BBX.#AB.DEU.EU'
     b._fwd_cfg = {'MD9BBS': {'netx': True, 'netx_routes': True, 'regio': '#CD.DEU.EU'},
                   'MD8BBS': {'regio': '#CD.DEU.EU'}}
     sid = b._partner_sid = PartnerSid(folder, persist=False)
     sid.note('MD9BBS', 'PoPTBOX', '2.127.101')
     now = time.time()
     sender = b._netx_sender = ns.Sender(ns.SendState(folder, persist=False), nx.SeqStore(folder, persist=False),
-                                        {'call': 'MD2BBS', 'bbs': 'MD2BBS.#AB.DEU.EU', 'sw': 'PoPT/2.127.101'})
+                                        {'call': 'MD2BBX', 'bbs': 'MD2BBX.#AB.DEU.EU', 'sw': 'PoPT/2.127.101'})
     sender.send_now('MD9BBS', b._fwd_cfg['MD9BBS'], lambda k: ([('MD3BBS', 'B', 'MD3BBS', 1, 0, 5)], False),
                     lambda c: None, lambda *a: True, now=now)
     sender._state.partner('MD9BBS')['throttle'] = {'last_change': now, 'sent_day': '2026-12-30', 'sent_n': 1}
@@ -104,7 +104,7 @@ class Keys(unittest.TestCase):
         for text in ('10.0.0.5', '192.0.2.7:10093', 'box.example:10094', '[2001:db8::1]:10095'):
             with self.subTest(text=text):
                 self.assertTrue(looks_like_address(text))
-        for text in ('2.127.101', 'MD2BBS', '2026-12-30', '1798588614.05', 'MD2BBS.#AB.DEU.EU', 'weekly'):
+        for text in ('2.127.101', 'MD2BBX', '2026-12-30', '1798588614.05', 'MD2BBX.#AB.DEU.EU', 'weekly'):
             with self.subTest(text=text):
                 self.assertFalse(looks_like_address(text))
 

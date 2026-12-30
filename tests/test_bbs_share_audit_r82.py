@@ -20,7 +20,7 @@ from core.ui_port.actor import running
 def base_cfg():
     cfg = getNew_BBS_cfg()
     cfg.update(user='MD1BBS', sysop='MD7SYP', regio='#TST.DEU.EU', wp_server=False, netx_tell_ip_links=False)
-    cfg['fwd_bbs_cfg'] = {'MD2BBS': dict(getNew_BBS_FWD_cfg(), dest_call='MD2BBS', port_id=1, netx=False,
+    cfg['fwd_bbs_cfg'] = {'MD2BBX': dict(getNew_BBS_FWD_cfg(), dest_call='MD2BBX', port_id=1, netx=False,
                                          netx_routes=False, netx_links=False, netx_udb=False)}
     cfg['fwd_port_cfg'] = {1: dict(block_time=3, send_limit=1, conn_limit=1)}
     return cfg
@@ -39,10 +39,10 @@ class Changes(unittest.TestCase):
         for key in sa.SHARING_PARTNER:
             old = base_cfg()
             new = copy.deepcopy(old)
-            new['fwd_bbs_cfg']['MD2BBS'][key] = True
+            new['fwd_bbs_cfg']['MD2BBX'][key] = True
             with self.subTest(key=key):
-                self.assertEqual(sa.changes(old, new), [('MD2BBS', key, False, True)])
-                self.assertEqual(sa.changes(new, old), [('MD2BBS', key, True, False)])
+                self.assertEqual(sa.changes(old, new), [('MD2BBX', key, False, True)])
+                self.assertEqual(sa.changes(new, old), [('MD2BBX', key, True, False)])
         for key in sa.SHARING_BOX:
             old = base_cfg()
             new = dict(old, **{key: True})
@@ -56,10 +56,10 @@ class Changes(unittest.TestCase):
         new['fwd_bbs_cfg']['MD3BBS'] = dict(getNew_BBS_FWD_cfg(), dest_call='MD3BBS', netx=True)
         self.assertEqual(sa.changes(old, new), [('MD3BBS', 'netx', sa.GONE, True)])
         on = copy.deepcopy(old)
-        on['fwd_bbs_cfg']['MD2BBS']['netx_links'] = True
+        on['fwd_bbs_cfg']['MD2BBX']['netx_links'] = True
         renamed = copy.deepcopy(on)
-        renamed['fwd_bbs_cfg']['MD4BBS'] = renamed['fwd_bbs_cfg'].pop('MD2BBS')
-        self.assertEqual(sa.changes(on, renamed), [('MD2BBS', 'netx_links', True, sa.GONE),
+        renamed['fwd_bbs_cfg']['MD4BBS'] = renamed['fwd_bbs_cfg'].pop('MD2BBX')
+        self.assertEqual(sa.changes(on, renamed), [('MD2BBX', 'netx_links', True, sa.GONE),
                                                    ('MD4BBS', 'netx_links', sa.GONE, True)])
 
     def test_no_change_no_line(self):
@@ -68,13 +68,13 @@ class Changes(unittest.TestCase):
         new = copy.deepcopy(old)
         new['fwd_bbs_cfg']['MD3BBS'] = dict(getNew_BBS_FWD_cfg(), dest_call='MD3BBS')    # new partner, all off
         new['fwd_auto_reroute'] = True                                                  # not a sharing switch
-        new['fwd_bbs_cfg']['MD2BBS']['netx_interval'] = 'monthly'
+        new['fwd_bbs_cfg']['MD2BBX']['netx_interval'] = 'monthly'
         self.assertEqual(sa.changes(old, new), [])
 
     def test_other_form_reads_as_the_box_reads_it(self):
         old = base_cfg()
         new = copy.deepcopy(old)
-        new['fwd_bbs_cfg']['MD2BBS']['netx'] = 1                    # K1: 1 is no True - the box does not share
+        new['fwd_bbs_cfg']['MD2BBX']['netx'] = 1                    # K1: 1 is no True - the box does not share
         self.assertEqual(sa.changes(old, new), [])
 
     def test_missing_key_reads_the_old_value(self):
@@ -108,15 +108,15 @@ class Ways(unittest.TestCase):
     def test_apply_cfg_on_and_off(self):
         box, fake = self.box()
         new = fake.get_BBS_cfg()
-        new['fwd_bbs_cfg']['MD2BBS']['netx'] = True
+        new['fwd_bbs_cfg']['MD2BBX']['netx'] = True
         with running('MD5ADM (admin)'):
             self.assertTrue(box.apply_cfg(new)[0])
-        self.assertEqual(lines(self.sec), [dict(by='MD5ADM (admin)', key='netx', partner='MD2BBS', old='off',
+        self.assertEqual(lines(self.sec), [dict(by='MD5ADM (admin)', key='netx', partner='MD2BBX', old='off',
                                                 new='on', way='bbs.cfg_apply')])
         new = fake.get_BBS_cfg()
-        new['fwd_bbs_cfg']['MD2BBS']['netx'] = False
+        new['fwd_bbs_cfg']['MD2BBX']['netx'] = False
         box.apply_cfg(new)
-        self.assertEqual(lines(self.sec)[1], dict(by='system', key='netx', partner='MD2BBS', old='on', new='off',
+        self.assertEqual(lines(self.sec)[1], dict(by='system', key='netx', partner='MD2BBX', old='on', new='off',
                                                   way='bbs.cfg_apply'))
 
     def test_apply_cfg_refused_no_line(self):
@@ -132,10 +132,10 @@ class Ways(unittest.TestCase):
         self.assertEqual(box.netx_set('', 'netx_tell_ip_links', True), (True, []))
         self.assertEqual([(k['key'], k['new'], k['way']) for k in lines(self.sec)],
                          [('netx_tell_ip_links', 'on', 'bbs.netx_set')])
-        box.netx_set('MD2BBS', 'netx_routes', True)
-        box.netx_set('MD2BBS', 'netx_routes', False)
-        self.assertEqual([(k['partner'], k['new']) for k in lines(self.sec)[1:]], [('MD2BBS', 'on'),
-                                                                                    ('MD2BBS', 'off')])
+        box.netx_set('MD2BBX', 'netx_routes', True)
+        box.netx_set('MD2BBX', 'netx_routes', False)
+        self.assertEqual([(k['partner'], k['new']) for k in lines(self.sec)[1:]], [('MD2BBX', 'on'),
+                                                                                    ('MD2BBX', 'off')])
 
     def test_counter_without_the_list_silent(self):
         box, fake = self.box()
@@ -177,10 +177,10 @@ class Ways(unittest.TestCase):
         cfg = SimpleNamespace(data=base_cfg())
         cfg.get_BBS_cfg = lambda: copy.deepcopy(cfg.data)
         before = tp._bbs_now(cfg)
-        cfg.data['fwd_bbs_cfg']['MD2BBS']['netx_udb'] = True
+        cfg.data['fwd_bbs_cfg']['MD2BBX']['netx_udb'] = True
         tp._audit_bbs_sharing(before, tp._bbs_now(cfg))
         self.assertEqual([(k['partner'], k['key'], k['way']) for k in lines(self.sec)],
-                         [('MD2BBS', 'netx_udb', 'cfg.import')])
+                         [('MD2BBX', 'netx_udb', 'cfg.import')])
         tp._audit_bbs_sharing(None, tp._bbs_now(cfg))                   # no config before: no line, no error
         self.assertEqual(len(lines(self.sec)), 1)
 
@@ -198,7 +198,7 @@ class Offline(unittest.TestCase):
         from test_bbs_apply_cfg import FakeCfg
         fake = FakeCfg(base_cfg())
         new = fake.get_BBS_cfg()
-        new['fwd_bbs_cfg']['MD2BBS']['netx'] = True
+        new['fwd_bbs_cfg']['MD2BBX']['netx'] = True
         self.assertTrue(bbs_cfg_check.apply_offline(new, fake)[0])
         self.assertEqual([(k['key'], k['new'], k['way']) for k in lines(self.sec)], [('netx', 'on', 'bbs.cfg_apply')])
         bad = fake.get_BBS_cfg()
@@ -260,7 +260,7 @@ class NoStepUp(unittest.TestCase):
         rec = SimpleNamespace(account='MD5ADM', id=7)
         for name in sorted(sa.SHARING - {'netx_udb'}):
             with self.subTest(name=name):
-                args = {'call': '' if name in sa.SHARING_BOX else 'MD2BBS', 'name': name, 'value': True}
+                args = {'call': '' if name in sa.SHARING_BOX else 'MD2BBX', 'name': name, 'value': True}
                 self.assertFalse(net_admin.step_up_need(COMMANDS['bbs.netx_set'], args, rec))
         self.assertNotIn('bbs.netx_set', net_admin.STEP_UP_IF)
         self.assertFalse(hasattr(net_admin, 'OPEN_ON'))

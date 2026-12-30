@@ -61,11 +61,11 @@ class TestNetxModel(unittest.TestCase):
         self.assertTrue(nm.netx_sub_active({'netx': True}))
 
     def test_ask_all(self):
-        cfg = {'fwd_bbs_cfg': {'MD2BBS': {}, 'MD3BBS': {'wp_ask_auto': True}, 'MD4BBS': {'wp_ask_auto': False}}}
-        self.assertEqual(nm.ask_all(cfg, True), ['MD2BBS', 'MD4BBS'])
+        cfg = {'fwd_bbs_cfg': {'MD2BBX': {}, 'MD3BBS': {'wp_ask_auto': True}, 'MD4BBS': {'wp_ask_auto': False}}}
+        self.assertEqual(nm.ask_all(cfg, True), ['MD2BBX', 'MD4BBS'])
         self.assertTrue(all(e['wp_ask_auto'] is True for e in cfg['fwd_bbs_cfg'].values()))
         self.assertEqual(nm.ask_all(cfg, True), [])                 # again: nothing
-        self.assertEqual(nm.ask_all(cfg, False), ['MD2BBS', 'MD3BBS', 'MD4BBS'])
+        self.assertEqual(nm.ask_all(cfg, False), ['MD2BBX', 'MD3BBS', 'MD4BBS'])
         with self.assertRaises(TypeError):
             nm.ask_all(cfg, 1)
         self.assertEqual(nm.ask_all({}, True), [])
