@@ -436,6 +436,9 @@ def check_all(cfg: dict, ports: dict, own_calls=(), own_ports=None) -> tuple:
         warnings += [(f'{call}.{f}', k, v) for f, k, v in p_warn]
     for pid, pcfg in (cfg.get('fwd_port_cfg') or {}).items():
         errors += [(f'{pid}.{f}', k, v) for f, k, v in check_port_cfg(pcfg)]
+    if cfg.get('swap_tab'):                 # PRIO 185 SWAP: an invalid rule never applies, but is not saved either
+        from bbs.bbs_swap import check_swap_tab
+        errors += [('swap_tab' if i < 0 else f'swap_tab.{i}', k, '') for i, k in check_swap_tab(cfg['swap_tab'])]
     if 'bbs_hk_cfg' in cfg:                 # A7 housekeeping (bbs_housekeeping.md 3): numbers, switches, rules
         from bbs.bbs_housekeeping import check_cfg as hk_check
         errors += [(f if f == 'bbs_hk_cfg' else f'bbs_hk_cfg.{f}', k, v) for f, k, v in hk_check(cfg['bbs_hk_cfg'])]

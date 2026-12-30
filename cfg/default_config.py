@@ -246,6 +246,7 @@ def getNew_BBS_cfg():
         pn_auto_path    = 1,            # Find BBS to FWD
         reject_tab      = [],           # Reject/Hold Tab
         cc_tab          = {},           # CC Tab
+        swap_tab        = [],           # SWAP rules (PRIO 185, bbs/bbs_swap.py): rewrite to / @BBS of a mail
         auto_mail_tasks = [],           # Auto-Mails like Routingmails
         # MAIL beacon in the FBB BEACONx.SYS format (PRIO 9, user decisions F1-F9, bbs/bbs_mail_beacon.py)
         mail_beacon     = {},           # port_id -> dict(enabled=False, text=<BEACONx.SYS>, send_if_empty=False)
