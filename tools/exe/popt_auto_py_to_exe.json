@@ -643,6 +643,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_guestbook"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.string_tab_gui_r82"
     },
     {
@@ -1092,6 +1096,14 @@
     {
       "optionDest": "hiddenimports",
       "value": "cli.converse_tcp"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.guestbook_admin"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.guestbook_ui_port"
     },
     {
       "optionDest": "hiddenimports",
