@@ -444,14 +444,15 @@ class TestFtCfg(TmpDataDirMixin, unittest.TestCase):
         # R17 SOLL-5: a shared config must not redirect received files (e.g. to ~/.ssh)
         from cfg import cfg_transfer
         cfg = Main_CFG()
-        cfg.set_ft_cfg(dict(cfg.get_ft_cfg(), rx_dir='my_local_dir'))
+        own = os.path.join(tempfile.gettempdir(), 'popt_ft_rx_test')   # R83: a folder inside the program folder is
+        cfg.set_ft_cfg(dict(cfg.get_ft_cfg(), rx_dir=own))              # refused (cfg/dir_rule.py), outside is fine
         exp = cfg_transfer.loads_export(cfg_transfer.dumps_export(cfg_transfer.build_export(cfg)))
         self.assertNotIn('rx_dir', exp['sections']['general']['ft_cfg'])
         exp['sections']['general']['ft_cfg']['rx_dir'] = os.path.join('~', '.ssh')
         exp['sections']['general']['ft_cfg']['rx_policy'] = 'always'
         cfg_transfer.apply_import(cfg, exp, sections=['general'], backup=False)
         got = cfg.get_ft_cfg()
-        self.assertEqual((got['rx_dir'], got['rx_policy']), ('my_local_dir', 'always'))
+        self.assertEqual((got['rx_dir'], got['rx_policy']), (own, 'always'))
 
 
 class _LoopBase(unittest.TestCase):
