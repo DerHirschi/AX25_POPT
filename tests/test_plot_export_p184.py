@@ -133,6 +133,7 @@ class TestCollect(unittest.TestCase):
     def test_fwd_paths_without_loops(self):
         src = {'own': 'MD1BBS', 'paths': [{'path': ['MD2BBS', 'MD3BBS'], 'seen': NOW - 10},
                                           {'path': ['MD5BBS'], 'seen': NOW - 10, 'loop': True},
+                                          {'path': ['MD7BBS', 'MD1BBS'], 'seen': NOW - 10},
                                           {'path': ['MD6BBS'], 'seen': NOW - 40 * 86400}]}
         core = SimpleNamespace(get_statistics=lambda: FakeHub(source=src))
         data = pe.collect(core, task(kind='fwd_paths'), NOW)

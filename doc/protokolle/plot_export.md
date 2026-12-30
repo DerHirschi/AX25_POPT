@@ -29,7 +29,7 @@ case is ignored and the first one wins.
 |---|---|---|
 | `task_typ` | `PLOT` | scheduler type |
 | `name` | `[A-Za-z0-9_-]{1,24}` | folder and file name, never a path |
-| `kind` | `port_stat`, `mh_paths`, `fwd_paths` | statistics provider `ports` (metric `bytes`), MH list of `port_id`, statistics provider `bbs_routes` (paths, loops hidden) |
+| `kind` | `port_stat`, `mh_paths`, `fwd_paths` | statistics provider `ports` (metric `bytes`), MH list of `port_id`, statistics provider `bbs_routes` (paths cleaned as the route audit; a path with the own box or the BBS flag `loop` is hidden, as there; confirmed by DEV-BBS BBS>GUI-71) |
 | `period` | `day`, `week`, `month` | 1, 7 or 30 days back from the run |
 | `port_id` | -1..99 | -1 = all ports (`port_stat`) or the first port with MH data (`mh_paths`) |
 | `fmt` | `png`, `svg` | 1200 x 600 px |

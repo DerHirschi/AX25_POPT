@@ -157,16 +157,14 @@ def _fwd_paths(core, start) -> dict:
     src = source() if callable(source) else None
     if not isinstance(src, dict):
         return {'empty': True}
-    own = str(src.get('own') or '')
+    # as the route audit (DEV-BBS BBS>GUI-71): its cleaning and its loop rule (the own box in it or the BBS flag)
+    from core.statistics.bbs_routes_provider import clean, norm_paths, own_in
+    own = clean(src.get('own'))
     edges, nodes = set(), set()
-    for item in list(src.get('paths') or [])[:FWD_PATHS_MAX]:
-        if not isinstance(item, dict) or item.get('loop'):
+    for item in norm_paths({'paths': list(src.get('paths') or [])[:FWD_PATHS_MAX]}):
+        if own_in(item, own) or (item['seen'] is not None and item['seen'] < start):
             continue
-        seen = item.get('seen')
-        if isinstance(seen, (int, float)) and seen < start:
-            continue
-        path = [str(c) for c in item.get('path') or [] if c]
-        path = [own] + path if own and path else path
+        path = [own] + item['path'] if own else item['path']
         nodes.update(path)
         edges.update(zip(path, path[1:]))
     return {'own': [own] if own else [], 'nodes': sorted(nodes), 'edges': sorted(edges), 'empty': not nodes}
