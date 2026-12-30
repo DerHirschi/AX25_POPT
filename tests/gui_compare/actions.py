@@ -161,4 +161,42 @@ def _kind(text: str) -> str:
     return 'other'
 
 
-ACTIONS = {'sec_state': sec_state, 'sec_unban': sec_unban, 'sec_whitelist': sec_whitelist}
+PORT_T3 = 177          # KOORDINATION>CORE-257: the new T3 of port 0 the remote admin saves (the seed has 180)
+
+
+def port_state(gui, finish):
+    """ station side: what the core stored for port 0 - T3 and both GPIO pins """
+    from cfg.popt_config import POPT_CFG
+    cfg = POPT_CFG.get_port_CFG_fm_id(0) or {}
+    finish({'t3': cfg.get('parm_T3'), 'dcd_pin': cfg.get('parm_dcd_gpio_pin'),
+            'ptt_pin': cfg.get('parm_ptt_gpio_pin')})
+
+
+def port_t3(gui, finish):
+    """ remote side (KOORDINATION>CORE-257, TESTBBS F1): settings window, page 'port', port 0 - what its form got
+    for the GPIO pins, T3 typed in, Save as the button does it; data: the shown pins, the tab's errors """
+    from gui.wizard.core_link import open_settings_page
+    win = open_settings_page(gui, 'all_sett', 'port')
+    page = win.page('port') if win is not None else None
+    if page is None:
+        finish({'error': 'no port page'})
+        return
+
+    def loaded():
+        tab = page.show_port(0)
+        return tab if tab is not None and 't3' in getattr(tab, '_vars', {}) else None
+
+    def act(tab):
+        shown = {k: tab.port_setting.get(k) for k in ('parm_dcd_gpio_pin', 'parm_ptt_gpio_pin')}
+        tab._vars['t3'].set(str(PORT_T3))
+        error_tab = win._save_cfg()
+        gui.main_win.after(3000, lambda: finish({'shown': shown, 'error_tab': error_tab,
+                                                 'errors': [list(map(str, e[:2])) for e in (tab.errors or [])]}))
+
+    def give_up(why):
+        finish({'error': f'port 0 not shown: {why}'})
+    _wait(gui, loaded, act, give_up)
+
+
+ACTIONS = {'sec_state': sec_state, 'sec_unban': sec_unban, 'sec_whitelist': sec_whitelist,
+           'port_state': port_state, 'port_t3': port_t3}

@@ -29,8 +29,27 @@ REDACTED = '***'
 
 # a key that names a secret: pw, passwd, password, pass, passcode (APRS-IS, KOORDINATION 29.12.), secret, token,
 # api_key, apikey, host_mask, priv(ate)_key
-SECRET_KEY = re.compile(r'(?i)(^|[_\-.])(pw|passw\w*|pass|passcode|pin|secret\w*|token\w*|api_?key|host_?mask'
-                        r'|priv\w*_?key|cookie|session_?id)($|[_\-.])')
+_SECRET_KEY_RE = re.compile(r'(?i)(^|[_\-.])(pw|passw\w*|pass|passcode|pin|secret\w*|token\w*|api_?key|host_?mask'
+                            r'|priv\w*_?key|cookie|session_?id)($|[_\-.])')
+# KOORDINATION>CORE-257 (TESTBBS F1): a GPIO pin is a BCM number, no PIN code - these exact keys only (no looser
+# pattern): the port page of the remote GUI got '***' and could not save any port. Each new one needs DEV-Security
+# (a test holds the list)
+NOT_SECRET_KEYS = frozenset(('parm_dcd_gpio_pin', 'parm_ptt_gpio_pin'))
+
+
+class _SecretKey:
+    """ SECRET_KEY.search(key) as before, but never for a key of NOT_SECRET_KEYS (the whole key, any case) """
+    pattern = _SECRET_KEY_RE.pattern
+    flags = _SECRET_KEY_RE.flags
+
+    @staticmethod
+    def search(key, *args):
+        if isinstance(key, str) and key.lower() in NOT_SECRET_KEYS:
+            return None
+        return _SECRET_KEY_RE.search(key, *args)
+
+
+SECRET_KEY = _SecretKey()
 # key material (SECURITY>CORE-68 KANN 1, CORE-69): always '***' for a network client, with and without secret_read,
 # also when no SECRET_KEY / ADDR_KEY names it (pair_key, sync_key). Narrow on purpose: blhash, msg_hash, cache_key,
 # a bare key stay (no secret). A part of NEVER_READ (a test holds it). bool / None stay: "set" is allowed
