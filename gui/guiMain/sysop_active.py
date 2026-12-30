@@ -13,7 +13,9 @@ from cfg.logger_config import logger
 
 COMMAND = 'text.sysop_active'
 EVERY_S = 60.0
-SEQUENCES = ('<KeyPress>', '<ButtonPress>', '<MouseWheel>')
+# no wheel event: the wheel goes through gui_classes/guiCL_wheel only (test_gui_wheel_rule); on X11 the wheel is a
+# ButtonPress (4/5) anyway, elsewhere scrolling alone does not count
+SEQUENCES = ('<KeyPress>', '<ButtonPress>')
 
 
 class SysopActive:
@@ -46,6 +48,6 @@ def attach(main):
     for seq in SEQUENCES:
         try:
             win.bind_all(seq, reporter.on_input, add='+')
-        except Exception as ex:     # noqa: BLE001 - e.g. no <MouseWheel> on this Tk
+        except Exception as ex:     # noqa: BLE001 - a Tk without this event
             logger.debug(f'GUI: {seq} not bound for {COMMAND}: {ex!r}')
     return reporter

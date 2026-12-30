@@ -150,6 +150,7 @@ class TestReporter(unittest.TestCase):
         win = SimpleNamespace(bind_all=lambda seq, fnc, add='': bound.append((seq, add)))
         sa.attach(SimpleNamespace(main_win=win))
         self.assertEqual(bound, [(s, '+') for s in sa.SEQUENCES])
+        self.assertNotIn('<MouseWheel>', sa.SEQUENCES)        # test_gui_wheel_rule
 
 
 class TestSettingsModel(unittest.TestCase):
