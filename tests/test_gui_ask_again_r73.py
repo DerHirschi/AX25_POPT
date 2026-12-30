@@ -70,6 +70,7 @@ INVENTORY = {
                                                       'same seq (test_dw_monitor_remote_p180)'),
     'gui/guiMain/frames/guiMain_TabbedSideFrame.py': (TICK, 'routing.status (Audit 122): the next tasker round '
                                                            'asks again, the view stays'),
+    'gui/guiMain/frames/side_global.py': (TICK, 'text.variants: asked again on the 10 s round of sync() (P184 b1)'),
     'gui/guiMain/gpio_status_view.py': (TICK, 'ext.gpio_status (P182): no answer - the rows stay grey and "stale", '
                                               'the next POLL_MS tick asks again (test_gpio_status_view_p182)'),
     'gui/guiMain/qso_comp_menu.py': (USER, 'conn.comp_state: each time the menu opens'),

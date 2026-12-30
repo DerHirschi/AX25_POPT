@@ -210,5 +210,22 @@ if _TabBase is not None:
             setattr(TestCombobox, _name, None)
 
 
+
+from ui_port_area_check import AreaContract  # noqa: E402  (after the tests above: the contract of the area)
+
+
+class TestTextVariantAreaContract(AreaContract, unittest.TestCase):
+    """ tests/ui_port_area_check.py: names, roles, docs, plain and wire answers (call '' = the first station) """
+    MODULE = 'core.ui_port.text_variant_port'
+    AREA = 'text'
+    SAMPLE_ARGS = {}
+
+    def setUp(self):
+        for p in (mock.patch('cfg.popt_config.POPT_CFG.get_stat_CFG_keys', lambda: ['MD1ABC']),
+                  mock.patch('cfg.popt_config.POPT_CFG.get_station_text_cfg', lambda call: {'variants': ['kurz']})):
+            p.start()
+            self.addCleanup(p.stop)
+
+
 if __name__ == '__main__':
     unittest.main()
