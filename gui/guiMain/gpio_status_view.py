@@ -82,6 +82,9 @@ class GpioStatusFrame(ttk.Frame):
         self._choice = None             # full view: None = all ports, else a port id
         self._choices = []
         self._build(on_open)
+        # the timer ends with the frame: a tick after the frame went would schedule the next one on the interpreter
+        # and that Tcl command would keep the frame - and the main window - alive (close GUI only, GUI-311)
+        self.bind('<Destroy>', self._on_destroy, add='+')
 
     tr = property(lambda self: self.model.tr)
 
@@ -195,6 +198,16 @@ class GpioStatusFrame(ttk.Frame):
                 pass
             self._job = None
 
+    def _on_destroy(self, event):
+        if event.widget is self:
+            self.stop()
+
+    def _alive(self) -> bool:
+        try:
+            return bool(self.winfo_exists())
+        except tk.TclError:         # the interpreter is gone
+            return False
+
     def _shown(self) -> bool:
         try:
             if not self.winfo_ismapped():
@@ -210,7 +223,8 @@ class GpioStatusFrame(ttk.Frame):
                 self.poll()
         finally:
             try:
-                self._job = self.after(self._poll_ms, self._tick)
+                if self._alive():
+                    self._job = self.after(self._poll_ms, self._tick)
             except tk.TclError:         # destroyed
                 self._job = None
 
