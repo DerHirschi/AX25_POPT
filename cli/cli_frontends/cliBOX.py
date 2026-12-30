@@ -25,6 +25,7 @@ from cli.cli_help.registry import CliCmd, ACCESS_SYSOP, DENY_ALL
 from cli.cli_main import login_pw as lp
 from cli import cli_cmd_log as cmd_log
 from cli.cli_commands.cli_cmd_userDB import GUEST_NO_USERDB_TEXT
+from cli.cli_commands.cli_cmd_guestbook import CliCmdGuestbook, guestbook_cfg
 from cli.cli_main.cliMain import DefaultCLI
 from cli.cliStationIdent import get_station_id_obj
 from core import qso_secret
@@ -192,8 +193,19 @@ class BoxCLI(DefaultCLI):
         self._fwdneg            = None      # 58e: running FWDNEG negotiation (answerer side B)
         self._fwdneg_buf        = b''
 
+    # KOORDINATION>BBS-274 (user): the guestbook of the node in the box too - the same module, entries and setting
+    # (guestbook cfg 'on'); SHO / GU take no BOX short form (S, SB, SP, SR stay; test_bbs_box_guestbook)
+    BOX_MODULES = (
+        ('_guestbook_cmds', CliCmdGuestbook, 'CLI_CMDS'),  # SHOUT / GUEST, off by default
+    )
+
+    # BBS-274: in the box the short form of the guestbook commands is also their minimum - 'G' stays GAME (it was
+    # unique here, in the node it is ambiguous), 'S' or 'SH' never reach SHOUT (also without the right for SP/SB)
+    BOX_MIN_PREFIX = {'SHOUT': 3, 'GUEST': 2}
+
     def init(self):
         self._register(self, self.CMDS_BOX)
+        self._add_modules(self.BOX_MODULES)
 
         self._StateManager.add_state(0, self._s0)
         self._StateManager.add_state(1, self._s1)
@@ -202,6 +214,9 @@ class BoxCLI(DefaultCLI):
         self._StateManager.add_state(9, self._s9)
         self._StateManager.add_state(self._USER_LOGIN_STATE, self._s_user_login)
         self._StateManager.add_state(self._FWDNEG_STATE, self._s_fwdneg)
+
+    def resolve(self, inp: str, cmds) -> list:
+        return DefaultCLI.resolve(self, inp, [cmd for cmd in cmds if len(inp) >= self.BOX_MIN_PREFIX.get(cmd, 1)])
 
     ###########################################################
     # States
@@ -1459,6 +1474,9 @@ class BoxCLI(DefaultCLI):
             extra.append('L')
         if 'SP' in allowed or 'SB' in allowed:
             extra.append('S')
+        # guestbook (BBS-274): like the node, while off the commands do not exist
+        if ('SHOUT' in allowed or 'GUEST' in allowed) and not guestbook_cfg()['on']:
+            allowed = [cmd for cmd in allowed if cmd not in ('SHOUT', 'GUEST')]
         # first: the exact one-letter word wins over every other short form ('L' is no LINFO/LOC)
         return extra + [cmd for cmd in allowed if cmd not in extra]
 

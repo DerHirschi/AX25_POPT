@@ -26,6 +26,7 @@ from fnc.str_fnc import get_timedelta_CLIstr, str_to_datetime
     $parmMaxFrame = Max Frame Einstellungen     - Bake
     $parmPacLen = Pakete Länge Einstellungen    - Bake
     $fwdPartner = Pakete Länge Einstellungen    - Bake
+    $shout = die neuesten 3 Gästebuch-Einträge (leer, wenn aus oder leer; BBS-276)
     
     - Raspberry 1Wire Sensoren                  - Bake
 """
@@ -220,6 +221,67 @@ def get_fwdPartner(port=None,
         ret += f"{bbs_call}.{bbs_cfg.get('regio', '')}\n"
     return ret
 
+SHOUT_N = 3
+SHOUT_WIDTH = 79
+SHOUT_INDENT = '  '
+# a line of a text may reach a BBS / FBB / TNN peer or a mail (bbs_main auto mail): no line of an entry may start
+# (also after blanks) like a command or control line of the other side - '#' (comment / PoPT CLI), '/' (/EX, /ACK),
+# '*' (*** reconnected, *** done), '[' (SID), '>' and '<' (FBB F> and prompts), '!' and ';' (TNN, FBB comment), '$'
+_SHOUT_RISKY = ('#', '/', '*', '[', '>', '<', '!', ';', '$', '.', '-')
+
+
+def _shout_safe(line: str) -> str:
+    return '_' + line if line.lstrip().startswith(_SHOUT_RISKY) else line
+
+
+def shout_lines(rows) -> list:
+    """ KOORDINATION>BBS-276: one entry 'dd.mm. hh:mm CALL: text', wrapped to 79 (follow-on lines indented); the
+        text from other stations is cleaned like at SHOUT (no control characters), its '$' is never replaced again
+        (replace_vars: one pass) and no line starts like a command line of the other side """
+    import textwrap
+    from cli.cli_commands.cli_cmd_guestbook import clean_text
+    out = []
+    for row in rows or ():
+        try:
+            _entry_id, ts, call, text = row
+        except (TypeError, ValueError):
+            continue
+        if isinstance(ts, datetime.datetime):
+            when = ts.strftime('%d.%m. %H:%M')
+        else:
+            try:
+                when = datetime.datetime.strptime(str(ts or '')[:19], '%Y-%m-%d %H:%M:%S').strftime('%d.%m. %H:%M')
+            except ValueError:
+                when = '--.--. --:--'
+        call = ''.join(ch for ch in clean_text(call).upper() if ch.isalnum() or ch == '-')[:9]
+        lines = textwrap.wrap(f'{when} {call}: {clean_text(text)}', SHOUT_WIDTH,
+                              subsequent_indent=SHOUT_INDENT, break_on_hyphens=False) or ['']
+        out += [_shout_safe(line) for line in lines]
+    return out
+
+
+def get_shout(port=None,
+              port_handler=None,
+              connection=None,
+              user_db=None):
+    """ $shout: the newest 3 guestbook entries; '' while the guestbook is off, without a database or empty, and on a
+        database error (fail closed, no error text in a C-text) """
+    try:
+        from cli.cli_commands.cli_cmd_guestbook import guestbook_cfg
+        if not guestbook_cfg()['on']:
+            return ''
+        get = getattr(port_handler, 'get_database', None)
+        db = get() if callable(get) else None
+        if db is None or not callable(getattr(db, 'gb_list', None)):
+            return ''
+        rows = list(db.gb_list(SHOUT_N) or [])[:SHOUT_N]
+    except Exception as ex:
+        log_throttled(logger, logging.ERROR, ('stringvars_shout', type(ex).__name__),
+                      f'StringVARS $shout: {type(ex).__name__}')
+        return ''
+    return '\n'.join(shout_lines(rows))
+
+
 STRING_VARS = {
     '$ver': get_ver,
     '$time': get_time_str,
@@ -237,6 +299,7 @@ STRING_VARS = {
     '$parmMaxFrame': get_MaxFrame,
     '$parmPacLen': get_PacLen,
     '$fwdPartner': get_fwdPartner,
+    '$shout': get_shout,
 }
 
 

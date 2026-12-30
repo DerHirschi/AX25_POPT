@@ -435,12 +435,12 @@ _DE_EN_GENERAL = {
                               'At shutdown PoPT first disconnects all links cleanly, after this time hard. '
                               '0 = hard at once. Takes effect without a restart.'),
     'cfg_gen_guestbook': (
-        'Gästebuch (Node-CLI)',
-        'Guestbook (node CLI)',
+        'Gästebuch',
+        'Guestbook',
     ),
     'cfg_gen_gb_on': (
-        'Gästebuch im Node-CLI (SHOUT/GUEST)',
-        'Guestbook in the node CLI (SHOUT/GUEST)',
+        'Gästebuch in Node und Box (SHOUT/GUEST)',
+        'Guestbook in node and box (SHOUT/GUEST)',
     ),
     'cfg_gen_gb_interval': (
         'Abstand je Rufzeichen (min)',
@@ -455,8 +455,8 @@ _DE_EN_GENERAL = {
         'Entries kept',
     ),
     'cfg_gen_gb_hint': (
-        'Besucher können sich im Node ins Gästebuch eintragen. Abstand und Einträge je Tag: 0 = keine Grenze. Ältere Einträge werden gelöscht. Ab Werk aus.',
-        'Visitors can sign the guestbook of the node. Interval and entries per day: 0 = no limit. Older entries are deleted. Off by default.',
+        'Besucher können sich im Node und in der Box ins Gästebuch eintragen (ein gemeinsames Gästebuch). Abstand und Einträge je Tag: 0 = keine Grenze. Ältere Einträge werden gelöscht. Ab Werk aus.',
+        'Visitors can sign the guestbook in the node and in the box (one shared guestbook). Interval and entries per day: 0 = no limit. Older entries are deleted. Off by default.',
     ),
     'cfg_gen_logs': ('Logdateien', 'Log files'),
     'cfg_gen_log_retention_days': ('Aufbewahren (Tage)', 'Keep (days)'),
@@ -636,9 +636,10 @@ _TR_GENERAL = {
                               'Al salir, PoPT primero desconecta todos los enlaces de forma limpia, tras este tiempo '
                               'de forma forzada. 0 = forzado al instante. Sin reiniciar.'),
     # only DE/EN/NL with '(CLI ...)': with the sixth inner tab of General (PRIO 193 speech output) the tab row was
-    # 29-45 px too wide on vps in RU/UA/ES, PT 6 px on the Pi (classic, +10 %); the guestbook's ⓘ names the node CLI
+    # 29-45 px too wide on vps in RU/UA/ES, PT 6 px on the Pi (classic, +10 %); BBS-275: the guestbook tab without
+    # '(node CLI)' in every language, its switch and ⓘ name node and box
     'cfg_gen_guestbook': (
-        'Gastenboek (node-CLI)',
+        'Gastenboek',
         'Livre d’or',
         'Kniha návštěv',
         'Księga gości',
@@ -649,15 +650,15 @@ _TR_GENERAL = {
         'Libro de visitas',
     ),
     'cfg_gen_gb_on': (
-        'Gastenboek in de node-CLI (SHOUT/GUEST)',
-        'Livre d’or dans la CLI du nœud (SHOUT/GUEST)',
-        'Kniha návštěv v CLI uzlu (SHOUT/GUEST)',
-        'Księga gości w CLI węzła (SHOUT/GUEST)',
-        'Livro de visitas na CLI do nó (SHOUT/GUEST)',
-        'Libro degli ospiti nella CLI del nodo (SHOUT/GUEST)',
-        'Гостевая книга в CLI узла (SHOUT/GUEST)',
-        'Гостьова книга в CLI вузла (SHOUT/GUEST)',
-        'Libro de visitas en la CLI del nodo (SHOUT/GUEST)',
+        'Gastenboek in node en box (SHOUT/GUEST)',
+        'Livre d’or dans le nœud et la boîte (SHOUT/GUEST)',
+        'Kniha návštěv v uzlu a schránce (SHOUT/GUEST)',
+        'Księga gości w węźle i skrzynce (SHOUT/GUEST)',
+        'Livro de visitas no nó e na caixa (SHOUT/GUEST)',
+        'Libro degli ospiti nel nodo e nella box (SHOUT/GUEST)',
+        'Гостевая книга в узле и ящике (SHOUT/GUEST)',
+        'Гостьова книга у вузлі та скриньці (SHOUT/GUEST)',
+        'Libro de visitas en el nodo y la caja (SHOUT/GUEST)',
     ),
     'cfg_gen_gb_interval': (
         'Interval per roepnaam (min)',
@@ -693,15 +694,15 @@ _TR_GENERAL = {
         'Entradas guardadas',
     ),
     'cfg_gen_gb_hint': (
-        'Bezoekers kunnen zich in het gastenboek van de node inschrijven. Interval en berichten per dag: 0 = geen grens. Oudere berichten worden verwijderd. Standaard uit.',
-        'Les visiteurs peuvent signer le livre d’or du nœud. Intervalle et entrées par jour : 0 = sans limite. Les entrées plus anciennes sont supprimées. Désactivé par défaut.',
-        'Návštěvníci se mohou zapsat do knihy návštěv uzlu. Odstup a záznamy za den: 0 = bez omezení. Starší záznamy se mažou. Ve výchozím stavu vypnuto.',
-        'Odwiedzający mogą wpisać się do księgi gości węzła. Odstęp i wpisy na dzień: 0 = bez limitu. Starsze wpisy są usuwane. Domyślnie wyłączone.',
-        'Os visitantes podem assinar o livro de visitas do nó. Intervalo e entradas por dia: 0 = sem limite. Entradas mais antigas são apagadas. Desligado por defeito.',
-        'I visitatori possono firmare il libro degli ospiti del nodo. Intervallo e voci al giorno: 0 = nessun limite. Le voci più vecchie vengono cancellate. Disattivato per impostazione predefinita.',
-        'Посетители могут оставить запись в гостевой книге узла. Интервал и записи в день: 0 = без ограничений. Старые записи удаляются. По умолчанию выкл.',
-        'Відвідувачі можуть залишити запис у гостьовій книзі вузла. Інтервал і записи на день: 0 = без обмежень. Старіші записи видаляються. Типово вимк.',
-        'Los visitantes pueden firmar el libro de visitas del nodo. Intervalo y entradas por día: 0 = sin límite. Las entradas más antiguas se borran. Desactivado por defecto.',
+        'Bezoekers kunnen zich in de node en in de box in het gastenboek inschrijven (één gedeeld gastenboek). Interval en berichten per dag: 0 = geen grens. Oudere berichten worden verwijderd. Standaard uit.',
+        'Les visiteurs peuvent signer le livre d’or dans le nœud et dans la boîte (un seul livre d’or commun). Intervalle et entrées par jour : 0 = sans limite. Les entrées plus anciennes sont supprimées. Désactivé par défaut.',
+        'Návštěvníci se mohou zapsat do knihy návštěv v uzlu i ve schránce (jedna společná kniha). Odstup a záznamy za den: 0 = bez omezení. Starší záznamy se mažou. Ve výchozím stavu vypnuto.',
+        'Odwiedzający mogą wpisać się do księgi gości w węźle i w skrzynce (jedna wspólna księga). Odstęp i wpisy na dzień: 0 = bez limitu. Starsze wpisy są usuwane. Domyślnie wyłączone.',
+        'Os visitantes podem assinar o livro de visitas no nó e na caixa (um livro comum). Intervalo e entradas por dia: 0 = sem limite. Entradas mais antigas são apagadas. Desligado por defeito.',
+        'I visitatori possono firmare il libro degli ospiti nel nodo e nella box (un unico libro comune). Intervallo e voci al giorno: 0 = nessun limite. Le voci più vecchie vengono cancellate. Disattivato per impostazione predefinita.',
+        'Посетители могут оставить запись в гостевой книге в узле и в ящике (одна общая книга). Интервал и записи в день: 0 = без ограничений. Старые записи удаляются. По умолчанию выкл.',
+        'Відвідувачі можуть залишити запис у гостьовій книзі у вузлі та у скриньці (одна спільна книга). Інтервал і записи на день: 0 = без обмежень. Старіші записи видаляються. Типово вимк.',
+        'Los visitantes pueden firmar el libro de visitas en el nodo y en la caja (un libro común). Intervalo y entradas por día: 0 = sin límite. Las entradas más antiguas se borran. Desactivado por defecto.',
     ),
     'cfg_gen_logs': ('Logbestanden', 'Fichiers journaux', 'Soubory protokolu', 'Pliki dziennika',
                      'Ficheiros de registo', 'File di log', 'Файлы журнала', 'Файли журналу',

@@ -238,7 +238,7 @@ class GeneralSettings(SettingsTab):
             return {}
 
     def _build_guestbook(self, parent, form):
-        """ Guestbook of the node CLI (SHOUT/GUEST, DEV-CLI): switch and three limits (cfg/guestbook_cfg.py). """
+        """ Guestbook of the node and box CLI (SHOUT/GUEST, DEV-CLI, BBS-274): switch and three limits (cfg/guestbook_cfg.py). """
         frame = self._group(parent, 0, 'cfg_gen_guestbook')
         ttk.Checkbutton(frame, text=self._get('cfg_gen_gb_on'),
                         variable=self._var('gb_on', form['gb_on'], tk.BooleanVar)).grid(
