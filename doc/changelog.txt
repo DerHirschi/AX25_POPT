@@ -6,6 +6,26 @@ Neu:
   Fensterrand, auch in Kanälen im Hintergrund. „Monitor-Zeilenumbruch“ aus: Monitorzeilen brechen gar nicht um, unter
   dem Monitor erscheint ein waagerechter Rollbalken. Ab Werk sind beide an, also wie bisher. Hex- und
   NET/ROM-Folgezeilen im Monitor bleiben. Eine Fern-GUI merkt sich die Schalter auf ihrem Rechner (remote_gui.json).
+- Datumsformat der Oberfläche (PRIO 184): Unter Einstellungen › Allgemein › Einheiten gibt es „Datumsformat“:
+  Deutsch (30.12.26), ISO (2026-12-30) oder US (12/30/26). Es gilt für die Datumsangaben der Fenster (MH-Liste,
+  Benutzer-DB, Verbindungsverlauf, Statistik, APRS, Mail und andere). Texte an Gegenstationen und $date bleiben
+  unverändert. Ab Werk Deutsch, also wie bisher.
+- Befehlslog-Fenster (PRIO 184): Einstellungen › Befehlslog zeigt jeden CLI-Befehl, den PoPT angenommen hat (Node,
+  BBS, Converse …), mit Zeit, Port, Kanal, Rufzeichen und Ergebnis. Filter „nur BBS“, Ergebnis und Text; Quelle
+  „seit dem Start“ (live) oder eine Logdatei eines früheren Tags, seitenweise von hinten gelesen. Nur für Admins,
+  auch in der Fern-GUI.
+- Stationstext-Variante im Seitenrahmen (PRIO 184): Im Reiter Global wählt ein Feld „Variante“ die aktive
+  Stationstext-Variante (C-, Bye-, Info-, News-Text) oder Auto, wie TEXT VAR. Es zeigt auch, wer sie gesetzt hat
+  (CLI, GUI, AFK).
+- AFK-Variante (PRIO 184): Unter Einstellungen › Station › Texte › Ports & Zeitplan lässt sich eine Variante „AFK“
+  mit einer Zeit (5–720 Minuten, Vorgabe 30) wählen. Wird so lange in keinem PoPT-Fenster eine Taste oder die Maus
+  benutzt (auch in der Fern-GUI), setzt PoPT diese Variante; bei der nächsten Eingabe gilt wieder Auto. Eine von
+  Hand gesetzte Variante bleibt. Ohne GUI gibt es kein AFK. Ab Werk aus.
+- Plot-Export nach Zeitplan (PRIO 184): Netzwerk › Plot-Export legt Aufgaben an, die nach Zeitplan einen Plot als PNG
+  oder SVG nach data/plots/<Name>/ schreiben: Port-Statistik, MH-Routen oder Forward-Pfade, über einen Tag, eine
+  Woche oder einen Monat. Es bleiben nur die neuesten Dateien (Vorgabe 14), wegen der SD-Karten. Das läuft auch ohne
+  GUI. „Jetzt exportieren“ startet eine gespeicherte Aufgabe sofort; das Ergebnis steht im Planer. Ohne matplotlib
+  meldet der Planer „matplotlib fehlt“. Ab Werk gibt es keine Aufgabe.
 - Einstellungen › Dateitransfer passt auch auf dem Mac ohne Abschneiden: Im Reiter „Empfang“ steht der Hinweis zu
   den Rufzeichenlisten jetzt neben der Sperrliste, und „Abgebrochene Übertragungen fortsetzen“ steht in einer Zeile
   neben dem Schalter für den Empfang.
