@@ -190,6 +190,9 @@ speed    = "  Speed " ( n " B/s (median of " m ")" / "-" ) ", aborts " a "/" r  
   - Only the sysop sees the number of held mails, the offers refused today (`rej`, R70: proposals this box
     refused, answers `R`/`E` (`mail_rx_rej`, not the `-` of a known BID) since local midnight, from the hourly ring in memory, so since the start when that was later; also
     `reject_today` of `bbs.state`), the error reasons and the last 5 events.
+  - Held mails notify (B7, R83): notify category `bbs_held` (factory off). When the 60-s count shows more held
+    mails than at the last notice, one notice "<n> held mail(s) wait for release (BOX LH)", at most once an hour
+    (`BBS._held_notify`); a release lowers the mark, so a mail held later notifies again.
   - A user sees states and numbers without reasons.
 - ASCII only, lines are cut at 79 characters. With many partners the last line is `+<n> more`.
 - Unknown callsign: `<CALL>: no forward partner`. Without a BBS: `BBS: not available`.

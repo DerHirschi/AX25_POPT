@@ -1960,6 +1960,30 @@ class BBS:
             BBS_LOG.debug(self._logTag + f'held counts: {ex!r}')
             return
         self._held_summary = summary
+        self._held_notify(summary)
+
+    HELD_NOTIFY_EVERY_S = 3600      # B7: notify 'bbs_held' at most once an hour
+
+    def _held_notify(self, summary: dict, now: float = None):
+        """ B7: notify 'bbs_held' when more mails are held than at the last notice, at most once an hour (the
+            count runs every 60 s: mails held within the hour come in the next notice). No held mail left: the
+            next one notifies again. Never raises """
+        try:
+            count = int((summary or {}).get('count', 0) or 0)
+            now = time.time() if now is None else now
+            told, told_at = self.__dict__.get('_held_told', (0, None))
+            if count < told:                # released or discarded: a mail held later counts as new
+                told = count
+                self._held_told = (count, told_at)
+            if count <= 0:
+                return
+            if count <= told or (told_at is not None and now - told_at < self.HELD_NOTIFY_EVERY_S):
+                return
+            self._held_told = (count, now)
+            from core import notify
+            notify.publish('bbs_held', notify.message('bbs_held', n=count), key='bbs_held')
+        except Exception as ex:     # the GUI tab and BOX LH still show them
+            log_throttled(BBS_LOG, logging.WARNING, 'held_notify', f'held mails: notify: {ex!r}')
 
     def held_summary(self) -> dict:
         """ R41 (agreement DEV-CLI CLI>BBS-31): dict(count, pn, bl, oldest_ts) of the held mails, from memory

@@ -55,6 +55,9 @@ CATEGORIES = {
     # PRIO 163 (DEV-BBS, KOORDINATION>BBS-212): a bulletin rubric no theme takes (once per rubric); on by default:
     # the sysop is to give it a theme
     'bbs_theme':  True,
+    # B7 (LUECKEN_AUDIT_GESAMT, N123 F3): new held mails wait for the sysop (BOX LH, GUI Hold); at most once an hour
+    # (bbs_main._held_notify); off by default
+    'bbs_held':   False,
 }
 
 WINDOW_RANGE = (5, 3600)

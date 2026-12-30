@@ -65,6 +65,11 @@ CATEGORY_TEXTS = {
                     'Ab Werk an.',
                     'A bulletin came in a rubric no bulletin theme takes; it goes to the default theme (BBS '
                     'settings > Themes). Once per rubric; BID and box only with details. On by default.')),
+    'bbs_held':   (('Gehaltene Mails', 'Held mails'),
+                   ('Neue gehaltene Mails warten auf die Freigabe (BOX LH, GUI-Reiter Hold); höchstens einmal je '
+                    'Stunde, mit der Zahl. Ab Werk aus.',
+                    'New held mails wait for the release (BOX LH, GUI tab Hold); at most once an hour, with the '
+                    'number. Off by default.')),
     'database':   (('Datenbank', 'Database'),
                    ('Die Datenbank fehlt, läuft nur als Ersatz oder ist ausgefallen; Verlauf und Statistik gehen '
                     'dann verloren. Ab Werk an.',

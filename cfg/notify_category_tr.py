@@ -274,6 +274,29 @@ CATEGORY_TR = {
          'Llegó un boletín en una rúbrica sin tema; va al tema predeterminado (ajustes BBS > Temas). Una vez '
          'por rúbrica; BID y BBS solo con detalles. Activado de fábrica.'),
     ),
+    # B7 (LUECKEN_AUDIT_GESAMT): new held mails, at most once an hour
+    'bbs_held': (
+        ('Vastgehouden mails', 'Mails retenus', 'Zadržené zprávy', 'Wstrzymane wiadomości', 'Mensagens retidas',
+         'Messaggi trattenuti', 'Задержанные письма', 'Затримані листи', 'Correos retenidos'),
+        ('Nieuwe vastgehouden mails wachten op vrijgave (BOX LH, GUI-tab Hold); hoogstens één keer per uur, met '
+         'het aantal. Standaard uit.',
+         'De nouveaux mails retenus attendent la libération (BOX LH, onglet Hold) ; au plus une fois par heure, '
+         'avec le nombre. Désactivé par défaut.',
+         'Nové zadržené zprávy čekají na uvolnění (BOX LH, karta Hold); nejvýše jednou za hodinu, s počtem. Ve '
+         'výchozím stavu vypnuto.',
+         'Nowe wstrzymane wiadomości czekają na zwolnienie (BOX LH, karta Hold); najwyżej raz na godzinę, z '
+         'liczbą. Domyślnie wyłączone.',
+         'Novas mensagens retidas aguardam a libertação (BOX LH, separador Hold); no máximo uma vez por hora, '
+         'com o número. Desativado de fábrica.',
+         'Nuovi messaggi trattenuti attendono lo sblocco (BOX LH, scheda Hold); al massimo una volta all\'ora, '
+         'con il numero. Disattivato di fabbrica.',
+         'Новые задержанные письма ждут освобождения (BOX LH, вкладка Hold); не чаще раза в час, с числом. '
+         'По умолчанию выключено.',
+         'Нові затримані листи чекають на звільнення (BOX LH, вкладка Hold); не частіше разу на годину, з '
+         'кількістю. Типово вимкнено.',
+         'Nuevos correos retenidos esperan la liberación (BOX LH, pestaña Hold); como mucho una vez por hora, '
+         'con el número. Desactivado de fábrica.'),
+    ),
     # L18 (STATISTIK>CONFIG-18) and L2 (DEV-Core, key 'db_lost')
     'database': (
         ('Database', 'Base de données', 'Databáze', 'Baza danych', 'Base de dados', 'Database',
