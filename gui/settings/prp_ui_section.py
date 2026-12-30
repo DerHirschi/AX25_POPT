@@ -28,6 +28,7 @@ OBJ_AVAILABLE = UI_OBJ_AVAILABLE
 # The page is at least 1000 px wide there: hint (padx 30) and the box right of the mode (from ~270 px) fit.
 HINT_WRAP = 860
 CLOSED_WRAP = 640
+CLOSED_WRAP_MIN = 240     # px: a very narrow box (short texts) still leaves the note readable lines
 
 
 def check_pair(own, peer, key_text):
@@ -149,7 +150,11 @@ class PRPUISection(ttk.LabelFrame):
             text = self._get(key)
             Tooltip(widget, text.format(BC_FROM_MAX) if '{}' in text else text)
         if not OBJ_AVAILABLE:
-            ttk.Label(box, text=self._get('prp_ui_obj_closed'), wraplength=CLOSED_WRAP,
+            # R83 F7 (Mac, aqua +10 %, PT/CS): the note wraps at the width the switches and the mode take, it never
+            # widens the box and with it the page (one line it was 496 px in PT, the page 18 px too wide)
+            box.update_idletasks()
+            wrap = min(CLOSED_WRAP, max(box.winfo_reqwidth(), CLOSED_WRAP_MIN))
+            ttk.Label(box, text=self._get('prp_ui_obj_closed'), wraplength=wrap,
                       foreground='#b00020').grid(row=2, column=0, columnspan=2, sticky='w', pady=(2, 0))
             self._grey_out(box)
             self._grey_out(bc)
