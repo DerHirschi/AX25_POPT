@@ -1,4 +1,5 @@
 import logging
+import time
 import weakref
 from types import SimpleNamespace
 import tkinter as tk
@@ -20,7 +21,8 @@ from fnc.str_fnc import tk_filter_bad_chars, get_strTab, conv_time_DE_str, zeile
 from gui.boxmail.hook import feed as boxmail_feed
 from gui.guiMain.frames import text_font
 from gui.guiMain.frames.qso_timestamp import Stamper
-from gui.guiMain.ui_access import channel_snap, channel_state, mirror_of, snapshot
+from gui.guiMain.frames import qso_colours
+from gui.guiMain.ui_access import channel_snap, channel_state, core_query, mirror_of, snapshot
 
 
 
@@ -118,21 +120,21 @@ class QsoFrame(ttk.Frame):
             self._scroller.on_yview(first, last)
         self._qso_txt.config(yscrollcommand=yscroll)
 
+    def _station_colours(self) -> dict:
+        """ GUI-315: {call: (tx, rx, bg)} - the config's stations (admin, local), else the core's QSO colours
+        (stat.qso_colors: every role of the remote GUI) """
+        self._colours_asked = time.monotonic()
+        return qso_colours.stations(mirror_of(self._gui_root).get_stat_CFGs(),
+                                    lambda: core_query(self._gui_root, qso_colours.QUERY))
+
     def set_tags(self):
         self._all_tag_calls = []
-        all_stat_cfg = mirror_of(self._gui_root).get_stat_CFGs()
-        if all_stat_cfg:
+        colours = self._station_colours()
+        if colours:
             self._qso_txt.configure(state="normal")
-        #guiCFG = POPT_CFG.load_guiPARM_main()
         # ==========================
         # QSO Call/Station Tags
-        for call in list(all_stat_cfg.keys()):
-            stat_cfg = all_stat_cfg[call]
-            tx_fg = stat_cfg.get('stat_parm_qso_col_text_tx', DEF_STAT_QSO_TX_COL)
-            tx_bg = stat_cfg.get('stat_parm_qso_col_bg', DEF_STAT_QSO_BG_COL)
-
-            rx_fg = stat_cfg.get('stat_parm_qso_col_text_rx', DEF_STAT_QSO_RX_COL)
-
+        for call, (tx_fg, rx_fg, tx_bg) in colours.items():
             tx_tag = 'TX-' + str(call)
             rx_tag = 'RX-' + str(call)
             self._all_tag_calls.append(str(call))
@@ -445,12 +447,15 @@ class QsoFrame(ttk.Frame):
         return call
 
     def _stations_changed(self) -> bool:
-        """ GUI-285: the stations of the config differ from those the tags were built for """
+        """ GUI-285: the stations of the config differ from those the tags were built for. GUI-315: without
+        stations in the config (an operator's / viewer's remote GUI) the core is asked again, ASK_AGAIN_S at most """
         try:
             keys = mirror_of(self._gui_root).get_stat_CFG_keys()
         except (KeyError, ValueError, AttributeError) as e:   # no mirror / not readable: the tags stay
             logger.debug(f"QSO: station list not readable ({e})")
             return False
+        if not keys:
+            return time.monotonic() - getattr(self, '_colours_asked', 0.0) >= qso_colours.ASK_AGAIN_S
         return {str(k) for k in keys} != set(self._all_tag_calls)
 
     def _update_qso_rx(self, conn, data):
