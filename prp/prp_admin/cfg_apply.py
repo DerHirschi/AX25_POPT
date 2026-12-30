@@ -17,6 +17,7 @@ from collections import OrderedDict
 
 from cfg.logger_config import PRP_ADMIN_LOG
 from cfg.schema import RUNTIME_SECTIONS
+from cfg.schema import RUNTIME_SUBKEYS as SCHEMA_RUNTIME_SUBKEYS
 
 logger = PRP_ADMIN_LOG
 
@@ -31,13 +32,9 @@ APPLY_GUI       = 'gui_restart'       # stored, the GUI shows it after its resta
 # that are program state, only for the refusal text.
 STATE_KEYS   = frozenset({'first_setup', 'cfg_schema', 'cli_rights', 'cfg_steps_done', 'popt_ver'})
 RUNTIME_KEYS = RUNTIME_SECTIONS
-# Runtime sub keys inside config sections: always the local values (as in the config import)
-RUNTIME_SUBKEYS = {
-    'aprs_ais':      ('be_tracer_traced_packets', 'be_tracer_alarm_hist', 'aprs_msg_pool', 'aprs_msg_ack_c'),
-    'gui_main_parm': ('gui_parm_connect_history', 'gui_parm_connect_favs'),     # PRIO 142
-    'mh_cfg':        ('dx_alarm_hist', 'dx_alarm_perma_hist', 'last_alive'),
-    'bbs_main':      ('pn_route_change_noted', 'pn_route_change_day'),   # bbs_forward.md 3.16 (R68): what the BBS told, its own state
-}
+# Runtime sub keys inside config sections: always the local values - the table of the config import, cfg/schema
+# RUNTIME_SUBKEYS (R83 KOORDINATION: no own, shorter copy here any more)
+RUNTIME_SUBKEYS = SCHEMA_RUNTIME_SUBKEYS
 
 # Live because the program reads them on every use (P2 table)
 # (routing, stat_cfgs, security, web ... are not writable remotely: prpAdminMod_config)
