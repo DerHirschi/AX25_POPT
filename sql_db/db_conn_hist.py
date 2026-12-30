@@ -292,6 +292,23 @@ class ConnHistDBMixin:
             self._pace(should_stop)         # R44: the WAL is copied back before the next window
         return total
 
+    def conn_hist_set_image_typ(self, ent: dict, image_typ: str):
+        """
+        PRIO 118b (R82): the icon type of one stored entry, found by the UNIQUE key (time, port_id, ch_id,
+        from_call, disco) - an auto link is claimed as a node interlink after its CONN entry was written.
+        Returns True when the statement ran (0 rows when the entry is gone: rotation, delete - no error), False
+        for an entry without readable time, None if the DB is off. SQL errors: sql_Error.
+        """
+        row = conn_hist_to_row(ent)
+        if row is None:
+            return False
+        key = dict(zip(_COL_NAMES, row))
+        res = self._commit_query_bin(
+            "UPDATE ConnHistory SET image_typ = %s "
+            "WHERE time = %s AND port_id = %s AND ch_id = %s AND from_call = %s AND disco = %s;",
+            (str(image_typ)[:40], key['time'], key['port_id'], key['ch_id'], key['from_call'], key['disco']))
+        return None if res is None else True
+
     def conn_hist_delete_all(self):
         """ For the reset in the MH window. """
         self._commit_query("DELETE FROM ConnHistory;")

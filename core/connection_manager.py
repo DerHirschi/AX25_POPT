@@ -221,8 +221,8 @@ class ConnectionManager:
         self._ui('channel_changed', what='buttons')
         # R82 (cli_station_ident_login.md 2.5): user DB 'ANSI yes' switches the channel's ANSI display on
         announce_peer_ansi(connection, getattr(getattr(self, '_popt_handler', None), 'ui_events', None))
-        # Conn History
-        self.update_conn_history(connection, disco=False)
+        # Conn History; PRIO 118b: the connection keeps its CONN entry (an auto link claimed later gets ROUTER)
+        connection.hist_conn_ent = self.update_conn_history(connection, disco=False)
 
     def _warn_if_taken(self, ch_id, conn, uid):
         """ P151 diagnosis: the channel of an ending connection holds another one already """
@@ -350,6 +350,28 @@ class ConnectionManager:
         mh = self._mh()
         if hasattr(mh, 'add_conn_hist'):
             mh.add_conn_hist(his_ent)
+        return his_ent
+
+    def conn_hist_claimed(self, conn) -> bool:
+        """ PRIO 118b (R82, GUI>KOORDINATION-587 2): an auto link (TNN L4AUTO) is claimed as a node interlink with
+        its first I-frame, after its CONN entry was made with the normal icon - that entry gets ROUTER now (memory,
+        the stored row, the GUI tables). Once per connection; nothing happens without a CONN entry of this
+        connection (a link called by us, a claim at connect: ROUTER already). Never raises (the claim goes on) """
+        try:
+            ent = getattr(conn, 'hist_conn_ent', None)
+            if not isinstance(ent, dict) or getattr(conn, 'hist_router_done', False):
+                return False
+            conn.hist_router_done = True
+            old = str(ent.get('image_typ', '') or '')
+            at = old.find('-CONN')
+            if at < 0 or old.startswith('ROUTER-'):
+                return False
+            setter = getattr(self._mh(), 'conn_hist_set_image', None)
+            return bool(callable(setter) and setter(ent, 'ROUTER' + old[at:]))
+        except Exception as ex:     # noqa: BLE001  the history icon must never stop the claim of a link
+            log_throttled(logger, logging.ERROR, ('conn_hist_claimed',),
+                          f"Conn-History: ROUTER icon not set for {getattr(conn, 'uid', '?')}: {ex!r}")
+            return False
 
     ######################
     def del_link(self, uid: str):

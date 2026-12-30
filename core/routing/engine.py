@@ -866,6 +866,9 @@ class RoutingEngine:
         for conn, pid, data, typ, km in self.auto.recheck():
             conn.l3_link = self
             if self.auto.add(conn.to_call_str, int(conn.port_id), typ, km, 'link') is not None:
+                mark = getattr(conn, 'hist_claimed', None)      # PRIO 118b: its CONN entry gets ROUTER
+                if callable(mark):
+                    mark()
                 self._link_up(conn)
                 if data:
                     self._handle(('rx', conn, pid, data))

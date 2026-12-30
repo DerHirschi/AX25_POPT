@@ -1770,7 +1770,15 @@ class AX25Conn:
             return None
         if result:
             self.l3_link = result
+            self.hist_claimed()
         return result
+
+    def hist_claimed(self):
+        """ PRIO 118b: claimed after the connect - the CONN entry of the history gets the ROUTER icon (once) """
+        cm = getattr(getattr(self, '_popt_handler', None), 'connection_manager', None)
+        claimed = getattr(cm, 'conn_hist_claimed', None)
+        if callable(claimed):
+            claimed(self)
 
     def set_l3_link(self, handler):
         """ Mark (outgoing) connection as node interlink. No CLI is used on it.
