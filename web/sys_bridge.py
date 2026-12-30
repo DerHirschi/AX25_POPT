@@ -157,6 +157,7 @@ class SysBridge:
         self._lock = threading.Lock()
         self._logins = {}                       # sid_hash -> {'token', 'ctl', 'ev', 'call'}
         self.gate = gate                        # W2: the ActionGate of stage B (checks 1-7, audit); None: no call
+        self.tls = tls is True                  # W3-1: the listener speaks TLS - an admin sees addresses plain
         if api is None and core is not None:
             from core.ui_port import clients
             from core.ui_port.net.api import GuiApi
@@ -265,16 +266,23 @@ class SysBridge:
         if status == 200 and isinstance(answer, dict):
             if 'value' in answer:
                 value = answer.pop('value')
-                answer['view'] = self._with_acts(render(name, value, offset), name, value, offset,
-                                                 self._row_allowed(req, entry, name))
+                answer['view'] = self._with_acts(render(name, value, offset, plain=self._plain(req)), name, value,
+                                                 offset, self._row_allowed(req, entry, name))
             elif answer.get('job_id') is not None:
                 allowed = self._row_allowed(req, entry, name)
                 with self._lock:
                     jobs = entry['jobs']
                     while len(jobs) >= JOBS_MAX:
                         jobs.pop(next(iter(jobs)))
-                    jobs[str(answer['job_id'])] = (offset, allowed, name)
+                    jobs[str(answer['job_id'])] = (offset, allowed, name, self._plain(req))
         return self._answer(status, answer, name)
+
+    def _plain(self, req) -> bool:
+        """ W3-1 (user decision, KOORDINATION 30.12.): addresses plain only for an admin on a TLS listener """
+        try:
+            return self.tls is True and req.session.data.get('gui_role') == 'admin'
+        except Exception:       # noqa: BLE001 - fail closed: masked
+            return False
 
     # ------------------------------------------------------------------ W2-3 row actions
     def _row_allowed(self, req, entry, name) -> frozenset:
@@ -552,9 +560,11 @@ class SysBridge:
         result = fields.pop('result')
         with self._lock:
             job = entry['jobs'].pop(str(fields.get('id')), 0)
-        offset, allowed, name = job if isinstance(job, tuple) else (job, frozenset(), None)
+        job = job if isinstance(job, tuple) else (job if isinstance(job, int) else 0,)
+        offset, allowed, name, plain = (tuple(job[:4]) + (0, frozenset(), None, False)[len(job):])[:4]
+        plain = plain is True           # W3-1: only an entry the query stored for an admin on TLS
         name = name if isinstance(name, str) else str(fields.get('name', ''))     # W2-5: the view of an alias
-        view = self._with_acts(render(name, result, offset), name, result, offset, allowed)
+        view = self._with_acts(render(name, result, offset, plain=plain), name, result, offset, allowed)
         if view is not None:
             fields['view'] = view
         return dict(event, f=fields)

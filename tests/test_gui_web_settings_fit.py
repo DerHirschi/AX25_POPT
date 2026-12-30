@@ -7,6 +7,7 @@ run state shown, in German and English. Fields and config keys unchanged."""
 import unittest
 from unittest.mock import patch
 
+from fit_rest import Tracker
 from settings_fit_base import THEMES, PageFitTest, ROOMS, all_langs
 
 
@@ -45,7 +46,20 @@ SYSWEB_TITLE = ('System-Web (Sysop-Zugang)', 'System web (sysop access)', 'Syste
                 'Системний веб (доступ сисопа)', 'Web del sistema (acceso sysop)')
 
 
+TRACK = Tracker('Settings > Web (System-Web TLS fields and the remote GUI files button, W3-1)')
+
+
+def ttk_theme(widget) -> str:
+    from tkinter import ttk
+    return ttk.Style(widget).theme_use()
+
+
 class TestWebFits(PageFitTest):
+    @classmethod
+    def tearDownClass(cls):
+        TRACK.report()
+        super().tearDownClass()
+
     def setUp(self):
         super().setUp()
         from cfg.string_tab import STR_TABLE
@@ -77,6 +91,23 @@ class TestWebFits(PageFitTest):
         with patch('web.sysop_accounts.overview', return_value=VIEW):
             self.assertFitsWiderFonts(page_cls(), prepare=filled, langs=all_langs(), themes=THEMES,
                                       tab_keys=settings_keys())
+
+    def test_sys_tab_with_the_tls_button_fits_everywhere(self):
+        """ PRIO 100 W3-1 (WEB-74): the System-Web tab with its TLS fields free and the button 'use the remote GUI
+        files' - 11 languages x 6 themes, 10 % wider fonts, 1280x720 and 1536x810, plain warning and run state shown;
+        the tightest rest goes to the log (FIT-REST) """
+        from gui.gui_classes import guiCL_fit
+
+        def filled(page):
+            warnings_on(page)
+            top = page.winfo_toplevel()
+            top.update()
+            theme = ttk_theme(page)
+            for path in guiCL_fit.each_tab(top):
+                TRACK.add((theme, page._lang, top.winfo_width(), path), top)
+        self.assertFitsWiderFonts(page_cls(), prepare=filled, langs=all_langs(), themes=THEMES,
+                                  tab_keys=settings_keys())
+        self.assertGreaterEqual(len(TRACK.rows), len(all_langs()) * 2)
 
     def test_functions_on_their_own_inner_tab(self):
         from gui.settings import guiWebSettings as mod

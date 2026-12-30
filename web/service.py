@@ -40,7 +40,10 @@ SYS_STAGE_A = SYS_STAGE == 'A'
 SYS_LOOPBACK_ONLY = 'System-Web stage A (read only) is for this computer only: loopback host'
 # greyed out in the GUI while stage A (gui/settings/web_model.SYS_STAGE_A_FIXED): old values are ignored and
 # cleared once with a note - else a System-Web with an old behind_proxy could never start again (KOORDINATION>WEB-17)
-SYS_STAGE_A_IGNORED = ('tls_cert', 'tls_key', 'behind_proxy', 'allowed_hosts')
+# PRIO 100 W3-1 (PLAN_P100_W2W3_R83): TLS is free - System-Web on this computer may run with tls_cert / tls_key
+# (the listener's own checks: TLS 1.2 at least, the key not readable by others); proxy and allowed hosts follow
+# with W3-3, the net (a host outside loopback) with W3-2 (web.sys.net)
+SYS_STAGE_A_IGNORED = ('behind_proxy', 'allowed_hosts')
 FACADE_QUERIES = ('bbs_web_in_page', 'bbs_web_in_count', 'bbs_web_in_get', 'bbs_web_out_page', 'bbs_web_rubrics')
 
 

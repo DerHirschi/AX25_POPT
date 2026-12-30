@@ -639,6 +639,18 @@ def key_open_to_others(path: str) -> bool:
     return bool(os.stat(path).st_mode & 0o077)
 
 
+def _loopback_host(host) -> bool:
+    """ the bind host is loopback only (localhost, 127.x, ::1); anything else or unreadable: no """
+    import ipaddress
+    text = str(host or '').strip().strip('[]').lower()
+    if text == 'localhost':
+        return True
+    try:
+        return ipaddress.ip_address(text).is_loopback
+    except ValueError:
+        return False
+
+
 class WebListener:
     """ One area: config, security service, sessions, routes, static files, server thread. """
     server_class = AreaHTTPServer
@@ -684,7 +696,9 @@ class WebListener:
             'Cross-Origin-Resource-Policy: same-origin',
             'Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()',
         ]
-        if uses_tls(self.cfg):
+        if uses_tls(self.cfg) and not _loopback_host(self.cfg.get('host')):
+            # PRIO 100 W3-1 review: no HSTS on a loopback bind - a browser keys HSTS by host name, not port, so
+            # https://localhost would force every plain http://localhost service (other listeners) to HTTPS
             self.security_headers.append('Strict-Transport-Security: max-age=31536000')
         self.app.route('GET', '/api/health', self._api_health)
         self.app.route('GET', '/api/session', self._api_session)

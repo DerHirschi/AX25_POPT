@@ -243,7 +243,21 @@ def start_hint(form_area: dict):
 # ---------------------------------------------------------------------- running state (KOORDINATION>WEB-7)
 # System-Web stage A runs on this computer only (web/service.py SYS_STAGE_A): these fields have no effect
 # there and are greyed out with a note (gap audit R42 A29); the service ignores and clears old values
-SYS_STAGE_A_FIXED = ('tls_cert', 'tls_key', 'behind_proxy', 'allowed_hosts')    # = service.SYS_STAGE_A_IGNORED
+SYS_STAGE_A_FIXED = ('behind_proxy', 'allowed_hosts')      # = service.SYS_STAGE_A_IGNORED (W3-1: TLS is free)
+
+
+def gui_tls_files() -> tuple:
+    """ (tls_cert, tls_key) of the remote GUI listener (config web.gui), ('', '') if not set or not readable -
+    PRIO 100 W3-1: System-Web may take the same files (sketch §12.4) """
+    try:
+        from cfg.popt_config import POPT_CFG
+        gui = (POPT_CFG.get_web_cfg() or {}).get('gui') or {}
+        cert, key = str(gui.get('tls_cert') or '').strip(), str(gui.get('tls_key') or '').strip()
+    except Exception:       # noqa: BLE001 - nothing to take
+        return '', ''
+    if '***' in cert or '***' in key:       # a redacted value of the net: never as a path
+        return '', ''
+    return cert, key
 
 
 def sys_stage_a() -> bool:

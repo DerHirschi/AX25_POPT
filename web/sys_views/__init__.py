@@ -26,7 +26,9 @@ System-Web W1 (PRIO 100, berichte/SKIZZE_SYSWEB_P100.md §3, §4): views - what 
 - W2-5 logs and audit: alias(view_query, real_query, fixed args, cursor keys) - one facade query shown as several
   views (security.archive kind audit / events). The page may send only the cursor keys (the core's next page);
   the fixed args and 'since' are the bridge's. Every row of such a view goes through mask_row and every cell
-  through mask_addresses (no address in plain, also where the facade answered plain).
+  through mask_addresses (no address in plain, also where the facade answered plain) - W3-1 (user decision,
+  KOORDINATION 30.12.): except for an admin on a TLS listener (render plain=True), as the GUI locally and the
+  remote GUI with TLS show host names and addresses.
 
 Tk-free, standard library only (Python >= 3.8).
 """
@@ -326,11 +328,15 @@ def fmt(name):
     return put
 
 
-def render(name, value, offset: int = 0):
+def render(name, value, offset: int = 0, plain: bool = False):
+    """ plain (W3-1): an admin on a TLS listener - a view that masks itself (plain_ok) shows the facade's values as
+    they came (the facade's own masks stay: its gate decides); every other view ignores it """
     fnc = FORMATS.get(name)
     if fnc is None:
         return None
     try:
+        if plain is True and getattr(fnc, 'plain_ok', False):
+            return fnc(value, offset, plain=True)
         return fnc(value, offset)
     except Exception:       # noqa: BLE001 - the guard test keeps this empty; never an error to the page
         return {'cols': ['Fehler'], 'rows': [['Ansicht nicht lesbar']], 'total': 0, 'offset': 0, 'more': False}

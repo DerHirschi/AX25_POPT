@@ -10,7 +10,8 @@ POST /api/sudo         {"password": "..."}            -> {"ok": true} | 401 | 42
 Checks, in this order; each one stops (sketch §4):
  1  switch web.sys.sys_actions on (GUI only, off by default) and ACT_STAGE 'B' in the code, else 404.
     (web/service.SYS_STAGE stays 'A': this computer only, no TLS, no proxy - stage B acts inside that, §10.1)
- 2  the peer is loopback (stage B: this computer only; proxy headers are refused before, stage A W-15), else 403
+ 2  the peer is loopback or the listener speaks TLS (PRIO 100 W3-1; proxy headers are refused before, stage A
+    W-15), else 403
  3  remote lock: 403 and the session ends (as every SYS-Web request)
  4  Origin and CSRF (server.py), and X-Act: 1 - no plain form post, else 403 'act'
  5  the account fresh from the UserDB (blocked, role, password of the login), not a cache, else 401
@@ -196,13 +197,20 @@ class ActionGate:
             return self._answer(403, 'sudo')
         return self._target(req, name, action)
 
+    def _tls(self) -> bool:
+        """ W3-1: the listener of System-Web speaks TLS (its ssl context is set); any error: no """
+        try:
+            return getattr(self.api.listener, 'ssl_ctx', None) is not None
+        except Exception:       # noqa: BLE001 - fail closed
+            return False
+
     def admit(self, req, name: str, role: str):
         """ the checks 1-7 for a request that changes something: None = go on (counted by the rate limit), else
         the answer. Also the way of the facade bridge (W2, PRIO 100: web/sys_bridge.call / step_up) - one switch,
         one budget and one audit with the actions """
         if not self._on():                                                         # 1
             return error_response(404)
-        if not is_loopback(req.ip):                                                # 2
+        if not (is_loopback(req.ip) or self._tls()):                               # 2
             return self._answer(403, 'local')
         refused = self.api._locked_out(req, 'SYS-Web action')                      # 3
         if refused is not None:
@@ -293,7 +301,7 @@ class ActionGate:
             login_fail to the security system). Only with the switch on; the session stays either way. """
         if not self._on() or not self.registry.names():
             return error_response(404)
-        if not is_loopback(req.ip):
+        if not (is_loopback(req.ip) or self._tls()):
             return self._answer(403, 'local')
         refused = self.api._locked_out(req, 'SYS-Web sudo')
         if refused is not None:

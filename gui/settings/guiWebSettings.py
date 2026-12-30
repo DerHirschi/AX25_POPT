@@ -25,6 +25,7 @@ from gui.guiMain.ask_again import AskAgain, after_again
 from gui.settings import remote_fields
 
 ENTRY_WIDTH = {'host': 22, 'path': 28, 'list': 28, 'int': 8, 'float': 8, 'str': 22}
+SYS_CERT_NARROWER = 12       # chars the System-Web certificate field gives to its 'remote GUI' button
 WRAP = 480                       # px: room for 10 % wider fonts at 1280x720 (user 22.12.)
 # BBS web: what the web page offers, on an inner tab of its own, so the connection fits at 1280x720 with 10 %
 # wider fonts and the plain text warning shown (user 22.12., settings without scroll bars)
@@ -178,7 +179,10 @@ class WebSettings(SettingsTab):
             cell = ttk.Frame(frame)
             cell.grid(row=row, column=1, columnspan=2, sticky='we', pady=FIELD_PADY, padx=(6, 0))
             wide = typ in ('path', 'list', 'host')
-            widget = ttk.Entry(cell, textvariable=var, width=ENTRY_WIDTH.get(typ, 22))
+            width = ENTRY_WIDTH.get(typ, 22)
+            if area == 'sys' and key == 'tls_cert':
+                width -= SYS_CERT_NARROWER      # W3-1: room for the remote GUI button in the same row (WEB-74)
+            widget = ttk.Entry(cell, textvariable=var, width=width)
             widget.pack(side='left', fill='x' if wide else None, expand=wide)
             if field['unit']:
                 ttk.Label(cell, text=field['unit']).pack(side='left', padx=(4, 0))
@@ -186,6 +190,11 @@ class WebSettings(SettingsTab):
                 browse = ttk.Button(cell, text='…', width=2, command=lambda a=area, k=key: self._browse(a, k))
                 browse.pack(side='left', padx=(4, 0))
                 self._browse_buttons[(area, key)] = browse
+                if area == 'sys' and key == 'tls_cert':     # PRIO 100 W3-1 (sketch §12.4): the remote GUI's files
+                    take = ttk.Button(cell, text=self._get('web_sys_tls_gui_short'), command=self._tls_from_gui)
+                    take.pack(side='left', padx=(4, 0))     # in the row of the field: no extra height (WEB-74)
+                    self._tls_from_gui_button = take
+                    self._tooltips.append(Tooltip(take, self._get('web_sys_tls_from_gui')))
             trace_owned(self, var, 'write', lambda *_a, a=area: self._update_hints(a))
         self._vars[area][key] = var
         self._widgets[area][key] = widget
@@ -254,6 +263,19 @@ class WebSettings(SettingsTab):
             return
         if path:
             self._vars[area][key].set(path)
+
+    def _tls_from_gui(self):
+        """ W3-1: certificate and key of the remote GUI listener (web.gui) into the System-Web fields - the same
+        files, the listener checks them as its own (TLS 1.2, key not readable by others) """
+        cert, key = wm.gui_tls_files()
+        if not (cert and key):
+            try:
+                messagebox.showinfo(self._get('web_sys_tls_from_gui'), self._get('web_sys_tls_gui_none'), parent=self)
+            except tk.TclError:     # the window closed meanwhile: nothing to tell
+                pass
+            return
+        self._vars['sys']['tls_cert'].set(cert)
+        self._vars['sys']['tls_key'].set(key)
 
     def _update_hints(self, area):
         if area not in self._start_labels:

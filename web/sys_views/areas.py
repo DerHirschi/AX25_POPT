@@ -227,7 +227,7 @@ ARCHIVE_DAYS = 30                   # since: this far back (the core caps at its
 
 
 def _archive_fnc(cols):
-    def fnc(value, offset=0):
+    def fnc(value, offset=0, plain=False):
         value = value if isinstance(value, dict) else {}
         rows = value.get('rows') if isinstance(value.get('rows'), list) else []
         rows = [r for r in reversed(rows) if isinstance(r, dict)]
@@ -238,6 +238,9 @@ def _archive_fnc(cols):
         page = rows[first:first + PAGE_ROWS]
         out = []
         for row in page:
+            if plain is True:           # W3-1: an admin with TLS sees what the facade sent
+                out.append([cell(row.get(key), kind) for key, _title, kind in cols])
+                continue
             row = mask_row(row)
             out.append(['***'] * len(cols) if row is None else
                        [mask_addresses(cell(row.get(key), kind)) for key, _title, kind in cols])
@@ -248,6 +251,7 @@ def _archive_fnc(cols):
                 and isinstance(until, (int, float)) and not isinstance(until, bool) and type(skip) is int:
             view['cursor'] = {'until': float(until), 'skip': skip}     # older: the core's next page
         return view
+    fnc.plain_ok = True
     return fnc
 
 

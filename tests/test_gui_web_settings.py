@@ -455,7 +455,11 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
         for key in wm.SYS_STAGE_A_FIXED:
             self.assertTrue(tab._widgets['sys'][key].instate(['disabled']), key)
             self.assertFalse(tab._widgets['bbs'][key].instate(['disabled']), key)
-        self.assertTrue(tab._browse_buttons[('sys', 'tls_cert')].instate(['disabled']))
+        # PRIO 100 W3-1: TLS is free for System-Web (this computer only), proxy and allowed hosts stay greyed out
+        self.assertEqual(wm.SYS_STAGE_A_FIXED, ('behind_proxy', 'allowed_hosts'))
+        for key in ('tls_cert', 'tls_key'):
+            self.assertFalse(tab._widgets['sys'][key].instate(['disabled']), key)
+        self.assertFalse(tab._browse_buttons[('sys', 'tls_cert')].instate(['disabled']))
         self.assertFalse(tab._browse_buttons[('bbs', 'tls_cert')].instate(['disabled']))
         self.assertFalse(tab._widgets['sys']['enabled'].instate(['disabled']))
         note = tab._sys_note.cget('text')
@@ -463,6 +467,24 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
         self.assertNotIn('{}', note)
         self.assertIn(tab._sys_login_hint(), note)
         self.assertEqual(tab._sys_stage_info.info_text, tab._get('web_sys_stage_a'))   # behind an ⓘ (GUI-2>WEB-2)
+
+    def test_sys_takes_the_remote_gui_files(self):
+        """ PRIO 100 W3-1 (sketch §12.4): one button copies the remote GUI's certificate and key; none set: a note,
+        the fields stay """
+        from unittest import mock
+        tab = self.tab
+        self.assertEqual(str(tab._tls_from_gui_button.cget('text')), tab._get('web_sys_tls_gui_short'))
+        self.assertIs(tab._tls_from_gui_button.master, tab._widgets['sys']['tls_cert'].master)     # its row
+        with mock.patch.object(wm, 'gui_tls_files', return_value=('/x/gui.pem', '/x/gui.key')):
+            tab._tls_from_gui_button.invoke()
+        self.assertEqual((tab._vars['sys']['tls_cert'].get(), tab._vars['sys']['tls_key'].get()),
+                         ('/x/gui.pem', '/x/gui.key'))
+        with mock.patch.object(wm, 'gui_tls_files', return_value=('', '')), \
+                mock.patch('gui.settings.guiWebSettings.messagebox.showinfo') as info:
+            tab._vars['sys']['tls_cert'].set('/x/own.pem')
+            tab._tls_from_gui_button.invoke()
+        info.assert_called_once()
+        self.assertEqual(tab._vars['sys']['tls_cert'].get(), '/x/own.pem')
 
     def test_sys_stage_a_is_a_real_flag(self):
         """ KOORDINATION>WEB-17: sys_stage_a() followed a message text (always true); now service.SYS_STAGE_A -

@@ -769,11 +769,11 @@ class TestSysNoProxy(unittest.TestCase):
         return svc, svc.start()['sys']
 
     def test_old_proxy_values_ignored_and_cleared(self):
-        """ KOORDINATION>WEB-17: behind_proxy / allowed_hosts / TLS are greyed out in stage A; old values no
+        """ KOORDINATION>WEB-17: behind_proxy / allowed_hosts are greyed out in stage A; old values no
         longer keep the System-Web from starting (no way out in the GUI) - they are ignored (the listener never
-        sees them, proxy headers stay refused) and cleared once in the config, with a WARNING line """
-        for old in ({'behind_proxy': True}, {'allowed_hosts': ['sys.example.org']},
-                    {'tls_cert': '/x/c.pem', 'tls_key': '/x/k.pem'}):
+        sees them, proxy headers stay refused) and cleared once in the config, with a WARNING line. PRIO 100 W3-1:
+        TLS is free now - kept, never cleared (tests/test_web_sys_tls_w31) """
+        for old in ({'behind_proxy': True}, {'allowed_hosts': ['sys.example.org']}):
             with self.subTest(old=old):
                 with self.assertLogs('PoPT', level='WARNING') as logs:
                     svc, problem = self.start(**old)
@@ -786,8 +786,8 @@ class TestSysNoProxy(unittest.TestCase):
                 self.assertEqual(self.notes, [('web_note_stage_a_cleared', (', '.join(sorted(old)),))])
                 self.assertEqual(len(self.cleared), 1)
                 area, values = self.cleared[0]
-                self.assertEqual((area, values['behind_proxy'], values['allowed_hosts'], values['tls_cert']),
-                                 ('sys', False, [], ''))
+                self.assertEqual((area, values['behind_proxy'], values['allowed_hosts']), ('sys', False, []))
+                self.assertNotIn('tls_cert', values)
                 svc.apply()                                             # same config: no second note, no restart
                 self.assertIs(svc.listeners.get('sys'), listener)
                 svc.stop()
