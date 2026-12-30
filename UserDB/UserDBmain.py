@@ -440,7 +440,11 @@ def _entry_snapshot(ent) -> dict:
 # default (None/'': none set or revoked) is left out - nothing of it is on disk either way.
 SNAPSHOT_KEEP = frozenset(('meta', 'prp_pw_sha256', 'call_str', 'Call', 'SSID', 'last_conn', 'last_edit',
                            'rights', 'blocked', 'telnet_access', 'gui_role', 'web_state', 'mail_access',
-                           'udb_private', 'prp_auto_login', 'sys_pw_autologin'))
+                           'udb_private', 'prp_auto_login', 'sys_pw_autologin',
+                           # login method switches (SECURITY>USERDB-65 SOLL): a later default must never change
+                           # the login method of a stored station silently
+                           'sys_pw_type', 'bbs_pw_type', 'sys_pw_legacy_popt', 'prp_handshake_always',
+                           'prp_cli_esc_always'))
 _NO_DEFAULT = object()
 
 
