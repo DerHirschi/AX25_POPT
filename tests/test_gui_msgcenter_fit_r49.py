@@ -21,8 +21,17 @@ FOLDERS = ('pms_in', 'drafts', 'templates', 'rubric:TECHNIK', 'fwd_q', 'partner:
 
 
 def _minsize(win) -> tuple:
-    w, h = win.minsize()
-    return (int(w), int(h)) if w and h and int(w) > 1 else None
+    """ the window's own minimum size, None if it set none. A2/A3 (FIT_FUNDLISTE_R81, Mac aqua): Tk's default is
+        not 1x1 everywhere - aqua gives a Toplevel 72x15, so the compose window (no minsize of its own) was measured
+        at 72x15 and reported cut by up to 679 px. Compared with a fresh Toplevel of this Tk, not with a number """
+    w, h = (int(v) for v in win.minsize())
+    import tkinter as tk
+    probe = tk.Toplevel(win)
+    try:
+        default = tuple(int(v) for v in probe.minsize())
+    finally:
+        probe.destroy()
+    return (w, h) if w > 1 and h > 1 and (w, h) != default else None
 
 
 @unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
@@ -130,6 +139,15 @@ class TestMessageCenterFit(_ab._Base):
             win.destroy_win()
         self.each(check)
         self.report(bad)
+
+    def test_minsize_only_the_windows_own(self):
+        """ A3: Tk's default minimum (aqua 72x15, X11 1x1) is no size of the window; one it sets is """
+        import tkinter as tk
+        top = tk.Toplevel(self.root)
+        self.addCleanup(top.destroy)
+        self.assertIsNone(_minsize(top))
+        top.minsize(900, 500)
+        self.assertEqual(_minsize(top), (900, 500))
 
     def test_compose(self):
         from gui.bbs_gui.guiBBS_newMSG import BBS_newMSG
