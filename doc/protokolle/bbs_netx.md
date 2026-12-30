@@ -524,9 +524,9 @@ Stages, switch `route_auto` in the BBS window, default **0** **[N6]**. All three
 Hard limits of stage 2 (not configurable in v1):
 
 - Only forward routes of **existing, enabled** partners; never a new partner, never deleting a partner, never passwords, ports, AXIP, never the FWDNEG switches.
-- At most 1 change a day and 3 a week; at least 7 days of own observation; never from a single unsigned report alone (one own observation or a signed report needed).
+- At most 1 change in 24 h and 3 in 7 days; at least 7 days seen at stage 2; only from signed runs that the partner itself delivered (3.6.2).
 - Each change: audit line, sysop PN, one-click undo in the window (`bbs.route_auto_undo`).
-- **Self check:** 7 days after a change the job compares delivery (median delay, errors) with before; worse by 50 % or more errors → automatic undo and the rule pauses 30 days for that target.
+- **Self check:** a mail to the target held over 24 h → undo at once; 7 days after a change the failed share of the partner's tried hours is compared with the 7 days before; worse by half and 5 points → automatic undo and the target pauses 30 days (3.6.2).
 - Stage 2 is never taken over by a config import (`IMPORT_NEVER_SWITCHED_ON`).
 
 #### 3.6.1 Stages 0 and 1 as built (R83 A6)
@@ -561,66 +561,96 @@ Hard limits of stage 2 (not configurable in v1):
 Stage 2 applies **only B11** in v1 (KOORDINATION>BBS-587 F1): the suggestion kinds `direct` (it would need a new
 partner) and `second` (it has no target of its own) stay suggestions, as everything else. Factory and kept value
 `route_auto` stay `0`; `2` is the third choice of the list ("apply with limits"). Choosing it asks first (a warning
-in the dialog, the remote GUI the same; no step-up, user 29.12.: no new step-up rules) and is audited as every
-box key. Code `bbs/bbs_netx_auto.py` (pure parts), `BBS._netx_auto_task`, state in `data/bbs/netx_auto.json`.
+in the dialog, the remote GUI the same, the CLI prints it; no step-up, user 29.12.: no new step-up rules) and is
+audited as every box key. Code `bbs/bbs_netx_auto.py` (pure parts), `BBS._netx_auto_task`, state in
+`data/bbs/netx_auto.json`. Reviewed before the build by an own reviewer (KOORDINATION>BBS-587 F4); Security reads
+it in R84.
 
-- **What a change is:** the route rule "T via P" of a B11 suggestion (3.6.1): `bbs_man_route.set_route(cfg, 'bbs',
-  T, P)` - T into `pn_fwd_bbs_out` of P, out of the same list of every other partner (`moved_from`). Saved over
-  `BBS.apply_cfg(way='bbs.route_auto')`, so every check of `bbs_cfg_check` holds (a refused save is no change and
-  is tried again at the next check). Nothing else is ever written: no new or deleted partner, no password, port,
-  AXIP, window, block, no FWDNEG or NETX switch, no H rule, no call rule.
+- **What a change is:** T into `pn_fwd_bbs_out` of P - and nothing else. v1 **only adds**: T must stand in no
+  `pn_fwd_bbs_out` of any partner before (a rule the sysop set is never taken away, and a target with a stored
+  automatic change is not changed again), so a change never moves T away from another partner and its undo only
+  takes T out of P's list again. Nothing else is ever written: no new or deleted partner, no password, port, AXIP,
+  window, block, no FWDNEG or NETX switch, no H rule, no call rule.
+- **Saved** under `BBS._APPLY_LOCK` on the config as it is at that moment (read, add, check, save in one step: no
+  lost update of a sysop save in between), over `apply_cfg(way='bbs.route_auto')` with every check of
+  `bbs_cfg_check`. Before it is saved, the route choice is asked for a PN `@T` on the new config
+  (`route_why`): only when it picks P is the change saved - else (P has `pn_fwd_alter_path`, `pn_fwd` off, a
+  block of P matches T, a rule of an earlier pass wins) it stays a suggestion. A refused save is no change, does
+  not count for the limits, is logged at most once a day, and after 3 refusals T pauses 30 days.
 - **When (all must hold, checked hourly by the task `netx_auto`):**
   - `route_auto == 2` (exactly the int; anything else is not stage 2);
-  - the B11 suggestion (T, P) was found in every check for at least **7 days** (`SEEN_DAYS`; first seen time per
-    (T, P) in the state file, dropped at the first check without it - also after a restart a gap of more than 2 h
-    without a check starts the 7 days anew);
-  - not from an unsigned report alone: P's newest routes run is signed, or the own data saw T via P (a pair dest T
-    via P in the route audit's data, any age);
-  - P is configured, connects (`noConnect` off), is not blocked, had a good session (`partner_alive`), and T is no
-    own call and no partner of its own;
-  - T is not paused (30 days after an undo of T, `PAUSE_DAYS`) and T has no active automatic change;
-  - at most **1 change a day** and **3 in 7 days** (`MAX_DAY`, `MAX_WEEK`; counted over all changes made, undone
-    ones too) and at most **10 active** changes (`MAX_ACTIVE`). One change per check; the B11 order (fewest hops,
-    then the call) picks.
-- **Each change:** one audit line `bbs_route_auto_set` (change id, target, partner, moved_from - calls only), one
-  log line, one sysop PN "NETX: route changed" (target, new partner, old partner(s), reason as in B11, how to undo:
-  BBS settings > Housekeeping > Exchange / reroute > Automatic changes ...). The change is stored: `{id, ts,
-  target, partner, moved_from, state, base}` with `base` = the self-check basis (below). At most 50 stored
-  changes, the oldest finished ones go first.
+  - T looks like a box call (`bbs_cfg_check` call rule, with a digit; no distribution, region or `*`), is no own
+    call and no configured partner;
+  - **P's own reports, delivered by P:** both runs of the B11 basis are stored with `call == P` and `via == P` (the
+    forward partner of the session that brought them, not a header field) and are **signed** (UDS1, both runs);
+    an unsigned run, a run of P brought by another box, or a run of another box never counts. There is no "own
+    observation" alternative (an R: line can be forged by any box whose mail passes us);
+  - the two runs were **received** (our clock, not P's `gen`) at least **7 days apart** (`RUNS_APART_DAYS`), and
+    the newer within the last 30 days;
+  - the own way: `hops_Q` is the **smallest** hop count of the own pairs dest T via Q over the last 30 days (not the
+    newest pair; one forged R: path cannot raise it), and B11's condition `hops_Q > hops_P + 1` holds with it;
+  - the suggestion (T, P) was found in every check since stage 2 is on for at least **7 days** (`SEEN_DAYS`; first
+    seen time per (T, P) in the state file; the days never start on stage 0/1; dropped at the first check without
+    it or with its data unreadable; a gap of more than 2 h without a check - also a restart - starts them anew);
+  - P is configured, connects (`noConnect` off), is not blocked, had a good session (`partner_alive`);
+  - T is not paused (30 days after an undo of T, `PAUSE_DAYS`) and has no stored change in state active or kept;
+  - limits over **rolling** windows: at most **1 change in 24 h** and **3 in 7 days** (`MAX_DAY`, `MAX_WEEK`; all
+    changes made, undone ones too), at most **10 changes active + kept** (`MAX_ACTIVE`) and at most **3 per
+    partner P** (`MAX_PER_PARTNER`). One change per check; the B11 order (fewest hops, then the call) picks.
+  - **Clock:** a stored time in the future (clock moved back) counts as now for the limits (fail closed) and
+    resets a first seen time; the 7 days are measured on the wall clock and a jump forward of more than 2 h counts
+    as a gap.
+- **Each change:** one audit line `bbs_route_auto_set` (change id, target, partner - calls only), one log line, one
+  sysop PN "NETX: route changed" (target, partner, the reason as in B11, the way to undo: BBS settings >
+  Housekeeping > Exchange / reroute > Automatic changes ...). Stored: `{id, ts, target, partner, state, base}`;
+  at most 50 stored, the oldest finished (undone / by_hand) ones go first.
+- **Still there:** every hour each active / kept change is checked against the config: T no longer in P's list,
+  or T now in the list of another partner -> `state 'by_hand'` (the sysop changed it; never touched again).
 - **Self-check** (KOORDINATION>BBS-587 F2, constants, in the handbook):
-  - `base` at the change: the failed share of P's tried hours in the 7 days before (`bbs_fwd_reach`, every way).
+  - `base` at the change: the failed share of P's tried hours in the 7 days before (`bbs_fwd_reach`, every way;
+    a connect P makes to us counts as reached - the check sees whether P is reached, not what P does with a mail).
   - **Undo at once** when a mail to T (open flag, PN or bulletin, `@T` of the queue entry, first part of the
-    hierarchy) waits in P's queue for more than **24 h** (`STUCK_H`) - checked hourly while active.
+    hierarchy) waits in P's queue for more than **24 h** (`STUCK_H`), counted only while P's call window is open.
   - **After 7 days** (`CHECK_DAYS`) the failed share of P's tried hours since the change is compared: at least 6
     tried hours, and `after > base * 1.5 + 0.05` (`WORSE_FACTOR`, `WORSE_MIN`) -> undo; otherwise the change
-    is kept (`state 'kept'`; it stays undoable by hand and is taken back when stage 2 is switched off). Fewer
-    than 6 tried hours: the check waits up to 14 days, then keeps.
-  - An undo by the self-check pauses T for 30 days and sends one sysop PN with the reason.
-- **Undo** (`bbs.route_auto_undo(id)`, admin, open to a network admin, C:admin:net, KOORDINATION>BBS-587 F3): puts
-  the rule back as before - T out of P's list and back into the lists of `moved_from`. Only when the rule is still
-  as the change left it (T in P's list, in no list of `moved_from`); a rule changed by hand since is left as it is
-  (`state 'by_hand'`, the answer says so, nothing written). Audit `bbs_route_auto_undo` (id, target, by: sysop /
-  self_check / switch_off). The list of the changes comes with `bbs.netx_state` (`auto_changes`, newest first:
-  id, ts, target, partner, moved_from, state active / kept / undone / by_hand, reason of an undo).
+    is kept (`state 'kept'`; undoable by hand, taken back when stage 2 is switched off). Fewer than 6 tried
+    hours: the check waits up to 14 days, then keeps.
+  - An undo by the self-check pauses T for 30 days and sends one sysop PN with the reason. Mails to T already in
+    P's queue stay there; the PN names them and the way to reroute them (message center, 3.8).
+- **Undo** (`bbs.route_auto_undo(id)`, admin, open to a network admin, C:admin:net, KOORDINATION>BBS-587 F3): takes
+  T out of P's list again, under the same lock on the config as it is - only when the rule is still as the change
+  left it (T in P's list, in no other partner's list); else `state 'by_hand'`, the answer says so, nothing
+  written. Audit `bbs_route_auto_undo` (id, target, by: sysop / self_check / switch_off). The list of the changes
+  comes with `bbs.netx_state` (`auto_changes`, newest first: id, ts, target, partner, state active / kept / undone
+  / by_hand, reason of an undo).
 - **Switching off:** when `route_auto` leaves 2 (to 0 or 1, by the GUI, the remote GUI, the CLI or an import), the
-  next check (at most an hour; at once after a settings save) takes back every `active` and `kept` change as
-  above (by `switch_off`), one sysop PN with the list. Changes changed by hand stay.
-- **Restart:** the state file keeps the changes, the first seen times, the pauses and the counters; a broken file
-  is set aside as `.bad` and stage 2 starts empty (no change is lost from the config; an undo of a change no
-  longer in the file is by hand). Atomic write, 0600.
+  next check (at once after a settings save, else within the hour) takes back every active and kept change,
+  newest first, as above (by `switch_off`), one sysop PN with the list. A stored value the version does not know
+  (a downgrade reads 2 as 0) takes nothing back: the handbook says so.
+- **Restart:** the state file keeps the changes, the first seen times, the pauses and the counters. A missing file
+  while stage 2 is on, or a broken one (set aside as `.bad`), starts stage 2 empty and sends one sysop PN: the list
+  of automatic changes is lost, the rules of the partners show them (the audit lines `bbs_route_auto_set` name
+  them). Atomic write, 0600.
 - **Import:** an imported config never switches stage 2 on: a file with `route_auto 2` gives `1` unless the local
-  value is 2 already (`IMPORT_NEVER_SWITCHED_ON`, rule for this key); the file may lower it.
-- **What a peer can do:** a partner's NETX report can only make the box route T over that same partner P - never
-  over a third box, never a new partner -, only after P reported T in a row for 7 days, signed or seen by the box
-  itself, and only when the box's own way is 2 hops longer. Its worst case is to draw the mail to T over itself,
-  which the sysop allowed by making P a partner; the self-check takes it back when P then fails or holds the mail
-  over 24 h, and the limits bound how fast it can happen (1 a day, 3 a week).
-- **GUI:** dialog "Exchange / reroute ...", group NETX: the list `route_auto` gets the third value, and a button
-  "Automatic changes ..." opens a small window: a list (time, target, partner, before, state), the button "Undo"
+  value is 2 already; values 0 and 1 of the file are taken (it may lower it). Own rule in `cfg/cfg_transfer.py`
+  for this int key (the bool rule of `IMPORT_NEVER_SWITCHED_ON` would turn 2 into `False`), with its warning.
+- **What a peer can do:** only a configured, enabled forward partner P with a valid UDS1 signature can make the box
+  route T over P itself - never over a third box, never a new partner, never away from a rule the sysop set. It
+  needs two signed runs of its own, received 7 days apart, and 7 more days of the suggestion, and the box's own
+  smallest way to T must be 2 hops longer. Its worst case is to draw mail to a box nobody routes by rule over
+  itself - which the sysop allowed by making P a partner and turning stage 2 on; mail P takes and then drops is
+  not seen by the self-check (the reach store sees P reached), only mail held over 24 h is. The limits bound
+  it: 1 a day, 3 a week, 3 per partner, 10 in all.
+- **GUI:** dialog "Exchange / reroute ...", group NETX: the list `route_auto` gets the third value (asks first), and
+  a button "Automatic changes ..." opens a small window: a list (time, target, partner, state), the button "Undo"
   (asks first), "Close"; 8 rows, only the list scrolls. Full fit, P176 register.
-- Tests: `test_bbs_netx_auto_s2_r83` (every condition with its counter test, the limits, the self-check both ways,
-  undo by hand and changed by hand, switching off, restart with the state file, a broken file, import, the facade
-  and its audit).
+- Tests: `test_bbs_netx_auto_s2_r83` - every condition with its counter test, and: forged R: lines (a pair via P,
+  inflated hops via Q), a run of P brought by another box (`via != P`), an unsigned run, runs received less than 7
+  days apart, `gen` old or in the future, the clock moved back, a jump forward, rolling 24 h, MAX_ACTIVE with kept,
+  per partner, alter_path / pn_fwd off / a block at P (route_why does not pick P), T in a hand rule, a sysop save
+  between (no lost update), changed by hand, the self-check both ways, undo and its audit, switching off (newest
+  first), restart, a missing and a broken state file, import 0/1/2 with the local value, a refused save in a row,
+  a forward session running (the save waits, `pending`).
 
 ### 3.7 User DB by mail and UDB GET (PRIO 122)
 
