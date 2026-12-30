@@ -73,6 +73,7 @@ class DefaultID:
         # NODE & SYSOP Parameter
         self.didadit        = None
         self.comp_offer     = False     # 'C': the station takes //COMP from us (only PoPT names, comp.md 7)
+        self.ansi           = False     # 'A': the station shows ANSI (only PoPT names, R82, 2.1/2.5)
         self.knows_me       = None
         self.txt_encoding   = None
         self.e              = False
@@ -83,6 +84,8 @@ class DefaultID:
                 self.didadit = True
             if 'C' in flags and self.software in COMP_OFFER_SW_IDS:
                 self.comp_offer = True
+            if 'A' in flags and self.software in COMP_OFFER_SW_IDS:
+                self.ansi = True
             if '?' in flags:
                 self.knows_me = False
             if flags[0].isdigit():

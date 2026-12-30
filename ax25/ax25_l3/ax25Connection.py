@@ -38,6 +38,7 @@ from cfg.logger_config import logger, LOG_BOOK
 from cfg.log_helpers import fmt_logbook, log_throttled, safe_text
 from cfg.popt_config import POPT_CFG
 from UserDB import userdb_meta as udb_meta
+from fnc.ansi_strip import conn_text_out
 from fnc.ax25_fnc import reverse_uid
 from fnc.str_fnc import conv_time_DE_str
 from prp import PRPremote
@@ -779,6 +780,11 @@ class AX25Conn:
         if not isinstance(data, (bytes, bytearray)):
             logger.error(f"Incorrect Datatype: data({type(data)}) should be bytes or bytearray")
             return False
+        if not file_trans:
+            # R82 (cli_station_ident_login.md 2.5): no ESC sequences to a peer that shows no ANSI
+            data = conn_text_out(self, data)
+            if not data:
+                return True                             # only a sequence (or its held start): nothing to send
         self._link_holder_reset()
         if not file_trans and not self.is_incoming_conn:
             if from_cli or self.__dict__.get('app_bind') is not None:

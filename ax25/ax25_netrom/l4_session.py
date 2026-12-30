@@ -14,6 +14,7 @@ from cfg.popt_config import POPT_CFG
 from core import auto_login_gate, qso_secret
 from core.boxmail.hub import boxmail_tap
 from cli.conv_detect import conv_tap
+from fnc.ansi_strip import conn_text_out
 
 
 def _ch_of(conn) -> int:
@@ -473,6 +474,10 @@ class NetRomL4Session:
         data = bytes(data)
         if self.ft_obj is not None and not file_trans:
             return False
+        if not file_trans:
+            data = conn_text_out(self, data)            # R82 (cli_station_ident_login.md 2.5), as AX25Conn
+            if not data:
+                return True
         self._link_holder_reset()
         if use_prp and self._has_prp and self._prp_remote.prp_tx_esc_cli(data):
             if gui_echo:

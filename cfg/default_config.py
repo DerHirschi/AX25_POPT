@@ -865,6 +865,13 @@ def getNew_shutdown_cfg():
     )
 
 #####################################################
+# ANSI (R82, doc/protokolle/cli_station_ident_login.md 2.1/2.5; cli/cli_main/cliMain.py, fnc/ansi_strip.py)
+def getNew_ansi_cfg():
+    return dict(
+        display=False,                  # 'show ANSI': own station ID flag A, start value of a new channel's display
+    )
+
+#####################################################
 # 1Wire
 def getNew_1wire_cfg():
     return dict(

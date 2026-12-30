@@ -116,14 +116,17 @@ own name, QTH and locator. The values are not checked and can be forged, like an
 
 ### 2.5 ANSI on the line (R82)
 
-Code: `fnc/ansi_strip.py` (`strip_ansi`, moved from `gui/gui_classes/ansi_model.py`, Tk-free), the send path
-`AX25Conn.send_data` and its NET/ROM L4 counterpart, `cli/cliStationIdent.py` (reads `A`), the user DB field
-`ansi` (DEV-UserDB).
+Code: `fnc/ansi_strip.py` (`AnsiStrip`, `conn_text_out`, `peer_shows_ansi`; Tk-free), the send path
+`AX25Conn.send_data` and its NET/ROM L4 counterpart, `schedule/tasks/BeaconTask.py`, `cli/cliStationIdent.py`
+(reads `A`), the user DB field `ansi` (DEV-UserDB). The filter works on the bytes that go out and knows only the
+7-bit ESC forms: in the station's encoding 0x80-0x9f are characters (CP437 letters, UTF-8 continuation bytes),
+not C1 controls. The QSO window's decoder (`gui/gui_classes/ansi_model.py`, text, also C1) stays for display.
 
 Receiving is unchanged: PoPT shows ANSI in the QSO window of a channel if that channel's display switch is on;
 the global switch `ansi_cfg.display` is its start value for a new channel and sets the own `A`.
 
-Sending: before text goes out on a connection, PoPT decides once per connection whether the peer shows ANSI:
+Sending: each time text goes out on a connection, PoPT decides whether the peer shows ANSI (so the decision
+changes when the peer's `{…}` arrives after the C text):
 
 | User DB `ansi` of the peer | Peer shows ANSI if |
 |---|---|
@@ -141,6 +144,8 @@ A peer that does not show ANSI gets the text without ESC sequences:
 - kept: every other byte, also BEL, CR, LF, TAB, and the text between the sequences;
 - covered: all text of the connection: the pre-write window (QSO input), C text, info, news, CLI answers,
   macros and text sent from a file as text;
+- not touched: a connection that carries other stations' bytes - a digi or node link (`is_link`), a pipe, an
+  app binding (TNC emulator, pipe backend) and a BBS forward (`bbs_connection`);
 - not covered: file and binary transfers (`file_trans`, the file transfer object: 7plus, DIDADIT, YAPP, #BIN#),
   PRP and COMP frames - they go out byte for byte;
 - beacons (UI frames to all, no peer, no identification): ESC sequences are always removed;
