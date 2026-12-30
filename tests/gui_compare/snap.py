@@ -22,6 +22,30 @@ _MASKS = (
 )
 
 
+# KOORDINATION>TESTWACHE-192: rows of a live value - PortStat "Disk free" changed by 0.1 % between the two takes. In a
+# Treeview row with one of these labels (every GUI language) the numbers of the other columns become <LIVE>
+LIVE_ROW_KEYS = ('stat_k_sensors_disk_free',)
+_LIVE_NUM = re.compile(r'-?\d+([.,]\d+)?')
+
+
+def _live_labels() -> frozenset:
+    try:
+        from cfg.string_tab_automation import STR_TABLE_AUTOMATION
+    except ImportError:
+        return frozenset()
+    return frozenset(text for key in LIVE_ROW_KEYS for text in STR_TABLE_AUTOMATION.get(key, ()) if text)
+
+
+LIVE_LABELS = _live_labels()
+
+
+def mask_live_row(values: list) -> list:
+    """ the masked values of one Treeview row: numbers out of a live row (LIVE_ROW_KEYS), else as they are """
+    if not any(str(v) in LIVE_LABELS for v in values):
+        return values
+    return [v if str(v) in LIVE_LABELS else _LIVE_NUM.sub('<LIVE>', str(v)) for v in values]
+
+
 def mask(text) -> str:
     text = str(text)
     for rx, rep in _MASKS:
@@ -47,7 +71,8 @@ def _tree_rows(tree, item='', depth=0, out=None):
     for child in tree.get_children(item):
         if len(out) >= ROWS_MAX:
             break
-        out.append([depth, mask(tree.item(child, 'text')), [mask(v) for v in tree.item(child, 'values')]])
+        out.append([depth, mask(tree.item(child, 'text')),
+                    mask_live_row([mask(v) for v in tree.item(child, 'values')])])
         _tree_rows(tree, child, depth + 1, out)
     return out
 
