@@ -529,6 +529,33 @@ Hard limits of stage 2 (not configurable in v1):
 - **Self check:** 7 days after a change the job compares delivery (median delay, errors) with before; worse by 50 % or more errors → automatic undo and the rule pauses 30 days for that target.
 - Stage 2 is never taken over by a config import (`IMPORT_NEVER_SWITCHED_ON`).
 
+#### 3.6.1 Stages 0 and 1 as built (R83 A6)
+
+- **Switch:** box key `route_auto` (K1, `bbs_cfg_compat.NEW_KEYS`), int, kept and new `0`. Values today `0` off and
+  `1` suggest (`2` comes with stage 2; a stored value the version does not know counts as `0`). `True` is no `1`.
+  In the BBS settings, dialog "Exchange / reroute ...", group NETX, as a list (off / suggest). The remote GUI sets
+  it over the same dialog (`bbs.cfg_apply`).
+- **Stage 0:** `fwd_route_data` gives `reported: []` and reads no report; no B11/B12, no PN.
+- **Stage 1:** `fwd_route_data.reported` = for every configured forward partner what it reported
+  (`bbs/bbs_netx_auto.reported`): its newest complete whole runs of kind `routes` (at most 2) and `links` (at most
+  1), each with `gen` (epoch) and `signed`, none older than 30 days. A run still in parts or a delta waiting for its
+  base ends the list there ("in a row" never jumps over it). The store gives the periods newest first
+  (`NetRepStore.periods`).
+- **B11** (route audit, kind `bbs`, risk medium; logic in `bbs_netx_auto.b11`): partner P is configured, not blocked
+  and had a good session; P names the BBS target T (`tkind B`; regions are not matched in v1) in both of its last 2
+  runs, never via the own box; `hops_P` is the larger of the two. The own way to T is the newest own pair as in
+  rule B2 (configured partner, no loop). B11 when that way goes via Q != P and `hops_Q > hops_P + 1`. More than one
+  such P: the fewest hops, then the call. One suggestion per T; its draft is the route rule "T via P" (the sysop
+  saves it himself). The reason names the reporter, the date of its newest run and "signed" or "unsigned (stated
+  by the station)".
+- **B12** (risk low, a hint without draft; `bbs_netx_auto.b12`): the own way to T goes via P; P's newest links run
+  has T with `state` `0`, and P's newest routes run has no row for T or one with `age_d` > 30.
+- **Weekly PN:** the BBS task `netx_auto` (hourly) sends at stage 1 once in 7 days a sysop PN "NETX suggestions"
+  with the open B11/B12 (at most 40 lines; "Nothing was changed"). Without a suggestion no PN; the week counts from
+  the check. The time is in `data/bbs/netx_auto.json` (0600).
+- Tests: `test_bbs_netx_auto_r83` (each point with its counter test: stage values, B11 and B12 and every condition,
+  the store runs in a row, stage 0 reads nothing, the PN once a week, the dialog model).
+
 ### 3.7 User DB by mail and UDB GET (PRIO 122)
 
 - **`UDB GET` only on Telnet and AXIP** (user decision 28.12.): the CLI refuses it on every other port type with "UDB GET: only over Telnet or AXIP". Telnet that runs over IP over AX.25 arrives as a Telnet port and is allowed. A NET/ROM circuit counts as AX.25 even when its neighbour link is AXIP **[N9]**. An AXIP connection with via calls (a digi at the AXIP partner) is refused too: it may go on over radio (N9 strict, KOORDINATION>USERDB-98). A local link (user → node → box) counts by the port type of the first connection of the chain; unknown means refused (SECURITY KANN 2). The switch `udb_get_enabled` moves from the frame "Web" of the BBS settings to the user DB / sync part (PRIO 122 a).

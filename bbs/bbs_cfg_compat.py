@@ -44,6 +44,8 @@ NEW_KEYS = {
     'netx_change_update': dict(scope='box', old=True, factory=True, values=(False, True), stage='R82'),
     'netx_change_quiet_min': dict(scope='box', old=30, factory=30, values=tuple(range(10, 241)), stage='R82'),
     'netx_tell_ip_links': dict(scope='box', old=False, factory=False, values=(False, True), stage='R82'),
+    # 3.6 (R83 A6): the NETX automatic mode - 0 off, 1 suggest (B11/B12, weekly PN); kept and new off
+    'route_auto':      dict(scope='box', old=0, factory=0, values=(0, 1), stage='R83'),
     # PRIO 185 G (bbs_forward.md 3.16.1): AutoPath from PN ways only, at most 90 days old (G-F1) - kept and new on
     'pn_auto_path_pn_only': dict(scope='box', old=True, factory=True, values=(False, True), stage='P185'),
     'pn_auto_path_days': dict(scope='box', old=90, factory=90, values=tuple(range(1, 3651)), stage='P185'),

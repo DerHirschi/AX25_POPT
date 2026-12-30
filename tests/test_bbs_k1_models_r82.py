@@ -76,7 +76,8 @@ class TestBoxKeysModel(unittest.TestCase):
     def test_keys_are_the_box_keys_without_gui(self):
         self.assertEqual(set(bm.KEYS), {'wp_server', 'fwd_auto_reroute', 'noroute_reroute', 'noroute_block_days',
                                         'netx_change_update', 'netx_change_quiet_min', 'netx_tell_ip_links',
-                                        'pn_auto_path_pn_only', 'pn_auto_path_days'})       # PRIO 185 G
+                                        'pn_auto_path_pn_only', 'pn_auto_path_days',        # PRIO 185 G
+                                        'route_auto'})                                      # R83 A6
         self.assertTrue(all(NEW_KEYS[k]['scope'] == 'box' for k in bm.KEYS))
         self.assertEqual(bm.NUMBERS, ('noroute_block_days', 'pn_auto_path_days', 'netx_change_quiet_min'))
 

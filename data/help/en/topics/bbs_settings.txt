@@ -68,6 +68,10 @@ NETX exchange (button in the partner tab, per partner):
    WP lines, only with a registered sync partner of the user DB and PoPT
    from 2.127.103; older partners keep getting WP lines. What comes in goes
    to the preview of the user DB first.
+ NETX automatic mode (button "Exchange / reroute ...", group NETX; off by
+   default): "suggest" shows shorter reported ways (B11) and dead ways (B12)
+   in the route audit and sends you a sysop PN about them once a week.
+   Nothing is changed; you save the draft yourself.
 Reachability (button "Reachability ..." in the partner tab, per partner):
  Grid weekday x hour of the last 8 weeks: # reached, + mixed, . not
    reached, ~ outside the call window, blank unknown (as FWDINFO <call>

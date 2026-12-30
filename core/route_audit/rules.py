@@ -45,11 +45,20 @@
                   own box, 30 days, at least b9_min_n mails)                                     risk low
       B10 bbs     a finished FWDNEG negotiation waits for the sysop for b10_wait_h hours        risk low
     B6-B10 name the box and the partner they are about in params['box'] / params['partner'] ('' if none).
+    R83 A6 (bbs_netx.md 3.5/3.6, NETX automatic mode stage 1; the logic in bbs/bbs_netx_auto):
+      B11 bbs     shorter reported way: a working partner P reports a BBS T in its last 2 NETX runs (30 days) with
+                  hops_P, the own newest way to T goes via another partner with more than hops_P + 1 hops;
+                  draft "T via P"                                                                 risk medium
+      B12 bbs     dead way: we send T via P, P's newest links run has its link to T down and no fresh path to T
+                  (hint)                                                                          risk low
+    B11/B12 need the section 'reported' of the BBS source (only at route_auto >= 1); the reporter, its date and
+    whether the report was signed are in the reason.
     BBS data: facts['source'] of core/statistics/bbs_routes_provider (analyse() is shared with its table).
     B1b/B1c/B2/B4 carry 'apply' drafts (PRIO 87 R7, user decision N146): the BBS dialog opens prefilled, the
     sysop checks and saves himself; nothing is changed here.
 """
 import hashlib
+import time
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -689,12 +698,56 @@ def rule_b10(data, now, cfg):
     return out
 
 
+def _rep_day(ts) -> str:
+    return time.strftime('%Y-%m-%d', time.gmtime(ts)) if isinstance(ts, (int, float)) else '?'
+
+
+def rule_b11(data, now, cfg):
+    _br, res = _bbs_res(data, now, cfg)
+    rep = (_facts(data, 'bbs').get('source') or {}).get('reported')
+    if res is None or not rep:
+        return []
+    from bbs import bbs_netx_auto as na
+    out = []
+    for s in na.b11(res['pairs'], rep, na.working(res['partners']), res['own']):
+        dest, via = s['dest'], s['via']
+        out.append(Suggestion(
+            id=f'B11|bbs|{dest}|{via}', kind='bbs', rule='B11', title_key='ra_s_b11',
+            params={'dest': dest, 'via': via, 'box': dest, 'partner': via},
+            reason_key='ra_s_b11_reason' if s['signed'] else 'ra_s_b11_reason_u',
+            reason_params={'dest': dest, 'via': via, 'hops': s['rep_hops'], 'own_via': s['own_via'],
+                           'own_hops': s['own_hops'], 'day': _rep_day(s['gen'])},
+            benefit_key='ra_s_b11_benefit', risk='medium', target=('route_audit', dest),
+            basis=('B11', dest, via, s['rep_hops'], s['own_via'], s['own_hops']), since=s['gen'],
+            apply=_route_rule(dest, s['region'], via)))
+    return out
+
+
+def rule_b12(data, now, cfg):
+    _br, res = _bbs_res(data, now, cfg)
+    rep = (_facts(data, 'bbs').get('source') or {}).get('reported')
+    if res is None or not rep:
+        return []
+    from bbs import bbs_netx_auto as na
+    out = []
+    for s in na.b12(res['pairs'], rep, res['own']):
+        dest, via = s['dest'], s['via']
+        out.append(Suggestion(
+            id=f'B12|bbs|{dest}|{via}', kind='bbs', rule='B12', title_key='ra_s_b12',
+            params={'dest': dest, 'via': via, 'box': dest, 'partner': via},
+            reason_key='ra_s_b12_reason' if s['signed'] else 'ra_s_b12_reason_u',
+            reason_params={'dest': dest, 'via': via, 'day': _rep_day(s['gen'])},
+            benefit_key='ra_s_b12_benefit', risk='low', target=('bbs_fwd', via),
+            basis=('B12', dest, via), since=s['gen']))
+    return out
+
+
 RULES = (('A1', 'ax25', rule_a1), ('A2', 'ax25', rule_a2), ('A3', 'ax25', rule_a3),
          ('N1', 'netrom', rule_n1), ('N3', 'netrom', rule_n3), ('N4', 'netrom', rule_n4),
          ('N5', 'netrom', rule_n5), ('P1', 'aprs', rule_p1), ('P2', 'aprs', rule_p2),
          ('B1', 'bbs', rule_b1), ('B2', 'bbs', rule_b2), ('B3', 'bbs', rule_b3), ('B4', 'bbs', rule_b4),
          ('B5', 'bbs', rule_b5), ('B6', 'bbs', rule_b6), ('B7', 'bbs', rule_b7), ('B8', 'bbs', rule_b8),
-         ('B9', 'bbs', rule_b9), ('B10', 'bbs', rule_b10))
+         ('B9', 'bbs', rule_b9), ('B10', 'bbs', rule_b10), ('B11', 'bbs', rule_b11), ('B12', 'bbs', rule_b12))
 RISK_ORDER = {r: i for i, r in enumerate(reversed(RISKS))}
 
 

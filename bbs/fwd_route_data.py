@@ -25,6 +25,8 @@ fwdNodes). Each section fails on its own (empty, logged throttled); the others s
                                                  another member for 30 days (58d)
       'edges_in':    [{'src', 'n', 'med_s'}]     the 58c edges partner -> own box of the last 30 days
       'fwdneg':      [{'call', 'time'}]          finished FWDNEG negotiations waiting for the sysop
+      'reported':    [{'call', 'routes', 'links'}]  R83 A6 (bbs_netx.md 3.6): what the NETX partners reported,
+                                                 only at route_auto >= 1 (bbs_netx_auto.reported), else []
       partners[call] also 'balance_pn' (the 58d switch), 'measured' (sessions in the speed), 'down' (58d)
     }
 
@@ -229,4 +231,5 @@ def build(bbs, now=None) -> dict:
         'bl_groups': _section('bl_groups', lambda: _bl_groups(bbs, now), []),
         'edges_in': _section('edges_in', lambda: _edges_in(bbs, now), []),
         'fwdneg': _section('fwdneg', lambda: _fwdneg(bbs), []),
+        'reported': _section('reported', lambda: list(bbs.get_netx_reported(now) or ()), []),
     }

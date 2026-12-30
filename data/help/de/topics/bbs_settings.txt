@@ -68,6 +68,10 @@ NETX-Austausch (Knopf im Partner-Reiter, je Partner):
    WP-Zeilen, nur mit einem eingetragenen Sync-Partner der Nutzer-DB und
    PoPT ab 2.127.103; ältere Partner bekommen weiter WP-Zeilen. Was ankommt,
    landet erst in der Vorschau der Nutzer-DB.
+ NETX-Automodus (Knopf "Austausch / Umleiten ...", Gruppe NETX; ab Werk aus):
+   "vorschlagen" zeigt im Routen-Audit kürzere gemeldete Wege (B11) und tote
+   Wege (B12) und schickt dir einmal die Woche eine Sysop-PN dazu. Es wird
+   nichts geändert; den Entwurf speicherst du selbst.
 Erreichbarkeit (Knopf "Erreichbarkeit ..." im Partner-Reiter, je Partner):
  Raster Wochentag x Stunde der letzten 8 Wochen: # erreicht, + gemischt,
    . nicht erreicht, ~ außerhalb des Anruffensters, leer unbekannt (wie

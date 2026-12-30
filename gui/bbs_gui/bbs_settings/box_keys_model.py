@@ -12,15 +12,17 @@ themes dialog), where net_admin asks a step-up when a sharing switch goes on.
     NETX            netx_change_update      the change update to the partners (bbs_netx.md 3.2.1)
                     netx_change_quiet_min   its quiet time (10-240 min)
                     netx_tell_ip_links      name links over IP (the medium only, never an address)
+                    route_auto              the NETX automatic mode (bbs_netx.md 3.6): a choice, not a number
 """
 from gui.bbs_gui.bbs_settings import k1_form
 
 GROUPS = (('bbs_bk_grp_wp', ('wp_server',)),
           ('bbs_bk_grp_reroute', ('fwd_auto_reroute', 'noroute_reroute', 'noroute_block_days')),
           ('bbs_bk_grp_autopath', ('pn_auto_path_pn_only', 'pn_auto_path_days')),
-          ('bbs_bk_grp_netx', ('netx_change_update', 'netx_change_quiet_min', 'netx_tell_ip_links')))
+          ('bbs_bk_grp_netx', ('netx_change_update', 'netx_change_quiet_min', 'netx_tell_ip_links', 'route_auto')))
 KEYS = tuple(key for _group, keys in GROUPS for key in keys)
-NUMBERS = tuple(key for key in KEYS if k1_form.is_number(key))
+CHOICES = {'route_auto': ('bbs_bk_route_auto_0', 'bbs_bk_route_auto_1')}     # value i -> text key [i] (R83 A6)
+NUMBERS = tuple(key for key in KEYS if k1_form.is_number(key) and key not in CHOICES)
 
 
 def label_key(key: str) -> str:
@@ -36,8 +38,15 @@ def form_from_cfg(pms_cfg) -> dict:
 
 
 def form_from_widgets(values: dict) -> dict:
-    """ the texts of the number fields as ints (a text that is none stays None: an error at the field) """
+    """ the texts of the number fields as ints (a text that is none stays None: an error at the field); a choice
+        comes as its index """
     return {key: k1_form.parse(key, value) for key, value in (values or {}).items() if key in KEYS}
+
+
+def choice_index(key: str, value) -> int:
+    """ the entry of a choice field for a stored value (an unknown one: the first, off) """
+    n = len(CHOICES[key])
+    return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value < n else 0
 
 
 def check_form(form) -> list:

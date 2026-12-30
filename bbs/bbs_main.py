@@ -623,7 +623,7 @@ class BBS:
                 ('mail_beacon', self._mail_beacon_task), ('mail_beacon_rx', self._mail_beacon_rx_task),
                 ('passive_fwd', self._passive_fwd_task), ('service_mail', self._service_mail_task),
                 ('wp_out', self._wp_out_task), ('netx_send', self._netx_send_task),
-                ('fwd_reach', self._fwd_reach_task),
+                ('netx_auto', self._netx_auto_task), ('fwd_reach', self._fwd_reach_task),
                 ('themes', self._themes_task), ('net_data', self._net_task),
                 ('status_reader', self._status_reader_task),
                 ('user_msg', self._user_msg_task), ('self_loop', self._self_loop_task),
@@ -1138,6 +1138,64 @@ class BBS:
         return self.get_netx_sender().step(partners, self._netx_rows_of, self._netx_key_of, self._netx_send_pn,
                                            change_on=bool(self._netx_box_key('netx_change_update')),
                                            quiet_min=self._netx_box_key('netx_change_quiet_min'), now=now)
+
+    # ------------------------------------------------------------ NETX automatic mode (bbs_netx.md 3.6, R83 A6)
+    NETX_AUTO_EVERY_S = 3600
+
+    def netx_auto_stage(self) -> int:
+        from bbs import bbs_netx_auto
+        return bbs_netx_auto.stage(self._netx_box_key('route_auto'))
+
+    def get_netx_reported(self, now=None) -> list:
+        """ what the configured partners reported over NETX (bbs_netx_auto.reported) - [] at stage 0 """
+        if self.netx_auto_stage() < 1:
+            return []
+        from bbs import bbs_netx_auto
+        from core.netrep.store import get_store
+        return bbs_netx_auto.reported(get_store(), list(self._fwd_cfg or {}), now)
+
+    def get_netx_auto_state(self):
+        state = self.__dict__.get('_netx_auto_state')
+        if state is None:
+            from bbs.bbs_netx_auto import AutoState
+            from cfg.constant import CFG_bbs_data_path
+            state = self._netx_auto_state = AutoState(CFG_bbs_data_path,
+                                                      persist=bool(self.__dict__.get('_service_persist')))
+        return state
+
+    def netx_auto_suggestions(self, now=None) -> tuple:
+        """ (B11 list, B12 list) of bbs_netx_auto from the route data, as the route audit has them """
+        from bbs import bbs_netx_auto
+        from core.route_audit import rules
+        from core.statistics import bbs_routes_provider as br
+        now = time.time() if now is None else now
+        src = self.get_fwd_route_data(now)
+        if not src.get('reported'):
+            return [], []
+        res = br.analyse(src, now, rules.settings())
+        return (bbs_netx_auto.b11(res['pairs'], src['reported'], bbs_netx_auto.working(res['partners']), res['own']),
+                bbs_netx_auto.b12(res['pairs'], src['reported'], res['own']))
+
+    def _netx_auto_task(self, now=None) -> int:
+        """ hourly: at stage 1 the weekly sysop PN with the open B11/B12 suggestions (none: no PN) """
+        from bbs import bbs_netx_auto
+        now = time.time() if now is None else now
+        if now < self.__dict__.get('_netx_auto_next', 0):
+            return 0
+        self._netx_auto_next = now + self.NETX_AUTO_EVERY_S
+        if self.netx_auto_stage() < 1:
+            return 0
+        state = self.get_netx_auto_state()
+        if not bbs_netx_auto.pn_due(state.get('pn_ts'), now):
+            return 0
+        s11, s12 = self.netx_auto_suggestions(now)
+        state.set('pn_ts', now)
+        state.save()
+        text = bbs_netx_auto.pn_text(s11, s12, lambda ts: time.strftime('%Y-%m-%d', time.gmtime(ts)))
+        if not text:
+            return 0
+        self.send_sysop_msg('NETX suggestions', text)
+        return 1
 
     def netx_send_now(self, call: str, way: str = 'bbs.netx_send_now') -> int:
         """ the sysop's 'send now' for one partner (3.2): whole runs, at most one a UTC day per kind. One audit

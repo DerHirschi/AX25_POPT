@@ -1,7 +1,8 @@
 """
 The dialog 'Exchange / reroute ...' of the BBS settings (KOORDINATION>BBS-262 b): the box keys of
 bbs/bbs_cfg_compat.NEW_KEYS that had no place in the GUI, in three groups - WP server, reroute (automatic reroute,
-no-route reroute and block days), NETX for all partners (change update, quiet time, IP links). Opened by a button of
+no-route reroute and block days), NETX for all partners (change update, quiet time, IP links, the automatic mode
+of bbs_netx.md 3.6 as a list: off / suggest). Opened by a button of
 a tab (no new tab, the main frame never scrolls); the help of each field is its tooltip.
 
 wp_server and netx_tell_ip_links share data of the station: a warning line under each (every change is audited,
@@ -34,6 +35,7 @@ class BBSBoxKeysDialog(tk.Toplevel):
         self.protocol('WM_DELETE_WINDOW', self.close)
         self._vars = {}
         self._widgets = {}
+        self._choices = {}
         self._note = tk.StringVar(self, value='')
         self._build(bm.form_from_cfg(self._cfg))
         self.bind('<Escape>', lambda _e: self.close())
@@ -60,7 +62,17 @@ class BBSBoxKeysDialog(tk.Toplevel):
         ttk.Button(btns, text=self._tr('cancel'), command=self.close).pack(side=tk.LEFT, padx=(8, 0))
 
     def _field(self, group, key, value, line):
-        if k1_form.is_number(key):
+        if key in bm.CHOICES:                   # R83 A6: route_auto, a readonly list of texts
+            texts = [self._tr(k) for k in bm.CHOICES[key]]
+            self._choices[key] = texts
+            var = tk.StringVar(self, value=texts[bm.choice_index(key, value)])
+            label = ttk.Label(group, text=self._tr(bm.label_key(key)) + ':', wraplength=WRAP - 160, justify=tk.LEFT)
+            label.grid(row=line, column=0, sticky='w', pady=2)
+            widget = ttk.Combobox(group, textvariable=var, values=texts, state='readonly',
+                                  width=max(len(t) for t in texts) + 2)
+            widget.grid(row=line, column=1, sticky='e', padx=(6, 0), pady=2)
+            self._tips.append(attach_texts(label, self._tr(bm.tip_key(key))))
+        elif k1_form.is_number(key):
             low, high = k1_form.bounds(key)
             var = tk.StringVar(self, value=str(value))
             label = ttk.Label(group, text=self._tr(bm.label_key(key)) + ':', wraplength=WRAP - 90, justify=tk.LEFT)
@@ -76,9 +88,14 @@ class BBSBoxKeysDialog(tk.Toplevel):
         self._vars[key] = var
         self._widgets[key] = widget
 
+    def _value(self, key, var):
+        if key in self._choices:
+            texts = self._choices[key]
+            return texts.index(var.get()) if var.get() in texts else 0
+        return bool(var.get()) if isinstance(var, tk.BooleanVar) else var.get()
+
     def form_now(self) -> dict:
-        return bm.form_from_widgets({key: (bool(var.get()) if isinstance(var, tk.BooleanVar) else var.get())
-                                     for key, var in self._vars.items()})
+        return bm.form_from_widgets({key: self._value(key, var) for key, var in self._vars.items()})
 
     def ok(self) -> bool:
         form = self.form_now()
