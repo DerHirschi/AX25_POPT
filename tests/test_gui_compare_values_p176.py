@@ -63,6 +63,24 @@ KNOWN = {
         ('klein', 'x1', 'x10'),
         'GCV-11 (31.12.): settings > port, status line - remote "port not initialised" while the port runs; '
         'settings.port_live answers too late (0.5 s query timeout) and the page never asks again (sporadic)'),
+    ('settings:port', '*'): (
+        ('x10',),
+        'GCV-12 (31.12.): x10 only - the remote GUI has no stations, no ports and the APRS factory values (stations / ports / aprs_ais not in its mirror)'),
+    ('settings:stat_settings', '*'): (
+        ('x10',),
+        'GCV-12 (31.12.): x10 only - the remote GUI has no stations, no ports and the APRS factory values (stations / ports / aprs_ais not in its mirror)'),
+    ('settings:converse_settings', '.!notebook.!frame2.!frame.!treeview'): (
+        ('x10',),
+        'GCV-12 (31.12.): x10 only - the remote GUI has no stations, no ports and the APRS factory values (stations / ports / aprs_ais not in its mirror)'),
+    ('settings:converse_settings', '.!notebook.!frame2.!labelframe.!combobox2'): (
+        ('x10',),
+        'GCV-12 (31.12.): x10 only - the remote GUI has no stations, no ports and the APRS factory values (stations / ports / aprs_ais not in its mirror)'),
+    ('settings:mqtt_settings', '.!notebook.!frame.!label2'): (
+        ('x10',),
+        'GCV-12 (31.12.): x10 only - the remote GUI has no stations, no ports and the APRS factory values (stations / ports / aprs_ais not in its mirror)'),
+    ('sett:aprs_sett', '*'): (
+        ('x10',),
+        'GCV-12 (31.12.): x10 only - the remote GUI has no stations, no ports and the APRS factory values (stations / ports / aprs_ais not in its mirror)'),
     ('settings:ft_settings', '.!notebook.!frame3.!frame5.!spinbox'): (
         ('klein', 'x1', 'x10'),
         'GCV-6 (30.12.): settings > file transfer > share, "upload total" - remote the factory '
