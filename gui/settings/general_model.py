@@ -54,8 +54,9 @@ MAP_CACHE_KEY = 'gui_parm_map_tile_cache_mb'
 MAP_CACHE_LIMITS = (0, 100000)      # MB
 MAP_CACHE_DEFAULT = 500
 LOG_FIELDS = tuple(LOG_LIMITS)      # retention_days, max_mb, files
-# periodic station dump (PRIO 65 D2c, audit R42 B10): switch + interval; local form only (an import never switches it
-# on, cfg_transfer) - a form without the fields keeps the stored values
+# periodic station dump (PRIO 65 D2c, audit R42 B10): switch + interval; since C7 (user 29.12.) also in the PRP admin
+# form and the remote GUI, with a warning (an import still never switches it on, cfg_transfer) - a form without the
+# fields keeps the stored values
 DUMP_MIN_LIMITS = tuple(DUMP_LIMITS['dump_min'][1:])
 SHUTDOWN_LIMITS = (0, DISCONNECT_TIMEOUT_MAX)   # s, 0 = hard at once (cfg/schema/general.py)
 SHUTDOWN_CFG_KEY = 'shutdown_cfg'               # = core/shutdown_disconnect.SHUTDOWN_CFG_KEY (cfg does not load core)
@@ -227,7 +228,7 @@ def collect(form: dict, gui_cfg: dict = None, unit_cfg: dict = None, log_cfg: di
         log[key] = _int_field(form, 'log_' + key, low, high, errors)
     if 'cmd_log' in form:
         log['cmd_log'] = bool(form['cmd_log'])
-    if 'dump_on' in form:                   # the remote form has no dump fields: the stored values stay
+    if 'dump_on' in form:                   # a form without the dump fields: the stored values stay
         log['dump_on'] = bool(form['dump_on'])
         log['dump_min'] = _int_field(form, 'dump_min', *DUMP_MIN_LIMITS, errors)
 

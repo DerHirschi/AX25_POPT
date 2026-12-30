@@ -39,6 +39,10 @@ def font_values(auto: str, shown: str, names) -> list:
 class _Owner:
     """ owner for cfg_tx in static helpers: this module's POPT_CFG without a main window """
 
+# C7: the warning under the dump switch of another station ('wait' colour of the theme, as port warnings)
+DUMP_WARN_WRAP = 360
+
+
 class GeneralSettings(SettingsTab):
     # P1b: form part -> config section (the remote form reads and changes these)
     SECTIONS = (('gui', 'gui_main_parm'), ('unit', 'unit_cfg'), ('log', 'log_cfg'),
@@ -291,8 +295,9 @@ class GeneralSettings(SettingsTab):
         box.grid(row=row, column=0, columnspan=2, sticky='w', pady=2)
         Tooltip(box, self._get('cfg_gen_cmd_log_tip'))          # gap audit r53: log_cfg.cmd_log
         self._hint(frame, row + 1, 'cfg_gen_logs_hint')
-        if not self._remote:                # audit R42 B10: local only (an import never switches the dump on either)
-            self._build_dump(parent, form)
+        # C7 (user 29.12., gap audit): also in the PRP admin form and the remote GUI - with a warning; the station
+        # audits the change (cfg.set: cfg_port._audit_area, PRP admin: its log). An import still never switches it on
+        self._build_dump(parent, form)
 
     def _build_dump(self, parent, form):
         frame = self._group(parent, 1, 'cfg_gen_dump')
@@ -303,6 +308,11 @@ class GeneralSettings(SettingsTab):
         ttk.Spinbox(frame, from_=model.DUMP_MIN_LIMITS[0], to=model.DUMP_MIN_LIMITS[1], width=7,
                     textvariable=self._var('dump_min', form['dump_min'])).grid(row=1, column=1, sticky='w', pady=2)
         self._hint(frame, 2, 'cfg_gen_dump_hint')
+        # C7: shown everywhere (own window, remote GUI, PRP admin) - the same page on both sides of the remote GUI
+        # (PRIO 176 comparison): the dump writes on the disk of the station whose core runs it
+        self.dump_warn = ttk.Label(frame, text=self._get('cfg_gen_dump_remote_warn'),
+                                   foreground=state_color(frame, 'wait'), wraplength=DUMP_WARN_WRAP, justify='left')
+        self.dump_warn.grid(row=3, column=0, columnspan=2, sticky='w', pady=(4, 0))
 
     def _build_colors(self, parent):
         frame = self._group(parent, 4, 'cfg_gen_colors')

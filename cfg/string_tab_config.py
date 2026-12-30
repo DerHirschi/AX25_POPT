@@ -478,6 +478,11 @@ _DE_EN_GENERAL = {
                              'pruning in data/logs/{}'),
     'cfg_gen_dump_on': ('Regelmäßig in popt_dump.jsonl schreiben', 'Write popt_dump.jsonl regularly'),
     'cfg_gen_dump_min': ('Abstand (min)', 'Interval (min)'),
+    # C7 (user 29.12.): the dump can be set from a remote GUI / the PRP admin too - it writes on THAT station's disk
+    'cfg_gen_dump_remote_warn': ('⚠ Schreibt auf die Platte (SD-Karte) der Station, deren PoPT läuft – auch fern '
+                                 'eingestellt. Wird protokolliert.',
+                                 '⚠ Writes to the disk (SD card) of the station whose PoPT runs - also when set '
+                                 'remotely. It is logged.'),
     'cfg_gen_dump_hint': ('Für Dauerläufe und Fehlersuche: In festem Abstand eine Zeile mit Ports, Verbindungen, '
                           'Puffern und Prozesswerten (Speicher, Threads) in data/logs/popt_dump.jsonl. Ohne Adressen '
                           'und Passwörter, nur für den Besitzer lesbar. Ab Werk aus; ein Import schaltet ihn nie ein. '
@@ -782,6 +787,19 @@ _TR_GENERAL = {
                         'Escribir popt_dump.jsonl con regularidad'),
     'cfg_gen_dump_min': ('Interval (min)', 'Intervalle (min)', 'Interval (min)', 'Odstęp (min)', 'Intervalo (min)',
                          'Intervallo (min)', 'Интервал (мин)', 'Інтервал (хв)', 'Intervalo (min)'),
+    'cfg_gen_dump_remote_warn': (
+        '⚠ Schrijft naar de schijf (SD-kaart) van het station waarop PoPT draait – ook op afstand ingesteld. '
+        'Wordt gelogd.',
+        '⚠ Écrit sur le disque (carte SD) de la station où tourne PoPT – même réglé à distance. C’est journalisé.',
+        '⚠ Zapisuje na disk (SD kartu) stanice, na které běží PoPT – i při nastavení na dálku. Zaznamenává se.',
+        '⚠ Zapisuje na dysk (kartę SD) stacji, na której działa PoPT – także ustawione zdalnie. Jest rejestrowane.',
+        '⚠ Escreve no disco (cartão SD) da estação onde o PoPT corre – também definido à distância. Fica registado.',
+        '⚠ Scrive sul disco (scheda SD) della stazione dove gira PoPT – anche se impostato da remoto. Viene '
+        'registrato.',
+        '⚠ Пишет на диск (SD-карту) станции, где работает PoPT, – и при удалённой настройке. Записывается в журнал.',
+        '⚠ Пише на диск (SD-карту) станції, де працює PoPT, – і при віддаленому налаштуванні. Записується в журнал.',
+        '⚠ Escribe en el disco (tarjeta SD) de la estación donde corre PoPT, también ajustado a distancia. Queda '
+        'registrado.'),
     'cfg_gen_dump_hint': ('Voor duurtests en foutzoeken: met vaste tussenpozen een regel met poorten, verbindingen, '
                           'buffers en proceswaarden (geheugen, threads) in data/logs/popt_dump.jsonl. Zonder adressen '
                           'en wachtwoorden, alleen leesbaar voor de eigenaar. Standaard uit; een import zet hem nooit '
