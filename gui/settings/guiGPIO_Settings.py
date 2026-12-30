@@ -72,7 +72,8 @@ class GPIOSettings(SettingsTab):
             self._setup_btn.state(['disabled'])
             text = self._get(model.no_device_hint(sys.platform)).format(
                 n=len(model.configured_pins(self.cfg_view().get_gpio_cfg())))
-            hint = ttk.Label(self, text=text, wraplength=HINT_WRAP, justify='left', foreground=state_color(self, 'down'))
+            hint = ttk.Label(self, text=text, wraplength=HINT_WRAP, justify='left',
+                             foreground=state_color(self, 'down'))
         else:
             hint = ttk.Label(self, text=self._get('cfg_gpio_hint'), wraplength=HINT_WRAP, justify='left',
                              foreground=state_color(self, 'off'))
