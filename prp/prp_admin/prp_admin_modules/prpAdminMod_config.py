@@ -699,7 +699,7 @@ class AdminConfigModule(PRPAdminModuleBase):
         from core.ui_port.actor import running
         from core.ui_port.cfg_port import _audit_area
         with running(f'prp:{self._stat_text_sender()}'):
-            _audit_area(area, before, after, paths=[key] if key != area else None)
+            _audit_area(area, before, after, paths=[key] if key != area else None, way='prp.set')
 
     def _stat_text_sender(self) -> str:
         return str(getattr(self._prp_admin_root, 'remote_key', '') or '?')
