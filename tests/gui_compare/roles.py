@@ -88,10 +88,12 @@ def _load(out, side):
 class RoleCase:
     ROLE = 'admin'
     KNOWN = {}          # name -> reason: refused although the role may (findings open; only shrinks)
+    PART = ''           # 'k-n': the k-th of n blocks of the catalog (suite_split rule: blocks <= 5 min)
 
     @classmethod
     def setUpClass(cls):
-        cls.base, cls.out, cls.rc_station, cls.rc_remote = run_pair([], mode='iface', role=cls.ROLE, ways='then')
+        cls.base, cls.out, cls.rc_station, cls.rc_remote = run_pair([], mode='iface', role=cls.ROLE, ways='then',
+                                                                    part=cls.PART)
         with open(os.path.join(cls.out, 'catalog.json'), encoding='utf-8') as fh:
             cls.cat = json.load(fh)
         local, remote = _load(cls.out, 'local'), _load(cls.out, 'remote')
@@ -117,7 +119,8 @@ class RoleCase:
     def test_both_sides_ran(self):
         self.assertEqual((0, 0), (self.rc_station, self.rc_remote),
                          open(os.path.join(self.out, 'remote.log')).read()[-3000:])
-        self.assertGreater(len(self.found), 200)
+        parts = int(self.PART.split('-')[1]) if self.PART else 1
+        self.assertGreater(len(self.found), 200 // parts)
 
     def test_no_leak(self):
         self.assertEqual([], sorted(n for n, f in self.found.items() if f[0] == 'LEAK'),
@@ -137,5 +140,6 @@ class RoleCase:
                          f'{self.ROLE} refused although the role may - the remote GUI must do what the local one does')
 
     def test_known_only_shrinks(self):
-        self.assertEqual([], sorted(n for n in self.KNOWN if self.found.get(n, ('',))[0] != 'refused'),
+        # a block sees only its part of the catalog: KNOWN names of the other blocks are not asked here
+        self.assertEqual([], sorted(n for n in self.KNOWN if n in self.found and self.found[n][0] != 'refused'),
                          'no longer refused - take it out of KNOWN (the list only shrinks)')

@@ -73,7 +73,12 @@ from gui.guiMain.guiMain import PoPT_GUI_Main  # noqa: E402
 from gui_compare.drive import Drive  # noqa: E402
 
 GUI = []
-WAIT_S = float(os.environ.get('GC_WAIT_S', '300'))
+# KOORDINATION>TESTWACHE-200 (CORE-261): the core stays until the remote side is done (run.py writes remote.done
+# when process B ends or after RUN_S) - before, it went 300 s after the local end and the remote hunt lost its
+# connection (role runs of 6-9 min: 'Lost'). GC_WAIT_S only as a guard; its end is printed, the remote side then
+# sees Lost (red in the role tests)
+from gui_compare.run import RUN_S  # noqa: E402
+WAIT_S = float(os.environ.get('GC_WAIT_S') or RUN_S)
 
 
 def _end():
@@ -81,7 +86,11 @@ def _end():
     t0 = time.monotonic()
 
     def wait():
-        if os.path.exists(os.path.join(OUT, 'remote.done')) or time.monotonic() - t0 > WAIT_S:
+        done = os.path.exists(os.path.join(OUT, 'remote.done'))
+        if done or time.monotonic() - t0 > WAIT_S:
+            if not done:
+                print(f'GC176 station: remote side not done {WAIT_S:.0f} s after the local end - the core ends',
+                      flush=True)
             open(os.path.join(OUT, 'local.done'), 'w').close()
             sys.stdout.flush()
             os._exit(0)

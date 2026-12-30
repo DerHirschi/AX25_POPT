@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gui_compare.roles import RoleCase  # noqa: E402
 
 
-class TestRoleOperator(RoleCase, unittest.TestCase):
+class _TestRoleOperator(RoleCase):
     ROLE = 'operator'
     KNOWN = {     # PRIO 176 findings 29.12. (KOORDINATION>TESTWACHE-134/135): each is open until fixed or MASKED
         'addressbook.address_of': 'local_only, not offered to this role over the network',
@@ -152,6 +152,15 @@ class TestRoleOperator(RoleCase, unittest.TestCase):
         'userdb.symbols': 'local_only, not offered to this role over the network',
         'userdb.sysop_stations': 'local_only, not offered to this role over the network',
     }
+
+
+# suite_split rule (blocks <= 5 min): the whole catalog took ~430 s on ws (TESTWACHE-200) - two blocks
+class TestRoleOperatorPart1(_TestRoleOperator, unittest.TestCase):
+    PART = '1-2'
+
+
+class TestRoleOperatorPart2(_TestRoleOperator, unittest.TestCase):
+    PART = '2-2'
 
 
 if __name__ == '__main__':

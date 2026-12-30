@@ -84,5 +84,43 @@ class TestCutMidRun(unittest.TestCase):
             _held(self.found)
 
 
+
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
+class TestStationEndsEarly(unittest.TestCase):
+    """ KOORDINATION>TESTWACHE-200: the old fixed end of the station (GC_WAIT_S, 300 s before) - here 5 s after the
+        local end, with the whole catalog way 'then' on the remote side still running: the remote side loses the
+        core and the hunt turns red ('lost'), the station prints its early end """
+    @classmethod
+    def setUpClass(cls):
+        from gui_compare.roles import _load
+        from gui_compare.run import run_pair
+        import json
+        import shutil
+        with mock.patch.dict(os.environ, {'GC_WAIT_S': '5'}):
+            cls.base, cls.out, cls.rc_station, cls.rc_remote = run_pair([], mode='iface', role='viewer', ways='then',
+                                                                        part='1-3')
+        cls._rm = (shutil.rmtree, cls.base)
+        with open(os.path.join(cls.out, 'catalog.json'), encoding='utf-8') as fh:
+            cat = json.load(fh)
+        cls.found = classify(cat, _load(cls.out, 'local'), _load(cls.out, 'remote'), 'viewer')
+        with open(os.path.join(cls.out, 'station.log'), encoding='utf-8', errors='replace') as fh:
+            cls.station_log = fh.read()
+
+    @classmethod
+    def tearDownClass(cls):
+        rm, base = cls._rm
+        rm(base, True)
+
+    def test_station_says_it_ended_early(self):
+        self.assertIn('GC176 station: remote side not done 5 s after the local end', self.station_log,
+                      self.station_log[-2000:])
+
+    def test_hunt_turns_red(self):
+        verdicts = [f[0] for f in self.found.values()]
+        self.assertGreater(verdicts.count('lost'), 5, verdicts)
+        with self.assertRaises(AssertionError):
+            _held(self.found)
+
+
 if __name__ == '__main__':
     unittest.main()
