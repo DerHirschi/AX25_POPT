@@ -11,6 +11,9 @@ login, against the rules of the manual (doc/AX25_PoPT.odt, "Rechte-Stufen und SY
   - a level with SYS never has less than without it.
 Red on the R82 head (30.12.): E12.08 is wider than guest/basic - after SYS every level (also extended) gets all
 CLI_SYSOP_ONLY_CMDS and sysop_right(); extended+SYS gets SEC ('all' in its with_login). Acceptance for the fix.
+Added (KOORDINATION>CORE-263, TESTWACHE>KOORDINATION-383): the STORED tables (basic has SEC after login by the
+security migration), custom lists with and without security_sysop (E12.09), an admin set down while connected
+and in a new connection (E12.57).
 The real PRPRightsManager on the factory levels (cfg.default_config.getNew_RightLevelTab), a small user DB fake,
 the real NODE CLI (tests/cli_fake.make_cli) with that manager. Calls MD<n>xxx, no files, no network.
 """
@@ -158,6 +161,110 @@ class TestSysopGate(_Matrix):
             for s in (False, True):
                 with self.subTest(level=lv, sys=s):
                     self.assertEqual(self.sysop(lv, s), lv == 'admin' and s)
+
+
+def migrated_levels() -> dict:
+    """ the level table as every installation holds it after cfg/popt_config.py migrations: SEC in basic
+    'with_login' (security cli_rights 1) and cli_const.CLI_RIGHTS_MIGRATION (only missing commands) """
+    from cli.cli_const import CLI_RIGHTS_MIGRATION
+    from core.security.config import SECURITY_CLI_CMDS
+    tab = getNew_RightLevelTab()
+    tab['basic']['with_login'] += [c for c in SECURITY_CLI_CMDS if c not in tab['basic']['with_login']]
+    for entry in sorted(CLI_RIGHTS_MIGRATION, key=lambda e: e[0]):
+        _version, key, cmds = entry[:3]
+        for level in (entry[3] if len(entry) > 3 else ('basic', 'extended')):
+            if level in tab:
+                tab[level][key] += [c for c in cmds if c not in tab[level][key]]
+    return tab
+
+
+class _Sec(_Matrix):
+    """ SEC as a user gets it: the command in the allowed list AND the handler's gate (_is_sec_sysop) """
+
+    def sec(self, c) -> bool:
+        from cli.cli_commands.cli_cmd_security import CliCmdSecurity
+        h = CliCmdSecurity.__new__(CliCmdSecurity)
+        h._cliMain, h._connection, h._logTag = c, c._connection, 'test: '
+        return 'SEC' in c.get_allowed_cmds() and h._is_sec_sysop()
+
+    def custom(self, call, no_login, with_login=()):
+        self.rm._user_db.db[call] = SimpleNamespace(rights={'no_login': list(no_login),
+                                                            'with_login': list(with_login)},
+                                                    blocked=False, auth_password=None, sys_pw='')
+
+    def cli_call(self, call, sys_login):
+        from cli_fake import make_cli
+        c, _sent = make_cli('NODE', sysop=sys_login, call=call)
+        c._connection.fixed_rights_level = ''
+        c._connection.call_unproven = False
+        c._connection.own_port.is_guest_user = None
+        c.rights_manager = self.rm
+        return c
+
+
+class TestSecMigrated(_Sec):
+    """ E12.08 correction (TESTWACHE>KOORDINATION-383): the STORED tables - basic got SEC after login by migration;
+    the manual: SEC only with SYS and the level admin or the right security_sysop """
+
+    def setUp(self):
+        super().setUp()
+        self.cfg.right_level_tab = migrated_levels()
+
+    def test_sec_only_admin_with_sys_stored_tables(self):
+        for lv in LEVELS:
+            for s in (False, True):
+                with self.subTest(level=lv, sys=s):
+                    self.assertEqual(self.sec(self.cli(lv, s)), lv == 'admin' and s)
+
+    def test_sysop_only_commands_stored_tables(self):
+        for lv in LEVELS:
+            with self.subTest(level=lv):
+                got = self.allowed(lv, True) & set(CLI_SYSOP_ONLY_CMDS)
+                self.assertEqual(bool(got), lv == 'admin', sorted(got))
+
+
+class TestSecCustom(_Sec):
+    """ E12.09: custom rights - SEC in a list without security_sysop gives nothing; security_sysop gives SEC
+    with the SYS login (the manual: "Jeder SEC-Befehl braucht den Sysop-Login"), never without it """
+    CASES = (
+        # call, no_login, with_login, SEC without SYS, SEC with SYS
+        ('MD3RSA', ['HELP', 'SYS', 'SEC'], [], False, False),
+        ('MD3RSB', ['HELP', 'SYS'], ['SEC'], False, False),
+        ('MD3RSC', ['HELP', 'SYS', 'SEC', 'security_sysop'], [], False, True),
+        ('MD3RSD', ['HELP', 'SYS'], ['SEC', 'security_sysop'], False, True),
+        ('MD3RSE', ['HELP', 'SYS', 'security_sysop'], [], False, False),      # the right without the command
+    )
+
+    def test_custom_lists(self):
+        for call, no_login, with_login, want0, want1 in self.CASES:
+            self.custom(call, no_login, with_login)
+            for s, want in ((False, want0), (True, want1)):
+                with self.subTest(call=call, no_login=no_login, with_login=with_login, sys=s):
+                    self.assertEqual(self.sec(self.cli_call(call, s)), want)
+
+
+class TestDowngrade(_Sec):
+    """ E12.57: an admin with SYS set down while connected and in a new connection """
+
+    def setUp(self):
+        super().setUp()
+        self.cfg.right_level_tab = migrated_levels()
+
+    def test_admin_down_to_basic_and_minimal(self):
+        call = CALL['admin']
+        for down in ('basic', 'minimal', 'guest'):
+            with self.subTest(down=down):
+                self.rm._user_db.db[call] = _entry('admin')
+                running = self.cli('admin', True)
+                self.assertTrue(self.sec(running), 'admin with SYS has SEC')
+                self.assertTrue(running.sysop_right())
+                self.rm._user_db.db[call] = _entry(down)
+                self.assertFalse(self.sec(running), f'running connection, set down to {down}')
+                self.assertFalse(running.sysop_right(), f'running connection, set down to {down}: sysop gate')
+                self.assertEqual(set(running.get_allowed_cmds()) & set(CLI_SYSOP_ONLY_CMDS), set())
+                fresh = self.cli('admin', True)
+                self.assertFalse(self.sec(fresh), f'new connection after {down}')
+                self.assertFalse(fresh.sysop_right())
 
 
 if __name__ == '__main__':
