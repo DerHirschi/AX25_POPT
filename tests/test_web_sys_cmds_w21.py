@@ -18,6 +18,7 @@ import unittest
 from unittest import mock
 
 from core.ui_port import commands, net_admin
+from web.sys_actions import ACT_RATE
 from test_gui_net_api_r66 import PW
 from test_web_sys_bridge_p100 import ADMIN, IP, OP
 from test_web_sys_bridge_w2 import W2Env
@@ -83,7 +84,7 @@ class TestCatalog(unittest.TestCase):
                 self.assertFalse(name.startswith(sys_cmds.EXCLUDED_PREFIXES))
                 self.assertNotIn(name, sys_cmds.EXCLUDED)
         for name in ('chan.send', 'converse.console', 'tncterm.send', 'prp.shell_client_send',
-                     'prp.gpio_client_send', 'cfg.set', 'cfg.patch'):
+                     'prp.gpio_client_send', 'cfg.set', 'cfg.patch', 'wizard.apply', 'meshchat.send'):
             with self.subTest(name=name):
                 self.assertTrue(sys_cmds.excluded(name))
                 self.assertNotIn(name, cat)
@@ -95,6 +96,43 @@ class TestCatalog(unittest.TestCase):
             with self.subTest(key=key):
                 self.assertIn(sys_cmds.EXCLUDED_WHY[key], ('stream', 'form'))
                 self.assertTrue(any(n == key or n.startswith(key) for n in commands.COMMANDS), key)
+
+    def test_allowed_config_setters_and_ui_send_stay(self):
+        # KOORDINATION W2-1 review, decisions 2 and 3: the facade covers these (net_admin), so they stay
+        from core.ui_port import areas
+        areas.load()
+        cat = sys_cmds.catalog(commands.names_for('net', 'admin'))
+        for name in ('security.cfg_set', 'dx.set_cfg', 'sched.set_options', 'routing.config_apply', 'sound.set',
+                     'sound.voice_set', 'conn.comp_set', 'port.apply_cfg', 'ui.send'):
+            with self.subTest(name=name):
+                if name in commands.names_for('net', 'admin'):
+                    self.assertIn(name, cat)
+                self.assertEqual(sys_cmds.excluded(name), '')
+        self.assertFalse([n for n in cat if n.startswith('wizard.')])
+
+    def test_secret_flag_from_the_redaction_rules_of_the_facade(self):
+        from core.ui_port import areas
+        areas.load()
+
+        def secret(name, arg):
+            return {a['name']: a['secret'] for a in sys_cmds.describe(name)['args']}[arg]
+        # C6: pin, code and the passwords come from the facade's rules, not from parts of names here
+        expect = {('bbs.fwdneg_start', 'code'): True, ('chan.priv_login', 'sys_pw'): True,
+                  ('gui.own_password_set', 'old_password'): True, ('gui.own_password_set', 'new_password'): True,
+                  ('chan.priv_login', 'ch_id'): False, ('ft.pause', 'key'): False,
+                  ('guestbook.add', 'text'): False, ('guestbook.add', 'pinned'): False}
+        for (name, arg), want in expect.items():
+            if name not in commands.COMMANDS or arg not in commands.COMMANDS[name].args:
+                continue
+            with self.subTest(name=name, arg=arg):
+                self.assertIs(secret(name, arg), want)
+        for name, args in commands.AUDIT_REDACT.items():
+            if name in commands.COMMANDS and not sys_cmds.excluded(name):
+                for arg in args:
+                    if arg in commands.COMMANDS[name].args and arg not in commands.AUDIT_LENGTH.get(name, ()) \
+                            and arg not in commands.AUDIT_SWITCH.get(name, ()):
+                        with self.subTest(name=name, arg=arg):
+                            self.assertTrue(sys_cmds.is_secret(name, arg))
 
     def test_no_list_no_catalog(self):
         self.assertEqual(sys_cmds.catalog(None), [])
@@ -141,6 +179,54 @@ class TestCall(CatEnv):
         adm.data['gui_role'] = 'operator'
         resp = self.call(adm, {'name': ADMCMD, 'args': {'call': 'MD1ABC'}})
         self.assertEqual((resp.status, self.body(resp)['key']), (403, 'role'))
+        self.assertEqual(self.ran, [])
+
+    def test_names_of_a_wrong_type_or_spelling_are_404_and_audited_once(self):
+        sess = self.admin()
+        for name in (['x'], 3, 'CFG.SET', ' chan.send', 'zzcat.set\u200b', 'ZZCAT.SET', None, {'a': 1}):
+            with self.subTest(name=repr(name)):
+                self.assertEqual(self.call(sess, {'name': name, 'args': {'call': 'MD1ABC'}}).status, 404)
+        self.assertEqual(self.ran, [])
+        unknown = [a for a in self.audits() if a[3]['why'] == 'unknown']
+        self.assertEqual(len(unknown), 1)                   # once per user and gap (the gate's throttle)
+        self.assertEqual(unknown[0][3]['act'], 'ui:?')
+        self.assertEqual(unknown[0][3]['target'], 'name=?')     # ['x'] first: never raw
+        self.assertNotIn('\u200b', json.dumps(self.sys_api.listener.security.lines))
+
+    def test_unknown_name_in_the_audit_only_as_a_name(self):
+        sess = self.admin()
+        self.call(sess, {'name': 'CFG.SET', 'args': {}})
+        self.assertEqual(self.audits()[-1][3]['target'], 'name=CFG.SET')
+
+    def test_real_core_only_and_excluded_names_are_404(self):
+        from core.ui_port import areas
+        areas.load()
+        sess = self.admin('a5')
+        for name in ('notify.popup_take', 'ft.ftp_put_path', 'prp.shell_client_send', 'tncterm.send',
+                     'converse.console', 'chan.send', 'meshchat.send', 'wizard.apply', 'cfg.set'):
+            with self.subTest(name=name):
+                self.assertEqual(self.call(sess, {'name': name, 'args': {}}).status, 404)
+
+    def test_rate_limit_of_catalog_calls(self):
+        sess = self.operator()
+        codes = [self.call(sess, {'name': OPCMD, 'args': {'call': 'MD%dABC' % i}}).status
+                 for i in range(ACT_RATE + 2)]
+        self.assertEqual(codes[:ACT_RATE], [200] * ACT_RATE)
+        self.assertEqual(codes[ACT_RATE:], [429, 429])
+        self.assertEqual(self.audits()[-1][3]['why'], 'rate')
+
+    def test_too_large_or_too_deep_args_are_refused_and_nothing_runs(self):
+        sess = self.operator()
+        deep = 'x'
+        for _ in range(60):
+            deep = [deep]
+        # (a number of 400 digits passes the facade's size check - reported to DEV-Core, not a rule of the bridge)
+        for args in ({'call': 'M' * 200000}, {'call': deep},
+                     {'call': 'MD1ABC', 'other': 1}, {'call': ['x'] * 100000}):
+            with self.subTest(args=str(args)[:40]):
+                resp = self.call(sess, {'name': OPCMD, 'args': args})
+                self.assertNotEqual(resp.status, 200, resp.body)
+        self.wait_ran()
         self.assertEqual(self.ran, [])
 
     def test_gate_first(self):

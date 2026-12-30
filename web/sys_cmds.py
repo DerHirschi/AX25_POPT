@@ -7,11 +7,20 @@ login, taken from the facade - System-Web has no table of rights of its own.
   facade decides again at each call (role, local_only, net_admin CORE_ONLY / REMOTE_SYSTEM without its switch,
   step-up, its audit); the ActionGate checks 1-7 come before (web/sys_bridge.call).
 - EXCLUDED (KOORDINATION 30.12. question 3): the interactive streams that have windows of their own in the GUI -
-  a terminal, a console, the text of a QSO - are not a form of single clicks, and the settings commands cfg.*
-  go through the forms of the settings (web/sys_forms, W2-4) only, never as a free call. The manual says so.
+  a terminal, a console, the text of a QSO, a chat - are not a form of single clicks; the settings commands cfg.*
+  go through the forms of the settings (web/sys_forms, W2-4) only, never as a free call, and so do the wizards
+  (wizard.*: wizard.apply writes settings through another door, the wizard 'access' even UserDB passwords;
+  KOORDINATION W2-1 review B1). The manual says so.
+- Allowed on purpose (KOORDINATION W2-1 review, decision 2): the other config setters of the facade outside cfg.*
+  stay in the catalog - security.cfg_set, dx.set_cfg, sched.set_options, routing.config_apply and routing.*_set,
+  sound.set / sound.voice_set, conn.comp_set, port.apply_cfg. The facade covers them by its setter inventory
+  (net_admin, CFG_WRITERS), so "a remote admin may do everything" (N172) holds for them as in the remote GUI.
+  ui.send stays (one UI frame, audited); meshchat.send is a chat stream like chan.send (decision 3).
 - describe(): what the page needs to build a form, from the command's own argument check: name, type, required,
   default, choices, secret (a password field, the value never shown or kept). The texts are the core's doc lines,
-  short; never a value of the station.
+  short; never a value of the station. secret comes from the facade's own redaction rules for a command's
+  arguments (KOORDINATION W2-1 review C6): leaks.SECRET_KEY and KEY_MATERIAL, commands.AUDIT_REDACT (minus its
+  lengths, plain numbers and switches) and ARGS_NOT_AUDITED - never a guess from parts of the name here.
 Tk-free, standard library only (Python >= 3.8).
 """
 import json
@@ -24,18 +33,19 @@ EXCLUDED_PREFIXES = (
     'prp.shell_client',     # the PRP console of another station (lines both ways)
     'prp.gpio_client',      # its GPIO console
     'cfg.',                 # settings: only through the forms of W2-4 (schema, secrets, base_version)
+    'wizard.',              # the wizards write settings (and UserDB passwords) through another door: forms only
 )
 EXCLUDED = frozenset({
     'chan.send',            # the text of a QSO: the channel window
     'converse.console',     # one host command line after another: the console window
+    'meshchat.send',        # a chat stream like chan.send: the mesh chat window
 })
 EXCLUDED_WHY = {
     'tncterm.': 'stream', 'prp.shell_client': 'stream', 'prp.gpio_client': 'stream', 'cfg.': 'form',
-    'chan.send': 'stream', 'converse.console': 'stream',
+    'wizard.': 'form', 'chan.send': 'stream', 'converse.console': 'stream', 'meshchat.send': 'stream',
 }
 
 DOC_MAX = 240               # characters of a command's doc line in the catalog
-SECRET_PARTS = ('password', 'passwd', '_pw', 'pw_', 'secret', 'token', 'key_text', 'passphrase')
 TYPES = {str: 'text', int: 'int', float: 'float', bool: 'bool', list: 'json', dict: 'json', tuple: 'json',
          object: 'json'}
 
@@ -63,9 +73,16 @@ def area_of(name: str) -> str:
     return name.split('.', 1)[0]
 
 
-def _is_secret(arg: str) -> bool:
-    low = arg.lower()
-    return low in ('pw', 'key') or any(part in low for part in SECRET_PARTS)
+def is_secret(name: str, arg: str, kind=str) -> bool:
+    """ an argument of command name the facade treats as a secret (its audit rules): a password field """
+    from core.ui_port import leaks
+    if name in commands.ARGS_NOT_AUDITED:
+        return kind is str
+    if arg in commands.AUDIT_PLAIN.get(name, ()) or arg in commands.AUDIT_SWITCH.get(name, ()):
+        return False
+    if leaks.SECRET_KEY.search(arg) or leaks.KEY_MATERIAL.search(arg):
+        return True
+    return arg in commands.AUDIT_REDACT.get(name, ()) and arg not in commands.AUDIT_LENGTH.get(name, ())
 
 
 def _plain_default(value):
@@ -87,7 +104,7 @@ def describe(name: str):
         required = not isinstance(spec, tuple)
         kind = spec if required else spec[0]
         item = {'name': arg, 'type': TYPES.get(kind, 'json'), 'required': required,
-                'default': None if required else _plain_default(spec[1]), 'secret': _is_secret(arg)}
+                'default': None if required else _plain_default(spec[1]), 'secret': is_secret(name, arg, kind)}
         if arg in rec.choices:
             item['choices'] = [_plain_default(v) for v in rec.choices[arg]]
         args.append(item)

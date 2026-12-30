@@ -272,6 +272,10 @@ class SysBridge:
         name = body.get('name') if isinstance(body, dict) else None
         role = self._role_of(req, name) if gate is not None else None
         if role is None:
+            if gate is not None:
+                # W2-1 review C5: audited, at most once per user and AUDIT_REFUSED_GAP (the gate throttles by
+                # user and reason); the name only through _target_text (else '?')
+                gate.audit(req, 'ui:?', 'name=' + _target_text(name), 'refused', 'unknown')
             return json_response({'error': 404, 'key': 'call'}, 404)
         act = 'ui:' + name
         refused = gate.admit(req, act, role)
