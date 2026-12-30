@@ -1,5 +1,6 @@
 import random
 import tkinter as tk
+import tkinter.font as tkfont
 from tkinter import ttk
 
 from cfg.bundled import bundled
@@ -202,6 +203,19 @@ class UserDB(tk.Toplevel):
         ttk.Label(right_f_upper, textvariable=self._call_label_var, font=udb_heading_font(self)
                   ).pack(side='left', anchor='w')
         ttk.Label(right_f_upper, textvariable=self._software_var).pack(side='right', anchor='e')
+        # B22 (P79): the user's own game invitation opt-in in the heading row (no extra height), grey; packed only
+        # when it is on, the sysop may reset it
+        self._game_frame = ttk.Frame(right_f_upper)
+        self._game_label = ttk.Label(self._game_frame, foreground='gray45')
+        self._game_label.pack(side='left')
+        # a link, not a button: a button is taller than the heading row in some themes (fit B22)
+        self._link_font = tkfont.Font(self, font='TkDefaultFont', underline=True)   # kept: freed with the window
+        reset = ttk.Label(self._game_frame, text=self._getTabStr('udb_game_reset'), foreground='royal blue',
+                          cursor='hand2', font=self._link_font, takefocus=1)
+        reset.pack(side='left', padx=(6, 0))
+        for seq in ('<Button-1>', '<Return>', '<space>'):
+            reset.bind(seq, lambda _e: self._game_invite_reset())
+        self._game_reset_link = reset
         ###############################################
         # left: filter above the list (as in the overview), New / Delete below it (they act on the list)
         filter_f = ttk.Frame(main_f_left)
@@ -691,6 +705,33 @@ class UserDB(tk.Toplevel):
         else:
             self._mail_hint_label.pack_forget()
 
+    def _show_game_invite(self, level):
+        """ B22: 'online' / 'pn' as a grey line with the reset button; nothing (no height) for 'off' """
+        if level in ('online', 'pn'):
+            self._game_label.configure(text=self._getTabStr('udb_game_invite').format(
+                self._getTabStr('udb_game_lvl_' + level)))
+            self._game_frame.pack(side='left', padx=(12, 0))
+        else:
+            self._game_frame.pack_forget()
+
+    def _game_invite_reset(self):
+        """ B22: game invitations of the shown station off (userdb.game_invite_off, admin, audited) """
+        if self.current_ent is None:
+            return
+        call = str(self.current_ent.call_str)
+        if not AskMsg(titel=self._getTabStr('udb_game_reset'),
+                      message=self._getTabStr('udb_game_reset_q').format(call), parent_win=self):
+            return
+
+        def done(ok, error=''):
+            if self._quit:
+                return
+            if not ok:
+                WarningMsg(self._getTabStr('user_db'), self._getTabStr('udb_game_reset_failed').format(error or '?'))
+            self._reload_entry(call)
+        if not self._user_db.call('game_invite_off', done, call=call):
+            done(False, 'not sent')
+
     def _set_var_to_ent(self):
         if self.current_ent is not None:
             self._call_label_var.set(self.current_ent.call_str)
@@ -708,6 +749,7 @@ class UserDB(tk.Toplevel):
             self._software_var.set(self.current_ent.Software)
             self._show_mail_hint(getattr(self.current_ent, 'mail_hint', None),
                                  getattr(self.current_ent, 'heard_reported', ''))
+            self._show_game_invite(getattr(self.current_ent, 'game_invite', 'off'))
             self._zip_var.set(self.current_ent.ZIP)
             self._land_var.set(self.current_ent.Land)
             self._typ_var.set(self.current_ent.TYP)

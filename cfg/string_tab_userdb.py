@@ -1991,6 +1991,35 @@ STR_TABLE_USERDB = {
         'Відкрити',
         'Abrir',
     ),
+    # B22 (P79): game invitations in the user DB window
+    'udb_game_invite': (    # short: in the heading row
+        'Spiele: {}', 'Games: {}', 'Spellen: {}', 'Jeux : {}', 'Hry: {}', 'Gry: {}', 'Jogos: {}', 'Giochi: {}',
+        'Игры: {}', 'Ігри: {}', 'Juegos: {}'),
+    'udb_game_lvl_online': (
+        'wenn online', 'when online', 'als online', 'si en ligne', 'když online', 'gdy online', 'quando online',
+        'se online', 'когда онлайн', 'коли онлайн', 'si en línea'),
+    'udb_game_lvl_pn': (
+        'auch per PN', 'also by PM', 'ook per PB', 'aussi par MP', 'i přes PZ', 'także przez PW', 'também por MP',
+        'anche per MP', 'и через ЛС', 'і через ПП', 'también por MP'),
+    'udb_game_reset': (
+        'Zurücksetzen', 'Reset', 'Herstellen', 'Réinitialiser', 'Obnovit', 'Resetuj', 'Repor', 'Reimposta',
+        'Сбросить', 'Скинути', 'Restablecer'),
+    'udb_game_reset_q': (
+        'Spiel-Einladungen für {} ausschalten? Nur der Nutzer kann sie wieder einschalten (GAME OPTIN).',
+        'Turn game invitations for {} off? Only the user can turn them on again (GAME OPTIN).',
+        'Spieluitnodigingen voor {} uitzetten? Alleen de gebruiker kan ze weer aanzetten (GAME OPTIN).',
+        'Désactiver les invitations de jeu pour {} ? Seul l\'usager peut les réactiver (GAME OPTIN).',
+        'Vypnout herní pozvánky pro {}? Znovu je zapne jen uživatel (GAME OPTIN).',
+        'Wyłączyć zaproszenia do gier dla {}? Tylko użytkownik może je włączyć (GAME OPTIN).',
+        'Desligar convites de jogo para {}? Só o utilizador os pode voltar a ligar (GAME OPTIN).',
+        'Disattivare gli inviti ai giochi per {}? Solo l\'utente può riattivarli (GAME OPTIN).',
+        'Выключить приглашения в игры для {}? Включить их снова может только пользователь (GAME OPTIN).',
+        'Вимкнути запрошення до ігор для {}? Увімкнути їх знову може лише користувач (GAME OPTIN).',
+        'Desactivar las invitaciones a juegos para {}? Solo el usuario puede activarlas (GAME OPTIN).'),
+    'udb_game_reset_failed': (
+        'Nicht zurückgesetzt: {}', 'Not reset: {}', 'Niet hersteld: {}', 'Non réinitialisé : {}',
+        'Neobnoveno: {}', 'Nie zresetowano: {}', 'Não reposto: {}', 'Non reimpostato: {}', 'Не сброшено: {}',
+        'Не скинуто: {}', 'No restablecido: {}'),
     'udb_heard_reported': (
         'Von Sync-Partner gehört: {}',
         'Heard by a sync partner: {}',

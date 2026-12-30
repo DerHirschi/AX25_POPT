@@ -228,6 +228,9 @@ def _entry(core, call):
     out['mail_hint'] = _mail_hint(ent)
     g = str(getattr(ent, 'heard_reported', '') or '')
     out['heard_reported'] = g if len(g) == 6 and g.isdigit() else ''    # PRIO 122 S3a field G, read only
+    # B22 (P79): the user's own opt-in for game invitations, of the base call; the sysop sees it, may only reset it
+    get_invite = getattr(udb, 'get_game_invite', None)
+    out['game_invite'] = get_invite(ent.call_str) if callable(get_invite) else 'off'
     return out
 
 
@@ -832,6 +835,19 @@ def _mail_state(core, call):
     """ {access, pw_set, pw_date} of the base call - "set / not set", never the hash """
     from UserDB.mail_access import mail_state
     return mail_state(core.get_userDB(), _call(call))
+
+
+@command('userdb.game_invite_off', role='admin', local_only=True, args={'call': str})
+def _game_invite_off(core, call):
+    """ B22 (P79): game invitations of call off (base call); only the user turns them on (GAME OPTIN) """
+    udb = core.get_userDB()
+    old = udb.get_game_invite(_call(call))
+    if not udb.set_game_invite(_call(call), 'off'):
+        raise JobFailed('udb_game_reset_failed')
+    if old != 'off':
+        _audit('game_invite_off', call=_call(call), by='gui', old=old)
+        from UserDB.UserDBmain import save_soon
+        save_soon(udb)
 
 
 @command('userdb.mail_access_set', role='admin', local_only=True, args={'call': str, 'on': bool})
