@@ -511,6 +511,7 @@ INVENTORY = {
     'sound.voice_test': 'C:operator:local',
     'sound.voices': 'Q:operator:local',
     'stat.delete': 'C:admin:admin',
+    'stat.qso_colors': 'Q:viewer:net',
     'stat.texts': 'Q:admin:admin',
     'stat.texts_save': 'C:admin:admin',
     'station.debug': 'C:admin:admin',
