@@ -66,7 +66,7 @@ from cfg.constant import SQL_TIME_FORMAT, TASK_TYP_FWD, CLI_TYP_SYSOP, VER, CFG_
 from cfg.default_config import getNew_BBS_Port_cfg, getNew_fwdStatistic_cfg
 from cfg.popt_config import POPT_CFG
 from cfg.port_kind import port_kind
-from cfg.log_helpers import log_throttled, safe_text
+from cfg.log_helpers import Throttle, log_throttled, safe_text
 from cfg.logger_config import logger, BBS_LOG
 from bbs.bbs_bin_encode import BinEncoder
 from core.statistics.hourly import HourlyCounters
@@ -1986,8 +1986,17 @@ class BBS:
             BBS_LOG.info(self._logTag + 'BBS housekeeping: dry run ended by the sysop')
         return bool(ok)
 
+    _UNSET_LOG = Throttle(interval=3600)     # BBS-288: 'not set up' once an hour, not at every note
+
     def send_sysop_msg(self, topic: str , msg: str):
         log_tag = self._logTag + 'Send SYSOP MSG> '
+        # KOORDINATION>BBS-288: a half set up BBS (setup broken off) has no box call or no sysop - the note can not
+        # be stored (bbs_insert_msg_fm_fwd needs both) and the store logged an ERROR for each one; one clear line
+        if not str(self._pms_cfg.get('user', '') or '').strip() or not str(self._pms_cfg.get('sysop', '') or '').strip():
+            log_throttled(BBS_LOG, logging.WARNING, 'sysop_msg_unset',
+                          log_tag + 'BBS not set up (box call or sysop missing): sysop note not stored',
+                          throttle=self._UNSET_LOG)
+            return
         top     = f"*** {topic} ***"
         msg     = wrap_lines(msg).encode('UTF-8', 'ignore')     # lines of 79 at most (GUI-2>KOORDINATION-186)
         msg     = msg.replace(LF, CR)
