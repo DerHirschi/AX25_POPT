@@ -72,7 +72,8 @@ class TestMapping(unittest.TestCase):
                                                     'qso_new', 'mon_new', 'bbs_attach_changed',
                                                     'port_cfg_applied', 'bbs_changed', 'bbs_msg_saved',
                                                     'stats_ready', 'station_dump_done', 'boxmail_changed',
-                                                    'notify_waiting', 'peer_ansi'}, set(KINDS))
+                                                    'notify_waiting', 'peer_ansi',
+                                                    'cmd_log'}, set(KINDS))     # PRIO 184 c: test_gui_cmdlog_p184
 
     def test_window_has_every_method(self):
         """ a renamed window method would show nothing without an error: they all exist on the main window """

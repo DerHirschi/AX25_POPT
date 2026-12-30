@@ -1331,6 +1331,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "core.ui_port.cmdlog_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "core.wizard.access_wizard"
     },
     {
