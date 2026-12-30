@@ -40,14 +40,14 @@ BLOCK = 64 * 1024
 EVENT_RATE = 20                 # rows a second as events; more are counted (dropped)
 LISTENER_ERROR_S = 60.0
 RESULTS = ('ok', 'denied', 'unknown', 'ambiguous')
-DAY_RE = re.compile(r'^\d{6}$')
-FILE_RE = re.compile(r'^cmd(\d{6})\.log$')
+DAY_RE = re.compile(r'\d{6}\Z')
+FILE_RE = re.compile(r'cmd(\d{6})\.log\Z')
 # one file line (cli_cmd_log._file_line behind the formatter '%(asctime)s.%(msecs)03d %(levelname)-8s %(message)s')
 LINE_RE = re.compile(r'^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\.(\d{3}) \S+\s+(?P<ctx>.*?)\s*(?P<cli>\S+) '
                      r'cmd=(?P<cmd>\S*)(?: args="(?P<args>.*)")? res=(?P<res>\w+) sysop=(?P<sysop>[01])'
-                     r'(?: via=(?P<via>\S+))?$')
+                     r'(?: via=(?P<via>\S+))?\Z')
 # the context in front (cfg.log_helpers.log_ctx): 'Port 1 (name) CH 3 OWN>PEER:', every part may be missing
-CTX_RE = re.compile(r'^(?:Port (?P<port>-?\d+)(?: \([^)]*\))?)?\s*(?:CH (?P<ch>\d+))?\s*(?P<who>\S+)?$')
+CTX_RE = re.compile(r'^(?:Port (?P<port>-?\d+)(?: \([^)]*\))?)?\s*(?:CH (?P<ch>\d+))?\s*(?P<who>\S+)?\Z')
 
 _lock = threading.Lock()
 _ring = collections.deque(maxlen=RING_MAX)
