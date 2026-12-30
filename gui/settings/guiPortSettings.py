@@ -243,6 +243,13 @@ class PortSettingsWin(ttk.Frame):
         self._need_GUI_reinit = True        # Reinit SettingsGUI Tabs
 
 
+    def has_changes(self) -> bool:
+        """ settings_base: unsaved input on the page - a new port, a port whose fields were typed in or whose type
+            changed (need_reinit: what save_config applies; a deleted port is done by the core already). Asked by
+            Cancel and by GUI-281 (SettingsMain.cfg_reloaded): without it the remote GUI built the pages again when
+            the station's values came, and an unsaved new port was gone (KOORDINATION>DIREWOLF-71) """
+        return any(tab.need_reinit() for tab in self._tab_list.values())
+
     def save_config(self):
         """ every port tab writes into the settings window's transaction; the ports take the new config once the
         core stored it (_apply_ports, today port_manager.apply_port_cfg - later the command port.apply_cfg) """
