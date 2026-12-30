@@ -371,6 +371,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.new_conn_lists"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.notify_category_tr"
     },
     {
@@ -496,6 +500,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "cfg.schema.net_inventory"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.schema.new_conn"
     },
     {
       "optionDest": "hiddenimports",
@@ -1176,6 +1184,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "core.netrep.ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.new_conn_ui_port"
     },
     {
       "optionDest": "hiddenimports",
