@@ -15,7 +15,7 @@ BASE = {'mh.list', 'port.list', 'cfg.get'}
 ROLES = {
     'viewer': frozenset(BASE),
     'operator': frozenset(BASE | {'bbs.rubrics'}),
-    'admin': frozenset(BASE | {'bbs.msg_list', 'bbs.fwd_q_state', 'bbs.rubrics'}),
+    'admin': frozenset(BASE | {'bbs.msg_list', 'bbs.fwd_q_state', 'bbs.rubrics', 'cmdlog.page'}),   # P184 c
 }
 
 
