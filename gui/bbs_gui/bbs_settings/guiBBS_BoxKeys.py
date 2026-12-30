@@ -12,7 +12,7 @@ line. Cancel / Escape drops the change. Model: box_keys_model (pure).
 import tkinter as tk
 from tkinter import ttk
 
-from bbs.bbs_share_audit import SHARING
+from bbs.bbs_share_const import SHARING      # constants only (KOORDINATION>BBS-278, runtime_import)
 from gui.bbs_gui.bbs_settings import box_keys_model as bm
 from gui.bbs_gui.bbs_settings import k1_form
 from gui.gui_classes.text_colors import hint_fg

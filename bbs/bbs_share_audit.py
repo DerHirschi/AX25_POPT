@@ -16,10 +16,7 @@ import logging
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import BBS_LOG
-
-SHARING_BOX = ('netx_tell_ip_links', 'wp_server')
-SHARING_PARTNER = ('netx', 'netx_routes', 'netx_links', 'netx_udb')
-SHARING = frozenset(SHARING_BOX + SHARING_PARTNER)
+from bbs.bbs_share_const import SHARING_BOX, SHARING_PARTNER, SHARING   # noqa: F401  (the keys live there, BBS-278)
 GONE = '-'                  # a partner that is not (or no longer) in the config
 PARTNERS_MAX = 500          # the audit names at most so many partners of one change (a config has fewer)
 
