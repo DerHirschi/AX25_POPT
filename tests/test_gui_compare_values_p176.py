@@ -31,7 +31,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from gui_compare import snap, values  # noqa: E402
-from gui_compare.cases import ALLOWED, CompareCase, SHOWN, classify, only  # noqa: E402
+from gui_compare.cases import ADMIN_FIELDS, ALLOWED, CompareCase, SHOWN, admin_fields, classify, only  # noqa: E402
 from gui_compare.run import Pair  # noqa: E402
 from gui_compare.windows import ROUTING_PAGES, VOLATILE, all_keys  # noqa: E402
 
@@ -48,12 +48,7 @@ FORM = os.environ.get('POPT_FUNK_GC_FORM', 'klein')     # klein | x1 | x10 (gui_
 # (window key, widget path or '*' for every value of the window) -> (forms, finding text as reported to the
 # coordination); only shrinks
 KNOWN = {
-    # GCV-1 (route check remote without the core's values from the live form on) fixed by e19cd9938 (_net_form cuts
-    # only long lists). Left in x10: 240 ways, the remote list holds the first 50 - the status line says so
-    ('rpage:network.check', '.!panedwindow.!frame.!frame.!label'): (
-        ('x10',), 'GCV-1 rest (30.12.): x10 - "ways 50/50" remote for 240 (long list shortened, status line hint)'),
-    ('rpage:network.check', '.!panedwindow.!frame.!sortabletree.!treeview'): (
-        ('x10',), 'GCV-1 rest (30.12.): x10 - the ways table remote the first 50 of 240 (shortened, status line hint)'),
+    # GCV-1 (route check remote without the core's values from the live form on): fixed by e19cd9938
     ('rpage:config.config', '.!notebook.!frame7.*'): (
         ('klein', 'x1', 'x10'),
         'GCV-2 (30.12.): routing > configuration > AXIP sharing - remote the factory values (switches, anomalies, '
@@ -70,8 +65,6 @@ KNOWN = {
         ('klein', 'x1', 'x10'),
         'GCV-7 (30.12.): settings > PRP, handshake timeout - remote the factory value 90 '
         'instead of the core\'s 93 (prp_cfg.handshake_timeout)'),
-    ('settings:mqtt_settings', '.!frame.!label2'): (
-        ('klein', 'x1', 'x10'), 'no finding: the remote GUI\'s own hint line (cases.ALLOWED settings:mqtt_settings)'),
     ('noapply_sett_aprs_sett', '*'): (
         ('klein', 'x1', 'x10'),
         'GCV-8 (30.12.): APRS settings, save unchanged in the remote GUI - aprs.settings_save writes aprs_ais / '
@@ -80,11 +73,21 @@ KNOWN = {
         ('klein', 'x1', 'x10'),
         'GCV-9 (30.12.): settings window, OK unchanged in the remote GUI before every page was shown - cfg.patch '
         'guestbook, 4 guestbook values back to their defaults'),
-    ('window:remote_gpio', '*'): (
-        ('klein', 'x1', 'x10'), 'no finding: local-only window, the remote one shows a hint (cases.ALLOWED)'),
     # 'Apply' without a change (check_noapply, key 'noapply_<target>'): GCV-3 (remote Apply wrote the shown factory
     # values) and GCV-5 (Apply unchanged saved the config) fixed by the GUI guard 88264aadc - the lists are as on the
     # integration head e78b10b5b
+}
+
+# wanted differences (not under the shrink rule): (window key, path) -> (forms, reason)
+ALLOWED_DIFF = {
+    ('settings:mqtt_settings', '.!frame.!label2'): (
+        ('klein', 'x1', 'x10'), 'the remote GUI\'s own hint line (cases.ALLOWED settings:mqtt_settings)'),
+    ('window:remote_gpio', '*'): (
+        ('klein', 'x1', 'x10'), 'local-only window, the remote one shows a hint (cases.ALLOWED)'),
+    ('rpage:network.check', '.!panedwindow.!frame.!frame.!label'): (
+        ('x10',), 'long lists shortened (GCV-1 fix e19cd9938): "ways 50/50" for 240, the status line says so'),
+    ('rpage:network.check', '.!panedwindow.!frame.!sortabletree.!treeview'): (
+        ('x10',), 'long lists shortened (GCV-1 fix e19cd9938): the first 50 of 240 ways'),
 }
 
 
@@ -95,7 +98,8 @@ def _match(key, path, entry) -> bool:
 
 def known(key, path) -> bool:
     """ a KNOWN entry of this form: the exact path, '*' (the whole window) or a prefix ending in '*' """
-    return any(FORM in forms and _match(key, path, entry) for entry, (forms, _t) in KNOWN.items())
+    return any(FORM in forms and _match(key, path, entry)
+               for entry, (forms, _t) in list(KNOWN.items()) + list(ALLOWED_DIFF.items()))
 
 
 # table rows of a live counter (first cell): their numbers change between the two takes without meaning anything
@@ -263,6 +267,21 @@ class ValuesCase(CompareCase):
               f'{sorted(set(seen_l) - set(seen_r))[:20]}', file=sys.stderr)
         new = [t for p, t in diffs if not known(key, p)]
         bad = {w: found[w][:SHOWN] for w in ('error', 'leak', 'empty') if found.get(w) and (key, w) not in ALLOWED}
+        if self.ROLE in ('operator', 'viewer'):
+            # B32: the role gets redacted and refused answers on purpose (cases.ADMIN_FIELDS, masks.py) - those are
+            # allowed (GCV-MASK lines); red is a remote value that shows the FACTORY value at a place that is no mask
+            # (the bug class of GCV-1/6/7) and a mask place with the plain value (admin_leak)
+            masked = set(ADMIN_FIELDS.get(self.ROLE, {}).get(key, {}))
+            for p, t in diffs:
+                if p in masked:
+                    print(f'GCV-MASK {self.ROLE} {key} {p}: {ADMIN_FIELDS[self.ROLE][key][p]}', file=sys.stderr)
+            new = [t for p, t in diffs if t.startswith('shows default') and p not in masked and not known(key, p)]
+            for what, items in admin_fields(self.ROLE, key, local, remote).items():
+                if what == 'admin_leak':
+                    bad[what] = items[:SHOWN]
+            bad.pop('empty', None)
+            self.assertEqual(({}, []), (bad, new[:SHOWN]), f'{key}: {self.ROLE} sees factory values or a plain mask')
+            return
         self.assertEqual(({}, []), (bad, new[:SHOWN]), f'{key}: remote values differ from the core (value seed)')
         paths = {p for p, _t in diffs}
         gone = sorted(p for (k, p), (forms, _t) in KNOWN.items() if k == key and FORM in forms
@@ -385,6 +404,25 @@ class TestValuesWin2(ValuesCase):
 class TestValuesWin3(ValuesCase):
     KEYS = WIN_KEYS[2::3]
     LINE_S = 0.0
+
+
+# roles (B32): every window and page of the value comparison logged in as operator / viewer, in blocks (POPT_FUNK_GC_ROLE
+# picks nothing: one class per role and block)
+ROLE_KEYS = tuple(f'rpage:{p}' for p in ROUTING_PAGES) + tuple(
+    k for k in all_keys(os.path.dirname(HERE)) if k.startswith(('settings:', 'sett:'))) + WIN_KEYS
+
+
+def _role_class(role, part, parts):
+    keys = ROLE_KEYS[part::parts]
+    return add_methods(type(f'TestValuesRole{role.capitalize()}{part + 1}', (ValuesCase,),
+                            {'KEYS': keys, 'LINE_S': 0.0, 'ROLE': role, '__module__': __name__}))
+
+
+ROLE_PARTS = 4
+for _role in ('operator', 'viewer'):
+    for _part in range(ROLE_PARTS):
+        _cls = _role_class(_role, _part, ROLE_PARTS)
+        globals()[_cls.__name__] = _cls
 
 
 # 'Apply' / 'OK' without a change, on a pair of their own: a press that writes (GCV-8 / GCV-9) changes the core's
