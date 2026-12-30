@@ -1223,6 +1223,8 @@ Bulletins run over flood ways, not over PN ways: a PN route learned from them is
   gets a route.
 - The switch off: all ways, as before PRIO 185. An invalid number of days is an error of `bbs_cfg_check`; a value
   in an old file outside the range counts as 90.
+- Both are K1 keys (3.23, `bbs_cfg_compat.NEW_KEYS`, old = factory: on, 90): a kept config without them works as a
+  new one. GUI: Housekeeping > "Exchange / reroute ..." > group AutoPath (written only when changed).
 - The rest of the order (3.16: rules, H, back route before AutoPath, excluded partners, `pn_fwd_auto_path` per
   partner) does not change. Code: `BBS._auto_path_rows`.
 

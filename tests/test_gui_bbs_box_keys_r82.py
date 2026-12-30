@@ -21,7 +21,8 @@ class BoxKeys(TestWindow):
         _hk, dlg = self.dialog()
         self.assertEqual(dlg.form_now(), {'wp_server': False, 'fwd_auto_reroute': False, 'noroute_reroute': False,
                                           'noroute_block_days': 30, 'netx_change_update': True,
-                                          'netx_change_quiet_min': 30, 'netx_tell_ip_links': False})
+                                          'netx_change_quiet_min': 30, 'netx_tell_ip_links': False,
+                                          'pn_auto_path_pn_only': True, 'pn_auto_path_days': 90})
 
     def test_ok_writes_the_change_and_the_window_saves_it(self):
         _hk, dlg = self.dialog()
@@ -53,6 +54,19 @@ class BoxKeys(TestWindow):
         dlg._vars['noroute_block_days'].set('365')
         self.assertTrue(dlg.ok())                                           # counter test: the edge passes
         self.assertEqual(self.win._pms_cfg['noroute_block_days'], 365)
+        self.assertIsNone(hk._box_keys_win)
+
+    def test_autopath_keys(self):
+        """ PRIO 185 G: the AutoPath group - written only when changed (K1), the days 1-3650 """
+        hk, dlg = self.dialog()
+        dlg._vars['pn_auto_path_days'].set('3651')
+        self.assertFalse(dlg.ok())
+        self.assertIn('1-3650', dlg._note.get())
+        dlg._vars['pn_auto_path_days'].set('30')
+        dlg._vars['pn_auto_path_pn_only'].set(False)
+        self.assertTrue(dlg.ok())
+        self.assertEqual((self.win._pms_cfg['pn_auto_path_days'], self.win._pms_cfg['pn_auto_path_pn_only']),
+                         (30, False))
         self.assertIsNone(hk._box_keys_win)
 
     def test_one_at_a_time(self):

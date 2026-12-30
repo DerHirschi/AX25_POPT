@@ -75,9 +75,12 @@ class TestAutoPathPn(unittest.TestCase):
 
     def test_new_config_and_check(self):
         from cfg.default_config import getNew_BBS_cfg
-        cfg = getNew_BBS_cfg()
+        from bbs.bbs_cfg_compat import factory_new_install, new_key
+        self.assertNotIn('pn_auto_path_days', getNew_BBS_cfg())             # K1: listed in NEW_KEYS only
+        cfg = factory_new_install(getNew_BBS_cfg())
         self.assertIs(cfg['pn_auto_path_pn_only'], True)
         self.assertEqual(cfg['pn_auto_path_days'], 90)
+        self.assertEqual((new_key({}, 'pn_auto_path_pn_only'), new_key({}, 'pn_auto_path_days')), (True, 90))
         for bad in (0, 3651, '90', True):
             errors, _w = cc.check_general(dict(cfg, pn_auto_path_days=bad))
             with self.subTest(bad=bad):

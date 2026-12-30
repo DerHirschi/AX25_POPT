@@ -5558,20 +5558,16 @@ class BBS:
         return ''
 
     # PN-Auto Routing ##########################################
-    PN_AUTO_DAYS_DEFAULT = 90
-    PN_AUTO_DAYS_RANGE = (1, 3650)
-
     def _auto_path_rows(self, query: str, bbs_address: str) -> list:
         """ PRIO 185 G (plan BBS G, spec bbs_forward 3.16.1): the learned ways to bbs_address for AutoPath. With
             pn_auto_path_pn_only (default on) only ways a PN came over within pn_auto_path_days (G-F1, 90); none of
             them: all ways as before (G-F2). A DB without pn_since (older fake / DB part not there): all ways """
         fnc = getattr(self._db, query)
-        if not self._pms_cfg.get('pn_auto_path_pn_only', True):
+        from bbs.bbs_cfg_compat import new_key
+        # K1 keys (bbs_cfg_compat.NEW_KEYS): missing or not allowed (an old or edited file) -> on, 90 days
+        if new_key(self._pms_cfg or {}, 'pn_auto_path_pn_only') is not True:
             return fnc(bbs_address)
-        days = self._pms_cfg.get('pn_auto_path_days', self.PN_AUTO_DAYS_DEFAULT)
-        low, high = self.PN_AUTO_DAYS_RANGE
-        if isinstance(days, bool) or not isinstance(days, int) or not low <= days <= high:
-            days = self.PN_AUTO_DAYS_DEFAULT       # bbs_cfg_check refuses such a value; an old file: the default
+        days = new_key(self._pms_cfg or {}, 'pn_auto_path_days')
         since = datetime.now() - timedelta(days=days)
         try:
             rows = fnc(bbs_address, pn_since=since)

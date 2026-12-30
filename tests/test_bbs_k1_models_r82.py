@@ -74,15 +74,16 @@ class TestNetxModel(unittest.TestCase):
 class TestBoxKeysModel(unittest.TestCase):
     def test_keys_are_the_box_keys_without_gui(self):
         self.assertEqual(set(bm.KEYS), {'wp_server', 'fwd_auto_reroute', 'noroute_reroute', 'noroute_block_days',
-                                        'netx_change_update', 'netx_change_quiet_min', 'netx_tell_ip_links'})
+                                        'netx_change_update', 'netx_change_quiet_min', 'netx_tell_ip_links',
+                                        'pn_auto_path_pn_only', 'pn_auto_path_days'})       # PRIO 185 G
         self.assertTrue(all(NEW_KEYS[k]['scope'] == 'box' for k in bm.KEYS))
-        self.assertEqual(bm.NUMBERS, ('noroute_block_days', 'netx_change_quiet_min'))
+        self.assertEqual(bm.NUMBERS, ('noroute_block_days', 'pn_auto_path_days', 'netx_change_quiet_min'))
 
     def test_kept_config_shows_old_values(self):
         form = bm.form_from_cfg({})
         self.assertEqual(form, {'wp_server': False, 'fwd_auto_reroute': False, 'noroute_reroute': False,
                                 'noroute_block_days': 30, 'netx_change_update': True, 'netx_change_quiet_min': 30,
-                                'netx_tell_ip_links': False})
+                                'netx_tell_ip_links': False, 'pn_auto_path_pn_only': True, 'pn_auto_path_days': 90})
 
     def test_apply_and_errors(self):
         cfg = {'user': 'MD1BBS'}

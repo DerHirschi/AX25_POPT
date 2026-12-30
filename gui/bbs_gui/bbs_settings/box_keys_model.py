@@ -7,6 +7,8 @@ themes dialog), where net_admin asks a step-up when a sharing switch goes on.
     Reroute         fwd_auto_reroute        one automatic reroute after a refusal (bbs_forward.md 3.8.1)
                     noroute_reroute         on a no-route answer reroute instead of Hold (3.8.3 b)
                     noroute_block_days      how long such a partner stays blocked for that recipient (1-365)
+    AutoPath        pn_auto_path_pn_only    learn PN ways only (bbs_forward.md 3.16.1, PRIO 185 G)
+                    pn_auto_path_days       at most this many days old (1-3650)
     NETX            netx_change_update      the change update to the partners (bbs_netx.md 3.2.1)
                     netx_change_quiet_min   its quiet time (10-240 min)
                     netx_tell_ip_links      name links over IP (the medium only, never an address)
@@ -15,6 +17,7 @@ from gui.bbs_gui.bbs_settings import k1_form
 
 GROUPS = (('bbs_bk_grp_wp', ('wp_server',)),
           ('bbs_bk_grp_reroute', ('fwd_auto_reroute', 'noroute_reroute', 'noroute_block_days')),
+          ('bbs_bk_grp_autopath', ('pn_auto_path_pn_only', 'pn_auto_path_days')),
           ('bbs_bk_grp_netx', ('netx_change_update', 'netx_change_quiet_min', 'netx_tell_ip_links')))
 KEYS = tuple(key for _group, keys in GROUPS for key in keys)
 NUMBERS = tuple(key for key in KEYS if k1_form.is_number(key))

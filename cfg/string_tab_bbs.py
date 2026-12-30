@@ -1946,6 +1946,27 @@ _DE_EN = {
         'Erst eine Regel in der Liste wählen',
         'Choose a rule in the list first',
     ),
+    # PRIO 185 G: AutoPath group of the dialog 'Exchange / reroute ...' (Housekeeping)
+    'bbs_bk_grp_autopath': (
+        'AutoPath',
+        'AutoPath',
+    ),
+    'bbs_bk_pn_auto_path_pn_only': (
+        'Nur aus PN-Wegen lernen',
+        'Learn from PN ways only',
+    ),
+    'bbs_bk_pn_auto_path_days': (
+        'PN-Weg höchstens (Tage alt)',
+        'PN way at most (days old)',
+    ),
+    'bbs_bk_tip_pn_auto_path_pn_only': (
+        'AutoPath nimmt nur Wege, über die eine PN kam (Bulletins laufen über Flutwege). Ist kein solcher Weg bekannt, gelten alle Wege. Ab Werk an.',
+        'AutoPath takes only ways a PN came over (bulletins run over flood ways). With no such way known all ways count. Default on.',
+    ),
+    'bbs_bk_tip_pn_auto_path_days': (
+        'Ein PN-Weg, über den länger keine PN kam, zählt nicht mehr. 1-3650, ab Werk 90.',
+        'A PN way no PN came over for longer no longer counts. 1-3650, default 90.',
+    ),
 }
 
 _TR_BBS = {
@@ -9185,6 +9206,62 @@ _TR_BBS = {
         'Сначала выберите правило в списке',
         'Спершу виберіть правило у списку',
         'Elija primero una regla de la lista',
+    ),
+    # PRIO 185 G: AutoPath group of the dialog 'Exchange / reroute ...' (Housekeeping)
+    'bbs_bk_grp_autopath': (
+        'AutoPath',
+        'AutoPath',
+        'AutoPath',
+        'AutoPath',
+        'AutoPath',
+        'AutoPath',
+        'AutoPath',
+        'AutoPath',
+        'AutoPath',
+    ),
+    'bbs_bk_pn_auto_path_pn_only': (
+        'Alleen van PN-wegen leren',
+        'Apprendre des chemins PN seulement',
+        'Učit se jen z cest PN',
+        'Uczyć się tylko z dróg PN',
+        'Aprender só de caminhos PN',
+        'Imparare solo dalle vie PN',
+        'Учиться только по путям PN',
+        'Вчитися лише зі шляхів PN',
+        'Aprender solo de rutas PN',
+    ),
+    'bbs_bk_pn_auto_path_days': (
+        'PN-weg hoogstens (dagen oud)',
+        'Chemin PN au plus (jours)',
+        'Cesta PN nejvýše (dní stará)',
+        'Droga PN najwyżej (dni)',
+        'Caminho PN no máximo (dias)',
+        'Via PN al massimo (giorni)',
+        'Путь PN не старше (дней)',
+        'Шлях PN не старший (днів)',
+        'Ruta PN como máximo (días)',
+    ),
+    'bbs_bk_tip_pn_auto_path_pn_only': (
+        'AutoPath neemt alleen wegen waarover een PN kwam (bulletins lopen via floodwegen). Is geen zo’n weg bekend, dan tellen alle wegen. Standaard aan.',
+        'AutoPath ne prend que les chemins par lesquels une PN est venue (les bulletins passent par l’inondation). Sans tel chemin connu, tous comptent. Activé par défaut.',
+        'AutoPath bere jen cesty, kudy přišla PN (bulletiny jdou zaplavením). Není-li taková cesta známa, platí všechny. Výchozí zapnuto.',
+        'AutoPath bierze tylko drogi, którymi przyszła PN (biuletyny idą zalewaniem). Gdy brak takiej drogi, liczą się wszystkie. Domyślnie włączone.',
+        'O AutoPath só usa caminhos por onde veio uma PN (os boletins vão por inundação). Sem tal caminho conhecido, contam todos. Ligado por omissão.',
+        'AutoPath prende solo le vie da cui è arrivata una PN (i bollettini vanno per inondazione). Senza tale via nota valgono tutte. Predefinito acceso.',
+        'AutoPath берёт только пути, которыми пришла PN (бюллетени идут лавиной). Если такого пути нет, считаются все. По умолчанию вкл.',
+        'AutoPath бере лише шляхи, якими прийшла PN (бюлетені йдуть лавиною). Якщо такого шляху немає, рахуються всі. Типово увімк.',
+        'AutoPath solo toma rutas por las que llegó una PN (los boletines van por inundación). Sin tal ruta conocida cuentan todas. Activado por defecto.',
+    ),
+    'bbs_bk_tip_pn_auto_path_days': (
+        'Een PN-weg waarover langer geen PN kwam, telt niet meer. 1-3650, standaard 90.',
+        'Un chemin PN sans PN depuis plus longtemps ne compte plus. 1-3650, 90 par défaut.',
+        'Cesta PN, kudy déle nepřišla PN, už neplatí. 1-3650, výchozí 90.',
+        'Droga PN, którą dłużej nie przyszła PN, już się nie liczy. 1-3650, domyślnie 90.',
+        'Um caminho PN sem PN há mais tempo deixa de contar. 1-3650, 90 por omissão.',
+        'Una via PN senza PN da più tempo non conta più. 1-3650, predefinito 90.',
+        'Путь PN, по которому дольше не приходила PN, больше не считается. 1-3650, по умолчанию 90.',
+        'Шлях PN, яким довше не приходила PN, більше не рахується. 1-3650, типово 90.',
+        'Una ruta PN sin PN desde hace más tiempo ya no cuenta. 1-3650, 90 por defecto.',
     ),
 }
 

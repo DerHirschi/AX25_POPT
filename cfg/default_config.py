@@ -260,8 +260,6 @@ def getNew_BBS_cfg():
         block_bbs       = [],           # Global BBS/Recipient Rejecting
         block_call      = [],           # Global Call/Topic Rejecting
         pn_auto_path    = 1,            # Find BBS to FWD
-        pn_auto_path_pn_only = True,    # PRIO 185 G: AutoPath learns PN ways only (fwdPaths.lastPN), else all mails
-        pn_auto_path_days    = 90,      # PRIO 185 G-F1: a PN way older than this does not count
         reject_tab      = [],           # Reject/Hold Tab
         cc_tab          = {},           # CC Tab
         swap_tab        = [],           # SWAP rules (PRIO 185, bbs/bbs_swap.py): rewrite to / @BBS of a mail
