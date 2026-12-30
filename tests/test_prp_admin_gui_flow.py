@@ -57,6 +57,11 @@ def setup():
     _refresh = [snap.refresh_s for snap in _snaps]
     for snap in _snaps:
         snap.refresh_s = 0.0
+    # PRP-137: ... and in each round all of them - the round's REFRESH_BUDGET_S (0.1 s) left the newest for the next
+    # round on a slow host, and the window read the old state (flake; also for test_prp_admin_gui_review)
+    from unittest import mock
+    budget = mock.patch('core.ui_port.queries.REFRESH_BUDGET_S', 60.0)
+    budget.start()
     # what the window uses of TkUiCollector: job_waiters (commands), result_waiters (slow queries, commands with a
     # result: admin results, cache, prp.file_save)
     collector = SimpleNamespace(job_waiters={}, result_waiters={}, results_of=lambda _client: True)
@@ -102,6 +107,7 @@ def setup():
     core.ui_jobs.stop(2.0)
     for snap, refresh in zip(_snaps, _refresh):
         snap.refresh_s = refresh
+    budget.stop()
     try:
         root.destroy()
     except tk.TclError:

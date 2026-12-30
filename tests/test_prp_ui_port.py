@@ -397,5 +397,14 @@ class TestStationProxy(_Step1):
         self.assertEqual(len([f for k, f in self.rec.got if k == 'job_done']), 1)
         self.assertEqual(self.a.prp.rem_mon_wish, {'rem_mon_port': 3})
 
+def setUpModule():
+    """ PRP-137: every core round of these tests builds every due snapshot - with the round's REFRESH_BUDGET_S
+    (0.1 s) a slow host left the newest one for the next round and the test read the old state (flake) """
+    from unittest import mock as budget_mock
+    patch = budget_mock.patch('core.ui_port.queries.REFRESH_BUDGET_S', 60.0)
+    patch.start()
+    unittest.addModuleCleanup(patch.stop)
+
+
 if __name__ == '__main__':
     unittest.main()
