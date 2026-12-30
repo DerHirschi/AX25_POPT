@@ -1,4 +1,5 @@
-"""PRIO 184 (rest b2): AFK by itself - the station values afk_variant / afk_min (cfg/station_text_cfg), text.sysop_active
+"""PRIO 184 (rest b2): AFK by itself - the station values afk_variant / afk_min (cfg/station_text_cfg),
+text.sysop_active
 and the AFK check of the core tasker (core/ui_port/text_variant_port, agreed with DEV-Core CORE>GUI-61), the GUI's
 reporter of keys and mouse (gui/guiMain/sysop_active) and the field in Settings > Station > Texts
 (gui/settings/station_text_model). Invented calls MD<n>xxx only; the station config is a stand-in."""
