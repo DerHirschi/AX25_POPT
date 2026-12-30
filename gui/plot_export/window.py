@@ -42,23 +42,10 @@ class PlotExportWindow(PoPTToplevel):
         root.pack(fill=tk.BOTH, expand=True, padx=6, pady=6)
         body = ttk.Frame(root)
         body.pack(fill=tk.BOTH, expand=True)
-        left = ttk.Frame(body)
-        left.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        self._tree = ttk.Treeview(left, columns=model.COLUMNS, show='headings', selectmode='browse', height=10)
-        widths = {'name': 120, 'kind': 130, 'period': 70, 'fmt': 50, 'keep': 50, 'on': 40}
-        for col in model.COLUMNS:
-            self._tree.heading(col, text=s(f'pe_c_{col}'))
-            self._tree.column(col, width=widths[col], minwidth=30, stretch=col in ('name', 'kind'), anchor=tk.W)
-        self._tree.pack(fill=tk.BOTH, expand=True)
-        self._tree.bind('<<TreeviewSelect>>', lambda _e: self._on_select())
-        btns = ttk.Frame(left)
-        btns.pack(fill=tk.X, pady=(4, 0))
-        ttk.Button(btns, text=s('pe_new'), command=self._new).pack(side=tk.LEFT)
-        self._del_btn = ttk.Button(btns, text=s('pe_delete'), command=self._delete)
-        self._del_btn.pack(side=tk.LEFT, padx=(4, 0))
-
+        # the form first, on the right: the packer gives the list the rest (Mac fit, clam fr +10 %: the form was cut
+        # by 7 px when the list came first)
         form = ttk.LabelFrame(body, text=s('pe_task'))
-        form.pack(side=tk.LEFT, fill=tk.Y, padx=(8, 0))
+        form.pack(side=tk.RIGHT, fill=tk.Y, padx=(8, 0))
         self._vars = {
             'name': tk.StringVar(self), 'kind': tk.StringVar(self), 'period': tk.StringVar(self),
             'port_id': tk.StringVar(self), 'fmt': tk.StringVar(self), 'keep': tk.StringVar(self),
@@ -95,6 +82,22 @@ class PlotExportWindow(PoPTToplevel):
         self._widgets.append(self._sched_btn)
         self._folder = ttk.Label(form, text='', foreground='#707070')
         self._folder.grid(row=len(rows) + 2, column=0, columnspan=2, sticky='w', padx=4, pady=(2, 4))
+
+        left = ttk.Frame(body)
+        left.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self._tree = ttk.Treeview(left, columns=model.COLUMNS, show='headings', selectmode='browse', height=10)
+        widths = {'name': 100, 'kind': 110, 'period': 70, 'fmt': 50, 'keep': 50, 'on': 40}   # name, kind grow
+        for col in model.COLUMNS:
+            self._tree.heading(col, text=s(f'pe_c_{col}'))
+            self._tree.column(col, width=widths[col], minwidth=30, stretch=col in ('name', 'kind'), anchor=tk.W)
+        self._tree.pack(fill=tk.BOTH, expand=True)
+        self._tree.bind('<<TreeviewSelect>>', lambda _e: self._on_select())
+        btns = ttk.Frame(left)
+        btns.pack(fill=tk.X, pady=(4, 0))
+        ttk.Button(btns, text=s('pe_new'), command=self._new).pack(side=tk.LEFT)
+        self._del_btn = ttk.Button(btns, text=s('pe_delete'), command=self._delete)
+        self._del_btn.pack(side=tk.LEFT, padx=(4, 0))
+
 
         foot = ttk.Frame(root)
         foot.pack(fill=tk.X, pady=(6, 0))
