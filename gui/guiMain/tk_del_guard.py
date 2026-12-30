@@ -23,6 +23,7 @@ import tkinter
 import tkinter.font
 
 _TK_THREAD = [None]          # the thread of the running (or last) Tk GUI
+_APP = [None]                # its interpreter: drain() runs only what belongs to it (CORE>GUI-59 SOLL)
 _KEPT = []                   # the tkapp objects of every GUI start: never deleted in another thread
 _WRAPPED = {}                # class -> the original __del__
 SKIPPED = [0]                # __del__ calls left out in another thread (tests, diagnosis)
@@ -45,7 +46,11 @@ def _font_later(font):
 
 def _guard(original, later):
     def __del__(self):
-        if threading.current_thread() is not _TK_THREAD[0]:
+        try:
+            other = threading.current_thread() is not _TK_THREAD[0]
+        except Exception:   # noqa: BLE001 - the interpreter is ending (threading gone): nothing to do
+            return
+        if other:
             SKIPPED[0] += 1
             if _LIVE[0]:
                 try:
@@ -65,6 +70,8 @@ def drain() -> int:
     done = 0
     while _LATER:
         kind, app, name, cmds = _LATER.popleft()
+        if app is not _APP[0]:
+            continue                    # an earlier interpreter (maybe of another thread): a call would wait 1 s
         try:
             if kind == 'var':
                 if app.getboolean(app.call('info', 'exists', name)):
@@ -82,7 +89,8 @@ def drain() -> int:
 
 
 def stop():
-    """ the GUI ended (tk_gc.release, in the Tk thread): its interpreter goes - nothing waits for it any more """
+    """ the GUI ended (tk_gc.release, in the Tk thread): its interpreter goes - nothing waits for it any more.
+        Not called (release() outside the Tk thread): _LATER stays bounded by LATER_MAX """
     if threading.current_thread() is _TK_THREAD[0]:
         drain()
     _LIVE[0] = False
@@ -99,6 +107,7 @@ def install(tkapp=None, thread=None) -> bool:
         False if the classes were wrapped already (the thread is updated all the same) """
     _TK_THREAD[0] = thread or threading.current_thread()
     _LIVE[0] = True
+    _APP[0] = tkapp
     if tkapp is not None and not any(kept is tkapp for kept in _KEPT):
         _KEPT.append(tkapp)
     if _WRAPPED:
