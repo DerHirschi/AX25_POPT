@@ -26,6 +26,8 @@ import datetime
 import re
 import time
 
+from fnc.ansi_strip import strip_ansi_bytes     # stdlib only (2.5: every beacon without ESC sequences)
+
 from bbs.bbs_mail_beacon_const import (DEFAULT_INTERVAL_MIN, DEFAULT_DEST, DEFAULT_PACLEN,  # noqa: F401
                                        DEFAULT_MAX_CALLS, MIN_INTERVAL_MIN, DEFAULT_MAX_AGE_DAYS, RANGES,
                                        TEXT_MAX, DEFAULT_TEMPLATE, base_call)
@@ -176,8 +178,10 @@ def render(body: str, values: dict, now=None) -> str:
 
 
 def split_frames(text: str, paclen=DEFAULT_PACLEN, encoding='latin-1'):
-    """ Frames of exactly paclen bytes, the rest last (balise.c:324-341). """
-    data = text.encode(encoding, 'replace')
+    """ Frames of exactly paclen bytes, the rest last (balise.c:324-341). Without ESC sequences (cli_station_ident
+        _login 2.5, a beacon reaches every station): the whole text is filtered before it is cut, so a sequence on a
+        frame border goes whole (KOORDINATION>BBS-278/2) """
+    data = strip_ansi_bytes(text.encode(encoding, 'replace'), utf8=encoding.replace('-', '').lower() == 'utf8')
     paclen = max(30, min(256, int(paclen or DEFAULT_PACLEN)))
     return [data[i:i + paclen] for i in range(0, len(data), paclen)]
 

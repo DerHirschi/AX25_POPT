@@ -527,17 +527,6 @@ class TestAnnounce(unittest.TestCase):
         self.assertEqual(strip_mod().conn_text_out(c, b'a' + E + b'[1mb'), b'a' + E + b'[1mb')
 
 
-def _mail_beacon_filters() -> bool:
-    """ DEV-BBS's fix (KOORDINATION 30.12.: the BBS mail beacon is filtered too) is in: the module uses the filter """
-    try:
-        import inspect
-        from bbs import bbs_mail_beacon
-        return 'ansi_strip' in inspect.getsource(bbs_mail_beacon)
-    except Exception:   # noqa: BLE001
-        return False
-
-
-@unittest.skipUnless(_mail_beacon_filters(), 'BBS mail beacon filter not in yet (DEV-BBS after the core pick)')
 class TestBbsMailBeacon(unittest.TestCase):
     """ 2.5: beacons always without ESC sequences - the FBB style mail beacon (bbs/bbs_mail_beacon.py) too """
     CFG = '%30\n! MAIL\n\x1b[1;33m$d $T Mailbox $O $c\x1b[0m $N msgs.\nMessages for$W$Q\n'
