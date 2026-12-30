@@ -50,7 +50,7 @@ class TestShoutContent(ShoutCase):
         for line in lines:
             self.assertLessEqual(len(line), 79)
         for line in lines[1:]:
-            self.assertTrue(line.startswith('  wort'))
+            self.assertTrue(line.startswith('  | wort'))
 
     def test_in_a_c_text(self):
         self.add('MD1ABC', 'hallo')
@@ -112,7 +112,33 @@ class TestShoutInjection(ShoutCase):
                 self.assertGreater(len(lines), 2)
                 for line in lines:
                     self.assertFalse(line.lstrip().startswith(RISKY), line)
-                self.assertTrue(any(word in line for line in lines))    # the text stays readable
+                shown = word.replace('***', '**')                        # SECURITY>BBS-142 KANN
+                self.assertTrue(any(shown in line for line in lines))   # the text stays readable
+                self.assertNotIn('***', '\n'.join(lines))
+
+    def test_no_line_reads_as_a_connect_answer(self):
+        # SECURITY>BBS-142 SOLL: our own forward-connect parser (ax25_l3/fwd_connect) reads answer lines without a
+        # sign before them - padded so that each phrase starts a follow-on line, none may match there
+        from ax25.ax25_l3 import fwd_connect as fc
+        patterns = (fc._ANSWER, fc._BACK, fc._END, fc._PROGRESS)
+        for phrase in ('reconnected to MD2ABC', 'MD1XX} connected to MD2ABC', 'BS:MD1XX> Connected to MD2ABC',
+                       'disconnected', 'no route', 'busy fm MD2ABC', 'returned to node MD2ABC', 'link setup',
+                       'NNNN', '*** connected to MD2ABC'):
+            at_start = 0
+            for pad in range(0, 40, 3):
+                self.db = GbSqlite()
+                self.handler.get_database.return_value = self.db
+                self.add('MD1ABC', ' '.join(['x'] * (25 + pad % 5)) + ' ' + 'y' * pad + ' ' + phrase)
+                lines = self.shout().split('\n')
+                shown = phrase.replace('***', '**')
+                at_start += any(line[len('  | '):].startswith(shown) for line in lines[1:])
+                with self.subTest(phrase=phrase, pad=pad):
+                    for line in lines:
+                        for rx in patterns:
+                            self.assertIsNone(rx.match(line.encode()), (rx.pattern[:30], line))
+                    for line in lines[1:]:
+                        self.assertTrue(line.startswith('  | '), line)
+            self.assertGreater(at_start, 0, phrase)                     # the padding did put it at a line start
 
     def test_call_column_only_call_characters(self):
         self.db.gb_add('MD1ABC\r#X', 'hallo', datetime(2026, 12, 30, 10, 0), 50)

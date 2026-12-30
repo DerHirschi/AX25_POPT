@@ -223,7 +223,7 @@ def get_fwdPartner(port=None,
 
 SHOUT_N = 3
 SHOUT_WIDTH = 79
-SHOUT_INDENT = '  '
+SHOUT_INDENT = '  | '       # SECURITY>BBS-142: a follow-on line never starts with free text (fwd_connect)
 # a line of a text may reach a BBS / FBB / TNN peer or a mail (bbs_main auto mail): no line of an entry may start
 # (also after blanks) like a command or control line of the other side - '#' (comment / PoPT CLI), '/' (/EX, /ACK),
 # '*' (*** reconnected, *** done), '[' (SID), '>' and '<' (FBB F> and prompts), '!' and ';' (TNN, FBB comment), '$'
@@ -237,7 +237,10 @@ def _shout_safe(line: str) -> str:
 def shout_lines(rows) -> list:
     """ KOORDINATION>BBS-276: one entry 'dd.mm. hh:mm CALL: text', wrapped to 79 (follow-on lines indented); the
         text from other stations is cleaned like at SHOUT (no control characters), its '$' is never replaced again
-        (replace_vars: one pass) and no line starts like a command line of the other side """
+        (replace_vars: one pass) and no line starts like a command line of the other side: the first one starts
+        with the date, each follow-on line with SHOUT_INDENT (SECURITY>BBS-142: no free text at a line start -
+        ax25_l3/fwd_connect reads answers like 'reconnected to X' or 'disconnected' without a sign before them) """
+    import re
     import textwrap
     from cli.cli_commands.cli_cmd_guestbook import clean_text
     out = []
@@ -254,7 +257,10 @@ def shout_lines(rows) -> list:
             except ValueError:
                 when = '--.--. --:--'
         call = ''.join(ch for ch in clean_text(call).upper() if ch.isalnum() or ch == '-')[:9]
-        lines = textwrap.wrap(f'{when} {call}: {clean_text(text)}', SHOUT_WIDTH,
+        # SECURITY>BBS-142 KANN: '***' (TNN / FlexNet answers, '*** reconnected') only as '**' in the output, the
+        # entry in the database stays as it is
+        text = re.sub(r'\*{3,}', '**', clean_text(text))
+        lines = textwrap.wrap(f'{when} {call}: {text}', SHOUT_WIDTH,
                               subsequent_indent=SHOUT_INDENT, break_on_hyphens=False) or ['']
         out += [_shout_safe(line) for line in lines]
     return out
