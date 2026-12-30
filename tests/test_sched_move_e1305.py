@@ -1,7 +1,8 @@
 """
 E13.05 (blackbox B13): the offset ('move', second of the minute) of an interval beacon only worked when the plan
-was made before that second - offset 0 and 30 sent in the same second. Now every run of a plain interval is at
-offset + 1 (schedule/popt_sched._target_second), counted from the planned run (a round late keeps the second).
+was made before that second - offset 0 and 30 sent in the same second. Now every run of a plain interval with an
+offset is at offset + 1 (schedule/popt_sched._target_second), counted from the planned run (a round late keeps the
+second). Offset 0 stays as it was (the gap from the moment the run was seen, tests/test_schedule_golden G-08).
 """
 import unittest
 from datetime import datetime
@@ -33,8 +34,8 @@ class MoveTest(unittest.TestCase):
 
     def test_offset_after_its_second(self):
         clock = self.start(45)                          # the plan is made at :45, after both targets
-        a, b = self.plan(0, clock), self.plan(30, clock)
-        self.assertEqual((_sec(a._next_run), _sec(b._next_run)), (1, 31))
+        a, b = self.plan(10, clock), self.plan(30, clock)
+        self.assertEqual((_sec(a._next_run), _sec(b._next_run)), (11, 31))
         self.assertNotEqual(a._next_run, b._next_run)
         for plan in (a, b):
             self.assertGreaterEqual(plan._next_run - clock.t, 600)
@@ -48,6 +49,15 @@ class MoveTest(unittest.TestCase):
             self.assertTrue(plan.is_schedule())
             self.assertEqual(_sec(plan._next_run), 31)
             self.assertAlmostEqual(plan._next_run - plan._last_trigger, 600, delta=0.01)
+
+    def test_offset_0_as_before(self):
+        """ no offset: the gap from the moment the run was seen, no second of its own (golden G-08) """
+        clock = self.start(45)
+        plan = self.plan(0, clock)
+        self.assertEqual(plan._next_run - clock.t, 600)
+        clock.t = plan._next_run + 1.4
+        self.assertTrue(plan.is_schedule())
+        self.assertAlmostEqual(plan._next_run - clock.t, 600, delta=0.01)
 
     def test_before_its_second_as_before(self):
         clock = self.start(5)

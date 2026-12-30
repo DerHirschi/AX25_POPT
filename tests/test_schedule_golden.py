@@ -135,8 +135,9 @@ class CalendarGoldenTest(BerlinTZ):
 
 
 class IntervalGoldenTest(BerlinTZ):
-    """ G-08: pure interval. The gap counts from the moment the run was seen (drift), an offset is
-    only kept if the new second is below it, and the fraction of the start second stays. """
+    """ G-08: pure interval. The gap counts from the moment the run was seen (drift), and the fraction of the
+    start second stays. E13.05: an offset (move > 0) always lands on its second, counted from the planned run
+    (before: only kept if the new second was below it). """
     NOW = (2026, 12, 22, 10, 0, 5)
 
     def test_first_run(self):
@@ -145,7 +146,7 @@ class IntervalGoldenTest(BerlinTZ):
         self.assertEqual(self.next_of(new_cfg(intervall=10, move_time=20), now), '2026-12-22 10:10:21.250000')
         nye = self.ts(2026, 12, 31, 23, 59, 30)
         self.assertEqual(self.next_of(new_cfg(intervall=10), nye), '2027-01-01 00:09:30.000000')
-        self.assertEqual(self.next_of(new_cfg(intervall=10, move_time=20), nye), '2027-01-01 00:09:30.000000')
+        self.assertEqual(self.next_of(new_cfg(intervall=10, move_time=20), nye), '2027-01-01 00:10:21.000000')
         self.assertEqual(self.next_of(new_cfg(intervall=10, set_interval=False), now), '2026-12-22 10:10:05.250000')
 
     def test_drift(self):
@@ -154,8 +155,8 @@ class IntervalGoldenTest(BerlinTZ):
             (new_cfg(intervall=10), 1.2, '2026-12-22 10:20:06.450000'),
             (new_cfg(intervall=10), 40, '2026-12-22 10:20:45.250000'),
             (new_cfg(intervall=10, move_time=20), 0, '2026-12-22 10:20:21.250000'),
-            (new_cfg(intervall=10, move_time=20), 1.2, '2026-12-22 10:20:22.450000'),
-            (new_cfg(intervall=10, move_time=20), 40, '2026-12-22 10:21:21.250000'),
+            (new_cfg(intervall=10, move_time=20), 1.2, '2026-12-22 10:20:21.250000'),   # E13.05: no drift
+            (new_cfg(intervall=10, move_time=20), 40, '2026-12-22 10:20:21.250000'),
         )
         for conf, late, expect in cases:
             s = self.make(conf, self.ts(*self.NOW, frac=.25))
