@@ -57,6 +57,9 @@ class APRSaisSettings(ttk.Frame):
         self._ais_lat_var     = tk.StringVar(self,  value=str(self._ais_cfg.get('ais_lat', 0.0)))
         self._ais_lon_var     = tk.StringVar(self,  value=str(self._ais_cfg.get('ais_lon', 0.0)))
         self._ais_run_var     = tk.BooleanVar(self, value=    self._ais_cfg.get('ais_active', False))
+        # GCV-8 (Testwache 30.12.): the position as the page was built - locator and coordinates fill each other in
+        # only when one of them was edited, an unchanged 'Save' writes neither
+        self._pos_start = (self._ais_loc_var.get(), self._ais_lat_var.get(), self._ais_lon_var.get())
         ###################################
         fram_l = ttk.Frame(self)
         fram_r = ttk.Frame(self)
@@ -175,15 +178,19 @@ class APRSaisSettings(ttk.Frame):
         except ValueError:
             lat = 0
         loc = self._ais_loc_var.get()
+        if (loc, self._ais_lat_var.get(), self._ais_lon_var.get()) == self._pos_start:
+            lat = lon = loc = None      # GCV-8: not edited - nothing to fill in
 
-        if not loc:
+        if loc is None:
+            pass
+        elif not loc:
             if lat and lon:
                 loc = coordinates_to_locator(
                     latitude=lat,
                     longitude=lon,
                 )
                 self._ais_loc_var.set(loc)
-        if not lat or not lon:
+        if loc is not None and (not lat or not lon):
             if loc:
                 lat, lon = locator_to_coordinates(loc)
                 self._ais_lat_var.set(str(lat))

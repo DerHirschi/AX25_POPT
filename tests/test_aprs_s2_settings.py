@@ -209,7 +209,8 @@ class TestSettingsWindow(unittest.TestCase):
         from cfg.default_config import getNew_APRS_ais_cfg, getNew_APRS_DIGI_cfg, getNew_APRS_IGate_cfg
         ais = getNew_APRS_ais_cfg()
         ais.update(ais_call='MD9OWN', be_tracer_station='MD9OWN', be_tracer_port=1, be_tracer_wide=4,
-                   be_tracer_interval=7, ais_host=['192.0.2.7', 10152])
+                   be_tracer_interval=7, ais_host=['192.0.2.7', 10152], ais_lat=52.25, ais_lon=13.5,
+                   ais_filter='m/77', be_tracer_alarm_range=33, be_auto_tracer_duration=90)
         digi = getNew_APRS_DIGI_cfg()
         digi.update(digi_active=False, digi_dup_time=45, digi_max_hops=3)
         igate = getNew_APRS_IGate_cfg()
@@ -241,6 +242,31 @@ class TestSettingsWindow(unittest.TestCase):
         self.assertTrue(args['reinit'])
         self.assertEqual(self.store['aprs_ais']['be_tracer_wide'], 5)
         self.assertEqual(self.store['aprs_digi']['digi_dup_time'], 45)
+
+    def test_position_is_not_filled_in_unasked(self):
+        """ GCV-8 (Testwache): coordinates stored without a locator - the AIS tab filled the locator in on every
+        'Save' (ais_loc written although nobody changed it) """
+        self.full_store()
+        win = self.window()
+        win._save_btn()
+        self.assertEqual(self.client.calls, [])
+        self.assertEqual(self.store['aprs_ais']['ais_loc'], '')
+
+    def test_types_stay_when_every_tab_saves(self):
+        """ GCV-8: one field changed on the AIS and the tracer tab, then 'Save': every key of every area keeps the
+        type it was stored with (tuple and list count as one) """
+        before = self.full_store()
+        win = self.window()
+        win._tab_list['aprs_tracer_settings']._be_wide_var.set('5')
+        ais_tab = [t for t in win._tab_list.values() if hasattr(t, '_ais_filter_var')][0]
+        ais_tab._ais_filter_var.set('m/88')
+        win._save_btn()
+        self.assertEqual(self.client.calls[0][1]['ais'], {'be_tracer_wide': 5, 'ais_filter': 'm/88'})
+        kind = lambda v: list if isinstance(v, tuple) else type(v)
+        for area, old in before.items():
+            new = self.store[area]
+            self.assertEqual({k: kind(v) for k, v in new.items() if k in old},
+                             {k: kind(v) for k, v in old.items() if k in new}, area)
 
     def test_changed_digi_keeps_its_other_keys(self):
         """ GCV-8: a changed area is written with the keys the tab does not show """
