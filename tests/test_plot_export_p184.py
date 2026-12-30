@@ -91,6 +91,8 @@ class TestFiles(unittest.TestCase):
         import inspect
         from ax25.ax25_util.ax25MHList import MHList
         from core.statistics.bbs_routes_provider import BbsRoutesProvider
+        from core.popt_core import PoPTCore
+        self.assertTrue(callable(getattr(PoPTCore, 'get_mh', None)))
         self.assertTrue(callable(getattr(MHList, 'get_mh_db_by_port', None)))
         self.assertIn('self._MH_db = ', inspect.getsource(MHList))
         self.assertTrue(callable(getattr(BbsRoutesProvider, '_source', None)))
@@ -152,9 +154,9 @@ class TestCollect(unittest.TestCase):
         mh = SimpleNamespace(_MH_db={1: {}}, get_mh_db_by_port=lambda port: {
             'MD2AAA': mh_entry('MD2AAA', ['MD3BBB'], NOW - 60),
             'MD4CCC': mh_entry('MD4CCC', [], NOW - 3 * 86400)})
-        data = pe.collect(SimpleNamespace(get_MH=lambda: mh), task(kind='mh_paths', port_id=1), NOW)
+        data = pe.collect(SimpleNamespace(get_mh=lambda: mh), task(kind='mh_paths', port_id=1), NOW)
         self.assertEqual((data['nodes'], data['edges']), (['MD2AAA', 'MD3BBB'], [('MD2AAA', 'MD3BBB')]))
-        week = pe.collect(SimpleNamespace(get_MH=lambda: mh), task(kind='mh_paths', period='week'), NOW)
+        week = pe.collect(SimpleNamespace(get_mh=lambda: mh), task(kind='mh_paths', period='week'), NOW)
         self.assertIn('MD4CCC', week['nodes'])
 
     def test_fwd_paths_without_loops(self):

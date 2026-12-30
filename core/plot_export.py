@@ -135,7 +135,7 @@ def _port_stat(core, task, start, end) -> dict:
 
 
 def _mh_paths(core, task, start) -> dict:
-    get = getattr(core, 'get_MH', None)
+    get = getattr(core, 'get_mh', None)        # the one form (PoPTCore.get_MH is a property, test_core_get_mh_usage)
     mh = get() if callable(get) else None
     if mh is None or not hasattr(mh, 'get_mh_db_by_port'):
         return {'empty': True}
