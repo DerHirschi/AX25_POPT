@@ -1,5 +1,6 @@
 import errno
 import socket
+import threading
 import time
 from collections import deque
 
@@ -121,6 +122,38 @@ class _KissStreamRx:
 
 # errno of a DTR/RTS ioctl on a device without modem lines (pty: ENOTTY on Linux and macOS, R82 Mac)
 MODEM_LINES_MISSING = frozenset(e for e in (errno.ENOTTY, errno.EINVAL, getattr(errno, 'ENOTSUP', None)) if e)
+
+
+FLUSH_WAIT_S = 1.0      # R82 Mac: flush (tcdrain) waits until the other end has read everything
+
+
+def _flush_quiet(device):
+    try:
+        device.flush()
+    except Exception as e:
+        logger.debug(f"serial flush: {e!r}")
+
+
+def flush_bounded(device, log_tag: str = '', wait_s=None) -> bool:
+    """ flush() of a serial device that never hangs the caller. On macOS a pty nobody reads (and a TNC that
+        holds CTS) keeps tcdrain blocked for ever, so close_device() hung (R82 Mac). After wait_s the rest of the
+        output is discarded (tcflush, never blocks), which also ends the waiting flush. False: rest discarded """
+    if not hasattr(device, 'flush'):
+        return True
+    wait_s = FLUSH_WAIT_S if wait_s is None else wait_s
+    th = threading.Thread(target=_flush_quiet, args=(device,), name='serial-flush', daemon=True)
+    th.start()
+    th.join(wait_s)
+    if not th.is_alive():
+        return True
+    logger.warning(log_tag + f"serial output not sent within {wait_s:.0f} s (nobody reads the line?): "
+                             f"rest discarded before close")
+    try:
+        device.reset_output_buffer()
+    except Exception as e:
+        logger.debug(log_tag + f"serial reset_output_buffer: {e!r}")
+    th.join(wait_s)
+    return False
 
 
 class KISSSerial(TxConfirmPortMixin, DeviceReopenMixin, _KissLiveParams, _KissStreamRx, AX25Port):
@@ -284,8 +317,7 @@ class KISSSerial(TxConfirmPortMixin, DeviceReopenMixin, _KissLiveParams, _KissSt
                     logger.info(self._logTag + f"TNC rest after KISS end: {len(rest)} bytes")
                     logger.debug(self._logTag + f"TNC rest: {rest[:80].hex()}")
             else:
-                if hasattr(device, 'flush'):
-                    device.flush()
+                flush_bounded(device, self._logTag)
         except Exception as e:
             _log_close_error(self.port_id, e)
         try:
