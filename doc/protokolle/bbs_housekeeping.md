@@ -88,6 +88,9 @@
 | `hk_archive_keep` | 24 | months of archives kept (night files, 4) |
 | `hk_portion`, `hk_max_portions` | 200, 50 | 1 |
 
+All keys of this table have a field on the page BBS settings › Housekeeping (since R83, Luecken-Audit N1: the
+return limits `hk_return_lines`/`hk_return_per_day` in the group with HOLDTIME, the portions in the archive group).
+
 The checks are in `bbs_cfg_check` (one source for GUI, CLI, Web and wizard): ranges 0..3650 days, rule form, rule
 count. A rule with a bad form is not saved (error), never guessed.
 

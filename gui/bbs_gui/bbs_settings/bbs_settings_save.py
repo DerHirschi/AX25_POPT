@@ -46,6 +46,7 @@ LABEL_KEY = {
     'hk_lifetime_min_pn': 'bbs_lbl_hk_lifetime_min_pn', 'hk_archive': 'bbs_lbl_hk_archive',
     'hk_archive_keep': 'bbs_lbl_hk_archive_keep', 'hk_hold_hours': 'bbs_lbl_hk_hold_hours',
     'hk_noroute_return_days': 'bbs_lbl_hk_noroute_return_days',
+    **{key: f'bbs_lbl_{key}' for key in ('hk_return_lines', 'hk_return_per_day', 'hk_portion', 'hk_max_portions')},
     'hk_rules': 'bbs_grp_hk_rules',
 }
 ATTACH_FIELDS = ('attach_bl', 'attach_unzip', 'attach_bl_max_kb', 'attach_bl_max_parts', 'attach_bl_day_max',

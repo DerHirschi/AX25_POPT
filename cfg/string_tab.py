@@ -7058,6 +7058,9 @@ STR_TABLE.update(STR_TABLE_BBS_WINDOW)
 # DEV-BBS R83 A6 NETX automatic mode stage 2, see cfg/string_tab_netx_auto.py
 from cfg.string_tab_netx_auto import STR_TABLE_NETX_AUTO  # noqa: E402
 STR_TABLE.update(STR_TABLE_NETX_AUTO)
+# DEV-BBS R83 Luecken-Audit N1 housekeeping limits on the page, see cfg/string_tab_bbs_hk.py
+from cfg.string_tab_bbs_hk import STR_TABLE_BBS_HK  # noqa: E402
+STR_TABLE.update(STR_TABLE_BBS_HK)
 # DEV-GUI-2 R82 dialog 'Guestbook entries' (KOORDINATION>GUI-2-160), see cfg/string_tab_guestbook.py
 from cfg.string_tab_guestbook import STR_TABLE_GUESTBOOK  # noqa: E402
 STR_TABLE.update(STR_TABLE_GUESTBOOK)

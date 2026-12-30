@@ -60,14 +60,18 @@ class BBSHousekeepingSettings(SettingsTab):
         arch.grid(row=0, column=1, sticky='nsew')
         self._check(arch, 'hk_archive', form, 0)
         self._number(arch, 'hk_archive_keep', form, 1)
+        for i, key in enumerate(hm.PORTION_FIELDS):                       # Luecken-Audit N1
+            self._number(arch, key, form, 2 + i)
         hold = ttk.LabelFrame(page, text=self._get('bbs_grp_hk_hold'), padding=(10, 4))
         hold.grid(row=1, column=1, sticky='nsew', pady=(8, 0))
         self._number(hold, 'hk_hold_hours', form, 0)
         self._number(hold, 'hk_noroute_return_days', form, 1)          # spec 5, off from the factory
+        for i, key in enumerate(hm.RETURN_FIELDS):                         # Luecken-Audit N1
+            self._number(hold, key, form, 2 + i)
         # KOORDINATION>BBS-262 b: the box keys without a field (WP server, reroute, NETX) - a dialog; the General
         # tab had no room for the button at 1280x720 (measured: -15 to -49 px in PL/RU, +10 % fonts)
         self._box_keys_btn = ttk.Button(hold, text=self._get('bbs_bk_btn'), command=self.open_box_keys)
-        self._box_keys_btn.grid(row=2, column=0, columnspan=2, sticky='w', pady=(4, 1))
+        self._box_keys_btn.grid(row=4, column=0, columnspan=2, sticky='w', pady=(4, 1))
         self._tips.append(attach_texts(self._box_keys_btn, self._get('bbs_bk_tip')))
         self._box_keys_win = None
         rules = ttk.LabelFrame(page, text=self._get('bbs_grp_hk_rules'), padding=(10, 4))
