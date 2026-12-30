@@ -266,18 +266,51 @@ def gui_role_of(call_str: str, user_db=None, global_rights=None) -> str:
     return role
 
 
+_GUI_DUMMY_SALT = b'PoPT-gui-salt-L20'
+
+
+def dummy_gui_verify(password='') -> bool:
+    """ CORE-262 (E11.20): the work of a check against a stored GUI password (GUI_PW_ITERATIONS, not the telnet
+    DEFAULT_ITERATIONS: half of it showed an unknown, role-less or blocked call by the answer time). False """
+    import hashlib
+    hashlib.pbkdf2_hmac('sha256', str(password or '').encode('utf-8', 'replace'), _GUI_DUMMY_SALT,
+                        GUI_PW_ITERATIONS)
+    return False
+
+
+def verify_gui_password(password, stored) -> bool:
+    """ CORE-262: like telnet_auth.verify_password, but a hash it cannot read and a password that is no valid
+    UTF-8 (a lone surrogate from JSON) cost the GUI iterations and count as wrong; never raises """
+    from ax25.ax25_ports.telnet.telnet_auth import parse_hash, verify_password
+    try:
+        ok_text = isinstance(password, str) and bool(password.encode('utf-8'))
+    except UnicodeEncodeError:
+        ok_text = False
+    if not ok_text or parse_hash(stored) is None:
+        if ok_text and stored:
+            log_throttled(logger, logging.WARNING, ('gui_bad_hash',),
+                          'PoPT Rights: stored GUI password hash not readable - login refused (set a new password)')
+        return dummy_gui_verify(password)
+    try:
+        return verify_password(password, stored)
+    except Exception as ex:     # noqa: BLE001 - refused after the same work
+        log_throttled(logger, logging.ERROR, ('gui_pw_check', type(ex).__name__),
+                      f'PoPT Rights: GUI password check failed ({type(ex).__name__}) - refused')
+        return False
+
+
 def check_gui_login(call_str: str, password: str, user_db=None, global_rights=None) -> str:
     """ L20: login for a sysop role: the role if the password matches gui_pw_hash, else '' (same cost for an
-    unknown call or a call without role). Never checks web_pw_hash, telnet or PRP passwords. """
-    from ax25.ax25_ports.telnet.telnet_auth import verify_password, dummy_verify
+    unknown call, a call without role or a blocked one: CORE-262, dummy_gui_verify). Never checks web_pw_hash,
+    telnet or PRP passwords. """
     if user_db is None:
         user_db = _default_db()
     role = gui_role_of(call_str, user_db, global_rights)
     if not role:
-        dummy_verify(password)
+        dummy_gui_verify(password)
         return ''
     entry = user_db.get_entry(_base_call_of(call_str), add_new=False)
-    if not verify_password(password, getattr(entry, 'gui_pw_hash', None)):
+    if not verify_gui_password(password, getattr(entry, 'gui_pw_hash', None)):
         return ''
     note_short_admin_password(call_str, role, password)
     return role
