@@ -56,7 +56,7 @@ NET_QUERIES = {'channels', 'ports', 'channel',
                'stat.qso_colors',                          # GUI-315: viewer, calls and colours only
                'ext.txlock',                               # KOORDINATION DW-150 (R83 N2): admin
                'newconn.lists',                            # R83 user bug (KOORDINATION, Security R84): operator
-               'text.variants'}                            # PRIO 184 rest b1 (Security release asked): viewer
+               'text.variants'}                            # PRIO 184 rest b1 (Security release asked): operator
 
 
 class Base(unittest.TestCase):
