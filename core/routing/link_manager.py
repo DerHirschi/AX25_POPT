@@ -313,8 +313,11 @@ class LinkManager:
     def wrong_ssid(conn, own_call: str, what: str) -> bool:
         """PRP-317 (KOORDINATION): a routing link is never set up under another call than the one asked for (the
         port takes the next free SSID when the address is in use, R46 L1). True: conn ended at once, a warning."""
-        got = norm_call(getattr(conn, 'my_call_str', '') or '')
-        if not got or got == norm_call(own_call):
+        got = getattr(conn, 'my_call_str', '')
+        if not isinstance(got, str) or not got:
+            return False            # no call to compare (stand-in connections of tests and simulations)
+        got = norm_call(got)
+        if got == norm_call(own_call):
             return False
         logger.warning(f'Routing: {what} {getattr(conn, "to_call_str", "")}: the port set it up as {got} instead '
                        f'of {norm_call(own_call)} (address in use) - ended at once')
