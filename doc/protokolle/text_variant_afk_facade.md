@@ -2,12 +2,12 @@
 
 As built R83 on `feat/gui-r83-p184-variant` (b1) and `feat/gui-r83-p184-afk` (b2), DEV-GUI, review DEV-Core
 (CORE>GUI-61). Code: `core/text_variant_ui_port.py`, `cli/station_texts.py` (origin, listeners).
-GUI: `gui/guiMain/frames/side_global.py` (combobox), `gui/guiMain/sysop_active.py` (reporter),
+GUI: `gui/guiMain/frames/side_global.py` (menu button), `gui/guiMain/sysop_active.py` (reporter),
 `gui/settings/guiStationTextTab.py` (AFK field). Tests: `tests/test_text_variant_p184.py`, `tests/test_afk_p184.py`.
 
 ## Kurzfassung (Deutsch)
 
-- **b1:** Im Seitenrahmen schaltet eine Combobox die aktive Stationstext-Variante (C-, Bye-, Info-, News-Text) um,
+- **b1:** Im Seitenrahmen schaltet ein Menüknopf die aktive Stationstext-Variante (C-, Bye-, Info-, News-Text) um,
   wie `TEXT VAR <Name>|AUTO`. Das Event `text_variant` meldet jede Änderung, auch per CLI, DX-Modus, Automation
   und AFK.
 - **b2:** Mit `afk_variant` und `afk_min` an der Station (Einstellungen › Station › Texte) setzt der Kern diese
@@ -23,12 +23,14 @@ GUI: `gui/guiMain/frames/side_global.py` (combobox), `gui/guiMain/sysop_active.p
 Argument `call` (str, default `''`: the first own station, the main station). A call with SSID that is no own
 station is taken as its station without SSID. Any other call: `CommandRefused`.
 
-Answer `{call, stations, variants, active, origin}`:
+Answer `{call, stations, variants, active, origin, all}`:
 
 - `variants`: the station's configured variant names; `[]` = none configured.
 - `active`: the active variant; `''` = auto.
 - `origin`: who set it. `cli` = `TEXT VAR`, `gui` = `text.variant_set`, `afk` = the AFK, `''` = others such as
   DX mode or automation.
+- `all`: `[{call, variants, active, origin}]` of every own station (at most 20) - the side frame's menu button
+  has one submenu per station (KOORDINATION GUI-602). The arguments are unchanged.
 
 ## 2. `text.variant_set` (command, operator, `local_only=False`, `with_client`)
 
