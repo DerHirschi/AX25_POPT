@@ -121,7 +121,7 @@ bald zurück, wenn du sie brauchst.
 ## Hinweise
 
 - Die Markierung steht in der Tabelle `pms_in_mark`, die PoPT ohnehin anlegt. `pms_in_msg` behält ihre
-  Spalten, ältere PoPT-Versionen stört die Reparatur nicht. Die Markierung „Text unvollständig“ zeigt PoPT noch
-  nicht an.
+  Spalten, ältere PoPT-Versionen stört die Reparatur nicht. Ab R83 gibt die Lese-Fassade des Message-Centers die
+  Markierung „Text unvollständig“ mit (`text_incomplete`); die Anzeige im Fenster baut DEV-GUI-2.
 - `--json` gibt dieselben Zahlen als JSON aus.
 - Rückgabewerte: `0` fertig, `1` Fehler (nichts geschrieben), `2` falscher Aufruf.

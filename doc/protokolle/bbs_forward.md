@@ -996,7 +996,7 @@ stay as they are (own calls, fail closed, N5). Everything is local only.
 |---|---|---|---|---|
 | `bbs.folders` | read | operator | - | `[{folder, new, total}]` |
 | `bbs.msg_list` | read | operator | folder, before_id (0), limit (50, max 100), rubric (''), partner (''), query ({}) | `{items, next, total}` |
-| `bbs.msg_read` | read | operator | folder, key | one mail or None |
+| `bbs.msg_read` | read | operator | folder, key | one mail or None; an incoming mail has `text_incomplete` (B9, R83: the repair B0.17 marked its text as not complete, `pms_in_mark` `TEXT_INCOMPLETE`) |
 | `bbs.rubrics` | read | operator | - | the rubrics with counts |
 | `bbs.queue_partners` | read | operator | - | the partners with waiting mail |
 | `bbs.route_why` | read | operator | bid, partner ('') | `BBS.route_why`, `{}` when unknown |
