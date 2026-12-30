@@ -18,11 +18,15 @@ The main window gives (Tk side, gui/guiMain/frames/guiMain_PreTxtFrame.py):
     gui.pre_text(ch_id)           -> (text, sent)     the field of the channel shown, else the channel's ChVars
     gui.pre_apply(ch_id, text, sent)                  into the field / the ChVars, sent part marked
     gui.pre_hint(ch_id, by)                           the hint line (by None: away again)
+    gui.pre_note(ch_id, length)                       the 'too long to share' line (None: away again)
     gui.pre_focused(ch_id)        -> bool             the field of that channel has the focus
     gui.pre_local_channels()      -> [ch_id]          channels whose own copy has a text (at the first tick)
     gui.channel_index                                 the channel shown
 A change of another GUI is taken at once unless the field of that channel has the focus: then one hint line with
 a button (no dialog). An own change comes back as pre_changed with the rev of its own answer: not shown as foreign.
+A text longer than the core takes (PARAM_MAX_PRE_LEN characters, checked in the core; KOORDINATION GUI-605) is
+not sent and not cut: one note line above the field says so (gui.pre_note), the GUI keeps that channel's text as its
+own copy, and it is shared again as soon as it fits.
 Channel 0 (no channel, UI send) is not shared (the core refuses it). A core without pre.get (before A12): nothing
 here, the field as before (own copy). A refusal of a channel (a network operator off his channels, a viewer):
 that channel is not shared any more in this session, its text stays the GUI's own.
@@ -31,11 +35,13 @@ Tk-free, Python >= 3.8.
 import logging
 import time
 
+from cfg.constant import PARAM_MAX_PRE_LEN
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from gui.guiMain.ui_access import core_call_result, core_query_async, core_query_why, has_query, remote
 
 DELAY_S = 2.0           # written this long after the last key (SKIZZE_P169 v2.6), not per key
+MAX_CHARS = PARAM_MAX_PRE_LEN   # the most the core takes (characters, KOORDINATION GUI-605)
 GET, SET = 'pre.get', 'pre.set'
 
 
@@ -75,6 +81,7 @@ class PreShare:
         self._getting = set()
         self.closed = set()             # ch_id refused: not shared in this session
         self.hints = {}                 # ch_id -> by of a foreign change waiting (the field had the focus)
+        self.too_long = {}              # ch_id -> length of a text the core would not take: not shared, kept here
         self._first = True
 
     # ------------------------------------------------------------------ state
@@ -83,9 +90,12 @@ class PreShare:
             self.available = bool(has_query(GET))
         return self.available
 
-    def keep_local(self) -> bool:
-        """ the GUI keeps its own copy of the texts (gui_channel_vars) only without sharing """
-        return not self.on()
+    def keep_local(self, ch_id=None) -> bool:
+        """ the GUI keeps its own copy of a channel's text (gui_channel_vars) only where it is not shared: no
+        sharing at all, channel 0, a refused channel, a text too long for the core """
+        if not self.on():
+            return True
+        return ch_id is not None and (not ch_id or ch_id in self.closed or ch_id in self.too_long)
 
     def _shared(self, ch_id) -> bool:
         return bool(ch_id) and ch_id not in self.closed and self.on()
@@ -122,6 +132,8 @@ class PreShare:
         text = str(res.get('text') or '')
         if ch_id in self._dirty or ch_id in self._writing:
             return                          # typed meanwhile: this GUI writes next, the last writer wins
+        if ch_id in self.too_long:
+            return                          # the own text here is too long to share: it stays as it is
         if not rev and not text and self._move_old(ch_id):
             return
         if rev == self.rev.get(ch_id) and rev:
@@ -175,6 +187,13 @@ class PreShare:
     def _write(self, ch_id):
         self._dirty.pop(ch_id, None)
         text, sent = self._gui.pre_text(ch_id)
+        if len(text) > MAX_CHARS:
+            if self.too_long.get(ch_id) != len(text):
+                self.too_long[ch_id] = len(text)
+                self._gui.pre_note(ch_id, len(text))     # said, not cut: the other GUIs do not see it
+            return
+        if self.too_long.pop(ch_id, None) is not None:
+            self._gui.pre_note(ch_id, None)
         self._writing.add(ch_id)
         job = core_call_result(self._gui, SET, lambda ok, why, res: self._written(ch_id, ok, why, res),
                                ch_id=ch_id, text=text, base_rev=self.rev.get(ch_id, 0), sent=sent)

@@ -398,6 +398,29 @@ _FULL_A12_HISTORY = {
         'Взять сюда текст другого GUI. Без нажатия действует ваш текст, как только вы продолжите ввод.',
         'Взяти сюди текст іншого GUI. Без натискання діє ваш текст, щойно ви продовжите введення.',
         'Traer aquí el texto de la otra GUI. Sin clic vale tu texto en cuanto sigas escribiendo.'),
+    'pre_too_long': (
+        'Vorschreibtext zu lang zum Teilen ({} von höchstens {} Zeichen): nur hier sichtbar, andere GUIs sehen ihn '
+        'nicht. Kürzen, dann wird er wieder geteilt.',
+        'Pre-write text too long to share ({} of at most {} characters): seen only here, other GUIs do not see it. '
+        'Shorten it and it is shared again.',
+        'Voorschrijftekst te lang om te delen ({} van hoogstens {} tekens): alleen hier zichtbaar, andere GUI’s zien '
+        'hem niet. Inkorten, dan wordt hij weer gedeeld.',
+        'Texte préparé trop long pour être partagé ({} sur {} caractères au plus) : visible ici seulement, les '
+        'autres GUI ne le voient pas. Raccourcissez-le pour le partager à nouveau.',
+        'Předepsaný text je na sdílení příliš dlouhý ({} z nejvýše {} znaků): viditelný jen zde, jiná GUI ho nevidí. '
+        'Zkraťte ho a bude opět sdílen.',
+        'Tekst wstępny za długi do udostępnienia ({} z najwyżej {} znaków): widoczny tylko tutaj, inne GUI go nie '
+        'widzą. Skróć go, a znów będzie udostępniany.',
+        'Texto preparado demasiado longo para partilhar ({} de no máximo {} caracteres): só visível aqui, as outras '
+        'GUI não o veem. Encurte-o e volta a ser partilhado.',
+        'Testo preparato troppo lungo da condividere ({} su al massimo {} caratteri): visibile solo qui, le altre GUI '
+        'non lo vedono. Accorcialo e torna a essere condiviso.',
+        'Текст ввода слишком длинный для общего доступа ({} из не более {} символов): виден только здесь, другие GUI '
+        'его не видят. Сократите его, и он снова станет общим.',
+        'Текст введення задовгий для спільного доступу ({} з не більше {} символів): видно лише тут, інші GUI його '
+        'не бачать. Скоротіть його, і він знову стане спільним.',
+        'Texto preparado demasiado largo para compartir ({} de como máximo {} caracteres): solo visible aquí, las '
+        'otras GUI no lo ven. Acórtalo y vuelve a compartirse.'),
     'pre_by_local': ('lokal', 'local', 'lokaal', 'locale', 'místní', 'lokalne', 'local', 'locale', 'локальный',
                      'локальний', 'local'),
 }

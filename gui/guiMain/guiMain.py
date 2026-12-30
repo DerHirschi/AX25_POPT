@@ -1069,6 +1069,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
     def pre_hint(self, ch_id, by):
         self._pre_txt_frame.pre_hint(ch_id, by)
 
+    def pre_note(self, ch_id, length):
+        self._pre_txt_frame.pre_note(ch_id, length)
+
     def pre_focused(self, ch_id) -> bool:
         return self._pre_txt_frame.pre_focused(ch_id)
 

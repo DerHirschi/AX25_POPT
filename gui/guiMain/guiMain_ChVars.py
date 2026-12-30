@@ -67,7 +67,6 @@ class GUIChannels:
         current_ch_vars.output_win_tags = get_all_tags(self._qso_txt)
         current_ch_vars.input_win_cursor_index = self._inp_txt.index(tk.INSERT)
         share = getattr(self._gui_root, 'pre_share', None)
-        keep_input = share is None or share.keep_local()
         if share is not None:
             share.flush(int(self._gui_root.channel_index or 0))     # typed, not written yet: now
         # guiCfg = POPT_CFG.load_guiCH_VARS()
@@ -83,7 +82,7 @@ class GUIChannels:
             del ch_vars[ch_id]['input_win_tags']
             ch_vars[ch_id]['output_win_tags'] = cleanup_tags(self.channel_vars[ch_id].output_win_tags)
             ch_vars[ch_id]['input_win_tags']  = cleanup_tags(self.channel_vars[ch_id].input_win_tags)
-            if not keep_input:
+            if share is not None and not share.keep_local(ch_id):
                 # A12 / PRIO 169 b: the core holds the pre-write text (pre.json), the GUI keeps no copy of its own
                 ch_vars[ch_id]['input_win'], ch_vars[ch_id]['input_win_tags'] = '', {}
                 ch_vars[ch_id]['input_win_index'] = '1.0'

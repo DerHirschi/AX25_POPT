@@ -48,6 +48,10 @@ class PreTxtFrame(ttk.Frame):
         self._hint_lbl.pack(side='left', fill='x', expand=True, padx=(4, 4))
         # the text wraps to the room left of the button (the input pane can be narrow; no width of its own)
         self._hint_lbl.bind('<Configure>', lambda e: self._hint_lbl.configure(wraplength=max(e.width - 4, 60)))
+        # GUI-605: a text longer than the core takes is not shared and not cut - one line says so
+        self._note_var = tk.StringVar(self)
+        self._note_lbl = ttk.Label(self, textvariable=self._note_var, anchor='w', justify='left', width=1)
+        self._note_lbl.bind('<Configure>', lambda e: self._note_lbl.configure(wraplength=max(e.width - 4, 60)))
         self._inp_txt = tk.Text(text_frame,
                                background=DEF_QSO_SYSMSG_BG,
                                foreground=DEF_QSO_SYSMSG_FG,
@@ -311,6 +315,20 @@ class PreTxtFrame(ttk.Frame):
         if not self._hint_f.winfo_manager():
             self._hint_f.pack(side='top', fill='x', before=self._text_frame)
 
+    def pre_note(self, ch_id: int, length):
+        """ the 'too long to share' line for the channel shown; length None: away """
+        if int(self._gui_root.channel_index or 0) != int(ch_id or 0):
+            return
+        if length is None:
+            if self._note_lbl.winfo_manager():
+                self._note_lbl.pack_forget()
+            return
+        from fnc.str_fnc import get_strTab
+        from gui.guiMain.pre_share import MAX_CHARS
+        self._note_var.set(get_strTab('pre_too_long', POPT_CFG.get_guiCFG_language()).format(length, MAX_CHARS))
+        if not self._note_lbl.winfo_manager():
+            self._note_lbl.pack(side='top', fill='x', padx=4, before=self._text_frame)
+
     def pre_focused(self, ch_id: int) -> bool:
         try:
             return int(self._gui_root.channel_index or 0) == int(ch_id) and self.focus_get() is self._inp_txt
@@ -321,10 +339,15 @@ class PreTxtFrame(ttk.Frame):
         """ channel switch: the hint line of the channel now shown, or none """
         share = getattr(self._gui_root, 'pre_share', None)
         hints = getattr(share, 'hints', {}) or {}
+        long_ones = getattr(share, 'too_long', {}) or {}
         if self._hint_f.winfo_manager():
             self._hint_f.pack_forget()
+        if self._note_lbl.winfo_manager():
+            self._note_lbl.pack_forget()
         if ch_id in hints:
             self.pre_hint(ch_id, hints[ch_id])
+        if ch_id in long_ones:
+            self.pre_note(ch_id, long_ones[ch_id])
 
     def _take_hint(self):
         share = getattr(self._gui_root, 'pre_share', None)

@@ -65,6 +65,7 @@ class _Gui:
         self.fields = {}            # ch -> (text, sent)
         self.applied = []
         self.hint_calls = []
+        self.notes = []
         self.focus = False
         self.local = []
 
@@ -77,6 +78,9 @@ class _Gui:
 
     def pre_hint(self, ch, by):
         self.hint_calls.append((ch, by))
+
+    def pre_note(self, ch, length):
+        self.notes.append((ch, length))
 
     def pre_focused(self, ch):
         return self.focus and ch == self.channel_index
@@ -258,6 +262,51 @@ class TestRules(_Base):
         self.assertEqual(self.gui.applied, [(5, 'vom Kern', 0)])
 
 
+class TestTooLong(_Base):
+    """ KOORDINATION GUI-605: never more than the core takes (characters); too long: said, not cut, kept here """
+
+    def test_not_sent_said_and_kept_then_shared_again(self):
+        long_text = 'x' * (ps.MAX_CHARS + 1)
+        self.gui.fields[1] = (long_text, 0)
+        self.share.flush(1, force=True)
+        self.assertEqual(self.core.sets, [])
+        self.assertEqual(self.gui.notes, [(1, ps.MAX_CHARS + 1)])
+        self.assertTrue(self.share.keep_local(1))
+        self.assertFalse(self.share.keep_local(2))
+        self.share.typed(1)
+        self.later(2.1)
+        self.assertEqual(self.gui.notes, [(1, ps.MAX_CHARS + 1)])      # said once per length
+        self.gui.fields[1] = ('x' * ps.MAX_CHARS, 0)                    # exactly the limit fits
+        self.share.typed(1)
+        self.later(2.1)
+        self.assertEqual(self.core.sets, [(1, 'x' * ps.MAX_CHARS, 0, 0)])
+        self.assertEqual(self.gui.notes[-1], (1, None))
+        self.assertFalse(self.share.keep_local(1))
+
+    def test_too_long_is_not_overwritten_by_the_core(self):
+        self.gui.fields[3] = ('y' * (ps.MAX_CHARS + 5), 0)
+        self.share.flush(3, force=True)
+        self.core.texts[3] = {'text': 'kurz', 'sent': 0, 'rev': 9, 'by': 'net-2'}
+        self.share.show(3)
+        self.core.deliver()
+        self.assertEqual(self.gui.applied, [])
+
+    def test_old_copy_too_long_stays_local(self):
+        self.gui.fields[5] = ('z' * (ps.MAX_CHARS * 2), 0)
+        self.share.show(5)
+        self.core.deliver()
+        self.assertEqual(self.core.sets, [])
+        self.assertTrue(self.share.keep_local(5))
+        self.assertEqual(self.gui.notes, [(5, ps.MAX_CHARS * 2)])
+
+    def test_channel_zero_and_refused_keep_local(self):
+        self.core.refuse[4] = 'channel not readable'
+        self.share.show(4)
+        self.core.deliver()
+        self.assertTrue(self.share.keep_local(4))
+        self.assertTrue(self.share.keep_local(0))
+
+
 class TestRemote(_Base):
     remote = True
 
@@ -352,6 +401,28 @@ class TestField(unittest.TestCase):
         self.root.update()
         self.assertFalse(self.frame._hint_f.winfo_ismapped())
 
+    def test_note_line_too_long(self):
+        self.frame.pre_note(1, 1234)
+        self.root.update()
+        self.assertTrue(self.frame._note_lbl.winfo_ismapped())
+        self.assertIn('1234', self.frame._note_var.get())
+        self.frame.pre_note(1, None)
+        self.root.update()
+        self.assertFalse(self.frame._note_lbl.winfo_ismapped())
+
+    def test_note_fits_every_language(self):
+        from cfg.string_tab_gui_r83 import STR_TABLE_GUI_R83
+        import fnc.str_fnc as sf
+        for lang in range(11):
+            with mock.patch.object(sf, 'get_strTab', lambda key, _l, **kw: STR_TABLE_GUI_R83[key][lang]):
+                self.frame.pre_note(1, 12345)
+            self.root.update()
+            self.root.update()
+            lbl = self.frame._note_lbl
+            self.assertLessEqual(lbl.winfo_rootx() + lbl.winfo_width(), self.frame.winfo_rootx() + ROOM, lang)
+            self.assertGreaterEqual(lbl.winfo_height(), lbl.winfo_reqheight() - 1, lang)    # wrapped, all shown
+            self.frame.pre_note(1, None)
+
     def test_hint_fits_every_language(self):
         from cfg.string_tab_gui_r83 import STR_TABLE_GUI_R83
         from tkinter import ttk
@@ -386,13 +457,14 @@ class TestWiring(unittest.TestCase):
         from gui.guiMain.frames import guiMain_PreTxtFrame
         src = inspect.getsource(guiMain.PoPT_GUI_Main) if hasattr(guiMain, 'PoPT_GUI_Main') else \
             inspect.getsource(guiMain)
-        for hook in ('def pre_text', 'def pre_apply', 'def pre_hint', 'def pre_focused', 'def pre_local_channels',
+        for hook in ('def pre_text', 'def pre_apply', 'def pre_hint', 'def pre_note', 'def pre_focused',
+                     'def pre_local_channels',
                      'def pre_changed', 'share.show(self.channel_index)', 'share.flush(int(self.channel_index'):
             self.assertIn(hook, src)
         self.assertIn('share.tick', inspect.getsource(guiMain_Tasker.GuiTasker._tasker_1_sec))
         self.assertIn('share.typed(', inspect.getsource(guiMain_Utilities))
         self.assertIn("'pre_changed'", inspect.getsource(ui_events_tk.TkUiCollector._ev_pre_changed))
-        self.assertIn('keep_local()', inspect.getsource(guiMain_ChVars))
+        self.assertIn('keep_local(ch_id)', inspect.getsource(guiMain_ChVars))
         self.assertIn('share.flush(ch_id, force=True)', inspect.getsource(guiMain_PreTxtFrame.PreTxtFrame.snd_text))
 
 
