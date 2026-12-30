@@ -390,6 +390,48 @@ class OtherWaysTest(_Dirs):
         self.assertIsNone(cfg_apply.check_section(None, 'pipe_cfgs', {KEY: pipe(rx='rx.txt')}))
 
 
+class LaterSymlinkTest(_Dirs):
+    """ SECURITY>CORE-200 KANN: a stored pipe path that breaks the rule only later (a symlink out of the pipe
+    folder made after the start). An import of several sections refuses before it writes anything (the probe
+    of every section, cfg_transfer._probe_writes); cfg.set_many puts the areas back (_restore writes _config) """
+
+    def setUp(self):
+        super().setUp()
+        os.makedirs(os.path.join(self.pipe_dir(), 'sub'))
+        self.cfg = Main_CFG()
+        self.cfg._config['pipe_cfgs'][KEY] = pipe(tx='sub/tx.txt')        # fine when stored
+        os.rmdir(os.path.join(self.pipe_dir(), 'sub'))
+        os.symlink(self.out, os.path.join(self.pipe_dir(), 'sub'))         # now it leads out
+
+    def test_import_of_two_sections_writes_nothing(self):
+        from cfg import cfg_transfer as T
+        doc = T.build_export(self.cfg, sections=['pipes', 'web'])
+        doc['sections']['pipes']['pipe_cfgs'][KEY]['pipe_parm_PacLen'] = 64
+        doc['sections']['web']['web']['bbs']['port'] = 10094
+        before_web = self.cfg.get_web_cfg()['bbs']['port']
+        with self.assertRaises(T.TransferError):
+            T.apply_import(self.cfg, doc, modes={'pipes': T.MODE_REPLACE, 'web': T.MODE_REPLACE},
+                           sections=['web', 'pipes'], backup=False)
+        self.assertEqual(self.cfg.get_web_cfg()['bbs']['port'], before_web)
+        self.assertEqual(self.cfg.get_pipe_CFG()[KEY]['pipe_parm_PacLen'], pipe()['pipe_parm_PacLen'])
+
+    def test_set_many_writes_nothing(self):
+        from cfg.cfg_mirror import apply_set_many
+        items = []
+        for area in ('web', 'pipe_cfgs'):
+            version, value = self.cfg.get_area(area)
+            if area == 'web':
+                value['bbs']['port'] = 10094
+            else:
+                value[KEY]['pipe_parm_PacLen'] = 64
+            items.append({'area': area, 'value': value, 'base_version': version})
+        before = (self.cfg.get_web_cfg()['bbs']['port'], self.cfg.versions.get('web'))
+        ok, error, _versions = apply_set_many(items, cfg=self.cfg, save=False)
+        self.assertFalse(ok)
+        self.assertIn('pipe_cfgs', error)
+        self.assertEqual((self.cfg.get_web_cfg()['bbs']['port'], self.cfg.versions.get('web')), before)
+
+
 class OldPathSendTest(_Dirs):
     """ a path stored at the start: used with the WARNING; sending takes the TX file over (rename to .popt-tx) and
     deletes the work file when sent - doc/protokolle/pipe.md 3.5 (the handbook says nothing more) """
