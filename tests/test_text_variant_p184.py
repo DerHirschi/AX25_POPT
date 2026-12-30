@@ -1,5 +1,5 @@
 """PRIO 184 (rest b1): the active station text variant from the GUI - cli/station_texts (who set it, listeners),
-the facade text.variants / text.variant_set / event text_variant (core/ui_port/text_variant_port, agreed with
+the facade text.variants / text.variant_set / event text_variant (core/text_variant_ui_port, agreed with
 DEV-Core CORE>GUI-61), the CLI TEXT VAR marks itself, and the combobox in the side frame's global tab
 (gui/guiMain/frames/side_global). Invented calls MD<n>xxx only; the station config is a stand-in."""
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from cli import station_texts as st
-from core.ui_port import text_variant_port as tv
+from core import text_variant_ui_port as tv
 from core.ui_port.commands import COMMANDS, CommandRefused
 from core.ui_port.queries import QUERIES
 
@@ -216,7 +216,7 @@ from ui_port_area_check import AreaContract  # noqa: E402  (after the tests abov
 
 class TestTextVariantAreaContract(AreaContract, unittest.TestCase):
     """ tests/ui_port_area_check.py: names, roles, docs, plain and wire answers (call '' = the first station) """
-    MODULE = 'core.ui_port.text_variant_port'
+    MODULE = 'core.text_variant_ui_port'
     AREA = 'text'
     SAMPLE_ARGS = {}
 

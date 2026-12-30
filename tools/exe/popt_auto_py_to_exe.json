@@ -1327,15 +1327,15 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "core.text_variant_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "core.tnc_emu_ui_port"
     },
     {
       "optionDest": "hiddenimports",
       "value": "core.tnc_term_ui_port"
-    },
-    {
-      "optionDest": "hiddenimports",
-      "value": "core.ui_port.text_variant_port"
     },
     {
       "optionDest": "hiddenimports",
