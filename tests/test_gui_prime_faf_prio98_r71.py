@@ -85,7 +85,8 @@ class TestFireAndForget(Base):
             self.assertGreaterEqual(ui_access.core_call(self.gui, 'alarm.reset', name='dx'), BASE)
 
     def test_only_idempotent_listed(self):
-        self.assertEqual(ui_access.FIRE_AND_FORGET, frozenset(('alarm.reset', 'chan.bell_ack')))
+        self.assertEqual(ui_access.FIRE_AND_FORGET, frozenset(('alarm.reset', 'chan.bell_ack',
+                                                                 'text.sysop_active')))     # PRIO 184 b2: idle reset
 
 
 class TestRefusedDropped(Base):

@@ -129,7 +129,8 @@ def _step_up_or(owner, ex, retry, cancel) -> bool:
 # dropped, never sent the old, waiting way (it would change nothing):
 #   alarm.reset    switches an alarm off (name=...): twice off = off
 #   chan.bell_ack  takes the bell of a channel back (ch_id=...): twice taken back = taken back
-FIRE_AND_FORGET = frozenset(('alarm.reset', 'chan.bell_ack', 'text.sysop_active'))     # text.sysop_active: PRIO 184 b2
+#   text.sysop_active  the sysop is at a PoPT window (PRIO 184 b2): twice active = active, the AFK clock starts again
+FIRE_AND_FORGET = frozenset(('alarm.reset', 'chan.bell_ack', 'text.sysop_active'))
 FAF_PENDING_MAX_S = 30.0     # a fire-and-forget still without its end this long: its done got lost, send again
 _faf_pending = weakref.WeakKeyDictionary()      # client -> {(name, args): sent at}; a closed client goes with it
 

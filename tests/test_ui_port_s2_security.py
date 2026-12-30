@@ -43,7 +43,8 @@ NET_COMMANDS = {'alarm.reset', 'chan.bell_ack', 'chan.set_rnr',
                 'newconn.favs_store', 'newconn.history_add', 'newconn.history_del', 'newconn.history_clear',
                 'ext.txlock_set',       # KOORDINATION DW-150 (R83 N2): admin, audited, Security reads R84
                 # PRIO 184 rest b1 (DEV-GUI, Security release asked over the coordination): operator, as TEXT VAR
-                'text.variant_set'}
+                'text.variant_set',
+                'text.sysop_active'}    # PRIO 184 rest b2 (Security release asked): operator, idle reset only
 NET_QUERIES = {'channels', 'ports', 'channel',
                'onewire.available', 'onewire.sensors',     # SECURITY>CONFIG-36: read only, operator
                'qso', 'chan.mine',                         # PRIO 108, as above (chan.mine: G1)
