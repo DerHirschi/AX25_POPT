@@ -20,6 +20,7 @@ NEW_ACTIONS = {'show_monitor', 'font_bigger', 'font_smaller',    # new in menu '
                'restart',                                          # menu 'Connections': restart PoPT (R43)
                'gui_only_close',                                   # menu 'Connections': close GUI only (R81)
                'qso_wrap', 'mon_wrap',                             # menu 'View': line wrap (PRIO 184 rest a)
+               'cmd_log',                                          # menu 'Settings': command log (P184 rest c)
                'sysop_msg_all',                                    # menu 'Connections': message to all (P184 a)
                'remote_connect',                                   # menu 'Connections': remote GUI process (R71)
                'remote_switch', 'remote_back_local',               # menu 'Connections': N200 local <-> remote

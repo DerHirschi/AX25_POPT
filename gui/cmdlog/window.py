@@ -58,8 +58,6 @@ class CmdLogWindow(PoPTToplevel):
         text.pack(side=tk.LEFT, padx=(2, 8))
         text.bind('<Return>', lambda _e: self._reload())
         ttk.Button(bar, text=s('stat_win_reload'), command=self._reload).pack(side=tk.LEFT)
-        self._older = ttk.Button(bar, text=s('cl_older'), command=self._load_older, state='disabled')
-        self._older.pack(side=tk.LEFT, padx=(4, 0))
 
         table = ttk.Frame(root)
         table.pack(fill=tk.BOTH, expand=True, pady=(4, 0))
@@ -78,8 +76,13 @@ class CmdLogWindow(PoPTToplevel):
         xbar.grid(row=1, column=0, sticky='ew')
         table.rowconfigure(0, weight=1)
         table.columnconfigure(0, weight=1)
-        self._status = ttk.Label(root, text='', anchor=tk.W)
-        self._status.pack(fill=tk.X, pady=(4, 0))
+        # the status and 'Load older' below the table (in the top bar FR was 39 px too wide at 1000 px)
+        foot = ttk.Frame(root)
+        foot.pack(fill=tk.X, pady=(4, 0))
+        self._older = ttk.Button(foot, text=s('cl_older'), command=self._load_older, state='disabled')
+        self._older.pack(side=tk.RIGHT)
+        self._status = ttk.Label(foot, text='', anchor=tk.W)
+        self._status.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
     # ================================================================ filter
     def _filter(self) -> model.Filter:

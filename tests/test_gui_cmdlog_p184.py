@@ -108,6 +108,7 @@ class FacadeCase(unittest.TestCase):
     def setUp(self):
         cp._ring.clear()
         cp._rate.update(second=0, sent=0, dropped=0)
+        self.addCleanup(cp.attach(SimpleNamespace(publish=lambda *a, **k: None)))      # the ring fills
         self.asked = []
 
         def query_then(_owner, name, done, **args):
