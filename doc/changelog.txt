@@ -4,6 +4,12 @@ Neu:
 - Eigene exe/bin bauen: Die Konfiguration für auto-py-to-exe und die Anleitung liegen jetzt zusammen in
   doc/exe/ (popt_auto_py_to_exe.json, exe_bau.md, vorher tools/exe/ bzw. doc/exe_bau.md). Die Anleitung beginnt
   mit einer Kurzfassung in fünf Schritten für Windows, Linux und macOS.
+- QSO-Verlauf vom Kern (PRIO 169): Die GUI beginnt leer und holt QSO-Verlauf, Monitor und Vorschreibtext vom Kern,
+  mit dem sie verbunden ist, lokal wie fern. Nach dem Start lädt sie auch die Verläufe beendeter Verbindungen, in
+  denselben Farben wie live; die Statuszeile zeigt den Fortschritt. Eine Fern-GUI zeigt als Admin genau das, was die
+  lokale GUI zeigt; ein Operator sieht nur die Verläufe seiner laufenden Kanäle. Der Vorschreibtext ist zwischen
+  lokaler und Fern-GUI geteilt. ACHTUNG Umstieg: Der QSO-Text, den die GUI bisher selbst gespeichert hat, ist nach
+  dem Update einmal weg; er wird nicht übernommen.
 - Zeilenumbruch abschaltbar (PRIO 184): Im Menü Ansicht und unter Einstellungen › Allgemein › Anzeige gibt es zwei
   Schalter. „QSO-Umbruch bei 100 Zeichen“ aus: Eine QSO-Zeile bricht nicht mehr nach 100 Zeichen um, sondern erst am
   Fensterrand, auch in Kanälen im Hintergrund. „Monitor-Zeilenumbruch“ aus: Monitorzeilen brechen gar nicht um, unter
