@@ -38,7 +38,7 @@ class ConversionTest(unittest.TestCase):
 
 class UnitCfgTest(unittest.TestCase):
     def test_default_metric(self):
-        self.assertEqual(U.getNew_unit_cfg(), {'unit_system': MET, 'wind_unit': ''})
+        self.assertEqual(U.getNew_unit_cfg(), {'unit_system': MET, 'wind_unit': '', 'date_fmt': 'de'})   # P184 d
 
     def test_normalize(self):
         self.assertEqual(U.normalize_unit_cfg({'unit_system': ' Imperial '})['unit_system'], IMP)
@@ -47,7 +47,7 @@ class UnitCfgTest(unittest.TestCase):
         self.assertEqual(U.normalize_unit_cfg({'wind_unit': 'bft'})['wind_unit'], '')
         self.assertEqual(U.normalize_unit_cfg(None), U.getNew_unit_cfg())
         self.assertEqual(U.normalize_unit_cfg({'unit_system': IMP, 'x': 1}),
-                         {'unit_system': IMP, 'wind_unit': ''})
+                         {'unit_system': IMP, 'wind_unit': '', 'date_fmt': 'de'})
 
     def test_cfg_argument_forms(self):
         class Fake:
@@ -123,7 +123,7 @@ class ConfigTest(TmpDataDirMixin, unittest.TestCase):
         cfg.set_unit_cfg({'unit_system': IMP, 'wind_unit': 'kn'})
         cfg.save_MAIN_CFG_to_file()
         cfg2 = Main_CFG()
-        self.assertEqual(cfg2.get_unit_cfg(), {'unit_system': IMP, 'wind_unit': 'kn'})
+        self.assertEqual(cfg2.get_unit_cfg(), {'unit_system': IMP, 'wind_unit': 'kn', 'date_fmt': 'de'})
         self.assertEqual(U.fmt_wind(1.852, cfg2), '1 kn')
 
     def test_invalid_stored_value_reads_metric(self):
