@@ -591,7 +591,7 @@ class LagebildFrame(_NetFrame):
         if not self._compact and self.near_var.get():
             menu.add_command(label=self.s('nm_f_near_clear'), command=self.near_clear)
         menu.add_command(label=self.s('nm_zoom_fit'), command=self.schema.zoom_fit)
-        popup_menu(menu, event.x_root, event.y_root)       # keeps the grab on X11: a click beside closes it
+        popup_menu(menu, event.x_root, event.y_root, once=True)       # keeps the grab on X11: a click beside closes it
 
     def route_to(self, call: str):
         self.dest_var.set(call)

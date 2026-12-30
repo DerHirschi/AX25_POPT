@@ -597,7 +597,7 @@ class RemoteGpioWin(PoPTToplevel):
         menu.add_command(label=self._pin_title(pin), state='disabled')
         for item in items:
             menu.add_command(label=self._item_label(item), command=lambda i=item, p=pin: self._ask(p, i))
-        popup_menu(menu, event.x_root, event.y_root)      # X11: no grab_release (closes on a click beside it)
+        popup_menu(menu, event.x_root, event.y_root, once=True)      # X11: no grab_release; GUI-612: once
 
     def _item_label(self, item) -> str:
         if item.op == 'pulse':

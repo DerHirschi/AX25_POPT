@@ -1189,7 +1189,7 @@ class SideTabbedFrame:
                                  command=lambda p=page, v=var: self.show_page(p, v.get()))
         self._add_bars_menu(menu)
         self._tab_menu_vars = menu          # keeps the BooleanVars alive while the menu is open
-        popup_menu(menu, event.x_root, event.y_root)
+        popup_menu(menu, event.x_root, event.y_root, once=True)     # GUI-612: built per click
         return 'break'
 
     def _add_bars_menu(self, menu):

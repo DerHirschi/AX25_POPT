@@ -540,7 +540,7 @@ class NewConnWin(PoPTToplevel):
 
     @staticmethod
     def _popup(menu, event):
-        popup_menu(menu, event.x_root, event.y_root)
+        popup_menu(menu, event.x_root, event.y_root, once=True)     # GUI-612: built per click
 
     def _say(self, text: str):
         """ a note of the lists in the QSO of the chosen channel (the dialog stays open) """

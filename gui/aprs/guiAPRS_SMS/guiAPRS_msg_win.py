@@ -230,7 +230,7 @@ class APRSMessageWindow(tk.Toplevel):
         menu.add_command(label=_tr('aprs_mw_copy'), command=lambda: self._copy_bubble(idx))
         menu.add_command(label=_tr('aprs_mw_info'), command=lambda: messagebox.showinfo(
             title=_tr('aprs_mw_info'), message=self.bubble_info(idx) or self._bubbles[idx]['text'], parent=self))
-        popup_menu(menu, event.x_root, event.y_root)
+        popup_menu(menu, event.x_root, event.y_root, once=True)     # GUI-612: built per click
 
     def _copy_bubble(self, idx):
         self.clipboard_clear()
