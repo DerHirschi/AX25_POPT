@@ -137,6 +137,16 @@ class Dialog(unittest.TestCase):
         self.assertIn(self.tr('sysop_msg_refused').format(1), self.gui.lines[0])
 
 
+def _shown(win, wait_s=2.0) -> bool:
+    """ Win maps a new window only after some event rounds: wait until it is viewable (at most wait_s) """
+    import time
+    end = time.monotonic() + wait_s
+    while not win.winfo_viewable() and time.monotonic() < end:
+        win.update()
+        time.sleep(0.02)
+    return bool(win.winfo_viewable())
+
+
 class Fit(unittest.TestCase):
     """ KOORDINATION>GUI-290: 11 languages x every theme x +10 % x two sizes, nothing cut """
     def test_fit_all_langs_themes(self):
@@ -166,6 +176,7 @@ class Fit(unittest.TestCase):
                         return row[_l] if row and len(row) > _l else (row[1] if row else key)
                     dlg = sm.SysopMsgDialog(SimpleNamespace(main_win=main), tr)
                     dlg.deiconify()
+                    _shown(dlg)
                     dlg._note.set(max((tr('sysop_msg_empty'), tr('sysop_msg_none')), key=len))
                     dlg.update()
                     rows += [(theme, lang, r) for r in fit_report(dlg, SIZES)]
