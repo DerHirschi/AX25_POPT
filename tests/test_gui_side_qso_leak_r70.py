@@ -1,4 +1,4 @@
-"""PRIO 28 (KOORDINATION 26.12., R70): runs measure_side_qso_r70.py - the real core and main window in a fresh data
+"""PRIO 28 (KOORDINATION 26.12., R70): runs soak/measure_side_qso_r70.py - the real core and main window in a fresh data
 directory, QSO lines, MH stations, connect history, all side frame pages and channel switches round by round -
 and prints its MEASURE lines (the report). POPT_FUNK_ROUNDS sets the rounds (default 300),
 POPT_FUNK_LINES the lines per RX entry (default 4), POPT_FUNK_TRACE=0 measures without tracemalloc. Needs a display."""
@@ -27,7 +27,7 @@ class TestSideQsoMeasure(unittest.TestCase):
                 src = os.path.join(REPO, 'data', name)
                 if os.path.isdir(src):
                     os.symlink(src, os.path.join(tmp, 'data', name))
-            args = [sys.executable, os.path.join(HERE, 'measure_side_qso_r70.py'), REPO, rounds, lines, trace]
+            args = [sys.executable, os.path.join(HERE, 'soak', 'measure_side_qso_r70.py'), REPO, rounds, lines, trace]
             r = subprocess.run(args,
                                cwd=tmp, capture_output=True, text=True, timeout=900)
         for line in r.stdout.splitlines():

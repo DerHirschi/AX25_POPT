@@ -10,6 +10,7 @@ into it. Each file here runs minutes to hours and is started only by name (TESTW
 | `soak_telnet_login_r42.py` | Telnet login soak (~10 min) | `suite.sh tests.soak.soak_telnet_login_r42` |
 | `gui_longrun.py` | GUI long-run measurement (PRIO 28), not a unit test | `touch tests/soak/.run`, then `suite.sh tests.test_soak_gui_longrun` |
 | `kiss_direwolf_longrun.py` | KISS/Direwolf long run (R42 U2c) | by hand, see its header |
+| `measure_side_qso_r70.py` | side frames + QSO window leak/load measurement (PRIO 28, R70), a script with `sys.argv` at import, not a unit test (moved from `tests/`: `discover -p '*qso*.py'` loaded it, ValueError) | `suite.sh tests.test_gui_side_qso_leak_r70` |
 
 Durations: `SOAK_MINUTES` / `SOAK_LOGIN_MINUTES` only for a local run - `suite.sh` passes only `POPT_FUNK_*` to the
 test hosts, so a remote run uses the defaults.

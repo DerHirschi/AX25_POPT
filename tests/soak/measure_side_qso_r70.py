@@ -10,7 +10,8 @@ smoke starts them), fed round by round:
 At CHECK rounds a MEASURE line (JSON): traced memory, Python objects, widgets, after callbacks, Tcl images,
 QSO text lines (widget and channel vars), new_tags, event subscriptions and their queues, CPU time of the
 process per round, the Tk lag (an after(0) delayed), time in limit_ch_vars_output. Then the window quits as in
-the smoke. Run: python3 measure_side_qso_r70.py <repo> [rounds] in an empty directory. Calls MD<n>xxx only."""
+the smoke. Run: python3 tests/soak/measure_side_qso_r70.py <repo> [rounds] in an empty directory
+(tests/test_gui_side_qso_leak_r70.py does that); in tests/soak so that no discover group loads it. Calls MD<n>xxx only."""
 import gc
 import json
 import os
