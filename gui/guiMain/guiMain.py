@@ -146,6 +146,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         # message box gets it too (before: a window-only icon, and ~38 of 81 windows showed none)
         set_window_icon(self.main_win, default=True)
         self.main_win.protocol("WM_DELETE_WINDOW", self.quit_popt)    # R68: asks first (quit_ask)
+        from gui.guiMain.quit_ask import bind_mac_quit
+        bind_mac_quit(self.main_win, self.quit_popt)                     # GUI-309: Cmd-Q on macOS the same way
         ######################################
         ######################################
         # S2 (GUI-177 B6): the live core only in core_boot - start, tasker drive, UI event bus, end

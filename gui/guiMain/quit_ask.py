@@ -65,3 +65,22 @@ def confirm_quit(main, ask=None) -> bool:
         return bool((ask or _askyesno)(title, text, getattr(main, 'main_win', None)))
     except Exception:       # noqa: BLE001 - no dialog possible (Tk going down): do not keep PoPT from closing
         return True
+
+
+MAC_QUIT = '::tk::mac::Quit'
+
+
+def bind_mac_quit(root, handler, aqua=None) -> bool:
+    """ KOORDINATION>GUI-309 (Mac M3): Cmd-Q, Quit in the Dock and logging out call ::tk::mac::Quit; Tk defines none,
+        so PoPT ended with Tk's exit, without its shutdown (config, ports, BBS, DB). Here it is the same routine as
+        the window's X (quit_popt: asks first, a GUI over the network closes only itself), as IDLE does. Only on
+        aqua (aqua=None: ask Tk). ::tk::mac::OnHide (Cmd-H) only hides the app: nothing to do. True: registered """
+    if aqua is None:
+        try:
+            aqua = root.tk.call('tk', 'windowingsystem') == 'aqua'
+        except Exception:   # noqa: BLE001 - no Tk to ask: not aqua
+            aqua = False
+    if not aqua:
+        return False
+    root.createcommand(MAC_QUIT, handler)
+    return True
