@@ -154,8 +154,10 @@ reason: ok, not_allowed, not_set_up, unknown, alt, conflict, no_worker, busy (no
 - Security: refusals go once a minute as `mqtt_cmd_denied` with `dropped`, `pin` and `err` (the reason), one line
   per pin and reason, at most 8 lines (the rest in the sum line); `busy` counts as flood.
 
-Radio actions of a rule triggered over MQTT need `mqtt_radio_ok` on the rule (only the local rule editor sets
-it, never an import or the remote API) and pass the transmit brake. Rules cannot be created or changed over MQTT.
+Radio actions of a rule triggered over MQTT need `mqtt_radio_ok` on the rule and pass the transmit brake. Only the
+rule editor sets it: at the PoPT computer, or the remote GUI's editor of an admin while the local switch
+`gui.remote_system` is on (D13.18, user line N172: with the notice `remote_mqtt_radio` and the account in the
+audit). Never an import, the web, the CLI or MQTT itself. Rules cannot be created or changed over MQTT.
 
 ## 3. Procedures
 
