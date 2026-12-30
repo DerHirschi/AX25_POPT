@@ -241,10 +241,10 @@ class APRSmain(object):
     def _login(self):
         self._ais_login_key = self._ais_key()
         ais_cfg    = POPT_CFG.get_CFG_aprs_ais()
-        ais_host   = ais_cfg.get('ais_host',   ('cbaprs.dyndns.org', 27234))
+        ais_host   = ais_cfg.get('ais_host',   ('', 14580))       # C1: no server from the factory
         ais_call   = ais_cfg.get('ais_call',   '')
         ais_pass   = ais_cfg.get('ais_pass',   '')
-        ais_filter = ais_cfg.get('ais_filter', 'r/0/0/99999')
+        ais_filter = ais_cfg.get('ais_filter', 'm/50')
         if not all((ais_call, ais_pass, ais_host[0])):
             logger.error("APRS-IS: Config Error.")
             self._ais_config_error(ais_config_problem(ais_call, ais_pass, ais_host))

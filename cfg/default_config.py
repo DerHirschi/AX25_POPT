@@ -515,11 +515,13 @@ def getNew_APRS_ais_cfg():
     return {
         'ais_call': '',
         'ais_pass': '',
-        'ais_filter': 'r/0/0/99999',
+        # C1 (user decision N8/1, N8/7): no server and a filter of 50 km around the own position from the factory;
+        # a stored configuration keeps its values (only a missing key gets these)
+        'ais_filter': 'm/50',
         'ais_loc': '',
         'ais_lat': 0.0,
         'ais_lon': 0.0,
-        'ais_host': ('cbaprs.dyndns.org', 27234),
+        'ais_host': ('', 14580),      # the server is the sysop's choice; 14580: the APRS-IS filter port
         'ais_active': False,
         # Tracer Parameter
         'be_tracer_interval': 5,

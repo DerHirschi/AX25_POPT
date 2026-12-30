@@ -267,9 +267,12 @@ would still send nothing (`test_is_to_rf_sends_nothing_unlocked`).
 
 Code `aprs_station.APRSmain`; connection class `aprs_is_override.APRS_IS` (derived from aprslib `IS`).
 
-- Settings `aprs_ais` (`getNew_APRS_ais_cfg`): `ais_call`, `ais_pass`, `ais_host` (host/port pair, a
-  configurable server), `ais_filter` (factory `r/0/0/99999`), `ais_active` (factory off), `ais_loc`,
-  `ais_lat`, `ais_lon`.
+- Settings `aprs_ais` (`getNew_APRS_ais_cfg`): `ais_call`, `ais_pass`, `ais_host` (host/port pair; factory: no
+  server, port 14580 - the sysop picks the server, C1), `ais_filter` (factory `m/50`, 50 km around the own
+  position, C1; before R83 `r/0/0/99999`), `ais_active` (factory off), `ais_loc`, `ais_lat`, `ais_lon`. A stored
+  configuration keeps its server and filter.
+- Weather reports that came over APRS-IS are stored only up to `WX_IS_MAX_KM` (200 km) from the own position
+  (`aprs_wx.wx_too_far`, C1); from radio all of them; without an own position (distance unknown) all of them.
 - Login runs in the thread `ais_rx_task`, never at construction and never in the GUI thread. Without call,
   passcode or server: "Config Error", no attempt (`_login`).
 - The login line is built by aprslib, not by PoPT: `user CALL pass <passcode> vers aprslib <version>`. PoPT
