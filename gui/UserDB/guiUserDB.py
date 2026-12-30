@@ -328,16 +328,17 @@ class UserDB(tk.Toplevel):
         info = ttk.LabelFrame(tab1, text=tr('udb_info'), padding=(6, 2))
         info.grid(row=8, column=0, columnspan=5, sticky='ew', padx=8, pady=(6, 4))
         ttk.Label(info, text=tr('language')).grid(row=0, column=0, sticky='w')
-        lang_f = ttk.Frame(info)        # USERDB-139: language and ANSI in one row (a row of its own: alt +8 px)
-        lang_f.grid(row=0, column=1, sticky='w', padx=(4, 24))
-        ttk.OptionMenu(lang_f, self._lang_var, *([self._lang_var.get()] + lang_opt)).pack(side='left')
-        # USERDB-139: does the station show ANSI? beside the language (no height)
+        ttk.OptionMenu(info, self._lang_var, *([self._lang_var.get()] + lang_opt)).grid(
+            row=0, column=1, sticky='w', padx=(4, 24))
+        # USERDB-139: does the station show ANSI? below the language, over the two rows the counts of column 2 open
+        # anyway (one row: alt +8 px - a menu is higher than a label)
+        # (beside the language: clam fr 1280x720 +10 % 48 px too wide, KOORDINATION>USERDB-146; own row: alt +8 px)
         self._ansi_texts = {mode: tr('udb_ansi_' + mode) for mode in ANSI_MODES}
         self._ansi_var.set(self._ansi_texts['auto'])
-        self._ansi_row = (ttk.Label(lang_f, text='ANSI'),
-                          ttk.OptionMenu(lang_f, self._ansi_var, self._ansi_var.get(), *self._ansi_texts.values()))
-        self._ansi_row[0].pack(side='left', padx=(12, 4))
-        self._ansi_row[1].pack(side='left')
+        self._ansi_row = (ttk.Label(info, text='ANSI'),
+                          ttk.OptionMenu(info, self._ansi_var, self._ansi_var.get(), *self._ansi_texts.values()))
+        self._ansi_row[0].grid(row=1, column=0, rowspan=2, sticky='w')
+        self._ansi_row[1].grid(row=1, column=1, rowspan=2, sticky='w', padx=(4, 24))
         for col, rows in ((2, (('udb_conn_count', self._conn_count_var), ('distance', self._dist_var),
                                ('udb_net_seen', self._net_seen_var))),
                           (4, (('udb_last_conn', self._last_conn_var), ('udb_last_edit', self._last_edit_var)))):

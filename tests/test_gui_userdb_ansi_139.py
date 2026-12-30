@@ -2,7 +2,7 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 """
 USERDB-139: the ANSI choice (auto / yes / no) in the info block of the User-DB window - shows the stored value,
 saves the chosen one; fit: in all 11 languages x every theme with 10 % wider fonts the row costs no height and adds
-no fit row or scroll bar (it sits beside the language). Calls invented (MD<n>xxx), temp data dir.
+no fit row or scroll bar (below the language, in a row the counts open anyway). Calls invented (MD<n>xxx), temp data dir.
 """
 import sys
 import tkinter as tk
@@ -81,7 +81,7 @@ class TestAnsiFit(fx.TestUserDBAndMHFit):
                             try:
                                 if not shown:
                                     for w in win._ansi_row:
-                                        w.pack_forget()
+                                        w.grid_forget()
                                 self.root.update()
                                 rows = {guiCL_fit.fit_line('userdb', r) for r in guiCL_fit.fit_report(win)}
                                 rows |= {('scroll', str(r['where'])) for r in guiCL_fit.scroll_report(win)
