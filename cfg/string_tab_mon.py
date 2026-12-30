@@ -515,9 +515,9 @@ _DE_EN = {
         'Remote GUI'),
     'rgui_intro': (
         'Eine Fern-GUI bedient diese Station über das Netz. Ab Werk aus und nur für diesen Rechner '
-        '(127.0.0.1). Eine andere Adresse geht nur mit TLS.',
+        '(127.0.0.1). Eine andere Adresse am besten mit TLS; ohne TLS geht alles im Klartext durchs Netz.',
         'A remote GUI controls this station over the network. Off by default and for this computer only '
-        '(127.0.0.1). Another address works only with TLS.'),
+        '(127.0.0.1). Another address best with TLS; without TLS everything goes through the network in clear text.'),
     'rgui_grp_role': (
         'Rolle',
         'Role'),
@@ -609,10 +609,10 @@ _DE_EN = {
     # N199 (SECURITY>KOORDINATION-594 SOLL A, C): without TLS in the home network - red, no error
     'rgui_tip_plain': (
         'Ohne TLS: Passwort und alle Inhalte gehen im Klartext durchs Netz – nur in einem Netz nutzen, dem man '
-        'vertraut; ein eigenes Passwort nur für die Fern-GUI vergeben. Zugang nur von Heimnetz-Adressen. '
+        'vertraut; ein eigenes Passwort nur für die Fern-GUI vergeben. Auch öffentliche Adressen kommen an (Warnung, Audit). '
         'Keine Portweiterleitung und keinen Proxy auf diesen Port; für Zugriff von außen TLS einschalten.',
         'Without TLS: password and all contents go through the network in clear text – use it only in a network '
-        'you trust; give the remote GUI a password of its own. Access only from home network addresses. '
+        'you trust; give the remote GUI a password of its own. Public addresses get through too (warning, audit). '
         'No port forwarding and no proxy to this port; for access from outside switch TLS on.'),
     'rgui_hint_plain': ('Ohne TLS: alles im Klartext – nur im vertrauten Netz.',
                         'Without TLS: all in clear text – only in a trusted network.'),
@@ -3087,23 +3087,23 @@ _TR_MON = {
         'GUI remota'),
     'rgui_intro': (
         'Een externe GUI bedient dit station via het netwerk. Standaard uit en alleen voor deze '
-        'computer (127.0.0.1). Een ander adres alleen met TLS.',
+        'computer (127.0.0.1). Een ander adres liefst met TLS; zonder TLS gaat alles onversleuteld door het netwerk.',
         'Une GUI à distance pilote cette station par le réseau. Désactivée par défaut et pour cet '
-        'ordinateur seulement (127.0.0.1). Une autre adresse seulement avec TLS.',
+        'ordinateur seulement (127.0.0.1). Une autre adresse de préférence avec TLS ; sans TLS tout passe en clair.',
         'Vzdálené GUI ovládá tuto stanici po síti. Výchozí stav vypnuto, jen pro tento počítač '
-        '(127.0.0.1). Jiná adresa jen s TLS.',
+        '(127.0.0.1). Jiná adresa nejlépe s TLS; bez TLS jde vše sítí nešifrovaně.',
         'Zdalne GUI steruje tą stacją przez sieć. Domyślnie wyłączone i tylko dla tego komputera '
-        '(127.0.0.1). Inny adres tylko z TLS.',
+        '(127.0.0.1). Inny adres najlepiej z TLS; bez TLS wszystko idzie otwartym tekstem.',
         'Uma GUI remota controla esta estação pela rede. Desligada por omissão e só para este '
-        'computador (127.0.0.1). Outro endereço só com TLS.',
+        'computador (127.0.0.1). Outro endereço de preferência com TLS; sem TLS tudo passa em texto simples.',
         'Una GUI remota controlla questa stazione via rete. Spenta di default e solo per questo '
-        'computer (127.0.0.1). Un altro indirizzo solo con TLS.',
+        'computer (127.0.0.1). Un altro indirizzo meglio con TLS; senza TLS tutto passa in chiaro.',
         'Удалённый GUI управляет станцией по сети. По умолчанию выключен и только для этого компьютера '
-        '(127.0.0.1). Другой адрес только с TLS.',
+        '(127.0.0.1). Другой адрес лучше с TLS; без TLS всё идёт открытым текстом.',
         'Віддалений GUI керує станцією через мережу. Типово вимкнено і лише для цього комп’ютера '
-        '(127.0.0.1). Інша адреса лише з TLS.',
+        '(127.0.0.1). Іншу адресу краще з TLS; без TLS усе йде відкритим текстом.',
         'Una GUI remota controla esta estación por la red. Apagada por defecto y solo para este '
-        'ordenador (127.0.0.1). Otra dirección solo con TLS.'),
+        'ordenador (127.0.0.1). Otra dirección mejor con TLS; sin TLS todo va en texto claro.'),
     'rgui_grp_role': (
         'Rol',
         'Rôle',
@@ -3764,32 +3764,32 @@ _TR_MON = {
         'En la red, con TLS. Cualquiera puede conectarse: protegen el login y el freno.'),
     'rgui_tip_plain': (
         'Zonder TLS: wachtwoord en alle inhoud gaan onversleuteld door het netwerk – alleen gebruiken in een '
-        'netwerk dat u vertrouwt; geef de remote GUI een eigen wachtwoord. Toegang alleen vanaf thuisnetadressen. '
+        'netwerk dat u vertrouwt; geef de remote GUI een eigen wachtwoord. Ook openbare adressen komen binnen (waarschuwing, audit). '
         'Geen port forwarding en geen proxy naar deze poort; voor toegang van buiten TLS inschakelen.',
         'Sans TLS : mot de passe et tous les contenus passent en clair sur le réseau – à n’utiliser que dans un '
-        'réseau de confiance ; donner à la GUI distante un mot de passe à elle. Accès seulement depuis des '
-        'adresses du réseau domestique. '
+        'réseau de confiance ; donner à la GUI distante un mot de passe à elle. Les adresses publiques passent '
+        'aussi (avertissement, audit). '
         'Pas de redirection de port ni de proxy vers ce port ; pour un accès de l’extérieur, activer TLS.',
         'Bez TLS: heslo a veškerý obsah jdou sítí nešifrovaně – používat jen v síti, které důvěřujete; dát '
-        'vzdálenému GUI vlastní heslo. Přístup jen z adres domácí sítě. '
+        'vzdálenému GUI vlastní heslo. Projdou i veřejné adresy (varování, audit). '
         'Žádné přesměrování portu ani proxy na tento port; pro přístup zvenku zapnout TLS.',
         'Bez TLS: hasło i cała treść idą przez sieć otwartym tekstem – używać tylko w sieci, której się ufa; '
-        'nadać zdalnemu GUI własne hasło. Dostęp tylko z adresów sieci domowej. '
+        'nadać zdalnemu GUI własne hasło. Publiczne adresy też przechodzą (ostrzeżenie, audyt). '
         'Bez przekierowania portu i bez proxy na ten port; dla dostępu z zewnątrz włączyć TLS.',
         'Sem TLS: a palavra-passe e todo o conteúdo passam pela rede em texto simples – usar só numa rede de '
-        'confiança; dar à GUI remota uma palavra-passe própria. Acesso só de endereços da rede doméstica. '
+        'confiança; dar à GUI remota uma palavra-passe própria. Endereços públicos também passam (aviso, auditoria). '
         'Sem reencaminhamento de porta nem proxy para esta porta; para acesso de fora, ligar TLS.',
         'Senza TLS: password e tutti i contenuti passano in chiaro nella rete – usarlo solo in una rete di '
-        'fiducia; dare alla GUI remota una password propria. Accesso solo da indirizzi della rete di casa. '
+        'fiducia; dare alla GUI remota una password propria. Passano anche indirizzi pubblici (avviso, audit). '
         'Nessun port forwarding né proxy su questa porta; per l’accesso dall’esterno attivare TLS.',
         'Без TLS: пароль и всё содержимое идут по сети открытым текстом – использовать только в сети, '
-        'которой вы доверяете; дать удалённому GUI собственный пароль. Доступ только с адресов домашней сети. '
+        'которой вы доверяете; дать удалённому GUI собственный пароль. Публичные адреса тоже проходят (предупреждение, аудит). '
         'Без проброса порта и без прокси на этот порт; для доступа извне включить TLS.',
         'Без TLS: пароль і весь вміст ідуть мережею відкритим текстом – використовувати лише в мережі, якій ви '
-        'довіряєте; дати віддаленому GUI власний пароль. Доступ лише з адрес домашньої мережі. '
+        'довіряєте; дати віддаленому GUI власний пароль. Публічні адреси теж проходять (попередження, аудит). '
         'Без переадресації порту й без проксі на цей порт; для доступу ззовні увімкнути TLS.',
         'Sin TLS: la contraseña y todo el contenido van por la red en texto claro – usarlo solo en una red de '
-        'confianza; dar a la GUI remota una contraseña propia. Acceso solo desde direcciones de la red de casa. '
+        'confianza; dar a la GUI remota una contraseña propia. También pasan direcciones públicas (aviso, auditoría). '
         'Sin redirección de puerto ni proxy a este puerto; para acceso desde fuera, activar TLS.'),
     'rgui_hint_plain': (
         'Zonder TLS: alles onversleuteld – alleen in een vertrouwd net.',
