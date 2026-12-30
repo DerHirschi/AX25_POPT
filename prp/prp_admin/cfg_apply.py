@@ -250,6 +250,13 @@ def check_section(core, top_key: str, value, cfg=None):
         reason = area_refusal(value)
         if reason:
             return f'pipe_cfgs: {reason}'
+    from cfg.dir_rule import DIR_FIELDS, area_refusal as dir_refusal
+    if top_key in DIR_FIELDS:           # R83: rx_dir / backup_dir never inside the PoPT folder or data/
+        if cfg is None:
+            from cfg.popt_config import POPT_CFG as cfg
+        reason = dir_refusal(top_key, value, cfg.get_CFG_by_key(top_key))
+        if reason:
+            return f'{top_key}: {reason}'
     if top_key == 'mh_cfg':
         mh = _service(core, 'get_MH')
         if mh is not None and hasattr(mh, 'set_alarm_cfg'):

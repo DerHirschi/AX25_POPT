@@ -29,6 +29,8 @@ class TestDBFitFull(PageFitTest):
         for key in ('time', 'keep_daily', 'keep_weekly', 'conn_hist_keep_days', 'peer_params_max'):
             page._vars[key].set('x' * 30)
         page._sd_vars['stat_flush_s'].set('x' * 30)
+        import os
+        page._vars['backup_dir'].set(os.path.abspath('data'))   # R83: the folder rule's line (dir_err_inside)
         page.save_config()
         page._show_sd_state(LONGEST_STATE)
 

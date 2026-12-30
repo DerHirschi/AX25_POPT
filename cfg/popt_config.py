@@ -199,6 +199,19 @@ def _normalize_alias_cfg(raw) -> dict:
     return normalize_alias_cfg(raw)
 
 
+
+def _dir_kept(area: str, old, new: dict) -> dict:
+    """ R83 (cfg/dir_rule): new with its target folder; one the rule refuses (inside the PoPT folder or data/) is
+        replaced by the stored one (the import with --local, a caller without the check before) - logged """
+    from cfg.dir_rule import DIR_FIELDS, area_refusal
+    reason = area_refusal(area, new, old)
+    if not reason:
+        return new
+    field = DIR_FIELDS[area][0]
+    kept = old.get(field, '') if isinstance(old, dict) else ''
+    logger.warning(f'Config: {area}.{reason} - the stored folder stays')
+    return dict(new, **{field: kept})
+
 class Main_CFG:
     def __init__(self):
         logger.info('Main CFG: Init')
@@ -659,8 +672,9 @@ class Main_CFG:
 
     @_locked
     def set_ft_cfg(self, ft_cfg: dict):
-        """ Normalized and stored; call request_save() afterwards to have it on disk soon. """
-        self._config['ft_cfg'] = normalize_ft_cfg(ft_cfg)
+        """ Normalized and stored; call request_save() afterwards to have it on disk soon. A target folder the
+            folder rule refuses (cfg/dir_rule: inside the PoPT folder or data/) keeps the stored one """
+        self._config['ft_cfg'] = _dir_kept('ft_cfg', self._config.get('ft_cfg'), normalize_ft_cfg(ft_cfg))
 
     # Database (PLAN_DATEN S1, cfg/db_cfg.py)
     def get_db_cfg(self) -> dict:
@@ -679,7 +693,9 @@ class Main_CFG:
 
     @_locked
     def set_db_maint_cfg(self, maint_cfg: dict):
-        self._config['db_maint_cfg'] = normalize_db_maint_cfg(maint_cfg)
+        """ Normalized and stored; a backup folder the folder rule refuses (cfg/dir_rule) keeps the stored one """
+        self._config['db_maint_cfg'] = _dir_kept('db_maint_cfg', self._config.get('db_maint_cfg'),
+                                                 normalize_db_maint_cfg(maint_cfg))
 
     # Web interface (cfg/web_cfg.py, PLAN_WEB §3.9)
     def get_web_cfg(self) -> dict:
@@ -1215,6 +1231,12 @@ class Main_CFG:
             reason = area_refusal(data)
             if reason:
                 raise ValueError(f'pipe_cfgs not stored: {reason}')
+        from cfg.dir_rule import DIR_FIELDS, area_refusal as dir_refusal, note_set
+        if cfg_key in DIR_FIELDS:       # R83: rx_dir / backup_dir never inside the PoPT folder or data/
+            reason = dir_refusal(cfg_key, data, self._config.get(cfg_key))
+            if reason:
+                raise ValueError(f'{cfg_key} not stored: {reason}')
+            note_set(cfg_key, self._config.get(cfg_key), data)
         self._config[cfg_key] = data
 
     ####################

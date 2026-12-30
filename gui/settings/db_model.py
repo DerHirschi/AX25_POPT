@@ -17,6 +17,7 @@ import os
 
 from cfg.db_cfg import MAINT_LIMITS, _TIME_RE, normalize_db_cfg, normalize_db_maint_cfg
 from cfg.schema.db import ENTRIES
+from fnc.str_fnc import get_strTab
 
 DB_SECTION = 'db_cfg'
 MAINT_SECTION = 'db_maint_cfg'
@@ -104,8 +105,23 @@ def _bad_chars(text: str) -> bool:
     return any(ord(ch) < 32 or ord(ch) == 127 for ch in text)
 
 
-def collect(form: dict, old_db: dict, old_maint: dict, lang: int = 1):
-    """ form -> (new db_cfg, new db_maint_cfg, errors); with errors both are the old ones (nothing to save) """
+def _dir_inside(key, path, old_maint) -> bool:
+    """ R83: a NEW backup folder inside the PoPT folder or data/ (cfg/dir_rule; the stored one stays allowed) """
+    from cfg.dir_rule import area_refusal
+    return key == 'backup_dir' and bool(area_refusal(MAINT_SECTION, {'backup_dir': path}, old_maint or {}))
+
+
+def dir_warning(old_maint: dict, new_maint: dict, lang: int = 1) -> str:
+    """ R83: the text for a new backup folder outside the PoPT folder ('' for none) - after the save """
+    from cfg.dir_rule import area_warning
+    if not area_warning(MAINT_SECTION, old_maint or {}, new_maint or {}):
+        return ''
+    return get_strTab('dir_warn_outside', lang).format(label('backup_dir', lang), new_maint['backup_dir'])
+
+
+def collect(form: dict, old_db: dict, old_maint: dict, lang: int = 1, here: bool = True):
+    """ form -> (new db_cfg, new db_maint_cfg, errors); with errors both are the old ones (nothing to save).
+        here: the GUI runs on the core's computer - the folder rule (cfg/dir_rule) is checked here as well """
     new = {DB_SECTION: normalize_db_cfg(old_db), MAINT_SECTION: normalize_db_maint_cfg(old_maint)}
     errors = []
     backend = _choice_value('backend', form.get('backend'))
@@ -151,6 +167,8 @@ def collect(form: dict, old_db: dict, old_maint: dict, lang: int = 1):
                     errors.append((key, 'db_err_field', (label(key, lang),)))
                 elif typ == 'path' and text and not os.path.isabs(text):
                     errors.append((key, 'db_err_path', (label(key, lang),)))
+                elif typ == 'path' and here and _dir_inside(key, text, old_maint):
+                    errors.append((key, 'dir_err_inside', (label(key, lang),)))
                 else:
                     target[key] = text
     db = new[DB_SECTION]

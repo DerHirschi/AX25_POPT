@@ -308,10 +308,13 @@ def _same_kind(new, old) -> bool:
     return True
 
 
-def _check_paths(area, value) -> str:
+def _check_paths(area, value, old=None) -> str:
     """ CORE-264 (E13.88): '' or why a pipe area cannot be set - the path rule of core/pipe/paths at every way that
     stores it (cfg.set, cfg.patch, cfg.set_many; the same rule as pipe.save and the local dialog, no more). Only
     the pipe key, the field and the reason, never the path. Errors: refused (fail closed) """
+    from cfg.dir_rule import DIR_FIELDS, area_refusal as dir_refusal
+    if area in DIR_FIELDS:              # R83: rx_dir / backup_dir never inside the PoPT folder or data/
+        return dir_refusal(area, value, old)
     if area != 'pipe_cfgs':
         return ''
     from core.pipe.paths import area_refusal
@@ -393,10 +396,11 @@ def apply_set(area: str, value, base_version: int, cfg=None, save=True) -> tuple
                 if reason:
                     logger.warning(f"Config mirror: cfg.set {area} refused: {reason}")
                     return False, ERR_INVALID, current
-            reason = _check_paths(area, value)
+            reason = _check_paths(area, value, _area_value(cfg, area))
             if reason:
                 logger.warning(f"Config mirror: cfg.set {area} refused: {reason}")
                 return False, f"{ERR_INVALID}: {reason}", current
+            before = copy.deepcopy(_area_value(cfg, area))
             try:
                 ok = _apply(cfg, area, value)
             except (TypeError, ValueError, KeyError, AttributeError) as e:
@@ -409,9 +413,23 @@ def apply_set(area: str, value, base_version: int, cfg=None, save=True) -> tuple
             version = versions.get(area)
     finally:
         versions.leave()
+    _note_dirs([(area, before, value)])
     if save:
         cfg.request_save()
     return True, '', version
+
+
+def _note_dirs(changes):
+    """ R83 (cfg/dir_rule): a new target folder outside the PoPT folder - a warning in the log and the audit """
+    from cfg.dir_rule import DIR_FIELDS, note_set
+    for area, old, new in changes:
+        if area in DIR_FIELDS:
+            try:
+                from core.ui_port.actor import current
+                by = current()
+            except Exception:       # noqa: BLE001  no facade (tools): no name
+                by = ''
+            note_set(area, old, new, by=by)
 
 
 def apply_set_many(items, cfg=None, save=True) -> tuple:
@@ -453,7 +471,7 @@ def apply_set_many(items, cfg=None, save=True) -> tuple:
                     if reason:
                         logger.warning(f"Config mirror: cfg.set_many {area} refused: {reason}")
                         return False, f"{ERR_INVALID}: {area}", current
-                reason = _check_paths(area, value)
+                reason = _check_paths(area, value, _area_value(cfg, area))
                 if reason:
                     logger.warning(f"Config mirror: cfg.set_many {area} refused: {reason}")
                     return False, f"{ERR_INVALID}: {area}: {reason}", current
@@ -474,6 +492,7 @@ def apply_set_many(items, cfg=None, save=True) -> tuple:
             result = {a: versions.get(a) for a in areas}
     finally:
         versions.leave()
+    _note_dirs([(area, old.get(area), value) for area, value in zip(areas, values)])
     if save:
         cfg.request_save()
     return True, '', result

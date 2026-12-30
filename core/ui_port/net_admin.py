@@ -822,8 +822,9 @@ def _closing(area, key, new, old=None) -> bool:
 #     bypassed by writing ext_process.exe and restarting
 #   NET_AREAS (network endpoints): admin may (N172), with step-up 'switch' and a notice
 # a field of NET_AREAS listed in FILE_FIELDS is a file (TLS certificate and key) and counts as FILE_AREAS
+# db_maint_cfg (R83, DEV-Web review): backup_dir is the folder of the DB backup with rotation - a file field
 FILE_AREAS = frozenset({'pipe_cfgs', 'ext_process', 'printer_cfg', 'ft_cfg', '1wire_cfg', 'planner_cfg',
-                        'beacon_tasks'})
+                        'beacon_tasks', 'db_maint_cfg'})
 # mqtt_cfg (PRIO 107, SECURITY>WEB-53 SOLL 1): broker, port, TLS and login are an endpoint; tls_ca is a file
 # converse (R73, SECURITY>KOORDINATION-593 S1): the TCP server of the host links and the partners' addresses
 NET_AREAS = frozenset({'aprs_srv', 'bbs_mail_servers', 'mcast_cfg', 'bbs_main', 'aprs_ais', 'db_cfg', 'notify',

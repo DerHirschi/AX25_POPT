@@ -70,6 +70,8 @@ LOCAL_FIELDS = {
     'bbs_main':     frozenset(('axip_add',)),                     # BBS forward via AXIP
     '1wire_cfg':    frozenset(('device_path',)),                  # goes into a file path (SECURITY-58 L5)
     'ft_cfg':       frozenset(('rx_dir',)),     # machine-local path: an import must not redirect received files
+    # the nightly DB backup with rotation (R83, KOORDINATION): a folder of this disk, like rx_dir (cfg/dir_rule)
+    'db_maint_cfg': frozenset(('backup_dir',)),
     # planner (SCHEDULER>CONFIG-1): history file on this disk, connect+command entries - local sysop only
     'planner_cfg':  frozenset(('history_file', 'history_file_max_kb', 'cmd_enabled')),
     # printer: device, port, file, queue and the kind of target stay local (CONFIG>TNC-5)
