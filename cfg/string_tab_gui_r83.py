@@ -314,8 +314,43 @@ _FULL_R83_MEASURED = {
         ' · todas las rutas por links medidos'),
 }
 
+# user find R83 (remote GUI, routing window > check): the core's stored values did not come - the settings are
+# greyed instead of showing (and writing) the factory values; an apply without a change writes nothing
+_FULL_R83_CHECK_REMOTE = {
+    'rt_check_cfg_unknown': (
+        'Werte des Kerns nicht angekommen (Antwort zu groß) – Einstellungen gesperrt',
+        "the core's values did not arrive (answer too big) – settings locked",
+        'waarden van de kern niet aangekomen (antwoord te groot) – instellingen vergrendeld',
+        'valeurs du noyau non reçues (réponse trop grande) – réglages verrouillés',
+        'hodnoty jádra nedorazily (odpověď příliš velká) – nastavení zamčeno',
+        'wartości rdzenia nie dotarły (odpowiedź za duża) – ustawienia zablokowane',
+        'valores do núcleo não chegaram (resposta grande demais) – definições bloqueadas',
+        'valori del core non arrivati (risposta troppo grande) – impostazioni bloccate',
+        'значения ядра не пришли (ответ слишком большой) – настройки заблокированы',
+        'значення ядра не надійшли (відповідь завелика) – налаштування заблоковано',
+        'los valores del núcleo no llegaron (respuesta demasiado grande) – ajustes bloqueados'),
+    'rt_parts_cut': (
+        'Fernverbindung: Teile zu groß, nicht übertragen: {parts}',
+        'remote connection: parts too big, not sent: {parts}',
+        'verbinding op afstand: delen te groot, niet verzonden: {parts}',
+        'connexion distante : parties trop grandes, non transmises : {parts}',
+        'vzdálené spojení: části příliš velké, nepřeneseny: {parts}',
+        'połączenie zdalne: części za duże, nie przesłane: {parts}',
+        'ligação remota: partes grandes demais, não enviadas: {parts}',
+        'connessione remota: parti troppo grandi, non trasmesse: {parts}',
+        'удалённое соединение: части слишком большие, не переданы: {parts}',
+        'віддалене з’єднання: частини завеликі, не передано: {parts}',
+        'conexión remota: partes demasiado grandes, no enviadas: {parts}'),
+    'rt_check_nothing_changed': (
+        'Nichts geändert – nichts gespeichert', 'nothing changed – nothing saved',
+        'niets gewijzigd – niets opgeslagen', 'rien de modifié – rien enregistré', 'nic nezměněno – nic neuloženo',
+        'nic nie zmieniono – nic nie zapisano', 'nada alterado – nada guardado', 'nulla modificato – nulla salvato',
+        'ничего не изменено – ничего не сохранено', 'нічого не змінено – нічого не збережено',
+        'nada cambiado – nada guardado'),
+}
+
 
 STR_TABLE_GUI_R83 = {}
 for _part in (_FULL_P184_WRAP, _FULL_P184_DATE, _FULL_P184_CMDLOG, _FULL_P184_VARIANT, _FULL_P184_PLOT_WIN,
-              _FULL_R83_MEASURED):
+              _FULL_R83_MEASURED, _FULL_R83_CHECK_REMOTE):
     STR_TABLE_GUI_R83.update(_part)

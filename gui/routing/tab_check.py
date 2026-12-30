@@ -43,6 +43,29 @@ PAIR_COLUMNS = [('dest', 'rt_col_dest', 90), ('nbr', 'rt_col_link', 90), ('state
 FILTER_BOX_CHARS = 13     # NETROM-119: the filter box never pushes the buttons out (ru/uk at 1280 +10 %)
 
 
+def set_enabled(widgets, on: bool):
+    """ user find R83: the settings greyed while the core's values are unknown """
+    for widget in widgets:
+        try:
+            widget.state(['!disabled'] if on else ['disabled'])
+        except tk.TclError:             # a widget already gone with the window
+            pass
+
+
+def changed_only(values: dict, stored: dict) -> dict:
+    """ user find R83: an apply writes only the fields that differ from the core's stored values """
+    out = {}
+    for key, value in values.items():
+        old = stored.get(key)
+        if isinstance(value, bool) or isinstance(old, bool):
+            same = bool(value) == bool(old) and key in stored
+        else:
+            same = key in stored and str(old) == str(value)
+        if not same:
+            out[key] = value
+    return out
+
+
 class CheckTab(ttk.Frame):
     parts = ('check', 'peers')
 
@@ -53,6 +76,10 @@ class CheckTab(ttk.Frame):
         self._win = window
         self._snap = {}
         self._cfg_seen = None
+        # user find R83 (remote GUI): what the settings write - greyed while the core's stored values are unknown
+        # (the part 'check' cut from a net answer, parts_cut), never filled with the factory values
+        self._cfg_controls, self._flap_controls = [], []
+        self._known = self._flap_known = self._cut = self._said_unknown = False
         # ---- top band: switches | limits (two columns) | lock; long texts wrap (R49)
         ttk.Style(self).configure(SWITCH_STYLE, wraplength=WRAP_SWITCH)
         ttk.Style(self).configure(APPLY_STYLE, padding=(6, 0))
@@ -66,6 +93,7 @@ class CheckTab(ttk.Frame):
             button = ttk.Checkbutton(sw, text=s(f'rt_check_sw_{key}'), variable=var, style=SWITCH_STYLE,
                                      command=lambda k=key: self._switch(k))
             button.pack(anchor='w')
+            self._cfg_controls.append(button)
             param_tip(check_key(key), button)
             self._sw[key] = var
         lim = ttk.LabelFrame(top, text=s('rt_check_limits'), padding=4)
@@ -80,13 +108,15 @@ class CheckTab(ttk.Frame):
             var = tk.StringVar(self)
             box = ttk.Spinbox(lim, from_=low, to=high, textvariable=var, width=7)
             box.grid(row=row, column=col + 1, sticky='e', padx=(6, 0), pady=1)
+            self._cfg_controls.append(box)
             param_tip(check_key(key), label, box)
             self._lim[key] = var
         # effective recheck gap from the core snapshot (empty with an older core)
         self._recheck_eff = ttk.Label(lim, text='', wraplength=2 * WRAP_LIMIT, justify=tk.LEFT)
         self._recheck_eff.grid(row=half, column=0, columnspan=3, sticky='w', pady=(4, 0))
-        ttk.Button(lim, text=s('rt_btn_apply'), style=APPLY_STYLE, command=self._apply).grid(
-            row=half, column=3, sticky='e', pady=(4, 0))
+        apply = ttk.Button(lim, text=s('rt_btn_apply'), style=APPLY_STYLE, command=self._apply)
+        apply.grid(row=half, column=3, sticky='e', pady=(4, 0))
+        self._cfg_controls.append(apply)
         self._build_lock(top)
         # ---- below: ways, history / hints
         pane = ttk.PanedWindow(self, orient=tk.VERTICAL)
@@ -169,6 +199,7 @@ class CheckTab(ttk.Frame):
             button = ttk.Checkbutton(lock, text=s(f'rt_check_sw_{key}'), variable=var, style=SWITCH_STYLE,
                                      command=lambda k=key: self._switch(k))
             button.grid(row=row, column=0, columnspan=2, sticky='w')
+            self._cfg_controls.append(button)
             param_tip(check_key(key), button)
             self._sw[key] = var
         for index, key in enumerate(LOCK_LIMITS):
@@ -179,14 +210,16 @@ class CheckTab(ttk.Frame):
             var = tk.StringVar(self)
             box = ttk.Spinbox(lock, from_=low, to=high, textvariable=var, width=7)
             box.grid(row=row, column=1, sticky='e', padx=(6, 0), pady=1)
+            self._cfg_controls.append(box)
             param_tip(check_key(key), label, box)
             self._lim[key] = var
         row = len(LOCK_SWITCHES) + len(LOCK_LIMITS)
         # the hint as ⓘ with tooltip (R49): as a text it made the band ~100 px higher than 1280x720 allows
         self._lock_hint = info_icon(lock, s('rt_check_lock_hint'))
         self._lock_hint.grid(row=row, column=0, columnspan=2, sticky='w', pady=(4, 0))
-        ttk.Button(lock, text=s('rt_btn_apply'), style=APPLY_STYLE, command=self._apply).grid(
-            row=row, column=1, sticky='se', pady=(4, 0))
+        apply = ttk.Button(lock, text=s('rt_btn_apply'), style=APPLY_STYLE, command=self._apply)
+        apply.grid(row=row, column=1, sticky='se', pady=(4, 0))
+        self._cfg_controls.append(apply)
 
     FLAP_KEYS = ('flaps', 'window', 'step', 'factor', 'factor_max')
 
@@ -198,6 +231,7 @@ class CheckTab(ttk.Frame):
         self._flap_on = tk.BooleanVar(self)
         button = ttk.Checkbutton(frame, text=s('rt_flap_sw_on'), variable=self._flap_on, command=self._flap_switch)
         button.grid(row=0, column=0, columnspan=6, sticky='w')
+        self._flap_controls.append(button)
         param_tip('flap_damp.on', button)
         self._flap_lim = {}
         for index, key in enumerate(self.FLAP_KEYS):
@@ -208,10 +242,12 @@ class CheckTab(ttk.Frame):
             var = tk.StringVar(self)
             box = ttk.Spinbox(frame, from_=low, to=high, textvariable=var, width=4)
             box.grid(row=row, column=col + 1, sticky='w', padx=(4, 0), pady=1)
+            self._flap_controls.append(box)
             param_tip(f'flap_damp.{key}', label, box)
             self._flap_lim[key] = var
-        ttk.Button(frame, text=s('rt_btn_apply'), style=APPLY_STYLE, command=self._flap_apply).grid(
-            row=2, column=4, columnspan=2, sticky='e', padx=(8, 0))
+        apply = ttk.Button(frame, text=s('rt_btn_apply'), style=APPLY_STYLE, command=self._flap_apply)
+        apply.grid(row=2, column=4, columnspan=2, sticky='e', padx=(8, 0))
+        self._flap_controls.append(apply)
         self._flap_state = ttk.Label(frame, text='', wraplength=WRAP_FLAP_STATE, justify=tk.LEFT)
         self._flap_state.grid(row=3, column=0, columnspan=6, sticky='w', pady=(2, 0))
         self._flap_seen = None
@@ -219,7 +255,13 @@ class CheckTab(ttk.Frame):
     def _flap_update(self, flap: dict):
         s = self._getTabStr
         cfg = flap.get('cfg') or {}
-        if cfg and cfg != self._flap_seen:
+        self._flap_known = bool(cfg)
+        set_enabled(self._flap_controls, self._flap_known)
+        if not cfg:
+            self._flap_seen = None
+            self._flap_state.configure(text='–')
+            return
+        if cfg != self._flap_seen:
             self._flap_seen = dict(cfg)
             self._flap_on.set(bool(cfg.get('on')))
             for key, var in self._flap_lim.items():
@@ -235,6 +277,9 @@ class CheckTab(ttk.Frame):
         self._flap_state.configure(text=text)
 
     def _flap_switch(self):
+        if not self._flap_known:
+            return
+
         def done(_result, error):
             if error is not None:
                 self._flap_seen = None
@@ -242,6 +287,9 @@ class CheckTab(ttk.Frame):
                           values={'on': bool(self._flap_on.get())})
 
     def _flap_apply(self):
+        if not self._flap_known or self._flap_seen is None:
+            self._win.set_status(self._getTabStr('rt_check_cfg_unknown'), 'down')
+            return
         values = {}
         for key, var in self._flap_lim.items():
             _default, low, high = FLAP_DAMP_LIMITS[key]
@@ -254,6 +302,10 @@ class CheckTab(ttk.Frame):
                     name=self._getTabStr(f'rt_flap_lim_{key}'), low=low, high=high), 'down')
                 return
             values[key] = value
+        values = changed_only(values, self._flap_seen)
+        if not values:
+            self._win.set_status(self._getTabStr('rt_check_nothing_changed'), 'up')
+            return
         self._flap_seen = None
         self._win.command('routing.flap_damp_set', done_text=self._getTabStr('rt_done_saved'), values=values)
 
@@ -262,15 +314,32 @@ class CheckTab(ttk.Frame):
         s = self._getTabStr
         check = snap.get('check') or {}
         self._snap = check
+        self._cut = 'check' in (snap.get('parts_cut') or ())     # cut from a net answer (core _net_form)
         self._flap_update(check.get('flap') or {})
-        cfg = check.get('cfg', {})
-        if cfg != self._cfg_seen:                       # only when the stored config changed
+        cfg = check.get('cfg')
+        known = isinstance(cfg, dict) and bool(cfg)
+        if self._known and not known or not known and not self._said_unknown:
+            self._win.set_status(s('rt_check_cfg_unknown'), 'down')     # once; the frames keep their height
+        self._said_unknown = self._said_unknown or not known
+        self._known = known
+        set_enabled(self._cfg_controls, self._known)
+        if not self._known:     # the core's values unknown: the fields stay, nothing written from them
+            self._cfg_seen = None
+            self._recheck_eff.configure(text='')
+        elif cfg != self._cfg_seen:                       # only when the stored config changed
             self._cfg_seen = dict(cfg)
             for key, var in self._sw.items():
                 var.set(bool(cfg.get(key)))
             for key, var in self._lim.items():
                 var.set(str(cfg.get(key, CHECK_LIMITS[key][0])))
-        self._recheck_eff.configure(text=recheck_text(check, s))
+        if self._known:
+            self._recheck_eff.configure(text=recheck_text(check, s))
+        if not check:           # nothing of the part: no '0 B of 0 B', no empty list that looks like the core's
+            self._budget.configure(text='–')
+            self.pairs.set_rows([])
+            self._ways_label.configure(text=f"{s('rt_check_ways')} -")
+            self._selected_changed()
+            return
         nxt = check.get('next_auto') or 0
         self._budget.configure(text=s('rt_check_budget_text').format(
             used=fmt_bytes(check.get('used', 0)), budget=fmt_bytes(check.get('budget', 0)),
@@ -396,6 +465,9 @@ class CheckTab(ttk.Frame):
 
     # ------------------------------------------------------------------ actions
     def _apply(self):
+        if not self._known or self._cfg_seen is None:     # user find R83: never the factory values on a core
+            self._win.set_status(self._getTabStr('rt_check_cfg_unknown'), 'down')
+            return
         values = {key: bool(var.get()) for key, var in self._sw.items()}
         numbers, bad = collect_limits({key: var.get() for key, var in self._lim.items()}, self._lim)
         if bad:
@@ -404,12 +476,18 @@ class CheckTab(ttk.Frame):
                 name=self._getTabStr(f'rt_check_lim_{bad}'), low=low, high=high), 'down')
             return
         values.update(numbers)
+        values = changed_only(values, self._cfg_seen)
+        if not values:
+            self._win.set_status(self._getTabStr('rt_check_nothing_changed'), 'up')
+            return
         self._cfg_seen = None
         self._win.command('routing.check_set', done_text=self._getTabStr('rt_done_saved'), values=values)
 
     def _switch(self, key: str):
         """A switch is saved at once (the apply button belongs to the limits)."""
         value = bool(self._sw[key].get())
+        if not self._known:                             # greyed; a click that came through anyway writes nothing
+            return
 
         def done(_result, error):
             if error is not None:                       # show the stored state again

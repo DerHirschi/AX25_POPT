@@ -518,12 +518,26 @@ class RoutingWindow:
         drawn = time.monotonic() - started
         self._snap_diag().shown(tab, snap, drawn, getattr(self, '_tk_cost', 0.0))
         self._pace(drawn)
+        self._say_cut(tab, parts, snap)
         if getattr(self, '_failed_said', False):
             self._failed_said = False
             self.set_status('')
         if tab in self._pending_select:
             tab.select_item(self._pending_select.pop(tab))
         return True
+
+    def _say_cut(self, tab, parts, snap):
+        """ user find R83 (remote GUI): parts the core left empty for the net (routing.snapshot parts_cut, the
+        answer would be too big) - said once per tab and set of parts in the status line, not shown as empty data """
+        cut = tuple(sorted(set(snap.get('parts_cut') or ()) & set(parts)))
+        said = getattr(self, '_cut_said', None)
+        if said is None:
+            said = self._cut_said = {}
+        if said.get(tab) == cut:
+            return
+        said[tab] = cut
+        if cut:
+            self.set_status(self._getTabStr('rt_parts_cut').format(parts=', '.join(cut)), 'down')
 
     def _ask_snapshot(self, parts) -> bool:
         """ routing.snapshot over query_async; False: not possible, the caller asks the old way """
