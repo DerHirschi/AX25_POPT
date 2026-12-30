@@ -17,6 +17,7 @@ from sql_db import db_main
 from sql_db.db_main import SQL_Database
 
 from cfg_tmpdir import TmpDataDirMixin
+from db_close_helper import close_sql  # noqa: E402
 
 T0 = datetime(2026, 12, 1, 10, 0, 0, 123456)
 
@@ -45,9 +46,7 @@ class _MHCase(TmpDataDirMixin, unittest.TestCase):
         self.addCleanup(p.stop)
 
     def tearDown(self):
-        if self.sql.db:
-            self.sql.db.close()
-            self.sql.db = None
+        close_sql(self.sql)     # all connections: Windows keeps data/popt_db locked otherwise (W-T2)
         super().tearDown()
 
     def make_mh(self, pickled, sql=True):
