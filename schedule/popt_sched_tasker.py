@@ -28,6 +28,8 @@ PLANNER_SOURCE = 'scheduler'
 REASON_DX_MODE = 'dx_mode'
 REASON_BAD_FILE = 'bad_file'      # L6: a File beacon whose file can never be sent (outside data/beacon)
 REASON_NO_PORTS = 'no_ports'      # hunt R42: the beacon's port is gone (deleted, not started)
+REASON_PORT_DOWN = 'port_down'    # E13.19: the port is there, its device is not (KISS TCP gone): nothing sent
+BEACON_SKIPS = (REASON_DX_MODE, REASON_NO_PORTS, REASON_BAD_FILE, REASON_PORT_DOWN)
 def _automail_text(value) -> str:
     if isinstance(value, (bytes, bytearray)):       # older configs held bytes
         value = bytes(value).decode('UTF-8', 'replace')
@@ -312,7 +314,7 @@ class PoPTSchedule_Tasker:
         return OK, ''
 
     def _manual_result(self, typ, res, gate_reason):
-        if res in (REASON_DX_MODE, REASON_NO_PORTS, REASON_BAD_FILE):
+        if res in BEACON_SKIPS:
             return SKIPPED, res
         if gate_reason != 'gate':
             return SKIPPED, gate_reason
@@ -335,7 +337,7 @@ class PoPTSchedule_Tasker:
             check()             # live probe R43: a jump back moved _next_run inside is_schedule(): a false 'ok'
         before = getattr(sched, '_next_run', None)
         res = task_fnc(conf, sched)
-        if res in (REASON_DX_MODE, REASON_NO_PORTS, REASON_BAD_FILE):
+        if res in BEACON_SKIPS:
             return SKIPPED, res
         after = getattr(sched, '_next_run', None)
         if not isinstance(before, (int, float)):
@@ -391,6 +393,15 @@ class PoPTSchedule_Tasker:
             log_throttled(logger, logging.ERROR, 'sched_port_ids', f"Sched-Tasker: port ids: {ex!r}")
             return None
         return set(ids) if isinstance(ids, (list, tuple, set, dict)) else None
+
+    def _port_down(self, port_id) -> bool:
+        """ E13.19: the port runs but its device does not (device_is_running False); unknown: not down """
+        try:
+            port = self._port_handler.port_manager.get_port_by_id(port_id)
+        except Exception as ex:     # noqa: BLE001 - a core without it (tests): as before
+            log_throttled(logger, logging.DEBUG, 'sched_port_down', f"Sched-Tasker: port state: {ex!r}")
+            return False
+        return port is not None and getattr(port, 'device_is_running', True) is False
 
     def _dx_blocked(self, port_ids) -> set:
         """ the ports of port_ids on which the DX mode holds beacons back: dx.beacons_quiet(port) (DEV-Core
@@ -500,6 +511,8 @@ class PoPTSchedule_Tasker:
             return REASON_NO_PORTS      # before: send_UI dropped it without a word and the history said OK
         if conf.get('typ') == 'File' and resolve_beacon_file(conf.get('text_filename', ''))[0] is None:
             return REASON_BAD_FILE      # L6: before, an empty send and OK in the history; the log said it once
+        if self._port_down(conf.get('port_id')):
+            return REASON_PORT_DOWN     # E13.19: the frame was dropped, the history said 'ok'
         beacon = BeaconTask(self._port_handler, conf)
         beacon.send_it()
 

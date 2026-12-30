@@ -19,7 +19,7 @@ REASONS = ('window', 'suspended', 'paused', 'bad_file', 'disabled', 'beacon_swit
            'no_ports', 'max_conn', 'fwd_running', 'conn_not_started', 'no_bbs', 'empty_mail', 'store', 'dx_mode',
            'send_brake', 'not_sent', 'gate', 'backoff',
            'exception', 'observe_only', 'unknown_entry', 'not_running', 'cmd_disabled', 'remote_forbidden',
-           'queued', 'no_executor')
+           'queued', 'no_executor', 'port_down')
 SUSPEND_CHOICES = ('1h', 'tomorrow', 'inf')
 UP_COLUMNS = ('time', 'in', 'kind', 'title', 'target', 'rule', 'state')
 HIST_COLUMNS = ('time', 'kind', 'title', 'result', 'reason')
