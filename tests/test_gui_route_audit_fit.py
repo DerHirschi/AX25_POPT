@@ -153,12 +153,61 @@ class TestRouteAuditFits(unittest.TestCase):
             guiCL_fit.scale_fonts(self.root, 1.1)
             for theme in list(__import__('fit_themes').ready(style)):
                 style.theme_use(theme)
-                rows += [(theme,) + r for r in self.misfits(sizes=SIZES[:1])]
+                # KOORDINATION>GUI-2-175 (R82): both rooms - the Lagebild filter row was 48 px too wide in classic
+                rows += [(theme,) + r for r in self.misfits()]
         finally:
             style.theme_use(theme0)
             for name, size in sizes.items():
                 tkfont.nametofont(name).configure(size=size)
         self.assertEqual(rows, [])
+
+    def test_lagebild_filter_row_rest(self):
+        """ GUI-2-175: the smallest width left in the Lagebild filter row of the pane over every language and theme
+            at 1280 px, fonts +10 % (FIT-REST in the log); at least 8 px """
+        import sys
+        from tkinter import ttk
+        from gui.gui_classes import guiCL_fit
+        from gui.route_audit.window import RouteAuditWindow
+        style = ttk.Style(self.root)
+        themes = list(__import__('fit_themes').ready(style))
+        theme0 = style.theme_use()
+        sizes = {n: tkfont.nametofont(n).cget('size') for n in guiCL_fit.NAMED_FONTS}
+        rests = []
+        try:
+            guiCL_fit.scale_fonts(self.root, 1.1)
+            for theme in themes:
+                style.theme_use(theme)
+                for lang in range(len(LANG_IND)):
+                    with patch(LANG, return_value=lang):
+                        win = RouteAuditWindow(self.root_win)
+                        try:
+                            win.geometry('1280x720+0+0')
+                            win._nav.selection_set('net_lagebild')
+                            for _ in range(3):
+                                win.update()
+                            row = _find(win, 'lagebildwinframe').filter_row
+                            rests.append((row.winfo_width() - row.winfo_reqwidth(), theme, lang))
+                        finally:
+                            win.destroy_win()
+        finally:
+            style.theme_use(theme0)
+            for name, size in sizes.items():
+                tkfont.nametofont(name).configure(size=size)
+        rest = min(rests)
+        print(f'\nFIT-REST route audit > Lagebild filter row: tightest rest {rest[0]} px wide ({rest[1]}, lang '
+              f'{rest[2]}, 1280)', file=sys.stderr)
+        self.assertGreaterEqual(rest[0], 8, sorted(rests)[:5])
+
+
+def _find(widget, name):
+    """ the first widget under widget whose last path part contains name """
+    stack = [widget]
+    while stack:
+        w = stack.pop()
+        if name in str(w).split('.')[-1]:
+            return w
+        stack += w.winfo_children()
+    raise LookupError(name)
 
 
 if __name__ == '__main__':

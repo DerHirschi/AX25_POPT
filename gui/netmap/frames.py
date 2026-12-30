@@ -47,6 +47,18 @@ def _fmt_time(ts) -> str:
         return '-'
 
 
+
+def _text_chars(texts, font='TkTextFont') -> int:
+    """ GUI-2-175: the width in characters (width=) a combobox needs for its longest text in its font - len()
+        takes every letter as wide as '0'; one character of room for the field's padding """
+    import math
+    import tkinter.font as tkfont
+    try:
+        named = tkfont.nametofont(font)
+        return max(1, math.ceil(max(named.measure(str(t)) for t in texts) / (named.measure('0') or 1)) + 1)
+    except (tk.TclError, RuntimeError, ValueError):     # no Tk root (or no texts): the count of letters
+        return max([len(str(t)) for t in texts] or [6])
+
 class _NetFrame(ttk.Frame):
     """ asking, ticking and the status line of the three frames """
     WATCH_VERSION = True            # net.version: asked again when the core's sources changed
@@ -332,12 +344,14 @@ class LagebildFrame(_NetFrame):
         for key, hours in SPANS:
             ttk.Radiobutton(row, text=s('nm_span_' + key), value=hours, variable=self.span_var, style='Toolbutton',
                             command=self.filter_changed).pack(side=tk.LEFT)
-        ttk.Label(row, text=s('nm_f_port')).pack(side=tk.LEFT, padx=(8, 2))
-        self.port_box = ttk.Combobox(row, textvariable=self.port_var, state='readonly', width=6,
-                                     values=(s('nm_f_port_all'),))
+        # GUI-2-175: 6 px before the labels (8 before), the port box as wide as its texts in its font - 'all' of
+        # the language or a port up to 255 (width 6 was too wide in ES, too narrow for PL 'wszystkie')
+        ttk.Label(row, text=s('nm_f_port')).pack(side=tk.LEFT, padx=(6, 2))
+        self.port_box = ttk.Combobox(row, textvariable=self.port_var, state='readonly',
+                                     width=_text_chars((s('nm_f_port_all'), '255')), values=(s('nm_f_port_all'),))
         self.port_box.pack(side=tk.LEFT)
         self.port_box.bind('<<ComboboxSelected>>', lambda _e: self.filter_changed())
-        ttk.Label(row, text=s('nm_f_near')).pack(side=tk.LEFT, padx=(8, 2))
+        ttk.Label(row, text=s('nm_f_near')).pack(side=tk.LEFT, padx=(6, 2))
         near = ttk.Entry(row, textvariable=self.near_var, width=9)     # a call with SSID (NETX: room for 'rep')
         near.pack(side=tk.LEFT)
         near.bind('<Return>', lambda _e: self.filter_changed())
@@ -345,15 +359,18 @@ class LagebildFrame(_NetFrame):
         depth = ttk.Combobox(row, textvariable=self.depth_var, state='readonly', width=2, values=DEPTHS)
         depth.pack(side=tk.LEFT)
         depth.bind('<<ComboboxSelected>>', lambda _e: self.filter_changed() if self.near_var.get().strip() else None)
-        clear = ttk.Button(row, text='×', width=2, command=self.near_clear)
+        # KOORDINATION>GUI-2-175 (R82): a toolbutton - as a button 61 px wide in classic for one sign, the row was
+        # up to 48 px too wide in the route audit pane (classic, +10 %, PT/RU/ES at 1280)
+        clear = ttk.Button(row, text='×', width=2, style='Toolbutton', command=self.near_clear)
         clear.pack(side=tk.LEFT, padx=(2, 0))
         Tooltip(clear, lambda: s('nm_f_near_clear'))
         self.legend_var = tk.BooleanVar(self, value=False)
         ttk.Checkbutton(row, text=s('nm_legend'), variable=self.legend_var, style='Toolbutton',
                         command=self.toggle_legend).pack(side=tk.RIGHT)
-        # A4: in this row, the bar above is full at 1280 px (fit test, clam, +10 % fonts)
-        ttk.Checkbutton(row, text=s('nm_layer_bbs'), variable=self.bbs_var,
-                        command=self.toggle_bbs).pack(side=tk.RIGHT, padx=(0, 4))
+        # A4: in this row, the bar above is full at 1280 px (fit test, clam, +10 % fonts); GUI-2-175: a toolbutton as
+        # legend and 'rep' beside it (no check box: the row was too wide in the route audit pane)
+        ttk.Checkbutton(row, text=s('nm_layer_bbs'), variable=self.bbs_var, style='Toolbutton',
+                        command=self.toggle_bbs).pack(side=tk.RIGHT, padx=(0, 2))
         # NETX: a toolbutton like the legend - the row is full in the route audit pane (fit, classic, +10 %)
         rep = ttk.Checkbutton(row, text=s('nm_layer_rep'), variable=self.rep_var, style='Toolbutton',
                               command=self.toggle_rep)
