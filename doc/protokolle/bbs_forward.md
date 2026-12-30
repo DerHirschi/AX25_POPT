@@ -1147,8 +1147,9 @@ lines with one parser, `bbs_fnc.r_hops` on `bbs_net_data.parse_r_line`:
   case too (`bbs_path.is_stamp`, KOORDINATION>BBS-285 K3): an `r:` line is no title extra line, its hop is in the
   way, and the own R: line goes above it;
 - an R: line is kept **byte for byte** (KOORDINATION>BBS-284 K1): the stored way and the forwarded line are the
-  received bytes (Latin-1 lossless), a sign outside ASCII is never dropped; BID, number and host are read as
-  before (ASCII).
+  received bytes (Latin-1 lossless), a sign outside ASCII is never dropped; number and host are read as before
+  (ASCII). The `$:` BID is read in Latin-1 like the BID of a proposal (`prop_bid_ok`: printable Latin-1, no
+  control sign; KOORDINATION>BBS-287), so it matches the proposal and the mail is known by it.
 
 Tests: `tests/test_tw_r_lines_fwd_paths_r79.py` (R1-R9, DEV-Testwache), `tests/test_bbs_rlines_ways_r79.py`,
 `tests/test_bbs_rlines_korpus_r82.py` (DEV-TestBBS), `tests/test_bbs_rlines_k123_r82.py`.

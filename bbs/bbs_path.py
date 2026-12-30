@@ -111,7 +111,9 @@ def parse_path_host(path_line: bytes):
 def parse_path_bid(path_line: bytes):
     if STAMP_BID not in path_line:
         return ''
-    bid = path_line.split(STAMP_BID)[-1].decode('ASCII', 'ignore')
+    # KOORDINATION>BBS-287: latin-1 like the BID of a proposal (bbs_charset.prop_bid_ok: printable latin-1 travels in
+    # the net, FBB takes it) - ASCII with ignore cut a sign out and gave another BID than the proposal's
+    bid = path_line.split(STAMP_BID)[-1].decode('latin-1')
     return ''.join(c for c in bid if c.isprintable()).strip()    # R63: no control character in a BID
 
 

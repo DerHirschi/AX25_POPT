@@ -25,7 +25,7 @@ class K1Latin1(unittest.TestCase):
     def test_path_line_kept(self):
         data = parse_path_line(LATIN.encode('latin-1'))
         self.assertEqual(data['path_str'], LATIN)
-        self.assertEqual(data['bid'], '18122_MD2AA')                    # the BID as before (ASCII)
+        self.assertEqual(data['bid'], '18122_MD2A\xd7A')                # BBS-287: latin-1 like a proposal's BID
         self.assertEqual(data['bbs_call'], 'MD2AAA')
 
     def test_received_and_forwarded_unchanged(self):
@@ -49,6 +49,33 @@ class K1Latin1(unittest.TestCase):
         lines = out['header'].split(b'\r\n')
         self.assertEqual(lines[1], b'Zweite Titelzeile')
         self.assertTrue(OWN_STAMP_RX.match(lines[2].decode('latin-1')), lines[:3])
+
+
+class BidLatin1(unittest.TestCase):
+    """ KOORDINATION>BBS-287: the '$:' BID with a latin-1 sign is read as the BID - the same as the proposal's
+        (prop_bid_ok takes printable latin-1), so the mail is recognized by it; a control sign still goes """
+    FBB_FORMS = ('R:261227/1739Z @:MD2AAA.#TS1.DEU.EU #:18122 $:18122_MD2A\xd7A',
+                 'R:261227/1739Z @:MD2AAA.#TS1.DEU.EU $:18122_MD2A\xd7A')
+
+    def test_both_fbb_forms(self):
+        for line in self.FBB_FORMS:
+            with self.subTest(line=line):
+                self.assertEqual(parse_path_line(line.encode('latin-1'))['bid'], '18122_MD2A\xd7A')
+
+    def test_matches_the_proposal(self):
+        from bbs.bbs_fwd_connection import parse_rx_mail
+        from test_bbs_rlines_korpus_r82 import proposal, raw_mail
+        for line in self.FBB_FORMS:
+            with self.subTest(line=line):
+                m = mail([line, WAY], bid='18122_MD2A\xd7A')
+                headers = proposal(m)
+                bid, path_data, _f, _b = parse_rx_mail(headers, raw_mail(m['header'], m['msg']), 'T ')
+                self.assertEqual(bid, '18122_MD2A\xd7A')
+                self.assertEqual(path_data[0]['bid'], bid)
+
+    def test_counter_control_sign_never_in_a_bid(self):
+        self.assertEqual(parse_path_line(b'R:261227/1739Z @:MD2AAA.#TS1.DEU.EU $:18122_MD2\x1aAA')['bid'],
+                         '18122_MD2AA')
 
 
 class K2Level(unittest.TestCase):
