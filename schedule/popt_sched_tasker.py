@@ -30,7 +30,8 @@ REASON_DX_MODE = 'dx_mode'
 REASON_BAD_FILE = 'bad_file'      # L6: a File beacon whose file can never be sent (outside data/beacon)
 REASON_NO_PORTS = 'no_ports'      # hunt R42: the beacon's port is gone (deleted, not started)
 REASON_PORT_DOWN = 'port_down'    # E13.19: the port is there, its device is not (KISS TCP gone): nothing sent
-BEACON_SKIPS = (REASON_DX_MODE, REASON_NO_PORTS, REASON_BAD_FILE, REASON_PORT_DOWN)
+REASON_QUEUE_EMPTY = 'queue_empty'    # B38 (DEV-BBS, D5): a partner with fwd_only_queue and nothing for it
+BEACON_SKIPS = (REASON_DX_MODE, REASON_NO_PORTS, REASON_BAD_FILE, REASON_PORT_DOWN, REASON_QUEUE_EMPTY)
 def _automail_text(value) -> str:
     if isinstance(value, (bytes, bytearray)):       # older configs held bytes
         value = bytes(value).decode('UTF-8', 'replace')
@@ -313,6 +314,8 @@ class PoPTSchedule_Tasker:
             from bbs.bbs_fwd_backoff import BACKOFF
             if BACKOFF.held(conf.get('dest_call', '')):
                 return SKIPPED, 'backoff'
+            if not self._fwd_wanted(conf.get('dest_call', '')):
+                return SKIPPED, REASON_QUEUE_EMPTY      # B38: a catch-up is automatic too
         if restart and hasattr(sched, 'manual_trigger'):
             sched.manual_trigger()
         reason = self._gate_reason(typ, conf)
@@ -442,6 +445,16 @@ class PoPTSchedule_Tasker:
 
     ####################################
     # Auto Connection Tasker
+    def _fwd_wanted(self, dest_call) -> bool:
+        """ B38: the BBS's fwd_slot_wanted (no BBS or an older one: True); a failing answer never stops the plan """
+        try:
+            bbs = self._port_handler.get_bbs()
+            wanted = getattr(bbs, 'fwd_slot_wanted', None)
+            return True if not callable(wanted) else bool(wanted(dest_call))
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, 'sched_fwd_wanted', f"Sched-Tasker: fwd_slot_wanted: {ex!r}")
+            return True
+
     def _start_AutoConnTask(self, conf, sched_conf=None):
         if self._is_AutoConn_maxConn(conf):
             return None
@@ -460,6 +473,9 @@ class PoPTSchedule_Tasker:
                 logger.debug(f"Sched-Tasker: {k}: connect script failed {BACKOFF.fails(str(k).split('-')[0])} "
                              f"times in a row, this slot skipped")
                 return None
+            if not self._fwd_wanted(k):
+                logger.debug(f"Sched-Tasker: {k}: only with mail in its queue (fwd_only_queue), none, slot skipped")
+                return REASON_QUEUE_EMPTY
         autoConn = AutoConnTask(self._port_handler, conf)
         if autoConn.state_id and not autoConn.e:
             self.auto_connections[k] = autoConn

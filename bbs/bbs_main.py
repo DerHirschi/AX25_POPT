@@ -4978,6 +4978,22 @@ class BBS:
             return None
         return self._port_handler.start_SchedTask_man(self._autoconn_cfg(fwd_bbs_cfg))
 
+    def fwd_slot_wanted(self, call) -> bool:
+        """ B38 (D5, bbs_forward.md 3.14.1): a planned call of this partner (the scheduler's slot and its catch-up)
+            goes on - always, unless the partner has fwd_only_queue and no PN / bulletin waits in its queue. The
+            sysop's start (fwd_now) never asks this. Unknown partner: True (the old way decides) """
+        from bbs.fwd_route_data import QUEUE_OPEN
+        base = str(call or '').upper().split('-')[0]
+        pcfg = self._fwd_cfg.get(base)
+        if not isinstance(pcfg, dict):
+            pcfg = next((c for c in self._fwd_cfg.values() if isinstance(c, dict)
+                         and str(c.get('dest_call') or '').upper().split('-')[0] == base), None)
+        if not isinstance(pcfg, dict) or pcfg.get('fwd_only_queue') is not True:
+            return True
+        q_vars = (self._fwd_BBS_q or {}).get(base) or {}
+        return any(isinstance(e, dict) and str(e.get('flag', 'F')) in QUEUE_OPEN
+                   for e in dict(q_vars.get('bbs_fwd_q') or {}).values())
+
     def start_man_autoFwd(self):
         """
         if not self._pms_cfg.get('auto_conn', True):

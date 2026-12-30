@@ -1046,6 +1046,22 @@ Per partner, in `fwd_bbs_cfg[CALL]` (`bbs/bbs_fwd_window.py`, KOORDINATION>BBS-4
   skipped. A start by the sysop with `force` ignores the window.
 - Mails waiting for a window more than 24 h (`OLD_WARN_H`): one warning in the BBS log.
 
+#### 3.14.1 Planned call only with mail in the queue (B38, user decision D5)
+
+- Partner switch `fwd_only_queue` (bool, `getNew_BBS_FWD_cfg`, kept and new `False`). Off: the schedule calls the
+  partner always, also to fetch mail (as before). On: a planned call - the scheduler's slot and its catch-up - is
+  skipped while no entry of the partner's queue has an open flag (`F`, `S=`, `SW`, `$`; PN and bulletins);
+  `H`/`S+`/`S-`/`DL` do not count. Only `True` switches it on.
+- The slot is used up (no retry within it); the planner history shows the reason `queue_empty`
+  ("no mail in the queue").
+- Never asked: the sysop's start (`fwd_now`, "start forward now", all partners), the weekly reachability probe
+  (3.24) and the start by a partner's MAIL beacon (`fwd_on_beacon`). The global switch "outgoing calls" and
+  `noConnect` stay above it (with `noConnect` the switch is greyed).
+- Where: `BBS.fwd_slot_wanted(call)`, asked by `schedule/popt_sched_tasker.py` after the backoff
+  (`_fwd_wanted`; a BBS without it, or an error: the call goes). GUI: BBS settings, tab Partner, group Forward,
+  under "no connect".
+- Tests: `test_bbs_fwd_only_queue_b38`.
+
 ### 3.15 R: lines of an imported mail into the forward header (KOORDINATION>BBS-151, PRIO 98)
 
 Status: **built** (spec released by KOORDINATION>BBS-152, 2026-12-26; spec tests of DEV-Testwache

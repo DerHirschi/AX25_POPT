@@ -317,6 +317,8 @@ class BBSPartnerSettings(SettingsTab):
         self._choice(fwd, 0, 'fwd_mode', 'bbs_fwd_mode', FWD_MODES, more_tip='bbs_fwd_mode_hint')
         row = 1
         for key, label in (('reverseFWD', 'bbs_lbl_reverseFWD'), ('noConnect', 'noConnect'),
+                           # B38 (D5): the planned call only with mail in the queue (off: always, to fetch)
+                           ('fwd_only_queue', 'bbs_fwd_only_queue'),
                            ('bin_mode', 'bbs_lbl_bin_mode'), ('fwd_in_l4', 'bbs_fwd_in_l4'),
                            # N148: an AXIP partner without address only with a forward password (factory: off),
                            # a mark while usable and off. Here, not under the address: the left column was

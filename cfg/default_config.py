@@ -325,6 +325,7 @@ def getNew_BBS_FWD_cfg():
         l4_hint_sent    = False,    # sysop got the one-time note 'reachable over NET/ROM, fwd_in_l4 off' (BBS-42)
         fwd_mode        = 'AUTO',   # AUTO (FBB if the partner's SID has F, else W0RLI/MBL) / FBB / W0RLI
         fwd_on_beacon   = False,    # start a forward when this partner's MAIL beacon lists us (F7, off by default)
+        fwd_only_queue  = False,    # B38 (D5): the planned call only with mail in its queue; off = always (to fetch)
         fwd_balance_pn  = False,    # partner takes part in the PN distribution: the fastest one fitting wins (58d)
         fwd_bl_group    = '',       # bulletin group of this partner (58d), '' = none; name A-Z0-9_- up to 16 chars
         # R42 block A (timed forward): windows like the scheduler window (window_from/window_to 'HH:MM', over
