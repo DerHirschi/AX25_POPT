@@ -37,7 +37,7 @@ SEEDED = ('203.0.113.7', '198.51.100.0/24', '2001:db8::/32', '192.0.2.44')
 def _plain_addresses(value) -> list:
     """ every place where an IP address stands in plain text (leaks._scan_str), wherever the key """
     out = []
-    for path, _key, item, _f in leaks._walk(value, ''):
+    for path, _key, item, *_rest in leaks._walk(value, ''):     # (path, key, item, file_ctx, ctx)
         if isinstance(item, str):
             out.extend(r for r in leaks._scan_str(path, item, file_name=True) if 'address' in r[1])
     return out
