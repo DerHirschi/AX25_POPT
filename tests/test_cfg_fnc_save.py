@@ -141,7 +141,8 @@ class UserDBFileTest(TmpDataDirMixin, unittest.TestCase):
         db = {'TEST1': ent}
         with patch.object(USER_DB, 'db', db):
             USER_DB.save_data()     # model v2 (A3 S0): the first save records source/time of the public fields
-            expected = json.dumps(cleanup_obj_dict(copy.deepcopy(db)))
+            from UserDB.UserDBmain import _entry_snapshot     # B19: only values off the class default
+            expected = json.dumps({'TEST1': _entry_snapshot(ent)})
             self.assertIn('name', ent.meta)
             USER_DB.save_data()
         with open('data/UserDB.json') as file:

@@ -71,9 +71,12 @@ class UserDBUpgradeTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(first, second)
         with open(os.path.join(FIXTURE, 'UserDB.json')) as f:
             old = json.load(f)
+        from UserDB.UserDBmain import Client
         for call, ent in old.items():                     # no field of 2.127.11 lost (way back)
             if call != 'ALL':                             # the beacon entry ALL is built anew at every start
-                self.assertLessEqual(set(ent) - {'last_edit'}, set(second[call]), call)
+                # B19: a field left out holds the class default, the same as in 2.127.11 (its file has it)
+                for name in set(ent) - {'last_edit'} - set(second[call]):
+                    self.assertEqual(getattr(Client, name, None), ent[name], (call, name))
 
 
 class MHUpgradeTest(unittest.TestCase):

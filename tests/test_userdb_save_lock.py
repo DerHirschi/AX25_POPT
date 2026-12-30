@@ -73,7 +73,10 @@ class SaveOutsideLockTest(TmpDataDirMixin, unittest.TestCase):
         ent.rights = {'no_login': ['Q']}
         ent.extra_note = 'x'                         # an instance attribute the class does not have
         ent.helper = len                             # callables are left out, as before
-        self.assertEqual(json.dumps(convert_obj_to_dict(ent)), json.dumps(udbm._entry_snapshot(ent)))
+        # B19: without the class defaults (SNAPSHOT_KEEP always)
+        full = {k: v for k, v in convert_obj_to_dict(ent).items()
+                if k in udbm.SNAPSHOT_KEEP or not udbm._is_class_default(type(ent), k, v)}
+        self.assertEqual(json.dumps(full), json.dumps(udbm._entry_snapshot(ent)))
 
     def test_lock_time_measured(self):
         """ not an assertion of speed: prints the lock time of one save (5 000 entries) for the report """

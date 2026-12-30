@@ -104,7 +104,8 @@ class UserDBLookupTest(TmpDataDirMixin, unittest.TestCase):
 
 class UserDBSaveTest(TmpDataDirMixin, unittest.TestCase):
     def test_save_writes_all_fields_of_each_entry(self):
-        from UserDB.UserDBmain import Client
+        """ B19: a field left out holds the class default (the load gives it back) """
+        from UserDB.UserDBmain import Client, SNAPSHOT_KEEP
         db = _new_db()
         db.get_entry('MD6ABC', add_new=True).Name = 'Anna'
         db.save_data()
@@ -112,7 +113,11 @@ class UserDBSaveTest(TmpDataDirMixin, unittest.TestCase):
             data = json.load(file)
         self.assertEqual(data['MD6ABC']['Name'], 'Anna')
         fields = {a for a in dir(Client) if '__' not in a and not callable(getattr(Client, a))}
-        self.assertTrue(fields <= set(data['MD6ABC']))
+        ent = db.get_entry('MD6ABC', add_new=False)
+        for name in fields - set(data['MD6ABC']):
+            self.assertNotIn(name, SNAPSHOT_KEEP)
+            self.assertEqual(getattr(Client, name), getattr(ent, name), name)
+        self.assertLessEqual(SNAPSHOT_KEEP & fields, set(data['MD6ABC']))
         self.assertEqual(sorted(os.listdir('data')), ['UserDB.json', 'userdata'])
 
 

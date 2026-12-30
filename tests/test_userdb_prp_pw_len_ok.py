@@ -89,7 +89,7 @@ class PwLenOk(unittest.TestCase):
         rm.clear_prp_password('MD1ABC')
         self.assertIsNone(rm.prp_pw_len_ok('MD1ABC'))
         udb.save_data()
-        self.assertIsNone(self.disk()['MD1ABC'][PRP_PW_LEN_FIELD])
+        self.assertIsNone(self.disk()['MD1ABC'].get(PRP_PW_LEN_FIELD))
         udb, rm = self.start()
         self.assertIsNone(rm.prp_pw_len_ok('MD1ABC'))
 

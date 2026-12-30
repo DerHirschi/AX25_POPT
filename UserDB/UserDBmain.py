@@ -413,7 +413,8 @@ def _dumps_yielding(snapshot: dict, step: int = 500) -> str:
 
 
 def _entry_snapshot(ent) -> dict:
-    """ save_data: what cfg_fnc.convert_obj_to_dict gives (attributes without '__', not callable, sorted), without
+    """ save_data: what cfg_fnc.convert_obj_to_dict gives (attributes without '__', not callable, sorted), only
+    the values that differ from the class default (B19, 2.4 MB -> a fraction; SNAPSHOT_KEEP always), without
     dir() per entry (most of the lock time at 5 000 entries, KOORDINATION>USERDB-30); lists and dicts one level
     deeper are copied, so json.dumps can run outside the lock (writers replace or append to them: routes, meta,
     rights; update() puts new meta lists). """
@@ -426,8 +427,30 @@ def _entry_snapshot(ent) -> dict:
         value = getattr(ent, name)
         if callable(value):
             continue
+        if name not in SNAPSHOT_KEEP and _is_class_default(cls, name, value):
+            continue        # B19 (N10/F3): the load gives the class default back (Client() first)
         out[name] = dict(value) if isinstance(value, dict) else list(value) if isinstance(value, list) else value
     return out
+
+
+# B19: always written, even with the class default - the load reads their presence: 'meta' (missing: an entry
+# of the v1 file, repaired), prp_pw_sha256 (missing: from before N169, prp_secret.legacy_keys); the call fields
+# keep a hand-read file readable; access and block flags: a class default of another version never changes a
+# stored access silently; the times: an older version without them would stamp "now" (U2). A secret at its
+# default (None/'': none set or revoked) is left out - nothing of it is on disk either way.
+SNAPSHOT_KEEP = frozenset(('meta', 'prp_pw_sha256', 'call_str', 'Call', 'SSID', 'last_conn', 'last_edit',
+                           'rights', 'blocked', 'telnet_access', 'gui_role', 'web_state', 'mail_access',
+                           'udb_private', 'prp_auto_login', 'sys_pw_autologin'))
+_NO_DEFAULT = object()
+
+
+def _is_class_default(cls, name: str, value) -> bool:
+    """ value is the class default of name: same type and equal (False is not 0, 0 is not 0.0); names without a
+    class default (set in __init__ only) never """
+    default = getattr(cls, name, _NO_DEFAULT)
+    if default is _NO_DEFAULT or callable(default):
+        return False
+    return type(value) is type(default) and value == default
 
 
 def _locked(method):

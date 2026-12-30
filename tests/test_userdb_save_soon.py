@@ -172,7 +172,7 @@ class RevokeSavesAtOnceTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual('', rm.set_gui_access('MD1ABC', 'viewer', user_db=self.db))
         self.assertEqual('viewer', self.disk()['gui_role'])
         self.assertEqual('', rm.clear_gui_password('MD1ABC', user_db=self.db))
-        self.assertIsNone(self.disk()['gui_pw_hash'])
+        self.assertIsNone(self.disk().get('gui_pw_hash'))
         self.assertEqual('', rm.set_gui_access('MD1ABC', '', user_db=self.db))
         self.assertEqual('', self.disk()['gui_role'])
 
@@ -188,7 +188,7 @@ class RevokeSavesAtOnceTest(TmpDataDirMixin, unittest.TestCase):
         r.set_auth_password('MD1ABC', 'zweites-pw-2')           # replaces the old one: at once
         self.assertEqual('zweites-pw-2', self.disk()['auth_password'])
         r.clear_sys_login_password('MD1ABC')                    # N169: the SYS field (PRP: prp_pw_sha256)
-        self.assertIsNone(self.disk()['auth_password'])
+        self.assertIsNone(self.disk().get('auth_password'))
 
 
 
