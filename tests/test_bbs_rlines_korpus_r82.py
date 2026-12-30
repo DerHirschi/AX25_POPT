@@ -47,7 +47,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OWN_ADDR = 'MD9OWN.#TS1.DEU.EU'
 SWAP_NEW_VIA = 'MD9SWP.#TS1.DEU.EU'
 OWN_STAMP_RX = re.compile(r'^R:\d{6}/\d{4}Z @:' + re.escape(OWN_ADDR) + r' #:\d{6} \$:\S+$')
-STAMP_RX = re.compile(r'^R:(\d{2})(\d{2})(\d{2})/(\d{2})(\d{2})')
+STAMP_RX = re.compile(r'^R:(\d{2})(\d{2})(\d{2})/(\d{2})(\d{2})', re.IGNORECASE)   # spec 3.15.1: any case
 CRLF = '\r\n'
 
 
@@ -66,12 +66,15 @@ def software(line: str) -> str:
     tokens = line.split()
     for tok in tokens[2:]:
         low = tok.lower()
-        for prefix, name in (('linbpq', 'LinBPQ'), ('bpq', 'BPQ'), ('winfbb', 'WinFBB'), ('fbb', 'FBB'),
-                             ('openbcm', 'OpenBCM'), ('obcm', 'OpenBCM'), ('bcm', 'OpenBCM')):
+        for prefix, name in (('linbpq', 'LinBPQ'), ('bpq', 'BPQ'), ('winfbb', 'WinFBB'), ('xfbb', 'XFBB'),
+                             ('fbb', 'FBB'), ('openbcm', 'OpenBCM'), ('obcm', 'OpenBCM'), ('bcm', 'OpenBCM'),
+                             ('wb', 'WinBox')):
             if low.startswith(prefix) and any(c.isdigit() for c in low):
                 return name
         if re.fullmatch(r'sw[\d.]+', low):
             return 'SWnnn (unbekannt)'
+    if '[dpbox' in line.lower():
+        return 'DPBox'
     host = next((t for t in tokens[1:] if '@' in t), '')
     has_mid = any(t.startswith('#:') for t in tokens)
     has_bid = any(t.startswith('$:') for t in tokens)
@@ -495,6 +498,24 @@ FORMS = [
 ]
 
 
+# KOORDINATION>TESTBBS-48: forms the live data has not (its partners run BPQ, OpenBCM and FBB) - after the handbook of
+# the box or seen on the test network (LinFBB 7.0.15, OpenBCM 1.13 on TEST02/03), calls MD<n>xxx
+FORMS_MISSING = [
+    # LinFBB / XFBB 7.0.15 as it stamps on the test network
+    (f'{T} @:MD2XFB.#TS1.DEU.EU #:166 [Qtestnetz] $:166_MD2XFB', 'MD2XFB', '166', '166_MD2XFB', ['TS1', 'DEU', 'EU']),
+    # OpenBCM 1.13 without a tag, as on the test network
+    (f'{T[:-1]}z @:MD3BCM.#TS1.DEU.EU $:636_MD3BBB', 'MD3BCM', '', '636_MD3BBB', ['TS1', 'DEU', 'EU']),
+    # DPBox: blank inside [..], LT:
+    (f'{T} @:MD5DPB.#TS1.DEU.EU [DPBox 6.00] LT:010', 'MD5DPB', '', '', ['TS1', 'DEU', 'EU']),
+    # WinBox: no number, no $: (BBS-18)
+    (f'{T[:-1]}z @:MD2WBX.#TS1.DEU.EU [Qort] WB4.00', 'MD2WBX', '', '', ['TS1', 'DEU', 'EU']),
+    # time without Z
+    (f'{T[:-1]} @:MD2AAA.#TS1.DEU.EU #:5 $:5_MD2AAA', 'MD2AAA', '5', '5_MD2AAA', ['TS1', 'DEU', 'EU']),
+]
+LOWER = f'r:{T[2:-1]}z @:MD2LOW.#TS1.DEU.EU #:5 $:5_MD2LOW'
+K3 = 'POPT_FUNK_RLINES_K3'     # held back until the fix: lower case r: in the receive parser (spec 3.15.1)
+
+
 class FixedForms(unittest.TestCase):
     def test_every_form_understood(self):
         for line, call, mid, bid, regions in FORMS:
@@ -510,6 +531,34 @@ class FixedForms(unittest.TestCase):
         self.assertEqual(software(FORMS[8][0]), 'LinBPQ')
         self.assertEqual(software(FORMS[12][0]), 'OpenBCM')
         self.assertEqual(software(FORMS[10][0]), 'nnn@ ohne Kennung (BPQ-Form)')
+
+    def test_forms_missing_in_the_live_data(self):
+        for line, call, mid, bid, regions in FORMS_MISSING:
+            with self.subTest(form=form(line)):
+                self.assertEqual(check_line(line), [])
+                exp = expect_line(line)
+                self.assertEqual((exp['call'], exp['mid'], exp['bid'], exp['regions'], exp['ts']),
+                                 (call, mid, bid, regions, TS))
+        self.assertEqual([software(f[0]) for f in FORMS_MISSING][2:4], ['DPBox', 'WinBox'])
+
+    def test_forms_missing_through_every_way(self):
+        mails = [mail([line, WAY[1]], bid=f'{i}_MD2AAA') for i, (line, *_r) in enumerate(FORMS_MISSING)]
+        faults, forms = collections.Counter(), collections.Counter()
+        with assert_no_logs(self, None, level='WARNING'):
+            run_all(mails, faults, forms)
+        self.assertEqual(dict(faults), {})
+
+    def test_lower_case_r_way_table_and_path_check(self):
+        """ spec 3.15.1: way table and path check read R: lines in any case """
+        self.assertEqual(parse_r_line(LOWER), ('MD2LOW', 'MD2LOW.#TS1.DEU.EU', TS))
+
+    @unittest.skipUnless(os.environ.get(K3), f'{K3}: held back until the receive parser reads r: (K3, DEV-BBS)')
+    def test_lower_case_r_receive_and_forward(self):
+        self.assertEqual(check_line(LOWER), [])
+        got = receive(mail([LOWER, WAY[1]]))
+        self.assertEqual(got['path'], [LOWER, WAY[1]], 'r: is an R: line, not a title extra line')
+        out = build_msg_header(copy.deepcopy(dict(got, mid=42)), OWN_ADDR, lambda _m: '')
+        self.assertTrue(OWN_STAMP_RX.match(out['header'].split(b'\r\n')[1].decode()), 'own R: line above the r: line')
 
     # counter-checks: a line the parser must not take as it is
     def test_counter_no_host_no_hop(self):
