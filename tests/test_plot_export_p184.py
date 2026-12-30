@@ -44,6 +44,9 @@ class TestCfg(unittest.TestCase):
         self.assertEqual((got['kind'], got['period'], got['fmt'], got['keep'], got['port_id'], got['on']),
                          ('port_stat', 'day', 'png', 100, -1, True))
         self.assertEqual(got['scheduler_cfg']['repeat_min'], 1440)
+        # CORE>GUI-63: never every minute in an hour or day window (repeat_min 0), at most once an hour
+        sched = normalize_plot_task({'name': 'p', 'scheduler_cfg': {'repeat_min': 0}})['scheduler_cfg']
+        self.assertEqual(sched['repeat_min'], 60)
         self.assertEqual(normalize_plot_task({'name': 'p', 'keep': 0, 'on': False})['keep'], 1)
         self.assertFalse(normalize_plot_task({'name': 'p', 'on': False})['on'])
 
@@ -67,6 +70,30 @@ class TestFiles(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp()
         self.addCleanup(lambda: __import__('shutil').rmtree(self.root, ignore_errors=True))
+
+    def test_prune_with_a_file_gone_meanwhile(self):
+        """ CORE>GUI-63: a file removed between listdir and getmtime does not end the run """
+        folder = os.path.join(self.root, 'ports')
+        os.makedirs(folder)
+        for n in range(3):
+            open(os.path.join(folder, f'ports_2026123{n}-1200.png'), 'w').close()
+        real = os.path.getmtime
+
+        def gone(path):
+            if path.endswith('ports_20261230-1200.png'):
+                raise FileNotFoundError(path)
+            return real(path)
+        with mock.patch('core.plot_export.os.path.getmtime', gone):
+            self.assertEqual(len(pe.prune(folder, 'ports', 1)), 2)
+
+    def test_private_names_of_the_sources_exist(self):
+        """ CORE>GUI-63: _mh_paths reads MHList._MH_db, _fwd_paths BbsRoutesProvider._source """
+        import inspect
+        from ax25.ax25_util.ax25MHList import MHList
+        from core.statistics.bbs_routes_provider import BbsRoutesProvider
+        self.assertTrue(callable(getattr(MHList, 'get_mh_db_by_port', None)))
+        self.assertIn('self._MH_db = ', inspect.getsource(MHList))
+        self.assertTrue(callable(getattr(BbsRoutesProvider, '_source', None)))
 
     def test_target_path_inside_with_date(self):
         path = pe.target_path(task(), NOW, self.root)

@@ -35,7 +35,7 @@ case is ignored and the first one wins.
 | `fmt` | `png`, `svg` | 1200 x 600 px |
 | `keep` | 1..100 (14) | newest own files kept |
 | `on` | bool | only tasks that are on are scheduled |
-| `scheduler_cfg` | as every scheduler task | default: once a day |
+| `scheduler_cfg` | as every scheduler task, `repeat_min` at least 60 | default: once a day; never every minute in an hour or day window (CORE>GUI-63, SD cards) |
 
 - It is an area of the config mirror (`get_plot_export_cfg` / `set_plot_export_cfg`, version key
   `plot_export_cfg`).
@@ -55,7 +55,7 @@ The steps:
 3. **Drawing (worker).** `Figure` and `backend_agg.FigureCanvasAgg` are imported on the first job; there is no
    pyplot and no `matplotlib.use`, so the GUI's TkAgg stays untouched. The file is written through a temp file
    and `os.replace`, inside `data/plots` (`path_fnc.inside`). The figure is cleared afterwards. Then `prune`
-   keeps the newest `keep` files whose names match `<name>_<yyyymmdd-HHMM>[-n].(png|svg)`, and only those.
+   keeps the newest `keep` files whose names match `<name>_<yyyymmdd-HHMM>[-n].(png|svg)`, and only those. A file gone meanwhile (a second instance, the user) is skipped; a prune error leaves the run ok.
 4. **Results.** The worker never raises. The scheduler round takes the results (`take_results`) and reports a
    failure into the planner's history with `planner.report(eid, error, reason)`. The start itself is recorded
    like any task.

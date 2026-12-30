@@ -25,6 +25,9 @@ KEEP_RANGE = (1, 100)
 KEEP_DEFAULT = 14
 PORT_RANGE = (-1, 99)
 TASKS_MAX = 20
+# CORE>GUI-63: with an hour or day condition and repeat_min 0 PoPTSchedule runs every minute in the window (as a
+# beacon) - up to 60 pictures an hour on an SD card (PRIO 164). A plot task runs at most once an hour
+REPEAT_MIN_LOW = 60
 NAME_MAX = 24
 NAME_RE = re.compile(r'[A-Za-z0-9_-]{1,24}\Z')     # a folder and a file name on every system, never a path
 _SCHED_DICTS = ('minutes', 'hours', 'week_days', 'month', 'month_day')
@@ -64,7 +67,7 @@ def _schedule(raw) -> dict:
     if not isinstance(raw, dict):
         return base
     out = dict(base)
-    out['repeat_min'] = _int_in(raw.get('repeat_min', base['repeat_min']), 0, 525600, base['repeat_min'])
+    out['repeat_min'] = _int_in(raw.get('repeat_min', base['repeat_min']), REPEAT_MIN_LOW, 525600, base['repeat_min'])
     out['move'] = _int_in(raw.get('move', 0), 0, 59, 0)
     out['set_interval'] = bool(raw.get('set_interval', True))
     for key in _SCHED_DICTS:

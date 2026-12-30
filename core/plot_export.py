@@ -68,6 +68,14 @@ def target_path(task: dict, now: float, root: str = None) -> str:
     return path
 
 
+def _mtime(path: str) -> float:
+    """ 0.0 for a file gone between listdir and here (a second instance, the user tidying up; CORE>GUI-63) """
+    try:
+        return os.path.getmtime(path)
+    except OSError:
+        return 0.0
+
+
 def prune(folder: str, name: str, keep: int) -> list:
     """ the newest `keep` files of the own pattern stay; -> the removed file names """
     pattern = file_re(name)
@@ -75,7 +83,7 @@ def prune(folder: str, name: str, keep: int) -> list:
         own = [f for f in os.listdir(folder) if pattern.match(f)]
     except OSError:
         return []
-    own.sort(key=lambda f: (os.path.getmtime(os.path.join(folder, f)), f), reverse=True)
+    own.sort(key=lambda f: (_mtime(os.path.join(folder, f)), f), reverse=True)
     gone = []
     for fname in own[max(int(keep), 1):]:
         try:
@@ -267,7 +275,11 @@ def run_job(job: dict, root: str = None) -> tuple:
     except Exception as ex:     # noqa: BLE001 - a drawing error must not end the worker
         logger.error(f"Plot export {task['name']}: not drawn ({type(ex).__name__}: {ex})", exc_info=True)
         return eid, False, REASON_DRAW, ''
-    gone = prune(os.path.dirname(path), task['name'], task['keep'])
+    try:
+        gone = prune(os.path.dirname(path), task['name'], task['keep'])
+    except Exception as ex:     # noqa: BLE001 - the picture is written: the run is ok, the old files stay
+        logger.warning(f"Plot export {task['name']}: old files not removed ({type(ex).__name__}: {ex})")
+        gone = []
     note = f', {len(gone)} old removed' if gone else ''
     logger.info(f"Plot export {task['name']}: {os.path.basename(path)}{note}")
     return eid, True, '', path
