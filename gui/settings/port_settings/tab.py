@@ -81,6 +81,15 @@ def _platform() -> str:
 
 EXPERT_LABEL_WRAP = 220     # px: labels of the expert groups wrap here, so three groups fit side by side
 EXPERT_RIGHT = 8            # px right of a widget in the expert groups (16 elsewhere)
+def short_label(text: str) -> str:
+    """ 'Baud (for timers):' -> 'Baud:' (the bracket part goes to a tooltip); the label's own ':' / ' :' stays """
+    head, sep, _rest = str(text).partition(' (')
+    if not sep or not head.strip():
+        return text
+    return head.rstrip() + (' :' if str(text).rstrip().endswith(' :') else ':')
+
+
+AX25_FIELD_RIGHT = 10       # px right of a field of the AX.25 group (R82 GUI-2-169: was 16, RU awdark 24 px too wide)
 DW_HINT_WRAP = 520          # px: the Dire Wolf pin hint (one line) has at least this; a wider group gives more
 DW_HINT_MARGIN = 40         # px of the AX.25 group's width the hint leaves free (padding, border)
 AX25_ROW_PADY = 1           # px above / below each row of the AX.25 group (GUI-2-152 A1: 2 made it 10 px too high)
@@ -675,16 +684,23 @@ class PortSetTab:
 
         def entry(name, row, col, width):
             widget = ttk.Entry(frame, textvariable=self._var(name, tk.StringVar, self._form[name]), width=width)
-            widget.grid(row=row, column=col, sticky='w', padx=(6, 16), pady=pady)
+            widget.grid(row=row, column=col, sticky='w', padx=(6, AX25_FIELD_RIGHT), pady=pady)
             return widget
 
         label('pset_txd', 1, 0)
         entry('txd', 1, 1, 7)
-        label('pset_baud_timer', 1, 2)
+        # R82 (GUI-2-169, vps awdark ES 48 px too wide at 1200 px): 'Baud (for timers):' set the width of column 2;
+        # the part in brackets is the tooltip of label and field now (short_label)
+        full = self._label('pset_baud_timer')
+        baud_label = ttk.Label(frame, text=short_label(full))
+        baud_label.grid(row=1, column=2, sticky='w')
         baud_text, baud_editable = model.baud_value(self._kind(), self.port_setting)
         if not baud_editable:
             self._form['baud'] = baud_text
         baud = entry('baud', 1, 3, 9)
+        if short_label(full) != full:
+            Tooltip(baud_label, full)
+            Tooltip(baud, full)
         if not baud_editable:
             baud.configure(state='disabled')
         info_icon(icons, self._get('port_cfg_psd_txd')).pack(side=tk.LEFT)
@@ -696,7 +712,7 @@ class PortSetTab:
             texts = model.t1_texts(field, lang)
             ttk.Label(frame, text=f"{texts['label']}:").grid(row=row, column=col, sticky='w')
             cell = ttk.Frame(frame)
-            cell.grid(row=row, column=col + 1, sticky='w', padx=(6, 16), pady=pady)
+            cell.grid(row=row, column=col + 1, sticky='w', padx=(6, AX25_FIELD_RIGHT), pady=pady)
             width = 4 if field == 't1_jitter' else 7
             ttk.Entry(cell, textvariable=self._var(field, tk.StringVar, self._form[field]), width=width
                       ).pack(side=tk.LEFT)
@@ -707,7 +723,8 @@ class PortSetTab:
         t1_field('t1_max', 2, 2)
         t1_field('t1_jitter', 3, 0)
         # gap audit R71: rule 7, T1 held on a foreign carrier (port switch, protocol form, tooltip: Dire Wolf DCD)
-        self._proto_widget(frame, 't1_hold_dcd', 3, 2, right=0)
+        hold = self._proto_widget(frame, 't1_hold_dcd', 3, 2, right=0)
+        hold.grid_configure(columnspan=3)       # R82: column 4 is free in row 3 - it no longer widens columns 2/3
         label('pset_t2', 4, 0)
         self._t2_entry = entry('t2', 4, 1, 7)
         ttk.Checkbutton(frame, text=self._get('pset_t2_auto'),
@@ -721,21 +738,21 @@ class PortSetTab:
         label('pset_paclen', 6, 0)
         # C4 (CORE>GUI-55): beside PacLen its automatic upper bound; the range text of PacLen in an ⓘ
         cell = ttk.Frame(frame)
-        cell.grid(row=6, column=1, sticky='w', padx=(6, 16), pady=2)
+        cell.grid(row=6, column=1, sticky='w', padx=(6, AX25_FIELD_RIGHT), pady=2)
         ttk.Entry(cell, textvariable=self._var('paclen', tk.StringVar, self._form['paclen']), width=7
                   ).pack(side=tk.LEFT)
         info_icon(cell, self._get('port_cfg_pac_len')).pack(side=tk.LEFT, padx=(4, 0))
         texts = model.paclen_auto_texts(lang)
         ttk.Label(frame, text=f"{texts['label']}:").grid(row=6, column=2, sticky='w')
         cell = self._paclen_auto_cell = ttk.Frame(frame)
-        cell.grid(row=6, column=3, sticky='w', padx=(6, 16), pady=2)
+        cell.grid(row=6, column=3, sticky='w', padx=(6, AX25_FIELD_RIGHT), pady=2)
         ttk.Entry(cell, textvariable=self._var('paclen_auto_max', tk.StringVar, self._form['paclen_auto_max']),
                   width=4).pack(side=tk.LEFT)
         info_icon(cell, texts['help']).pack(side=tk.LEFT, padx=(4, 0))
         label('pset_maxframe', 7, 0)
         ttk.Combobox(frame, textvariable=self._var('maxframe', tk.StringVar, self._form['maxframe']),
                      values=[str(x) for x in range(1, 8)], state='readonly', width=4
-                     ).grid(row=7, column=1, sticky='w', padx=(6, 16), pady=pady)
+                     ).grid(row=7, column=1, sticky='w', padx=(6, AX25_FIELD_RIGHT), pady=pady)
         ttk.Checkbutton(frame, text=self._get('pset_maxframe_auto'),
                         variable=self._var('maxframe_auto', tk.BooleanVar, self._form['maxframe_auto'])
                         ).grid(row=7, column=2, columnspan=2, sticky='w')

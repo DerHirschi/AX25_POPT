@@ -226,10 +226,14 @@ class TestScrollNotebook(unittest.TestCase):
     def test_window_by_content_does_not_shrink(self):
         """ a window sized by its content (no geometry) but limited: hiding tabs must not shrink it step by step """
         top = tk.Toplevel(self.root)
-        top.maxsize(500, 300)
         nb = snb.ScrollNotebook(top)
         for text in RU:
             nb.add(ttk.Frame(nb, width=20, height=20), text=text)
+        # the limit from the measured tabs (R82 vps: a RU tab is 234 px there, two did not fit into 500): room for
+        # two and a half tabs and the arrows, whatever the fonts of the host
+        widths, margin = nb._widths(nb._shown_by_caller())
+        nb._arrows.update_idletasks()
+        top.maxsize(int(margin + 2.5 * max(widths) + nb._arrows.winfo_reqwidth() + snb.SELECTED_EXPAND + 8), 300)
         nb.pack(fill='both', expand=True)
         self.settle()
         width = top.winfo_width()
