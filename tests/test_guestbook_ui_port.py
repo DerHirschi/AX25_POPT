@@ -304,6 +304,23 @@ class TestAdd(_PinBase):
 
 
 
+class TestAuditOfAdd(unittest.TestCase):
+    """ KOORDINATION>GUI-2-172: 'pinned' (keep the entry) is a switch whose name holds 'pin' - the net audit names
+        it as True / False, never another value (AUDIT_REDACT + AUDIT_SWITCH, read by DEV-Security) """
+
+    def test_bool_kept_text_hidden(self):
+        from core.ui_port import commands, leaks
+        self.assertEqual(commands.AUDIT_SWITCH, {'guestbook.add': ('pinned',)},
+                         'AUDIT_SWITCH: each new entry needs a reading of DEV-Security (KOORDINATION>GUI-2-172)')
+        for value in (True, False):
+            out = commands._audit_args('guestbook.add', {'call': 'MD2AAA', 'text': 'Hallo', 'pinned': value})
+            self.assertIs(out['pinned'], value)
+        out = commands._audit_args('guestbook.add', {'call': 'MD2AAA', 'text': 'Hallo', 'pinned': 'TwSecret9Q'})
+        self.assertEqual(out['pinned'], leaks.REDACTED)
+        for odd in (1, 0, None, 'True'):
+            self.assertEqual(commands._audit_args('guestbook.add', {'pinned': odd})['pinned'], leaks.REDACTED)
+
+
 class TestOwnCalls(unittest.TestCase):
     def test_own_calls_are_the_base_calls(self):
         from cli import guestbook_admin

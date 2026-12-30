@@ -357,17 +357,22 @@ AUDIT_REDACT = {
     # station) - never its text; '<key>_len' (AUDIT_LENGTH) gives its length
     'prp.shell_client_send': ('line',),
     'bbs.wp_ask_start': ('calls',),     # SECURITY (T4): never the calls, only their number (bbs_wp_ask audit)
+    'guestbook.add': ('pinned',),       # R82 GUI-2-172: a switch whose name holds 'pin' - kept as a bool (AUDIT_SWITCH)
 }
 AUDIT_LENGTH = {'prp.shell_client_send': ('line',)}     # '<key>_len': the length of a redacted text
 # R80 (PRP_GPIO.md, SECURITY>CORE-163): per switching the audit names the pin - 'pin' here is a GPIO number, no PIN
 # code (SECRET_KEY would make it '***'). Only this entry: each new one needs a reading of DEV-Security (a test holds it)
 AUDIT_PLAIN = {'prp.gpio_client_send': ('pin',)}
+# R82 (KOORDINATION>GUI-2-172): a switch whose name looks like a secret ('pinned': keep the guestbook entry) - the
+# audit names it as True / False, anything else stays '***' (AUDIT_REDACT). Each new entry needs a reading of
+# DEV-Security (tests/test_guestbook_ui_port.py holds it)
+AUDIT_SWITCH = {'guestbook.add': ('pinned',)}
 
 
 def _audit_args(name, args):
     """ what the net audit keeps of a command's arguments: none (ARGS_NOT_AUDITED); every value '***' for a
     secret_result command (its arguments are as near to the secret as its answer: the names stay); else
-    leaks.redact plus AUDIT_REDACT """
+    leaks.redact plus AUDIT_REDACT (AUDIT_PLAIN numbers / AUDIT_SWITCH bools back) """
     if name in ARGS_NOT_AUDITED:
         return {}
     cmd = COMMANDS.get(name)
@@ -384,6 +389,9 @@ def _audit_args(name, args):
         for k in AUDIT_PLAIN.get(name, ()):
             if k in out and isinstance(args.get(k), int) and not isinstance(args.get(k), bool):
                 out[k] = args[k]            # a number only: never a text through this door
+        for k in AUDIT_SWITCH.get(name, ()):
+            if k in out and isinstance(args.get(k), bool):
+                out[k] = args[k]            # a bool only: never a text through this door
     return out
 
 
