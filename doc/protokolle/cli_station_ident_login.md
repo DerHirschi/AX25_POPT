@@ -150,8 +150,10 @@ A peer that does not show ANSI gets the text without ESC sequences:
   macros and text sent from a file as text;
 - not touched: a connection that carries other stations' bytes - a digi or node link (`is_link`), a pipe, an
   app binding (TNC emulator, pipe backend) and a BBS forward (`bbs_connection`);
-- not covered: file and binary transfers (`file_trans`, the file transfer object: 7plus, DIDADIT, YAPP, #BIN#),
-  PRP and COMP frames - they go out byte for byte;
+- not covered: file and binary transfers (`file_trans`, the file transfer object: 7plus, DIDADIT, YAPP, #BIN#) -
+  they go out byte for byte;
+- PRP and COMP: text sent over PRP CLI-ESC or COMP is filtered before it is packed; the PRP and COMP frames
+  themselves go out byte for byte;
 - beacons (UI frames to all, no peer, no identification): ESC sequences are always removed;
 - the first time a connection's text loses a sequence, the QSO window gets one note
   ` *** ANSI removed: <call> shows no ANSI` (once per connection, not per line).
