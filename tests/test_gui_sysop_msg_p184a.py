@@ -150,6 +150,8 @@ class Fit(unittest.TestCase):
         except tk.TclError as ex:
             self.skipTest(f'no display: {ex}')
         self.addCleanup(root.destroy)
+        root.geometry('200x100+0+0')      # Win: a transient dialog of an unmapped root is never mapped
+        root.update()
         style = ttk.Style(root)
         themes = fit_themes.ready(style)
         rows = []
@@ -161,6 +163,7 @@ class Fit(unittest.TestCase):
                         row = STR_TABLE.get(key)
                         return row[_l] if row and len(row) > _l else (row[1] if row else key)
                     dlg = sm.SysopMsgDialog(SimpleNamespace(main_win=root), tr)
+                    dlg.deiconify()
                     dlg._note.set(max((tr('sysop_msg_empty'), tr('sysop_msg_none')), key=len))
                     dlg.update()
                     rows += [(theme, lang, r) for r in fit_report(dlg, SIZES)]

@@ -157,6 +157,7 @@ MENU = {
     'menu:converse_store': lambda gui: _tm(gui).open_converse_store_win(),
     'menu:station_monitor': lambda gui: _tm(gui).open_station_monitor('MD2AAA'),
     'menu:msg_center': lambda gui: _tm(gui).open_msg_center(),
+    'menu:sysop_msg': lambda gui: gui.open_sysop_msg(),       # PRIO 184 (a): Connections > Message to all
 }
 WINDOWS.update({key: (fnc, None) for key, fnc in MENU.items()})
 # dialogs over a button of a window (no menu id, no window key of their own) - GUI-281
@@ -237,6 +238,7 @@ MENU_KEY = {
     'bbs_msg_center': 'window:pms_msg_center', 'bbs_signatures': 'window:pms_signatures',
     'bbs_files': 'window:pms_files', 'bbs_fwd_queue': 'window:pms_fwq_q', 'bbs_settings': 'sett:pms_all_sett',
     'right_level_editor': 'window:right_level_editor', 'security': 'menu:security',
+    'sysop_msg_all': 'menu:sysop_msg',          # PRIO 184 (a)
 }
 MENU_ACTION = frozenset((
     'disconnect', 'disconnect_all', 'port_unblock_all', 'port_block_ignore_all', 'port_block_reject_all', 'restart',
