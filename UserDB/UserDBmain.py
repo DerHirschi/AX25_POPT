@@ -103,7 +103,7 @@ LOCAL_ONLY_FIELDS = frozenset((
     'gui_role', 'gui_pw_hash', 'gui_pw_set', 'web_state', 'web_pw_hash', 'web_pw_set',
     'mail_access', 'mail_pw', 'mail_pw_set',
     'prp_handshake_always', 'prp_cli_esc_always', 'prp_auto_login', 'AXIP',
-    'sys_profile', 'sys_profile_seen', 'game_invite', 'comp_peer',
+    'sys_profile', 'sys_profile_seen', 'game_invite', 'comp_peer', 'ansi',
     'meta', 'rev', 'wp_rev',
     'ab_member', 'ab_fav', 'ab_note',
     'mail_hint',
@@ -265,6 +265,7 @@ class Client(object):
     prp_handshake_always: bool or None  = None              # None = globale PRP-Option
     prp_cli_esc_always: bool or None    = None              # None = globale PRP-Option
     prp_auto_login                      = False             # Automatischer PRP-Login
+    ansi                                = 'auto'            # USERDB-139: shows ANSI? auto/yes/no (auto = SID flag A)
     # Telnet port (ax25/ax25_ports/telnet): access mode off/password/call, password only as hash
     telnet_access                       = ''                # '' = never set by the sysop (guest possible)
     telnet_pw_hash: str or None         = None

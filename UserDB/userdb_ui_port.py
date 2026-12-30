@@ -53,7 +53,7 @@ from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
 from UserDB.userdb_fields import CALL_MAX, TEXT_MAX, FIELD_MAX, SYS_PW_MAX, CALLS_MAX, ENTRY_FIELDS, \
-    SET_FIELDS, ONE_LINE_FIELDS, PAC_LEN_RANGE, MAX_PAC_RANGE, TN_ACCESS_MODES, \
+    SET_FIELDS, ONE_LINE_FIELDS, PAC_LEN_RANGE, MAX_PAC_RANGE, TN_ACCESS_MODES, ANSI_MODES, \
     CONN_HIST_ROWS_MAX, CONN_HIST_SKIP_MAX, SYMBOLS_MAX, SYMBOL_TEXT_MAX, CONN_HIST_TEXT_MAX, CONN_HIST_VIA_MAX, CONN_HIST_FIELDS     # noqa: F401 (the window's lists)
 
 STATIONS_MAX = 200          # calls per question (a monitor batch asks for a few dozen)
@@ -339,6 +339,8 @@ def _checked_fields(fields: dict) -> dict:
         raise ValueError('TYP: unknown station type')
     if out.get('Encoding') and out['Encoding'] not in ENCODINGS:
         raise ValueError('Encoding: unknown')
+    if 'ansi' in out and out['ansi'] not in ANSI_MODES:
+        raise ValueError('ansi: auto, yes or no')
     if out.get('Sysop_Call'):
         out['Sysop_Call'] = _call(out['Sysop_Call'])
     for name in ('sys_pw_type', 'bbs_pw_type'):

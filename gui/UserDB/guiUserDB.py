@@ -16,6 +16,7 @@ from gui.UserDB.guiUserDB_peer_params import GuiPeerParams
 from gui.UserDB.guiUserDB_prp import GUI_PRP_Options
 from gui.UserDB.guiUserDB_rights import GUI_PRP_Rights
 from gui.UserDB.userdb_access import UserDbAccess
+from UserDB.userdb_fields import ANSI_MODES
 from gui.UserDB import overview_model as ovm
 from gui.guiMsgBoxes import AskMsg, InfoMsg, WarningMsg
 from gui.gui_classes.guiCL_row_menu import RowMenu, remote_gpio_entry, station_monitor_entry
@@ -136,6 +137,7 @@ class UserDB(tk.Toplevel):
         self._email_var = tk.StringVar(self)
         self._http_var = tk.StringVar(self)
         self._lang_var = tk.StringVar(self)
+        self._ansi_var = tk.StringVar(self)     # USERDB-139: the shown text of auto / yes / no
         self._conn_count_var = tk.StringVar(self)
         self._dist_var = tk.StringVar(self)
         self._last_conn_var = tk.StringVar(self)
@@ -326,8 +328,16 @@ class UserDB(tk.Toplevel):
         info = ttk.LabelFrame(tab1, text=tr('udb_info'), padding=(6, 2))
         info.grid(row=8, column=0, columnspan=5, sticky='ew', padx=8, pady=(6, 4))
         ttk.Label(info, text=tr('language')).grid(row=0, column=0, sticky='w')
-        ttk.OptionMenu(info, self._lang_var, *([self._lang_var.get()] + lang_opt)).grid(row=0, column=1, sticky='w',
-                                                                                        padx=(4, 24))
+        lang_f = ttk.Frame(info)        # USERDB-139: language and ANSI in one row (a row of its own: alt +8 px)
+        lang_f.grid(row=0, column=1, sticky='w', padx=(4, 24))
+        ttk.OptionMenu(lang_f, self._lang_var, *([self._lang_var.get()] + lang_opt)).pack(side='left')
+        # USERDB-139: does the station show ANSI? beside the language (no height)
+        self._ansi_texts = {mode: tr('udb_ansi_' + mode) for mode in ANSI_MODES}
+        self._ansi_var.set(self._ansi_texts['auto'])
+        self._ansi_row = (ttk.Label(lang_f, text='ANSI'),
+                          ttk.OptionMenu(lang_f, self._ansi_var, self._ansi_var.get(), *self._ansi_texts.values()))
+        self._ansi_row[0].pack(side='left', padx=(12, 4))
+        self._ansi_row[1].pack(side='left')
         for col, rows in ((2, (('udb_conn_count', self._conn_count_var), ('distance', self._dist_var),
                                ('udb_net_seen', self._net_seen_var))),
                           (4, (('udb_last_conn', self._last_conn_var), ('udb_last_edit', self._last_edit_var)))):
@@ -746,6 +756,8 @@ class UserDB(tk.Toplevel):
             self._email_var.set(self.current_ent.Email)
             self._http_var.set(self.current_ent.HTTP)
             self._encoding_var.set(self.current_ent.Encoding)
+            ansi = getattr(self.current_ent, 'ansi', 'auto')
+            self._ansi_var.set(self._ansi_texts.get(ansi, self._ansi_texts['auto']))
             self._software_var.set(self.current_ent.Software)
             self._show_mail_hint(getattr(self.current_ent, 'mail_hint', None),
                                  getattr(self.current_ent, 'heard_reported', ''))
@@ -1092,6 +1104,7 @@ class UserDB(tk.Toplevel):
         self.current_ent.Email = str(self._email_var.get())
         self.current_ent.HTTP = str(self._http_var.get())
         self.current_ent.Encoding = str(self._encoding_var.get())
+        self.current_ent.ansi = {v: k for k, v in self._ansi_texts.items()}.get(self._ansi_var.get(), 'auto')
         self.current_ent.ZIP = str(self._zip_var.get())
         self.current_ent.Land = str(self._land_var.get())
         self.current_ent.Language = int(LANG_IND.get(self._lang_var.get(), POPT_CFG.get_guiCFG_language()))

@@ -2020,6 +2020,12 @@ STR_TABLE_USERDB = {
         'Nicht zurückgesetzt: {}', 'Not reset: {}', 'Niet hersteld: {}', 'Non réinitialisé : {}',
         'Neobnoveno: {}', 'Nie zresetowano: {}', 'Não reposto: {}', 'Non reimpostato: {}', 'Не сброшено: {}',
         'Не скинуто: {}', 'No restablecido: {}'),
+    # USERDB-139: does the station show ANSI (auto = by its software / SID)
+    'udb_ansi_auto': (
+        'automatisch', 'automatic', 'automatisch', 'automatique', 'automaticky', 'automatycznie', 'automático',
+        'automatico', 'автоматически', 'автоматично', 'automático'),
+    'udb_ansi_yes': ('ja', 'yes', 'ja', 'oui', 'ano', 'tak', 'sim', 'sì', 'да', 'так', 'sí'),
+    'udb_ansi_no': ('nein', 'no', 'nee', 'non', 'ne', 'nie', 'não', 'no', 'нет', 'ні', 'no'),
     'udb_heard_reported': (
         'Von Sync-Partner gehört: {}',
         'Heard by a sync partner: {}',
