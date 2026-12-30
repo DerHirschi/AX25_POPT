@@ -2,7 +2,8 @@
 Web listeners on and off without GUI (H1, gap audit R42 part 4: System-Web and BBS-Web could not be switched on
 headless).
 
-    python3 PoPT.py --web sys on                  # System-Web (stage A: this computer only, read only)
+    python3 PoPT.py --web sys on                  # System-Web (stage A: this computer only)
+    python3 PoPT.py --web sys on --web-tls /etc/popt/cert.pem,/etc/popt/key.pem   # ... with TLS (PRIO 100 W3-1)
     python3 PoPT.py --web bbs on --web-port 10094  # BBS-Web, other port
     python3 PoPT.py --web bbs off
     python3 PoPT.py --web bbs on --web-host 0.0.0.0 --web-tls /etc/popt/cert.pem,/etc/popt/key.pem
@@ -15,8 +16,9 @@ headless).
 --web-host / --web-tls (V3, PLAN-HEADLESS, agreed with DEV-Web WEB>PLAN-HEADLESS-2): bind address and TLS files
 of the area. Stored through POPT_CFG.set_web_cfg only after web_cfg.start_problem() says the listener could start
 (otherwise rc 2, nothing changed); allow_plain, behind_proxy and allowed_hosts stay as they are (GUI only).
-System-Web stage A (web.service.SYS_STAGE_A) runs on this computer only: --web-host only a loopback address,
---web-tls not at all.
+System-Web stage A (web.service.SYS_STAGE_A) runs on this computer only: --web-host only a loopback address;
+--web-tls as for the other areas (PRIO 100 W3-1: stage A keeps TLS, the listener refuses a key others can read).
+Old tls_cert/tls_key values were cleared once by a stage A start before W3-1 - give them again.
 Remote GUI listener 'gui' (gap audit R67, the page Settings > Remote GUI has no headless way otherwise): the same
 rule as the page and the listener start - web.web_cfg.start_problem on the area as cfg.web_cfg normalizes it
 (GUI_FORCED: never allow_plain, never behind_proxy): another address than this computer only with certificate
@@ -336,9 +338,6 @@ def run_web(cfg, which: str, switch: str, port=None, out=print, login_exists=sys
         if host is not None and not _is_loopback_ip(host):
             out("--web-host: System-Web stage A runs on this computer only: give a loopback address "
                 "(127.0.0.1, ::1), nothing changed")
-            return EXIT_ERROR
-        if tls is not None:
-            out("--web-tls: System-Web stage A runs on this computer only, without TLS; nothing changed")
             return EXIT_ERROR
     host_given = host is not None
     tls_paths = None

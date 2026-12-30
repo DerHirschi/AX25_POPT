@@ -1,7 +1,7 @@
 """
 V3 (gap report headless, KOORDINATION>PLAN-HEADLESS-18, agreed with DEV-Web WEB>PLAN-HEADLESS-2): bind address and
 TLS of a web area without GUI: '--web sys|bbs on|off [--web-host HOST] [--web-tls CERT,KEY|off]'.
-Stored only when web_cfg.start_problem() says the listener could start; System-Web stage A: loopback only, no TLS;
+Stored only when web_cfg.start_problem() says the listener could start; System-Web stage A: loopback only (TLS allowed since PRIO 100 W3-1);
 allow_plain, behind_proxy and allowed_hosts untouched. Example values only (RFC 5737, ports from 10093).
 """
 import json
@@ -105,7 +105,7 @@ class TestUnits(unittest.TestCase):
     def test_sys_stage_a(self):
         with mock.patch.object(cw, '_sys_stage_a', return_value=True):
             for kw, text in ((dict(host='0.0.0.0'), 'loopback'), (dict(host='192.0.2.10'), 'loopback'),
-                             (dict(tls=f'{self.cert},{self.key}'), 'without TLS'), (dict(tls='off'), 'without TLS')):
+                             (dict(host='0.0.0.0', tls=f'{self.cert},{self.key}'), 'loopback')):
                 cfg = FakeCfg()
                 with self.subTest(kw=kw):
                     self.assertEqual(self.run_web(cfg, 'sys', 'on', **kw), 2)
@@ -114,6 +114,12 @@ class TestUnits(unittest.TestCase):
             cfg = FakeCfg()
             self.assertEqual(self.run_web(cfg, 'sys', 'on', host='::1'), 0)
             self.assertEqual(cfg.web['sys']['host'], '::1')
+            # PRIO 100 W3-1: stage A keeps TLS - stored as for the other areas, and taken off again
+            cfg = FakeCfg()
+            self.assertEqual(self.run_web(cfg, 'sys', 'on', tls=f'{self.cert},{self.key}'), 0, self.out)
+            self.assertEqual((cfg.web['sys']['tls_cert'], cfg.web['sys']['tls_key']), (self.cert, self.key))
+            self.assertEqual(self.run_web(cfg, 'sys', 'on', tls='off'), 0, self.out)
+            self.assertEqual((cfg.web['sys']['tls_cert'], cfg.web['sys']['tls_key']), ('', ''))
 
     def test_host_stored_as_a_socket_binds_it(self):
         """ review DEV-Web MUSS: '[::1]' would be stored with brackets and never bind """
