@@ -316,21 +316,24 @@ def _net_form(out):
     budget = int(RESULT_MAX_BYTES * NET_BUDGET)
     out = dict(out)
     nodes = out.pop('nodes', None)
-    cut, shortened = [], {}
+    cut, shortened, totals = [], {}, {}
     for key, value in list(out.items()):
         if key != 'peers' and isinstance(value, (dict, list)) and _wire_size(value) > budget // 8:
-            lists = set()
+            lists = {}
             value = _shrink(value, budget // 8, key, lists)
             if _wire_size(value) > budget // 8:
                 value = type(value)()
                 cut.append(key)
             elif lists:
                 shortened[key] = sorted(lists)
+                totals.update({path: n for path, n in lists.items() if n is not None})
             out[key] = value
     if cut:
         out['parts_cut'] = sorted(cut)
     if shortened:
         out['lists_cut'] = shortened
+    if totals:      # GCV-1: rows before the cut ('check.pairs': 240) - the window says '50 of 240', not '50/50'
+        out['lists_total'] = totals
     peers = out.get('peers')
     if isinstance(peers, list) and _wire_size(peers) > budget // 2:
         ordered = sorted(peers, key=lambda p: not (isinstance(p, dict) and p.get('link_state') == 'up'))
@@ -364,10 +367,11 @@ def _shrinkable(value) -> bool:
     return isinstance(value, dict) and any(_shrinkable(v) for v in value.values())
 
 
-def _shrink(value, budget: int, path: str, lists: set):
+def _shrink(value, budget: int, path: str, lists: dict):
     """ a part (dict or list) within budget bytes by shortening its lists only: the biggest member first, in a
     list of rows first the time lists inside the rows (events), then the rows themselves (the first ones stay;
-    TAIL_LISTS keep their newest). Settings, counters and texts stay as they are. lists: the paths shortened """
+    TAIL_LISTS keep their newest). Settings, counters and texts stay as they are. lists: path shortened -> rows it
+    had (None for the time lists inside rows) """
     if _wire_size(value) <= budget:
         return value
     if isinstance(value, list):
@@ -389,24 +393,25 @@ def _shrink(value, budget: int, path: str, lists: set):
             new = _shrink(out[key], target, sub, lists)
             if _wire_size(new) >= member_size:          # nothing left to shorten in it: a list must go
                 new = {k: (type(v)() if isinstance(v, list) else v) for k, v in out[key].items()}
-                lists.add(sub)
+                lists.setdefault(sub, None)
             out[key] = new
         else:
             out[key] = _shrink_list(out[key], target, sub, lists, tail=key in TAIL_LISTS)
     return out
 
 
-def _shrink_list(rows, budget: int, path: str, lists: set, tail: bool = False) -> list:
+def _shrink_list(rows, budget: int, path: str, lists: dict, tail: bool = False) -> list:
     """ one step: the time lists inside the rows halved (if any is longer than one), else the rows cut to the
     budget - at least halved, so every step gets smaller """
     inner = {k for row in rows if isinstance(row, dict) for k, v in row.items()
              if k in TAIL_LISTS and isinstance(v, list) and len(v) > 1}
     if inner:
-        lists.update(f'{path}.{k}' for k in inner)
+        for k in inner:
+            lists.setdefault(f'{path}.{k}', None)
         return [dict(row, **{k: row[k][-max(1, len(row[k]) // 2):] for k in inner
                              if isinstance(row.get(k), list) and row[k]}) if isinstance(row, dict) else row
                 for row in rows]
-    lists.add(path)
+    lists.setdefault(path, len(rows))       # the first cut sees all rows
     ordered = rows[::-1] if tail else rows
     kept = _cut_rows(ordered, budget)
     if len(kept) >= len(rows):

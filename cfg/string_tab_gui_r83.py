@@ -341,6 +341,10 @@ _FULL_R83_CHECK_REMOTE = {
         'удалённое соединение: части слишком большие, не переданы: {parts}',
         'віддалене з’єднання: частини завеликі, не передано: {parts}',
         'conexión remota: partes demasiado grandes, no enviadas: {parts}'),
+    'rt_check_ways_of': (
+        '{shown} von {total}', '{shown} of {total}', '{shown} van {total}', '{shown} sur {total}',
+        '{shown} z {total}', '{shown} z {total}', '{shown} de {total}', '{shown} di {total}', '{shown} из {total}',
+        '{shown} з {total}', '{shown} de {total}'),
     'rt_lists_cut': (
         'Fernverbindung: lange Listen gekürzt: {parts}', 'remote connection: long lists shortened: {parts}',
         'verbinding op afstand: lange lijsten ingekort: {parts}',

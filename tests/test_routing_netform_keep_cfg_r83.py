@@ -16,6 +16,7 @@ from unittest import mock
 from core.routing.config import CHECK_LIMITS, CHECK_SWITCHES, FLAP_DAMP_LIMITS
 from core.routing import routing_ui_port as rup
 from tests.display_ok import display_ok
+from fit_themes import each_theme  # noqa: E402
 
 
 def not_default_cfg() -> dict:
@@ -82,6 +83,14 @@ class TestNetForm(unittest.TestCase):
         self.assertIn('check', out['lists_cut'])
         self.assertTrue(any(p.startswith('check.') for p in out['lists_cut']['check']))
 
+    def test_core_sends_the_total_of_a_cut_list(self):
+        for scale in (10, 20):
+            out = rup._net_form(answer(scale))
+            self.assertEqual(out['lists_total'].get('check.pairs'), 23 * scale)
+            self.assertLess(len(out['check']['pairs']), 23 * scale)
+            self.assertNotIn('check.pairs.events', out['lists_total'])     # time lists: no row count
+        self.assertNotIn('lists_total', rup._net_form({'check': {'cfg': {}}, 'parts': ['check'], 'time': 1.0}))
+
     def test_time_lists_keep_the_newest(self):
         out = rup._net_form(answer(10))['check']
         whole = live_check(10)
@@ -112,7 +121,7 @@ class TestNetForm(unittest.TestCase):
 
     def test_shrink_always_ends(self):
         deep = {'a': {'b': {'c': [{'events': list(range(500))} for _ in range(300)]}}, 'n': 1}
-        out = rup._shrink(deep, 2000, 'x', set())
+        out = rup._shrink(deep, 2000, 'x', {})
         self.assertEqual(out['n'], 1)
         self.assertLessEqual(rup._wire_size(out), 2000)
 
@@ -136,6 +145,86 @@ class TestRemoteCheckTab(unittest.TestCase):
             self.assertFalse(any(w.instate(['disabled']) for w in tab._cfg_controls))
         finally:
             root.destroy()
+
+    def test_ways_line_names_the_core_total(self):
+        """ GCV-1: a shortened way list says '<shown> of <all>' with the core's number; a whole list 'a/b' """
+        from gui.routing.tab_check import CheckTab
+        root = tk.Tk()
+        root.withdraw()
+        try:
+            with mock.patch('gui.routing.tab_check.POPT_CFG.get_guiCFG_language', return_value=1):
+                tab = CheckTab(root, mock.MagicMock())
+                tab.update_snapshot(rup._net_form(answer(10)))
+                shown = len(tab.pairs.tree.get_children())
+                self.assertLess(shown, 230)
+                self.assertTrue(tab._ways_label.cget('text').endswith(f'{shown} of 230'), tab._ways_label.cget('text'))
+                tab.update_snapshot(answer(1))                           # local: the whole list
+                self.assertTrue(tab._ways_label.cget('text').endswith('23/23'), tab._ways_label.cget('text'))
+        finally:
+            root.destroy()
+
+
+
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
+@each_theme
+class TestFitWaysOf(unittest.TestCase):
+    """ the check tab with the shortened x10 form ('<n> of <all>' and the lists_cut note in the status line):
+    11 languages x themes, 1280x720 and 1536x810, also 10 % wider fonts """
+    SIZES = ((1280, 720), (1536, 810))
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            cls.root = tk.Tk()
+        except tk.TclError:
+            raise unittest.SkipTest('Tk not available')
+        cls.root.withdraw()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.root.destroy()
+
+    def misfits(self):
+        from tkinter import ttk
+        from cfg.constant import LANG_IND
+        from fnc.str_fnc import get_strTab
+        from gui.gui_classes import guiCL_fit
+        from gui.routing.tab_check import CheckTab
+        snap = rup._net_form(answer(20))
+        rows = []
+        for lang in range(len(LANG_IND)):
+            with mock.patch('gui.routing.tab_check.POPT_CFG.get_guiCFG_language', return_value=lang):
+                note = get_strTab('rt_lists_cut', lang).format(parts=', '.join(snap['lists_cut']['check']))
+                for width, height in self.SIZES:
+                    top = tk.Toplevel(self.root)
+                    top.geometry(f'{width}x{height}+0+0')
+                    ttk.Label(top, text=note).pack(side=tk.BOTTOM, fill=tk.X, padx=6, pady=(0, 4))
+                    areas = ttk.Notebook(top)
+                    areas.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
+                    sub = ttk.Notebook(areas)
+                    areas.add(sub, text='Area')
+                    tab = CheckTab(sub, mock.MagicMock())
+                    sub.add(tab, text='Tab')
+                    tab.update_snapshot(snap)
+                    for _ in range(3):
+                        top.update()
+                    rows += [(lang, width, r) for r in guiCL_fit.overflow(top)]
+                    top.destroy()
+        return rows
+
+    def test_fits(self):
+        self.assertEqual(self.misfits(), [])
+
+    def test_fits_with_ten_percent_wider_fonts(self):
+        import tkinter.font as tkfont
+        from gui.gui_classes import guiCL_fit
+        sizes = {n: tkfont.nametofont(n).cget('size') for n in guiCL_fit.NAMED_FONTS}
+        try:
+            guiCL_fit.scale_fonts(self.root, 1.1)
+            self.assertEqual(self.misfits(), [])
+        finally:
+            for name, size in sizes.items():
+                tkfont.nametofont(name).configure(size=size)
 
 
 if __name__ == '__main__':

@@ -315,6 +315,8 @@ class CheckTab(ttk.Frame):
         check = snap.get('check') or {}
         self._snap = check
         self._cut = 'check' in (snap.get('parts_cut') or ())     # cut from a net answer (core _net_form)
+        totals = snap.get('lists_total') if isinstance(snap.get('lists_total'), dict) else {}
+        self._pairs_total = totals.get('check.pairs')            # GCV-1: ways the core has, the list shorter
         self._flap_update(check.get('flap') or {})
         cfg = check.get('cfg')
         known = isinstance(cfg, dict) and bool(cfg)
@@ -372,7 +374,13 @@ class CheckTab(ttk.Frame):
             total += 1
             rows.append((f'{dest}|{nbr}', (dest, nbr, s('rt_check_manual'), '', '', '', '-', ''), ('static',)))
         self.pairs.set_rows(rows)
-        self._ways_label.configure(text=f"{s('rt_check_ways')} {len(rows)}/{total}")
+        core_total = getattr(self, '_pairs_total', None)
+        if isinstance(core_total, int) and core_total > total - len(manual - seen):
+            total = core_total + len(manual - seen)                 # GCV-1: '50 of 240', not '50/50'
+            self._ways_label.configure(text=f"{s('rt_check_ways')} " + s('rt_check_ways_of').format(
+                shown=len(rows), total=total))
+        else:
+            self._ways_label.configure(text=f"{s('rt_check_ways')} {len(rows)}/{total}")
         self._selected_changed()
 
     def select_item(self, key: str) -> bool:
