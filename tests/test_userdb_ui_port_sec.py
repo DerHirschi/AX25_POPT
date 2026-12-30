@@ -111,6 +111,35 @@ class Hunt(TestUserDbWindow):
                          [(('rights', 'blocked_set'), {'call': 'MD1ABC', 'by': 'gui'}),
                           (('rights', 'blocked_clear'), {'call': 'MD1ABC', 'by': 'gui'})])
 
+    def test_own_call_never_blocked(self):
+        """ E12.58, handbook: an own call is never blocked - also SSID entries of it; refused before any change or
+            audit (like --block and rights.block_list_set); unblocking and other calls stay possible """
+        from cfg.popt_config import POPT_CFG
+        for call in ('MD1ABC-2', 'MD7OWN'):
+            self.db.get_entry(call, add_new=True)
+        sec = mock.Mock()
+        with mock.patch.object(POPT_CFG, 'get_stat_CFG_keys', return_value=['MD1ABC-3', 'MD7OWN']), \
+                mock.patch('core.security.get_security', return_value=sec):
+            for call in ('MD1ABC', 'MD1ABC-2', 'MD7OWN'):
+                with self.subTest(call):
+                    res = self.run_job(self.admin, 'userdb.entry_set', call=call, fields={'blocked': True, 'Name': 'X'})
+                    self.assertFalse(res['ok'])
+                    self.assertIn('own call', str(res.get('error')))
+                    ent = self.db.get_entry(call, add_new=False)
+                    self.assertFalse(getattr(ent, 'blocked', False))
+                    self.assertNotEqual(ent.Name, 'X')                      # nothing of the change stored
+            self.ent().blocked = True                                       # an old block: may be cleared
+            self.assertTrue(self.ok(blocked=False))
+            self.assertFalse(self.ent().blocked)
+            self.assertTrue(self.ok(Name='Bob'))                            # other fields of an own call: fine
+        self.assertEqual([c.args for c in sec.audit.call_args_list], [('rights', 'blocked_clear')])
+        with mock.patch.object(POPT_CFG, 'get_stat_CFG_keys', return_value=['MD7OWN']):
+            self.assertTrue(self.ok(blocked=True))                          # not an own call
+        with mock.patch.object(POPT_CFG, 'get_stat_CFG_keys', side_effect=RuntimeError('cfg')), \
+                self.assertLogs('PoPT', 'WARNING'):
+            self.assertFalse(self.run_job(self.admin, 'userdb.entry_set', call='MD7OWN',
+                                          fields={'blocked': True})['ok'])  # fail closed
+
     def test_delete_admin_only(self):
         """ KOORDINATION (128): deleting is not undone - admin only """
         from core.ui_port import CommandRefused

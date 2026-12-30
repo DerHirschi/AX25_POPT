@@ -416,6 +416,11 @@ def _entry_set(core, call, fields):
     checked = _checked_fields(fields)
     udb = core.get_userDB()
     ent = _entry_or_fail(udb, _call(call))
+    from UserDB.rights_manager import own_station_call
+    if checked.get('blocked') and own_station_call(ent.call_str):
+        # E12.58, handbook: an own call is never blocked (the sysop would lock himself out) - like --block and
+        # rights.block_list_set; refused before anything is changed or audited
+        raise JobFailed(f'{ent.call_str}: an own call (it would lock the sysop out)')
     from fnc.str_fnc import conv_time_DE_str
     profile = checked.pop('sys_profile', None)
     refused = ''

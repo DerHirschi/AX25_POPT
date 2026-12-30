@@ -121,6 +121,11 @@ class AdminUserDBModule(PRPAdminModuleBase):
             return json.dumps({"status": "error", "reason": "fields not allowed", "call": call,
                                "rejected": rejected}).encode('utf-8')
 
+        from UserDB.rights_manager import own_station_call
+        if decoded.get('blocked') and own_station_call(call):
+            # E12.58, handbook: an own call is never blocked (all or nothing: no field changed)
+            logger.warning(f"AdminUserDB: set {call} rejected, an own call is never blocked")
+            return json.dumps({"status": "error", "reason": "own call cannot be blocked", "call": call}).encode('utf-8')
         entry = USER_DB.get_entry(call, add_new=True)
         if not entry:
             return json.dumps({"status": "error", "reason": "user konnte nicht angelegt werden"}).encode('utf-8')

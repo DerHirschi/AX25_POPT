@@ -214,6 +214,17 @@ def remote_access_off(global_rights=None) -> bool:
     return not (global_rights or {}).get('remote_access_allowed', True)
 
 
+def own_station_call(call_str: str) -> bool:
+    """ E12.58: the base call of call_str is one of the station's own calls (station config) - never blocked (the
+    sysop would lock himself out; handbook). An unreadable config counts as own (fail closed: refuse the block). """
+    try:
+        own = {_base_call_of(c) for c in _cfg().get_stat_CFG_keys() if c}
+    except Exception as ex:     # noqa: BLE001 - refused, see above
+        logger.warning(f"PoPT Rights: own calls not known ({type(ex).__name__}), block refused")
+        return True
+    return _base_call_of(str(call_str or '').upper()) in own
+
+
 def is_blocked(call_str: str, user_db=None, global_rights=None) -> bool:
     """ True if the station must not get access (see blocked_reason). Defaults: USER_DB, POPT_CFG. """
     return bool(blocked_reason(call_str, user_db, global_rights))
