@@ -70,8 +70,9 @@ class TestQso(_Base):
         self.assertEqual(self.reader.qso_seq[1], 5)
 
     def test_at_most_three_start_a_round_the_window_channel_first(self):
-        self.reader.qso_entries()
-        self.world.settle()
+        for _ in range(3):              # A12: the first round waits for qso.history_index, then channel 1 is read
+            self.reader.qso_entries()
+            self.world.settle()
         self.reader.qso_entries()
         for ch in (2, 3, 4, 5, 6):
             self.fill(ch, 1)

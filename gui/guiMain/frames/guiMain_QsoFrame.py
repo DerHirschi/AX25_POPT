@@ -329,10 +329,10 @@ class QsoFrame(ttk.Frame):
             else:
                 data = str(entry.get('text', ''))
             tag = {'PRP_TX': TAG_QSO_PRP_STATUS_TX, 'PRP_RX': TAG_QSO_PRP_STATUS_RX}.get(kind, kind)
-            items.append((tag, data, str(entry.get('uid', ''))))
-        for tag, data, uid in items:
+            items.append((tag, data, str(entry.get('uid', '')), entry.get('time')))
+        for tag, data, uid, stamp in items:
             self._new_conn_clears(ch_id, uid)
-            self._spool_one(self.conn_view(ch_id, uid), ch_id, (tag, data))
+            self._spool_one(self.conn_view(ch_id, uid), ch_id, (tag, data), stamp)
 
     def _new_conn_clears(self, ch_id: int, uid: str):
         """ PRIO 108 d (G2): the remote GUI's operator sees only the QSO of its own connection - a new connection
@@ -357,10 +357,10 @@ class QsoFrame(ttk.Frame):
             self._qso_txt.delete('1.0', tk.END)
             self._qso_txt.configure(state='disabled')
 
-    def _spool_one(self, conn, ch_id, qso_data):
+    def _spool_one(self, conn, ch_id, qso_data, stamp=None):
         if qso_data[0] == 'SYS':
-            # Sys Msg (Link Setup, Connected to, ...)
-            self.sysMsg_to_qso_task(arg=(qso_data[1], ch_id))
+            # Sys Msg (Link Setup, Connected to, ...); A12: a line fetched later keeps the time the core gave it
+            self.sysMsg_to_qso_task(arg=(qso_data[1], ch_id, stamp))
         elif qso_data[0] in [TAG_QSO_PRP_STATUS_TX, TAG_QSO_PRP_STATUS_RX]:
             # PRP Msg (CLI-ESC Status)
             self._PRPstatus_to_qso_task(qso_data[1], ch_id, qso_data[0])
@@ -562,11 +562,12 @@ class QsoFrame(ttk.Frame):
 
     # ================================
     def sysMsg_to_qso_task(self, arg: tuple):
-        data, ch_index = arg
+        data, ch_index = arg[0], arg[1]
+        stamp = arg[2] if len(arg) > 2 and isinstance(arg[2], (int, float)) and arg[2] > 0 else None
         if not data or not ch_index:
             return
         data = data.replace('\r', '')
-        data = f"\n    <{date_fmt.de_str()}>\n" + data + '\n'
+        data = f"\n    <{date_fmt.de_str(stamp)}>\n" + data + '\n'
         data = tk_filter_bad_chars(data)
         ch_vars = self._gui_root.get_ch_var(ch_index=ch_index)
         tag_name = 'SYS-MSG'

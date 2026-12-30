@@ -38,6 +38,8 @@ class ConnStatusBar(ttk.Frame):
         self._stat_info_encoding_var    = gui_root_cl.stat_info_encoding_var
         self._stat_info_status_var      = tk.StringVar(self)
         self._next_var                  = tk.StringVar(self)     # PRIO 69 S4e 'Next: …' (off by default)
+        self._hist_var                  = tk.StringVar(self)     # A12: 'History n/m' while the remote GUI loads
+        self._hist_full                 = ''
         self._next_full                 = ''
         self._next_eid                  = None
 
@@ -150,6 +152,12 @@ class ConnStatusBar(ttk.Frame):
         self.next_label.pack(fill='x', padx=(6, 2))
         self.next_label.bind('<Button-1>', self._open_next)
         self._next_tip = Tooltip(self.next_label, lambda: self._next_full)
+        # A12 / PRIO 169: 'History n/m' while the remote GUI fetches the histories of ended connections; packed only
+        # then (ui_streams_tk.StreamReader.history_progress)
+        self._hist_f = ttk.Frame(self._tail)
+        self.hist_label = ttk.Label(self._hist_f, textvariable=self._hist_var, font=(FONT_STAT_BAR, STAT_BAR_SIZE))
+        self.hist_label.pack(fill='x', padx=(6, 2))
+        self._hist_tip = Tooltip(self.hist_label, lambda: self._hist_full)
         # R71 remote GUI: its connection entry sits in the icon bar since GUI-286 (AlarmIconFrame.show_remote)
 
         fg, bg = self._get_colorMap()
@@ -288,6 +296,28 @@ class ConnStatusBar(ttk.Frame):
             self._next_f.pack(side='left', expand=False, anchor='center')
         elif not shown and packed:
             self._next_f.pack_forget()
+        self.update_history(lambda key: get_strTab(key, lang))
+
+    def update_history(self, tr):
+        """ A12: the load of the remote GUI's histories, n/m channels; hidden when nothing loads """
+        reader = getattr(self._gui_root, 'ui_streams', None)
+        progress = getattr(reader, 'history_progress', None)
+        got = progress() if callable(progress) else None
+        if got is None:
+            shown = ''
+        else:
+            done, total = got
+            shown = tr('qso_hist_load').format(done, total or '?')
+            self._hist_full = tr('qso_hist_load_tip').format(done, total or '?')
+        if shown != self._hist_var.get():
+            self._hist_var.set(shown)
+        packed = bool(self._hist_f.winfo_manager())
+        if shown and not packed:
+            self._hist_f.pack(side='left', expand=False, anchor='center')
+            self._wrap_after_text()                 # TB-FG-5: the tail grew, a second line if one does not fit
+        elif not shown and packed:
+            self._hist_f.pack_forget()
+            self._wrap_after_text()
 
     def _open_next(self, _event=None):
         """ click: planner window, at the entry if there is one (DEV-Scheduler show_entry) """

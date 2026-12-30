@@ -350,7 +350,37 @@ _FULL_R83_CHECK_REMOTE = {
 }
 
 
+# A12 / PRIO 169 (part a): the remote GUI fetches the histories of ended connections at login (ui_streams_tk)
+_FULL_A12_HISTORY = {
+    'qso_hist_sep': ('— Verlauf bis {} ({}) —', '— history until {} ({}) —', '— verloop tot {} ({}) —',
+                     '— historique jusqu’à {} ({}) —', '— průběh do {} ({}) —', '— przebieg do {} ({}) —',
+                     '— histórico até {} ({}) —', '— cronologia fino a {} ({}) —', '— история до {} ({}) —',
+                     '— історія до {} ({}) —', '— historial hasta {} ({}) —'),
+    'qso_hist_dropped': ('… {} ältere Einträge nicht mehr vorhanden', '… {} older entries no longer there',
+                         '… {} oudere regels niet meer aanwezig', '… {} entrées plus anciennes ne sont plus là',
+                         '… {} starších záznamů již není k dispozici', '… {} starszych wpisów już nie ma',
+                         '… {} entradas mais antigas já não existem', '… {} voci più vecchie non ci sono più',
+                         '… {} более старых записей больше нет', '… {} старіших записів більше немає',
+                         '… {} entradas más antiguas ya no están'),
+    'qso_hist_load': ('Verlauf {}/{}', 'History {}/{}', 'Verloop {}/{}', 'Historique {}/{}', 'Průběh {}/{}',
+                      'Przebieg {}/{}', 'Histórico {}/{}', 'Cronologia {}/{}', 'История {}/{}', 'Історія {}/{}',
+                      'Historial {}/{}'),
+    'qso_hist_load_tip': (
+        'Die Fern-GUI holt die Verläufe beendeter Verbindungen: {} von {} Kanälen geladen.',
+        'The remote GUI fetches the histories of ended connections: {} of {} channels loaded.',
+        'De remote-GUI haalt de verlopen van beëindigde verbindingen op: {} van {} kanalen geladen.',
+        'L’interface distante récupère l’historique des connexions terminées : {} canaux sur {} chargés.',
+        'Vzdálené GUI načítá průběhy ukončených spojení: načteno {} z {} kanálů.',
+        'Zdalne GUI pobiera przebiegi zakończonych połączeń: wczytano {} z {} kanałów.',
+        'A GUI remota busca o histórico de ligações terminadas: {} de {} canais carregados.',
+        'La GUI remota recupera la cronologia delle connessioni terminate: {} di {} canali caricati.',
+        'Удалённый GUI загружает историю завершённых соединений: загружено {} из {} каналов.',
+        'Віддалений GUI завантажує історію завершених з’єднань: завантажено {} з {} каналів.',
+        'La GUI remota obtiene el historial de conexiones terminadas: {} de {} canales cargados.'),
+}
+
+
 STR_TABLE_GUI_R83 = {}
 for _part in (_FULL_P184_WRAP, _FULL_P184_DATE, _FULL_P184_CMDLOG, _FULL_P184_VARIANT, _FULL_P184_PLOT_WIN,
-              _FULL_R83_MEASURED, _FULL_R83_CHECK_REMOTE):
+              _FULL_R83_MEASURED, _FULL_R83_CHECK_REMOTE, _FULL_A12_HISTORY):
     STR_TABLE_GUI_R83.update(_part)

@@ -25,6 +25,13 @@ the rest waits for the next round. A channel with a page on its way and a new qs
 A failed page keeps the position (asked again next round); a refusal that stays closes the channel as before.
 Without query_async or without a collector (its drain delivers the answers; stand-ins, the old client) the old
 way: read at once.
+A12 / PRIO 169 (SKIZZE_P169 v2.6, CORE>GUI-65): at its first QSO read the reader asks qso.history_index once (the
+ended connections the core still holds: ch_id, uid, gen, call, last, dropped) and waits for it before the first QSO
+reads; a resume does not ask again. Those channels are read from 0 as well, the newest first; their first read is
+handed out only when it is complete, with one SYS line after the entries of each ended connection
+('— history until HH:MM (call) —') and one before them when the ring dropped older ones. history_progress() gives
+the status bar 'n/m channels'. A core without the query, or a refusal (the network allows it to admin only): no
+history, as before.
 Tk-free logic, Python >= 3.8.
 """
 import logging
@@ -36,6 +43,8 @@ from gui.guiMain.ui_access import busy_channels, core_query_async, core_query_wh
 MAX_PAGES = 20
 START_PER_ROUND = 3     # channels whose read starts in one round (async); the others the next round
 MON = 'mon'             # the key of the monitor stream
+HIST = 'qso.history_index'
+H_NONE, H_ASKING, H_DONE = '', 'asking', 'done'
 
 
 class StreamReader:
@@ -51,6 +60,12 @@ class StreamReader:
         self._ready = {}                # key -> [entries] come, not handed out yet
         self._failed = {}               # key -> why its read had no answer (handed to the next call)
         self._sync = False              # no query_async: the old way
+        self._hist_state = H_NONE       # A12: qso.history_index not asked / on its way / came (or refused)
+        self._hist = {}                 # ch_id -> [ended connections of the channel, oldest first]
+        self._hist_rank = {}            # ch_id -> 0 for the newest ended connection, 1, ...
+        self._hist_open = set()         # history channels whose first read has not been handed out yet
+        self._hist_want = set()         # history channels not started yet
+        self.hist_total = 0
 
     def _collector(self):
         return getattr(self._gui, 'ui_collector', None)
@@ -169,6 +184,10 @@ class StreamReader:
     def qso_entries(self, hold=()) -> dict:
         """ hold: channels not to read now (a file transfer runs there, as the window did before) """
         col = self._collector()
+        if self._hist_state != H_DONE:
+            self._ask_history()
+            if self._hist_state == H_ASKING:
+                return {}                   # the first reads wait for the index (one round trip)
         if not self._qso_started or col is None or col.streams_lost:
             chans = set(self.qso_seq) | set(busy_channels(self._gui)) | ({1} if not self._qso_started else set())
             if col is not None:
@@ -176,30 +195,39 @@ class StreamReader:
                 chans |= col.qso_pending
         else:
             chans = set(col.qso_pending)
+        chans |= self._hist_want
         out = {}
         keep = set()
         mine = self._mine_version()
         chans |= {ch for ch, seen in self.closed.items() if seen != mine}    # chan.mine changed: ask them again
         for ch_id in [k for k in self._ready if k != MON]:
+            if ch_id in self._hist_open and ch_id in self._flight:
+                continue                    # a history channel's first read comes out whole (its lines in place)
             got = self._ready.pop(ch_id)
             self.closed.pop(ch_id, None)
+            got = self._history_done(ch_id, got)
             if got:
                 out[ch_id] = got
         for ch_id in [k for k in self._failed if k != MON]:
             self.refused = self._failed.pop(ch_id)
             if _closes(self.refused):
+                self._hist_open.discard(ch_id)
                 self._close(ch_id, mine)
             else:
                 keep.add(ch_id)             # a timeout or a lost line: asked again next round
         now = int(getattr(self._gui, 'channel_index', 0) or 0)
         started = 0
-        for ch_id in sorted(chans, key=lambda ch: (ch != now, ch)):     # the window's channel first
+        rank = self._hist_rank
+        for ch_id in sorted(chans, key=lambda ch: (ch != now, rank.get(ch, len(rank)), ch)):
+            # the window's channel first, then the newest ended histories, then the others
             if not ch_id:
                 continue
             if ch_id in hold or ch_id in self._flight:
                 keep.add(ch_id)             # on its way: its new entries are asked after it came
                 continue
             if self.closed.get(ch_id, mine + 1) == mine:
+                self._hist_want.discard(ch_id)
+                self._hist_open.discard(ch_id)
                 continue                    # refused for this chan.mine answer: not asked again before it changes
             if not self._sync:
                 if started >= START_PER_ROUND:
@@ -207,22 +235,87 @@ class StreamReader:
                     continue
                 if self._start('qso', ch_id, self.qso_seq.get(ch_id, 0), ch_id=ch_id):
                     started += 1
+                    self._hist_want.discard(ch_id)
                     continue
             entries, seq = self._read('qso', ch_id, self.qso_seq.get(ch_id, 0), ch_id=ch_id)
             if entries is None:
                 if _closes(self.refused):
+                    self._hist_want.discard(ch_id)
+                    self._hist_open.discard(ch_id)
                     self._close(ch_id, mine)
                     continue
                 keep.add(ch_id)
                 continue
+            self._hist_want.discard(ch_id)
             self.closed.pop(ch_id, None)
             self.qso_seq[ch_id] = seq
+            entries = self._history_done(ch_id, entries)
             if entries:
                 out[ch_id] = out.get(ch_id, []) + entries
         self._qso_started = True
         if col is not None:
             col.qso_pending = keep
         return out
+
+    # ------------------------------------------------------------------ A12: histories of ended connections
+    def _ask_history(self):
+        if self._hist_state != H_NONE:
+            return
+        if not self._sync and self._collector() is not None:
+            self._hist_state = H_ASKING
+            if core_query_async(self._gui, HIST, self._history_came):
+                return
+            self._sync = True
+        res, why = core_query_why(self._gui, HIST)
+        self._history_came(isinstance(res, list), why, res)
+
+    def _history_came(self, ok, why, res):
+        self._hist_state = H_DONE
+        if not ok or not isinstance(res, list):
+            # a core before A12 ('unknown query') or a role below admin over the network: no history, as before
+            logger.debug(f"GUI: QSO history not read: {why!r}")
+            return
+        items = {}
+        for item in res:
+            try:
+                ch_id = int(item['ch_id'])
+                one = {'uid': str(item.get('uid', '') or ''), 'gen': item.get('gen'),
+                       'call': str(item.get('call', '') or ''), 'last': float(item.get('last') or 0),
+                       'dropped': max(0, int(item.get('dropped') or 0))}
+            except (KeyError, TypeError, ValueError, AttributeError) as ex:
+                log_throttled(logger, logging.WARNING, 'ui_stream_hist_item',
+                              f"GUI: QSO history: entry skipped: {ex!r}")
+                continue
+            if ch_id > 0 and one['uid']:
+                items.setdefault(ch_id, []).append(one)
+        for got in items.values():
+            got.sort(key=lambda one: one['last'])
+        newest = sorted(items, key=lambda ch: -items[ch][-1]['last'])
+        self._hist = items
+        self._hist_rank = {ch: n for n, ch in enumerate(newest)}
+        self._hist_open = set(items) - set(self.qso_seq)
+        self._hist_want = set(self._hist_open)
+        self.hist_total = len(self._hist_open)
+
+    def _history_done(self, ch_id, entries):
+        """ the first read of a history channel: its SYS lines in place; other channels, later reads: as they came """
+        if ch_id not in self._hist_open:
+            return entries
+        self._hist_open.discard(ch_id)
+        return with_history(list(entries or ()), self._hist.get(ch_id, ()), self._text)
+
+    def history_progress(self):
+        """ (loaded, total) while the remote GUI loads histories; None when there is nothing to show """
+        if self._hist_state == H_ASKING:
+            return 0, 0
+        if not self._hist_open or not self.hist_total:
+            return None
+        return self.hist_total - len(self._hist_open), self.hist_total
+
+    def _text(self, key, *args) -> str:
+        from cfg.popt_config import POPT_CFG
+        from fnc.str_fnc import get_strTab
+        return get_strTab(key, POPT_CFG.get_guiCFG_language()).format(*args)
 
     def _mine_version(self) -> int:
         from gui.guiMain.chan_mine import chan_mine_of, net_operator
@@ -252,3 +345,29 @@ def _closes(why) -> bool:
     from core.ui_port.net_chan import NOT_READABLE
     text = str(why or '')
     return NOT_READABLE in text or 'needs role' in text
+
+
+def with_history(entries: list, ended, text) -> list:
+    """ the entries of a channel's first read with one SYS line after the last entry of each ended connection and,
+    when the ring dropped older ones, one before the first; text(key, *args) gives the line in the GUI's language """
+    import time
+    inserts = []
+    for one in ended:
+        uid, gen = one['uid'], one.get('gen')
+        last = None
+        for n, entry in enumerate(entries):
+            if entry.get('uid') == uid and (gen is None or entry.get('gen', gen) == gen):
+                last = n
+        if last is None:
+            continue                    # nothing of it left in the ring
+        stamp = time.strftime('%H:%M', time.localtime(one['last'])) if one['last'] else '--:--'
+        inserts.append((last + 1, {'dir': 'SYS', 'uid': uid, 'gen': gen, 'time': one['last'],
+                                   'text': text('qso_hist_sep', stamp, one['call'] or '?')}))
+    for pos, line in sorted(inserts, key=lambda x: -x[0]):
+        entries.insert(pos, line)
+    dropped = sum(one.get('dropped', 0) for one in ended)
+    if dropped and entries:
+        first = entries[0]
+        entries.insert(0, {'dir': 'SYS', 'uid': first.get('uid', ''), 'gen': first.get('gen'),
+                           'time': first.get('time'), 'text': text('qso_hist_dropped', dropped)})
+    return entries
