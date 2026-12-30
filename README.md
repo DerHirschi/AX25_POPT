@@ -85,7 +85,7 @@ py -m venv venv
 venv\Scripts\python -m pip install -r requirements.txt
 venv\Scripts\python PoPT.py
 ```
-A stand-alone `PoPT.exe` (no Python needed) can be built with PyInstaller: `doc/exe_bau.md`.
+A stand-alone `PoPT.exe` (no Python needed) can be built with PyInstaller: `doc/exe/exe_bau.md`.
 
 ### awthemes (optional look)
 The install script does it. By hand: unpack awthemes 10.4.0 (https://sourceforge.net/projects/tcl-awthemes/)

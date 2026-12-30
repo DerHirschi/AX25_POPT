@@ -8,7 +8,7 @@ changes into its own folder by itself). POSIX: a session of its own, so the remo
 PoPT ends. Windows (KOORDINATION R72): a process group of its own and no console (CREATE_NEW_PROCESS_GROUP |
 DETACHED_PROCESS), stdin/stdout/stderr to DEVNULL - started from the sources in a console, Ctrl+C or closing that
 console no longer ends the remote window (the windowed exe has no console anyway). Checked on the Windows VM at the
-exe build (doc/exe_bau.md).
+exe build (doc/exe/exe_bau.md).
 """
 import os
 import subprocess

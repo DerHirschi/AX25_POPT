@@ -14,13 +14,13 @@ CLI, the port settings or the statistics fail later. This script finds those nam
 
 A name too many costs nothing (PyInstaller packs a module of PoPT anyway); a missing one breaks the exe.
 tests/test_exe_hiddenimports.py checks that every dynamic import of the code is covered and that the shipped
-template (tools/exe/popt_auto_py_to_exe.json) is up to date.
+template (doc/exe/popt_auto_py_to_exe.json) is up to date.
 
 Usage (in the PoPT folder; no PyInstaller needed to run this script):
     python tools/exe_hiddenimports.py                 hidden imports, one per line
     python tools/exe_hiddenimports.py --datas         data files (source, target folder)
     python tools/exe_hiddenimports.py --pyinstaller   arguments for the pyinstaller command line
-    python tools/exe_hiddenimports.py --write         write tools/exe/popt_auto_py_to_exe.json (template)
+    python tools/exe_hiddenimports.py --write         write doc/exe/popt_auto_py_to_exe.json (template)
     python tools/exe_hiddenimports.py --write-local   same with absolute paths of this folder, for
                                                       auto-py-to-exe 'Import Config From JSON File'
     python tools/exe_hiddenimports.py --check         exit code 1 if the template is out of date
@@ -39,7 +39,7 @@ def _root() -> str:
 
 
 ROOT = _root()
-TEMPLATE = os.path.join('tools', 'exe', 'popt_auto_py_to_exe.json')
+TEMPLATE = os.path.join('doc', 'exe', 'popt_auto_py_to_exe.json')
 ENTRY = 'PoPT.py'
 NAME = 'PoPT'
 ICON = 'favicon.ico'
@@ -226,7 +226,7 @@ def main(argv=None) -> int:
             f.write(template_text())
         print(f'written: {TEMPLATE}')
     elif args.write_local:
-        local = os.path.join(ROOT, 'tools', 'exe', 'popt_auto_py_to_exe.local.json')
+        local = os.path.join(ROOT, 'doc', 'exe', 'popt_auto_py_to_exe.local.json')
         os.makedirs(os.path.dirname(local), exist_ok=True)
         with open(local, 'w', encoding='utf-8', newline='\n') as f:
             f.write(_dump(auto_py_to_exe_config(ROOT, absolute=True, sep=os.pathsep)))

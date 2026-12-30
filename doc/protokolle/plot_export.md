@@ -84,4 +84,4 @@ Reasons (texts `pl_rs_*`):
 ## 3. Build
 
 `tools/exe_hiddenimports.EXTRA_HIDDEN` names `matplotlib.backends.backend_agg`. The template
-`tools/exe/popt_auto_py_to_exe.json` is written again.
+`doc/exe/popt_auto_py_to_exe.json` is written again.

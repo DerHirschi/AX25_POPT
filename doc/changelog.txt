@@ -1,6 +1,9 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Eigene exe/bin bauen: Die Konfiguration für auto-py-to-exe und die Anleitung liegen jetzt zusammen in
+  doc/exe/ (popt_auto_py_to_exe.json, exe_bau.md, vorher tools/exe/ bzw. doc/exe_bau.md). Die Anleitung beginnt
+  mit einer Kurzfassung in fünf Schritten für Windows, Linux und macOS.
 - Zeilenumbruch abschaltbar (PRIO 184): Im Menü Ansicht und unter Einstellungen › Allgemein › Anzeige gibt es zwei
   Schalter. „QSO-Umbruch bei 100 Zeichen“ aus: Eine QSO-Zeile bricht nicht mehr nach 100 Zeichen um, sondern erst am
   Fensterrand, auch in Kanälen im Hintergrund. „Monitor-Zeilenumbruch“ aus: Monitorzeilen brechen gar nicht um, unter
