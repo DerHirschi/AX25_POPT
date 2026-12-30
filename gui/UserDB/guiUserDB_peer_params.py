@@ -290,10 +290,19 @@ class GuiPeerParams(ttk.LabelFrame):
         except Exception as ex:     # noqa: BLE001 - no core: no hint
             logger.warning(f'peer_params view: reception hint not asked: {ex!r}')
 
+    def _alive(self) -> bool:
+        """ the view still shown - an answer after the window closed draws nothing (KOORDINATION>USERDB-142) """
+        try:
+            return bool(self.winfo_exists())
+        except tk.TclError:
+            return False
+
     def _show_hint(self):
+        if not self._alive():
+            return
         rec = self._rec
         found = [] if rec is None else rxv.hints(rxv.merged(self._live, rec), self._own.get(rec.get('port')))
-        if not found or not self.winfo_exists():
+        if not found:
             self._hint_field = ''
             self._hint_var.set('')
             self._hint_box.grid_remove()

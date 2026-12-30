@@ -4,6 +4,7 @@ USERDB-139: the ANSI choice (auto / yes / no) in the info block of the User-DB w
 saves the chosen one; fit: in all 11 languages x every theme with 10 % wider fonts the row costs no height and adds
 no fit row or scroll bar (it sits beside the language). Calls invented (MD<n>xxx), temp data dir.
 """
+import sys
 import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import ttk
@@ -39,8 +40,23 @@ class TestAnsiRow(look._Base):
         self.assertEqual('no', self.udb.db[call].ansi)
 
 
+def _no_desktop(root) -> bool:
+    """ Windows service session (session 0, berichte WIN_SESSION0_R82): no window is ever mapped - sizes say nothing """
+    if sys.platform != 'win32':
+        return False
+    probe = tk.Toplevel(root)
+    try:
+        ttk.Label(probe, text='x').pack()
+        root.update()
+        return not probe.winfo_ismapped()
+    finally:
+        probe.destroy()
+
+
 class TestAnsiFit(fx.TestUserDBAndMHFit):
     def test_all_languages_all_themes(self):
+        if _no_desktop(self.root):
+            self.skipTest('Windows service session: nothing mapped')
         from gui.gui_classes import guiCL_fit
         from gui.UserDB.guiUserDB import UserDB
         style = ttk.Style(self.root)

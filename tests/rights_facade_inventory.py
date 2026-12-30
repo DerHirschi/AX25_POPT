@@ -562,6 +562,7 @@ INVENTORY = {
     'userdb.ftp_code_delete': 'C:admin:admin+step_up',
     'userdb.ftp_code_make': 'C:admin:admin+step_up',
     'userdb.ftp_code_state': 'Q:admin:admin',
+    'userdb.game_invite_off': 'C:admin:admin',
     'userdb.location': 'Q:operator:local',
     'userdb.locations': 'Q:operator:local',
     'userdb.mail_access_set': 'C:admin:admin+step_up',

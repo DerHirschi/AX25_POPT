@@ -124,7 +124,7 @@ Laufzustand, Neuladen der gespeicherten Konfig, eigene Daten (Mails, Dateien). F
 | `udbsync.partner_remove` | removes a sync partner (closes) |
 | `web.apply` | restarts the web areas with the stored config - it came through cfg.set and the web rules |
 
-## Schreibt, öffnet aber nichts (`SELF_CHECKED`, 18)
+## Schreibt, öffnet aber nichts (`SELF_CHECKED`, 19)
 
 Die eigene Prüfung steht im Grund. Ferne Prüfung: die des Commands; Audit: ja; Step-up: nein.
 
@@ -149,6 +149,7 @@ Die eigene Prüfung steht im Grund. Ferne Prüfung: die des Commands; Audit: ja;
 | `security.fix_hint` | security on / a key file 0600 (stricter, audited) |
 | `security.own_call_known_remove` | an exemption of the own call guard removed (stricter) |
 | `stat.texts_save` | station text files (names whitelisted, sizes limited) |
+| `userdb.game_invite_off` | the game invitation of one User-DB call off (closes; call checked, audited) |
 
 ## Bekannte Lücken (Sperrklinke, vor dem Kandidaten leer) (`KNOWN_GAPS`, 0)
 

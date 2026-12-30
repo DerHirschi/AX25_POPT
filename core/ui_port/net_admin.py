@@ -666,6 +666,8 @@ SELF_CHECKED = {    # writes a setting, but nothing it can set opens the station
     'security.fix_hint': 'security on / a key file 0600 (stricter, audited)',
     'security.own_call_known_remove': 'an exemption of the own call guard removed (stricter)',
     'stat.texts_save': 'station text files (names whitelisted, sizes limited)',
+    # B22 (KOORDINATION>USERDB-141): only ever off, never on
+    'userdb.game_invite_off': 'the game invitation of one User-DB call off (closes; call checked, audited)',
 }
 KNOWN_GAPS = {      # a setter that can open wider without a step-up - empty before the candidate (ratchet)
 }                   # R81: routing.axip_unlock -> STEP_UP (KOORDINATION>CORE-232), none left
