@@ -112,7 +112,7 @@ class TestText(unittest.TestCase):
         self.assertEqual(sub.check_text('x' * 100, b'a')[0], 'x' * 79)
         self.assertEqual(sub.check_text('  keep  ', b'a')[0], '  keep  ')          # never stripped (prompt)
         self.assertEqual(sub.check_text('', b'a')[2], 'bbs_err_no_subject')
-        self.assertEqual(sub.check_text('a\r\nb', b'a')[0], 'a  b')
+        self.assertEqual(sub.check_text('a\r\nb', b'a')[2], 'bbs_err_subject_ctrl')    # BBS-282: refused
 
     def test_end_marks_web_refused(self):
         for body, line in ((b'a\r/EX\rb', 2), (b'a\n /ex \nb', 2), (b'a\r\nb\r\n/Ex', 3), (b'abc\x1adef', 1)):
@@ -184,8 +184,10 @@ class TestSecurity(unittest.TestCase):
     def test_must1_subject_control_chars(self):
         for subj in ('a\x1ab', 'a\x00b', 'a\x1bb', 'a\x7fb'):
             self.assertEqual(sub.check_text(subj, b'x', normalize=True)[2], 'bbs_err_subject_ctrl', repr(subj))
-            self.assertEqual(sub.check_text(subj, b'x')[0], 'a b', repr(subj))          # prompt: replaced
-        self.assertEqual(sub.check_text('Grüße\tx', b'x')[0], 'Grüße x')
+            # KOORDINATION>BBS-282: the prompt refuses them too (before: replaced by a blank)
+            self.assertEqual(sub.check_text(subj, b'x')[2], 'bbs_err_subject_ctrl', repr(subj))
+        self.assertEqual(sub.check_text('Grüße\tx', b'x')[2], 'bbs_err_subject_ctrl')
+        self.assertEqual(sub.check_text('Grüße x', b'x')[:3], ('Grüße x', b'x', ''))
 
     def test_must2_whole_address(self):
         for to in ('MD8USR@MD9BBS.#AB.DEU.EU@X', 'MD8USR@MD9BBS.#AB\x1a.DEU.EU', 'MD8USR@MD9BBS.#AB;RM.DEU.EU',

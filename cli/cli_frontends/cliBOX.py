@@ -14,7 +14,7 @@ from bbs.bbs_status import format_cli as format_status_cli
 from bbs import bbs_hold, bbs_hold_cli
 from bbs import bbs_empty_at
 from bbs import bbs_fwdneg
-from bbs.bbs_submit import end_of_text, is_abort, mail_type, split_address, ROUTE_LOCAL
+from bbs.bbs_submit import end_of_text, is_abort, mail_type, split_address, subject_has_ctrl, ROUTE_LOCAL
 from cfg.constant import BBS_SW_ID, LANG_IND, CLI_TYP_BOX
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger, BBS_LOG
@@ -525,6 +525,17 @@ class BoxCLI(DefaultCLI):
         self.send_output(self._getTabStr_CLI('box_cmd_sp_abort_msg').format(receiver) + self.get_ts_prompt(),
                          env_vars=False)
 
+    def _subject_refused(self):
+        """ KOORDINATION>BBS-282 (SECURITY>BBS-10 MUSS-1): a control character (Ctrl-Z, ESC, TAB ...) in the title is
+            refused like on the web; the title prompt stays open - type it again or /ABORT. Never the title in the
+            log (the user's input). """
+        receiver = self._out_msg.get('receiver', '')
+        BBS_LOG.warning(self._logTag + f"{self._to_call}: mail to {receiver}: title with a control character refused")
+        self._input = b''
+        prompt = self._getTabStr_CLI('box_cmd_sp_local').rstrip('\r').split('\r')[-1]
+        self.send_output('\r # ' + self._getTabStr_CLI('bbs_err_subject_ctrl') + '\r' + prompt.format(receiver) + '\r',
+                         env_vars=False)
+
     def _partner_typed_text(self) -> bool:
         """ The first input of a forward partner is text, not a SID: a human calls under the partner's call """
         if self._input_has_bbs_sid():
@@ -852,10 +863,15 @@ class BoxCLI(DefaultCLI):
         if self._send_msg_state == 0:
             # Save Subject Text
             lines = self._input.split(eol)
+            raw_subject = lines[0].strip(b'\r\n')
+            if raw_subject.strip().upper() == b'/ABORT':
+                return self._abort_msg()
+            if subject_has_ctrl(raw_subject):
+                return self._subject_refused()
             # B0.11 / TESTBBS>BBS-57 U1: the subject is stored byte exact like a received one (subject_from_bytes),
             # sent unchanged and shown by display_text; decoding it in the user's charset here lost UTF-8 and
             # latin-1 titles ('?' at the partner) and rewrote cp437 ones to latin-1
-            subject = subject_from_bytes(lines[0])[:79]
+            subject = subject_from_bytes(raw_subject)[:79]
             if not subject:
                 # Nachricht fuer {} anulliert.
                 self._send_msg_state = 0

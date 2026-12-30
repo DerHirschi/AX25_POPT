@@ -249,6 +249,14 @@ def cut_at_end(body: bytes) -> bytes:
     return out
 
 
+def subject_has_ctrl(subject) -> bool:
+    """ SECURITY>BBS-10 MUSS-1: a control character in the subject (a Ctrl-Z ends the mail early in the forward).
+        The prompt (KOORDINATION>BBS-282) and the web refuse the same characters. """
+    if isinstance(subject, (bytes, bytearray)):
+        return any(b in _CTRL for b in bytes(subject))
+    return any(ord(c) in _CTRL for c in str(subject or ''))
+
+
 def check_text(subject, body, max_bytes=None, normalize=False) -> tuple:
     """ -> (subject str, body bytes, text_key or '', args). normalize (web): line ends LF/CRLF -> CR, an end
         mark ('/EX' line, Ctrl-Z) or another control character is refused. The prompt keeps its text as typed and
@@ -257,8 +265,9 @@ def check_text(subject, body, max_bytes=None, normalize=False) -> tuple:
     if isinstance(subject, (bytes, bytearray)):
         subject = bytes(subject).decode('utf-8', 'ignore')
     subject = str(subject or '')
-    if normalize and any(ord(c) in _CTRL for c in subject):
-        # SECURITY>BBS-10 MUSS-1: a Ctrl-Z in the subject ends the mail early in the forward (web: refused)
+    if subject_has_ctrl(subject):
+        # SECURITY>BBS-10 MUSS-1: a Ctrl-Z in the subject ends the mail early in the forward - refused on every way
+        # (KOORDINATION>BBS-282: the prompt asks again at the title; this is the last gate)
         return '', b'', 'bbs_err_subject_ctrl', ()
     subject = ''.join(' ' if ord(c) in _CTRL else c for c in subject)[:SUBJECT_MAX]
     if not subject:
