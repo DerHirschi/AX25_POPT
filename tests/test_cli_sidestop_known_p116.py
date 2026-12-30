@@ -46,6 +46,29 @@ class TestKnownStations(p115.Base):
         self.assertNotIn(b'output line 40', out)
         self.assertEqual(uplink._wire.cli._known_station_off(), '')
 
+    def test_other_input_at_the_stop_runs(self):
+        """ NB12.01: at the stop, input other than Return/O/A (here VER) was swallowed - it ends the stop (the
+            rest dropped) and runs; Return still shows the next page """
+        uplink = self.connect_as_foreign()
+        before = len(uplink.rx_buf_rawData)
+        uplink._wire.cli.send_output('\r'.join(f'output line {i:02d}' for i in range(1, 71)) + '\r', env_vars=False)
+        self.run_core()
+        self.assertIn(STOP_MARK, bytes(uplink.rx_buf_rawData[before:]))
+        before = len(uplink.rx_buf_rawData)
+        uplink.send_data(b'\r')
+        self.run_core()
+        page2 = bytes(uplink.rx_buf_rawData[before:])
+        self.assertIn(b'output line 21', page2)                 # Return: the next page, as before
+        self.assertIn(STOP_MARK, page2)
+        before = len(uplink.rx_buf_rawData)
+        uplink.send_data(b'VER\r')
+        self.run_core()
+        out = bytes(uplink.rx_buf_rawData[before:])
+        self.assertIn(b'Version:', out)                         # the command ran
+        self.assertNotIn(b'output line 70', out)                # the rest of the output dropped
+        self.assertNotIn(STOP_MARK, out)
+        self.assertEqual(uplink._wire.cli.state_index, 1)
+
     def test_bbs_typ(self):
         uplink = self.connect_as_foreign()
         self.user.TYP = 'BBS'

@@ -2488,13 +2488,20 @@ class DefaultCLI(object):
                 return
 
             if self._raw_input.upper().startswith(b'R'):
-                self._tx_buffer.buffer_clear()
-                self.change_cli_state(1)
-                self._last_line = b''
-                self._input = self._raw_input
-                self.send_output(self.exec_cmd(), env_vars=False)
-                self._last_line = self.new_last_line
+                self._run_at_the_stop()
                 return
+        # NB12.01: any other input (MH, SYS ...) was swallowed - it ends the page stop (the rest is dropped) and
+        # runs as a command, as R <nr> does
+        self._run_at_the_stop()
+
+    def _run_at_the_stop(self):
+        """ the page stop ends (the rest of the output dropped), the input runs as a command """
+        self._tx_buffer.buffer_clear()
+        self.change_cli_state(1)
+        self._last_line = b''
+        self._input = self._raw_input
+        self.send_output(self.exec_cmd(), env_vars=False)
+        self._last_line = self.new_last_line
 
     ########################################################
     # Crone States (called fm tasker)
