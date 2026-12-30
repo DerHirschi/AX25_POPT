@@ -165,6 +165,14 @@ class CliCmdUserDB(CliModulBase):
     # UDB LIST (R74, user wish): the calls of the user DB, SYS login only (data of third parties)
     def _udb_list(self, args) -> str:
         if not self._sysop():
+            # E12.75 (R1, as E12.08 for TNLOG/SEC ...): without SYS (or SYS without the level) the answer of an
+            # unknown command - 'sysop only' told that the command exists, and misled after a SYS without rights
+            unknown = getattr(self._cliMain, '_unknown_cmd_text', None)
+            try:
+                if callable(unknown):
+                    return unknown()
+            except Exception as ex:         # noqa: BLE001 - the plain refusal below
+                logger.warning(f'{self._logTag}UDB LIST: unknown command text failed ({type(ex).__name__})')
             return '\r' + self._getTabStr_CLI('cli_udb_list_sysop') + '\r'
         try:
             calls = list(self._user_db.db.keys())
