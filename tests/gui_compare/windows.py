@@ -256,6 +256,7 @@ MENU_KEY = {
     'right_level_editor': 'window:right_level_editor', 'security': 'menu:security',
     'sysop_msg_all': 'menu:sysop_msg',          # PRIO 184 (a)
     'cmd_log': 'window:cmd_log',                # PRIO 184 (rest c): window 'Command log'
+    'plot_export': 'window:plot_export',        # PRIO 184 (rest e): window 'Plot export'
 }
 MENU_ACTION = frozenset((
     'disconnect', 'disconnect_all', 'port_unblock_all', 'port_block_ignore_all', 'port_block_reject_all', 'restart',

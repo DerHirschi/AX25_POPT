@@ -82,6 +82,7 @@ OWNER = {
         'port_group': 'node', 'wizard_converse': 'converse', 'wizard_bbs': 'bbs', 'wizard_fwd': 'bbs',
         'wizard_access': 'tools', 'right_level_editor': 'tools', 'security': 'sec',
         'cmd_log': 'tools',             # PRIO 184 (rest c): window 'Command log'
+        'plot_export': 'auto',          # PRIO 184 (rest e): window 'Plot export' (scheduler tasks)
     },
     'window': {
         'new_conn': 'term', 'locator_calc': 'term', 'userDB_tree': 'term', 'mon_filter': 'term',
@@ -95,6 +96,7 @@ OWNER = {
         'prp_admin': 'prp', 'mesh_chat': 'mesh',
         'right_level_editor': 'tools', 'tnc_term': 'tools',
         'cmd_log': 'tools',             # PRIO 184 (rest c): window 'Command log'
+        'plot_export': 'auto',          # PRIO 184 (rest e): window 'Plot export' (scheduler tasks)
     },
     'settings': {
         'keybinds': 'term', 'about': 'term', 'all_sett': 'term',

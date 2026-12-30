@@ -181,6 +181,137 @@ _FULL_P184_PLOT_PLANNER = {
 }
 
 
+# PRIO 184 (rest e): the window 'Plot export' (menu Network, after the planner) - gui/plot_export
+_FULL_P184_PLOT_WIN = {
+    'pe_win_title': ('Plot-Export', 'Plot export', 'Plot-export', 'Export de graphiques', 'Export grafů',
+                     'Eksport wykresów', 'Exportar gráficos', 'Esporta grafici', 'Экспорт графиков',
+                     'Експорт графіків', 'Exportar gráficos'),
+    'pe_task': ('Aufgabe', 'Task', 'Taak', 'Tâche', 'Úloha', 'Zadanie', 'Tarefa', 'Attività', 'Задача', 'Завдання',
+                'Tarea'),
+    'pe_c_name': ('Name', 'Name', 'Naam', 'Nom', 'Název', 'Nazwa', 'Nome', 'Nome', 'Имя', 'Назва', 'Nombre'),
+    'pe_c_kind': ('Plot', 'Plot', 'Plot', 'Graphique', 'Graf', 'Wykres', 'Gráfico', 'Grafico', 'График', 'Графік',
+                  'Gráfico'),
+    'pe_c_period': ('Zeitraum', 'Period', 'Periode', 'Période', 'Období', 'Okres', 'Período', 'Periodo', 'Период',
+                    'Період', 'Periodo'),
+    'pe_c_fmt': ('Format', 'Format', 'Formaat', 'Format', 'Formát', 'Format', 'Formato', 'Formato', 'Формат',
+                 'Формат', 'Formato'),
+    'pe_c_keep': ('Behalten', 'Keep', 'Bewaren', 'Garder', 'Ponechat', 'Zachowaj', 'Manter', 'Tieni', 'Хранить',
+                  'Зберігати', 'Conservar'),
+    'pe_c_on': ('Aktiv', 'On', 'Aan', 'Actif', 'Zapnuto', 'Wł.', 'Ativo', 'Attivo', 'Вкл.', 'Увімк.', 'Activo'),
+    'pe_port': ('Port', 'Port', 'Poort', 'Port', 'Port', 'Port', 'Porta', 'Porta', 'Порт', 'Порт', 'Puerto'),
+    'pe_port_tip': (
+        '-1 = alle Ports (Port-Statistik) bzw. der erste Port mit MH-Daten (MH-Routen). Für Forward-Pfade ohne '
+        'Bedeutung.',
+        '-1 = all ports (port statistics) or the first port with MH data (MH routes). Not used for forward paths.',
+        '-1 = alle poorten (poortstatistiek) of de eerste poort met MH-gegevens (MH-routes). Niet gebruikt voor '
+        'forward-paden.',
+        '-1 = tous les ports (statistiques) ou le premier port avec des données MH (routes MH). Sans effet pour les '
+        'chemins de forward.',
+        '-1 = všechny porty (statistika portů) nebo první port s daty MH (trasy MH). Pro cesty forwardu nepoužito.',
+        '-1 = wszystkie porty (statystyka portów) lub pierwszy port z danymi MH (trasy MH). Nieużywane dla ścieżek '
+        'forwardu.',
+        '-1 = todas as portas (estatística) ou a primeira porta com dados MH (rotas MH). Sem efeito nos caminhos de '
+        'forward.',
+        '-1 = tutte le porte (statistica porte) o la prima porta con dati MH (rotte MH). Non usato per i percorsi '
+        'di forward.',
+        '-1 = все порты (статистика портов) или первый порт с данными MH (маршруты MH). Для путей форварда не '
+        'используется.',
+        '-1 = усі порти (статистика портів) або перший порт із даними MH (маршрути MH). Для шляхів форварду не '
+        'використовується.',
+        '-1 = todos los puertos (estadística) o el primer puerto con datos MH (rutas MH). Sin efecto en las rutas '
+        'de forward.'),
+    'pe_keep_tip': (
+        'So viele neueste Dateien dieser Aufgabe bleiben im Ordner, ältere löscht PoPT (SD-Karten). Andere Dateien '
+        'im Ordner bleiben.',
+        'This many newest files of the task stay in its folder, PoPT removes older ones (SD cards). Other files in '
+        'the folder stay.',
+        'Zoveel nieuwste bestanden van de taak blijven in de map, oudere wist PoPT (SD-kaarten). Andere bestanden '
+        'blijven.',
+        'Autant de fichiers les plus récents restent dans le dossier, PoPT efface les plus anciens (cartes SD). Les '
+        'autres fichiers restent.',
+        'Tolik nejnovějších souborů úlohy zůstane ve složce, starší PoPT smaže (SD karty). Jiné soubory zůstanou.',
+        'Tyle najnowszych plików zadania zostaje w folderze, starsze PoPT usuwa (karty SD). Inne pliki zostają.',
+        'Ficam na pasta tantos ficheiros mais recentes da tarefa, o PoPT apaga os mais antigos (cartões SD). '
+        'Outros ficheiros ficam.',
+        'Restano nella cartella tanti file più recenti dell\'attività, PoPT elimina i più vecchi (schede SD). Gli '
+        'altri file restano.',
+        'Столько новейших файлов задачи остаётся в папке, старые PoPT удаляет (SD-карты). Другие файлы остаются.',
+        'Стільки найновіших файлів завдання лишається в теці, старші PoPT видаляє (SD-карти). Інші файли лишаються.',
+        'Quedan en la carpeta tantos archivos más recientes de la tarea, PoPT borra los más antiguos (tarjetas SD). '
+        'Los demás archivos se quedan.'),
+    'pe_kind_port_stat': ('Port-Statistik', 'Port statistics', 'Poortstatistiek', 'Statistiques des ports',
+                          'Statistika portů', 'Statystyka portów', 'Estatística de portas', 'Statistica porte',
+                          'Статистика портов', 'Статистика портів', 'Estadística de puertos'),
+    'pe_kind_mh_paths': ('MH-Routen', 'MH routes', 'MH-routes', 'Routes MH', 'Trasy MH', 'Trasy MH', 'Rotas MH',
+                         'Rotte MH', 'Маршруты MH', 'Маршрути MH', 'Rutas MH'),
+    'pe_kind_fwd_paths': ('Forward-Pfade', 'Forward paths', 'Forward-paden', 'Chemins de forward',
+                          'Cesty forwardu', 'Ścieżki forwardu', 'Caminhos de forward', 'Percorsi di forward',
+                          'Пути форварда', 'Шляхи форварду', 'Rutas de forward'),
+    'pe_period_day': ('Tag', 'Day', 'Dag', 'Jour', 'Den', 'Dzień', 'Dia', 'Giorno', 'День', 'День', 'Día'),
+    'pe_period_week': ('Woche', 'Week', 'Week', 'Semaine', 'Týden', 'Tydzień', 'Semana', 'Settimana', 'Неделя',
+                       'Тиждень', 'Semana'),
+    'pe_period_month': ('Monat', 'Month', 'Maand', 'Mois', 'Měsíc', 'Miesiąc', 'Mês', 'Mese', 'Месяц', 'Місяць',
+                        'Mes'),
+    'pe_new': ('Neu', 'New', 'Nieuw', 'Nouveau', 'Nová', 'Nowe', 'Nova', 'Nuova', 'Новая', 'Нове', 'Nueva'),
+    'pe_delete': ('Löschen', 'Delete', 'Wissen', 'Supprimer', 'Smazat', 'Usuń', 'Apagar', 'Elimina', 'Удалить',
+                  'Видалити', 'Borrar'),
+    'pe_schedule': ('Zeitplan …', 'Schedule …', 'Planning …', 'Planning …', 'Plán …', 'Harmonogram …',
+                    'Agenda …', 'Pianificazione …', 'Расписание …', 'Розклад …', 'Horario …'),
+    'pe_now': ('Jetzt exportieren', 'Export now', 'Nu exporteren', 'Exporter', 'Exportovat', 'Eksportuj',
+               'Exportar já', 'Esporta ora', 'Экспорт сейчас', 'Експорт зараз', 'Exportar ya'),
+    'pe_now_tip': (
+        'Startet die gespeicherte Aufgabe einmal sofort (Planer). Das Ergebnis steht im Planer-Verlauf.',
+        'Runs the saved task once now (planner). The result is in the planner history.',
+        'Start de opgeslagen taak nu één keer (planner). Het resultaat staat in de plannergeschiedenis.',
+        'Lance une fois la tâche enregistrée (planificateur). Le résultat est dans l\'historique.',
+        'Spustí uloženou úlohu jednou hned (plánovač). Výsledek je v historii plánovače.',
+        'Uruchamia zapisane zadanie raz teraz (planista). Wynik jest w historii planisty.',
+        'Corre a tarefa guardada uma vez agora (planeador). O resultado está no histórico.',
+        'Avvia ora una volta l\'attività salvata (pianificatore). Il risultato è nella cronologia.',
+        'Запускает сохранённую задачу один раз сейчас (планировщик). Результат в истории планировщика.',
+        'Запускає збережене завдання один раз зараз (планувальник). Результат в історії планувальника.',
+        'Ejecuta una vez ahora la tarea guardada (planificador). El resultado está en el historial.'),
+    'pe_now_sent': ('gestartet, Ergebnis im Planer', 'started, result in the planner',
+                    'gestart, resultaat in de planner',
+                    'lancé, résultat dans le planificateur', 'spuštěno, výsledek v plánovači',
+                    'uruchomiono, wynik w planiście', 'iniciado, resultado no planeador',
+                    'avviato, risultato nel pianificatore', 'запущено, результат в планировщике',
+                    'запущено, результат у планувальнику', 'iniciado, resultado en el planificador'),
+    'pe_now_refused': ('nicht gesendet (keine Verbindung oder Rechte)', 'not sent (no connection or rights)',
+                       'niet verzonden (geen verbinding of rechten)', 'non envoyé (pas de connexion ou de droits)',
+                       'neodesláno (žádné spojení nebo práva)', 'nie wysłano (brak połączenia lub praw)',
+                       'não enviado (sem ligação ou direitos)', 'non inviato (nessuna connessione o diritti)',
+                       'не отправлено (нет связи или прав)', 'не надіслано (немає зʼєднання або прав)',
+                       'no enviado (sin conexión o derechos)'),
+    'pe_saved': ('gespeichert', 'saved', 'opgeslagen', 'enregistré', 'uloženo', 'zapisano', 'guardado', 'salvato',
+                 'сохранено', 'збережено', 'guardado'),
+    'pe_save_failed': ('nicht gespeichert', 'not saved', 'niet opgeslagen', 'non enregistré', 'neuloženo',
+                       'nie zapisano', 'não guardado', 'non salvato', 'не сохранено', 'не збережено', 'no guardado'),
+    'pe_unsaved': ('geändert, noch nicht gespeichert', 'changed, not saved yet', 'gewijzigd, nog niet opgeslagen',
+                   'modifié, pas encore enregistré', 'změněno, zatím neuloženo', 'zmieniono, jeszcze nie zapisano',
+                   'alterado, ainda não guardado', 'modificato, non ancora salvato', 'изменено, ещё не сохранено',
+                   'змінено, ще не збережено', 'cambiado, aún no guardado'),
+    'pe_full': ('höchstens 20 Aufgaben', 'at most 20 tasks', 'hoogstens 20 taken', '20 tâches au plus',
+                'nejvýše 20 úloh', 'najwyżej 20 zadań', 'no máximo 20 tarefas', 'al massimo 20 attività',
+                'не более 20 задач', 'не більше 20 завдань', 'como máximo 20 tareas'),
+    'pe_err_name': ('Name: 1–{} Zeichen A–Z, 0–9, _ oder -', 'name: 1–{} characters A–Z, 0–9, _ or -',
+                    'naam: 1–{} tekens A–Z, 0–9, _ of -', 'nom : 1–{} caractères A–Z, 0–9, _ ou -',
+                    'název: 1–{} znaků A–Z, 0–9, _ nebo -', 'nazwa: 1–{} znaków A–Z, 0–9, _ lub -',
+                    'nome: 1–{} caracteres A–Z, 0–9, _ ou -', 'nome: 1–{} caratteri A–Z, 0–9, _ o -',
+                    'имя: 1–{} символов A–Z, 0–9, _ или -', 'назва: 1–{} символів A–Z, 0–9, _ або -',
+                    'nombre: 1–{} caracteres A–Z, 0–9, _ o -'),
+    'pe_err_twice': ('Name {} doppelt', 'name {} twice', 'naam {} dubbel', 'nom {} en double', 'název {} dvakrát',
+                     'nazwa {} dwa razy', 'nome {} repetido', 'nome {} doppio', 'имя {} дважды', 'назва {} двічі',
+                     'nombre {} repetido'),
+    'pe_err_keep': ('Behalten: {}–{}', 'keep: {}–{}', 'bewaren: {}–{}', 'garder : {}–{}', 'ponechat: {}–{}',
+                    'zachowaj: {}–{}', 'manter: {}–{}', 'tieni: {}–{}', 'хранить: {}–{}', 'зберігати: {}–{}',
+                    'conservar: {}–{}'),
+    'pe_err_port': ('Port: {}–{}', 'port: {}–{}', 'poort: {}–{}', 'port : {}–{}', 'port: {}–{}', 'port: {}–{}',
+                    'porta: {}–{}', 'porta: {}–{}', 'порт: {}–{}', 'порт: {}–{}', 'puerto: {}–{}'),
+}
+
+
 STR_TABLE_GUI_R83 = {}
-for _part in (_FULL_P184_WRAP, _FULL_P184_DATE, _FULL_P184_CMDLOG, _FULL_P184_VARIANT, _FULL_P184_PLOT_PLANNER):
+for _part in (_FULL_P184_WRAP, _FULL_P184_DATE, _FULL_P184_CMDLOG, _FULL_P184_VARIANT, _FULL_P184_PLOT_PLANNER,
+              _FULL_P184_PLOT_WIN):
     STR_TABLE_GUI_R83.update(_part)

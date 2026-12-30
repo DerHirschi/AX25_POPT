@@ -99,6 +99,7 @@ MENUBAR = (
         ('cv_win_menu', 'converse_win'),
         ('statistic', 'statistic'),
         ('planner_menu', 'planner'),                        # PRIO 69 S4: planner window (DEV-Scheduler)
+        ('pe_win_title', 'plot_export'),                    # PRIO 184 rest e: timed plot export (scheduler tasks)
         ('ra_win_title', 'route_audit'),                    # PRIO 73: route audit window (DEV-Statistik)
         ('nm_nav_lagebild', 'net_lagebild'),                # PRIO 101 R71 B2: the audit on the Lagebild frame
         SEP,

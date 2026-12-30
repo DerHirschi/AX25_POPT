@@ -33,6 +33,7 @@ from gui.routing.routing_window import RoutingWindow
 from gui.plots.statistic.window import StatWindow
 from gui.route_audit.window import RouteAuditWindow
 from gui.cmdlog.window import CmdLogWindow
+from gui.plot_export.window import PlotExportWindow
 from gui.planner.window import PlannerWin
 from gui.guiMain.guiMain_MonFilterWin import MonFilterWin
 from gui.guiMain.guiMain_QsoExportWin import QsoExportWin
@@ -193,6 +194,7 @@ class ToplevelManager:
         self.prp_admin_win          = None
         self.right_level_win        = None
         self.cmd_log_win            = None      # PRIO 184 (rest c): window 'Command log' (gui/cmdlog)
+        self.plot_export_win        = None      # PRIO 184 (rest e): window 'Plot export' (gui/plot_export)
         self.schema_win             = None   # SY2 system schema
         self.schema_detail_circuits = None   # PRIO 49 detail schemas (gui/schema/detail_win.py)
         self.schema_detail_converse = None
@@ -432,6 +434,7 @@ class ToplevelManager:
             'prp_admin': (self.prp_admin_win, PRP_AdminGUI),
             'right_level_editor': (self.right_level_win, RightLevelEditor),
             'cmd_log': (self.cmd_log_win, CmdLogWindow),                # PRIO 184 (rest c)
+            'plot_export': (self.plot_export_win, PlotExportWindow),    # PRIO 184 (rest e)
             'system_schema': (self.schema_win, SystemSchemaWin),
             'port_group': (self.port_group_win, PortGroupWin),
             'dama_diag': (self.dama_diag_win, DamaDiagWin),
@@ -673,6 +676,7 @@ class ToplevelManager:
             self.prp_admin_win,
             self.right_level_win,
             self.cmd_log_win,
+            self.plot_export_win,
             self.mon_filter_win,
             self.qso_export_win,
             self.schema_win,
