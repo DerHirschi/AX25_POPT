@@ -411,6 +411,28 @@ def noapply_page(page):
     return act
 
 
+def noapply_userdb(method):
+    """ the user DB window (menu: user DB) as it opens - Save or OK as the button calls it, nothing changed """
+    def act(gui, finish):
+        win = {}
+
+        def target():
+            if 'w' not in win:
+                win['w'] = _tm(gui).open_user_db_win()
+                if win['w'] is None:
+                    win['w'] = getattr(_tm(gui), 'userdb_win', None) or getattr(gui, 'userdb_win', None)
+            return win['w']
+
+        def press(w):
+            fnc = getattr(w, method, None)
+            if not callable(fnc):
+                return f'no {method}'
+            fnc()
+            return method
+        _press_later(gui, finish, target, press)
+    return act
+
+
 def rcheck_state(gui, finish):
     """ routing > network > check after the first answers: which controls are greyed (switches, limits, apply
         buttons, flap) and the routing window's status line - the GUI guard of GCV-1 / GCV-3 """
@@ -462,6 +484,8 @@ def _all_children(w):
 
 class _Actions(dict):
     def __missing__(self, name):
+        if name.startswith('noapply_userdb_'):
+            return noapply_userdb('_' + name[len('noapply_userdb_'):])
         if name.startswith('noapply_page_'):
             return noapply_page(name[len('noapply_page_'):])
         if name.startswith('noapply_sett_'):

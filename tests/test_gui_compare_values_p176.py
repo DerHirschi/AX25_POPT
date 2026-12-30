@@ -47,6 +47,8 @@ FORM = os.environ.get('POPT_FUNK_GC_FORM', 'klein')     # klein | x1 | x10 (gui_
 
 # (window key, widget path or '*' for every value of the window) -> (forms, finding text as reported to the
 # coordination); only shrinks
+# known findings whose press raises in the remote GUI (the part of the error text that must be in it)
+KNOWN_ERRORS = {'noapply_page_stat_settings': "KeyError('digi_cfg')"}      # GCV-18, with station texts
 # known findings that do not show in every run (timing): absent is no 'fixed' - they leave KNOWN by hand
 SPORADIC = {('settings:port', '.!scrollnotebook.!frame.!frame.!label3')}     # GCV-11
 KNOWN = {
@@ -82,13 +84,13 @@ KNOWN = {
         ('x10',),
         'GCV-12 (31.12.): x10 only - the remote GUI has no stations, no ports and the APRS factory values (stations / ports / aprs_ais not in its mirror)'),
     ('noapply_page_port', '*'): (
-        ('x10',),
+        ('klein', 'x1', 'x10'),
         'GCV-13 (31.12.): settings > port, OK unchanged in the remote GUI (x10) - port_cfgs.0 parm_baud / '
         'parm_kiss_is_on changed, port.apply_cfg reinit (and guestbook of GCV-9)'),
     ('noapply_page_stat_settings', '*'): (
-        ('x10',),
-        'GCV-14 (31.12.): settings > stations, OK unchanged in the remote GUI (x10) - stat.texts_save with '
-        'deletes, digi_cfg written'),
+        ('klein', 'x1', 'x10'),
+        'GCV-14 (31.12.): settings > stations, OK unchanged in the remote GUI - stat.texts_save with '
+        'deletes, digi_cfg written; GCV-18: with station texts the OK raises KeyError(digi_cfg), nothing saved'),
     ('settings:ft_settings', '.!notebook.!frame3.!frame5.!spinbox'): (
         ('klein', 'x1', 'x10'),
         'GCV-6 (30.12.): settings > file transfer > share, "upload total" - remote the factory '
@@ -337,8 +339,12 @@ class ValuesCase(CompareCase):
         lines = values.read_writes(os.path.join(self.pair.out, 'writes.log'), float(data.get('at') or t0) - 0.05)
         print(f'GCVW {target} {FORM}: pressed {data.get("pressed")} {data.get("error", "")}; core lines: {lines}',
               file=sys.stderr)
+        if KNOWN_ERRORS.get(f'noapply_{target}', '\0') in str(data.get('error', '')):
+            return                  # a known finding (GCV-18): the press itself fails - nothing else to see
         self.assertNotIn('error', data, f'noapply {target}: the remote side did not press ({data})')
-        wrote = [line for line in lines if line.split(' ')[1] in ('cfg', 'save')]
+        # the user DB's Save writes its file unchanged on purpose (KOORDINATION 31.12., no finding); a delete counts
+        wrote = [line for line in lines if line.split(' ')[1] in ('cfg', 'save')
+                 and not line.split(' ', 1)[1].startswith('save udb.save_data')]
         if (f'noapply_{target}', '*') in KNOWN and FORM in KNOWN[(f'noapply_{target}', '*')][0]:
             self.assertNotEqual([], wrote, f'noapply {target}: fixed - take it out of KNOWN')
             return
@@ -483,6 +489,23 @@ class TestValuesNoApplyB(ValuesCase):
     KEYS = ()
     LINE_S = 0.0
     NOAPPLY = ('page_port', 'page_stat_settings', 'sett_aprs_sett', 'sett_all_sett')
+
+
+@add_methods
+class TestValuesNoApplyBLocal(ValuesCase):
+    """ the class B presses in the LOCAL GUI of the core: a report (GCVL) - does the local page write the same """
+    KEYS = ()
+    LINE_S = 0.0
+    NOAPPLY_LOCAL = ('page_port', 'page_stat_settings')
+
+
+@add_methods
+class TestValuesNoApplyUserDB(ValuesCase):
+    """ KOORDINATION 31.12.: the user DB window remote empty in x10 - Save, then OK unchanged; the core lines carry
+        UserDB deletes / file saves with the entry count """
+    KEYS = ()
+    LINE_S = 0.0
+    NOAPPLY = ('userdb_save_btn_cmd', 'userdb_ok_btn_cmd')
 
 
 @add_methods

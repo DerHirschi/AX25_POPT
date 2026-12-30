@@ -321,6 +321,36 @@ def _note(text):
 SIZE_AREAS = ('port_cfgs', 'stat_cfgs', 'aprs_ais')
 
 
+def seed_texts():
+    """ GCV-14 (31.12.): station text files of every own station (ctx, btx, itx, litx, atx) with a test text, so a
+        remote save shows whether it overwrites them ('changed') - in the test copy's data/userdata only """
+    from cfg.popt_config import POPT_CFG
+    from core.station_text_ui_port import save_texts
+    for call in sorted(POPT_CFG.get_CFG_by_key('stat_cfgs') or {}):
+        try:
+            save_texts(call, {f'{call}.{kind}': f'gcv {kind} {call}' for kind in ('ctx', 'btx', 'itx', 'litx', 'atx')},
+                       [])
+        except Exception as e:      # noqa - a report
+            _note(f'seed texts {call} failed: {e}')
+
+
+def _texts_note(name, args) -> str:
+    """ GCV-14: which station text files a stat.texts_save deletes or writes, against the files as they are
+        (file names and same / changed / new only, never the texts) """
+    if name != 'stat.texts_save' or not isinstance(args, dict):
+        return ''
+    try:
+        from core.station_text_ui_port import read_texts
+        have = read_texts(args.get('call', '')).get('texts', {})
+    except Exception as e:      # noqa - a report
+        return f' texts: ({e})'
+    writes = args.get('writes') or {}
+    marks = {f: ('same' if have.get(f) == text else f'changed {len(have[f])}->{len(str(text))} chars' if f in have
+                 else 'new') for f, text in writes.items()} if isinstance(writes, dict) else {}
+    gone = {f: ('existed' if f in have else 'absent') for f in (args.get('deletes') or [])}
+    return f" texts call {args.get('call')} have {sorted(have)} writes {marks} deletes {gone}"
+
+
 def watch_writes(cfg, api):
     """ station side: one line per config area change (cfg change listener), per save of a config file and per
         command a remote client sends (GuiApi.request way 'command') - the test reads the lines of one action """
@@ -374,6 +404,20 @@ def watch_writes(cfg, api):
                 _note(f'save {_name}')
                 return _fnc(*a, **kw)
             setattr(cfg, name, saved)
+    # KOORDINATION 31.12. (user DB x10 remote empty): does a remote save / edit take entries away - deletes and file
+    # saves of the core's UserDB with the entry count
+    try:
+        from UserDB.UserDBmain import USER_DB as udb
+    except Exception:       # noqa - a report
+        udb = None
+    for name in ('del_entry', 'save_data'):
+        fnc = getattr(udb, name, None)
+        if callable(fnc):
+            def wrapped(*a, _fnc=fnc, _name=name, **kw):
+                out = _fnc(*a, **kw)
+                _note(f'save udb.{_name} {list(a)[:3]} entries {len(getattr(udb, "db", {}) or {})}')
+                return out
+            setattr(udb, name, wrapped)
     request = api.request
 
     def req(way, token, body, *a, **kw):
@@ -383,7 +427,7 @@ def watch_writes(cfg, api):
             sized = {k: len(v) for k, v in args.items() if isinstance(v, (list, dict, tuple))} \
                 if isinstance(args, dict) else {}
             _note(f"cmd {way} {body.get('name')} {sorted(args.keys())[:12] if isinstance(args, dict) else ''}"
-                  + (f' sizes {sized}' if sized else ''))
+                  + (f' sizes {sized}' if sized else '') + _texts_note(body.get('name'), args))
         return request(way, token, body, *a, **kw)
     api.request = req
 

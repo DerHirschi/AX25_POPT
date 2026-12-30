@@ -124,6 +124,7 @@ def _mainloop(self, n=0):
         self._gc_started = True
         seed.seed_security(core, GUI[0].main_win.after)
         if os.environ.get('GC_SEED') == 'values':
+            values.seed_texts()
             values.effective()
             values.note_leak_keys()
             values.seed_runtime(core, GUI[0].main_win.after)
