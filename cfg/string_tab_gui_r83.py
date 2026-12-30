@@ -285,7 +285,37 @@ _FULL_P184_PLOT_WIN = {
                     'porta: {}–{}', 'porta: {}–{}', 'порт: {}–{}', 'порт: {}–{}', 'puerto: {}–{}'),
 }
 
+# user find R83 (routing window, net overview): 'only routes over measured links' seemed to do nothing - the count
+# line says what it hid, or that every route is measured (a line of its own; the leading ' · ' is dropped there)
+_FULL_R83_MEASURED = {
+    'rt_net_measured_hidden': (
+        ' · ungemessen ausgeblendet: {dests} Ziele, {routes} Routen',
+        ' · hidden as unmeasured: {dests} destinations, {routes} routes',
+        ' · ongemeten verborgen: {dests} bestemmingen, {routes} routes',
+        ' · masqués (non mesurés) : {dests} destinations, {routes} routes',
+        ' · skryto jako neměřené: {dests} cílů, {routes} tras',
+        ' · ukryte jako niemierzone: {dests} celów, {routes} tras',
+        ' · ocultos por não medidos: {dests} destinos, {routes} rotas',
+        ' · nascosti perché non misurati: {dests} destinazioni, {routes} rotte',
+        ' · скрыто как неизмеренные: {dests} назначений, {routes} маршрутов',
+        ' · приховано як невиміряні: {dests} призначень, {routes} маршрутів',
+        ' · ocultos por no medidos: {dests} destinos, {routes} rutas'),
+    'rt_net_measured_all': (
+        ' · alle Routen über gemessene Links',
+        ' · all routes over measured links',
+        ' · alle routes over gemeten links',
+        ' · toutes les routes passent par des links mesurés',
+        ' · všechny trasy přes měřené linky',
+        ' · wszystkie trasy przez mierzone linki',
+        ' · todas as rotas por links medidos',
+        ' · tutte le rotte su link misurati',
+        ' · все маршруты через измеренные линки',
+        ' · усі маршрути через виміряні лінки',
+        ' · todas las rutas por links medidos'),
+}
+
 
 STR_TABLE_GUI_R83 = {}
-for _part in (_FULL_P184_WRAP, _FULL_P184_DATE, _FULL_P184_CMDLOG, _FULL_P184_VARIANT, _FULL_P184_PLOT_WIN):
+for _part in (_FULL_P184_WRAP, _FULL_P184_DATE, _FULL_P184_CMDLOG, _FULL_P184_VARIANT, _FULL_P184_PLOT_WIN,
+              _FULL_R83_MEASURED):
     STR_TABLE_GUI_R83.update(_part)

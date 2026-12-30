@@ -26,7 +26,8 @@ from gui.gui_classes.guiCL_tooltip import Tooltip
 # schema zoom and move: the shared behaviour of the network pictures (R71, KOORDINATION GUI-224)
 from gui.gui_classes.zoom_pan import ZOOM_MAX, ZOOM_MIN, ZOOM_STEP, ZoomPan  # noqa: F401  (names kept here)
 from gui.routing.topology import build_network, layout_ring, NetFilter, node_label, view_prune, \
-    normalize_view_cfg, VIEW_CFG_KEY, mark_link_locks, LabelPlacer, ring_path, mark_spots
+    normalize_view_cfg, VIEW_CFG_KEY, mark_link_locks, LabelPlacer, ring_path, mark_spots, \
+    measured_note
 from gui.routing import locks_model
 from gui.routing import stab_model
 
@@ -97,8 +98,11 @@ class NetworkTab(ttk.Frame):
             widget.bind('<<ComboboxSelected>>', lambda _e: self._mark())
         trace_owned(self, self._f_hops, 'write', lambda *_a: self._mark())
         # ---- options of schema and map (kept in the GUI settings; default: as before) ----
-        vbar = ttk.Frame(self)
+        vbar = self._vbar = ttk.Frame(self)
         vbar.pack(fill=tk.X, padx=4, pady=(0, 4))
+        self._measured_lbl = ttk.Label(self, text='', anchor='w')     # user find R83, see _show_measured_note
+        self._measured_lbl.bind('<Configure>', lambda e: self._measured_lbl.configure(
+            wraplength=max(100, e.width - 4)))
         # text filter and counter sit in this second row: the filter row is full at 1280x720 (B-0400)
         self._count = ttk.Label(vbar, text='')
         self._count.pack(side=tk.RIGHT)
@@ -274,6 +278,8 @@ class NetworkTab(ttk.Frame):
         dests = sum(1 for n in self._net.nodes.values() if n.kind == 'dest')
         self._count.configure(text=self._getTabStr('rt_net_count').format(
             dests=dests, total=snap.get('nodes_total', len(snap.get('nodes', []))), links=len(snap.get('peers', []))))
+        self._show_measured_note(measured_note(self._net.hidden, self._getTabStr)
+                                 if view in (1, 2) and self._v_measured.get() else '')
         if view == 0:
             self._fill_list(gen)
             return                              # the list ends with _show_detail (in blocks)
@@ -283,6 +289,16 @@ class NetworkTab(ttk.Frame):
         else:
             self._update_map()
         self._show_detail()
+
+    def _show_measured_note(self, text: str):
+        """ user find R83: what 'only routes over measured links' hid, or that every route is measured - a line
+        of its own under the options (the options row is full), only while the switch is on in schema / map """
+        lbl = self._measured_lbl
+        lbl.configure(text=text.lstrip(' ·'))
+        if text and not lbl.winfo_manager():
+            lbl.pack(fill=tk.X, padx=8, pady=(0, 4), after=self._vbar)
+        elif not text and lbl.winfo_manager():
+            lbl.pack_forget()
 
     def _drop_unlocated(self):
         """Filter 'with location only': destinations without a User-DB position are hidden
