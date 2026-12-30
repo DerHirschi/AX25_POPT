@@ -491,8 +491,8 @@ class PoPTCoreTasker:
 
     @staticmethod
     def _afk_task():
-        """ PRIO 184 (rest b2): the AFK text variant (core/ui_port/text_variant_port.afk_tick, never raises) """
-        from core.ui_port.text_variant_port import afk_tick
+        """ PRIO 184 (rest b2): the AFK text variant (core/text_variant_ui_port.afk_tick, never raises) """
+        from core.text_variant_ui_port import afk_tick
         afk_tick()
 
     def _release_request_task(self):

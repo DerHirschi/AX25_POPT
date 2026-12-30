@@ -1,6 +1,6 @@
 """PRIO 184 (rest b2): AFK by itself - the station values afk_variant / afk_min (cfg/station_text_cfg),
 text.sysop_active
-and the AFK check of the core tasker (core/ui_port/text_variant_port, agreed with DEV-Core CORE>GUI-61), the GUI's
+and the AFK check of the core tasker (core/text_variant_ui_port, agreed with DEV-Core CORE>GUI-61), the GUI's
 reporter of keys and mouse (gui/guiMain/sysop_active) and the field in Settings > Station > Texts
 (gui/settings/station_text_model). Invented calls MD<n>xxx only; the station config is a stand-in."""
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
@@ -11,7 +11,7 @@ from unittest import mock
 
 from cfg.station_text_cfg import AFK_MIN_DEFAULT, normalize_station_text_cfg
 from cli import station_texts as st
-from core.ui_port import text_variant_port as tv
+from core import text_variant_ui_port as tv
 from core.ui_port.commands import COMMANDS
 
 STATIONS = {'MD1ABC': {'variants': ['kurz', 'afk'], 'afk_variant': 'afk', 'afk_min': 10}, 'MD2XYZ': {}}

@@ -1,7 +1,7 @@
 # Station text variant and AFK facade: `text.variants`, `text.variant_set`, `text.sysop_active` (PRIO 184 rest b)
 
 As built R83 on `feat/gui-r83-p184-variant` (b1) and `feat/gui-r83-p184-afk` (b2), DEV-GUI, review DEV-Core
-(CORE>GUI-61). Code: `core/ui_port/text_variant_port.py`, `cli/station_texts.py` (origin, listeners).
+(CORE>GUI-61). Code: `core/text_variant_ui_port.py`, `cli/station_texts.py` (origin, listeners).
 GUI: `gui/guiMain/frames/side_global.py` (combobox), `gui/guiMain/sysop_active.py` (reporter),
 `gui/settings/guiStationTextTab.py` (AFK field). Tests: `tests/test_text_variant_p184.py`, `tests/test_afk_p184.py`.
 
