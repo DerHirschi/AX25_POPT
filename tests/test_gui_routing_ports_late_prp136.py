@@ -67,6 +67,18 @@ class TestPortsLate(unittest.TestCase):
         self.assertEqual(draft['auto']['ctext_hold'], {1: '5'})
         self.assertFalse(tab.ports_came(), 'drawn once')
 
+    def test_the_redrawn_rows_have_the_names_of_rows_drawn_at_once(self):
+        """ P176 compares widget paths: the "No ports" label of the first draw is named, so Tk's automatic names
+        of the redrawn rows are those of a tab that had the ports at once """
+        def names(tab):
+            boxes = (tab._auto_ports_box, tab._beacon_box, tab._ip_ports_box)
+            return [sorted(str(w).rsplit('.', 1)[-1] for w in box.winfo_children()) for box in boxes]
+        late = self.build({})
+        self.window.port_choices.return_value = PORTS
+        self.assertTrue(late.ports_came())
+        at_once = self.build(PORTS)
+        self.assertEqual(names(late), names(at_once))
+
     def test_ports_there_at_once_are_drawn_once(self):
         tab = self.build(PORTS)
         widgets = list(tab._port_widgets['ip'])

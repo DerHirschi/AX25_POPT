@@ -498,7 +498,9 @@ class ConfigTab(ttk.Frame):
         self._metric_ports = {}         # port_id -> BooleanVar (METRIC beacon, TNN BEACON metric 2)
         choices = sorted(self._win.port_choices().items())
         if not choices:
-            made.append(ttk.Label(box, text=s('rt_auto_no_ports')))
+            # PRP-136: named - Tk's automatic names of the rows after a redraw stay those of a window that had the
+            # ports at once (P176 compares the widget paths)
+            made.append(ttk.Label(box, text=s('rt_auto_no_ports'), name='no_ports'))
             made[-1].grid(row=3, column=0, columnspan=3, sticky='w')
         for index, (port_id, (name, typ)) in enumerate(choices):
             var = tk.BooleanVar(self)
@@ -775,7 +777,7 @@ class ConfigTab(ttk.Frame):
         modes = mode_texts(s)
         choices = sorted(self._win.port_choices().items())
         if not choices:
-            ttk.Label(ports, text=s('rt_auto_no_ports')).grid(row=0, column=0, sticky='w')
+            ttk.Label(ports, text=s('rt_auto_no_ports'), name='no_ports').grid(row=0, column=0, sticky='w')  # PRP-136
         else:
             ttk.Label(ports, text=s('rt_auto_ctext_hold')).grid(row=0, column=3, columnspan=2, sticky='w')
         for index, (port_id, (name, typ)) in enumerate(choices, start=1):
