@@ -87,6 +87,25 @@ def record(ok, error, value) -> dict:
     return rec
 
 
+# counter check of the role hunt (KOORDINATION>TESTWACHE-199): GC_IFACE_CUT_AFTER=<n> cuts the remote side's
+# connection after n records for good (every request of the net client then raises Lost, as a dead link does);
+# the role tests must turn red then ('lost'), not count the rest as refused
+CUT_AFTER = int(os.environ.get('GC_IFACE_CUT_AFTER') or '0')
+_CUT = []
+
+
+def _cut_check(side: str, records: int):
+    if side != 'remote' or not CUT_AFTER or _CUT or records < CUT_AFTER:
+        return
+    from core.ui_port.net import client
+
+    def dead(*_a, **_k):
+        raise client.Lost(client.NO_CONNECTION)
+    client._Conn.request = dead
+    _CUT.append(records)
+    print(f'GC176 cut: remote connection cut after {records} records (GC_IFACE_CUT_AFTER)', flush=True)
+
+
 class IfaceDrive:
     """ in the Tk thread of a main window: every (name, way) after the other; <out>/<side>/iface.json at the end """
 
@@ -114,6 +133,7 @@ class IfaceDrive:
             self._write()
             self.done()
             return
+        _cut_check(self.side, len(self.got) - 1)
         name, way = self.todo.pop(0)
         args = args_of(self.cat[name], name)
         from gui.guiMain import ui_access
