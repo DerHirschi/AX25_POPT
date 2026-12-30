@@ -39,16 +39,28 @@ NOT_SECRET_KEYS = frozenset(('parm_dcd_gpio_pin', 'parm_ptt_gpio_pin'))
 
 class _KeyRule:
     """ a key pattern with exact exceptions: .search(key) as the pattern's, but None for a key of `exempt` (the
-    whole key, any case) - every caller of SECRET_KEY / ADDR_KEY keeps its code """
+    whole key, any case) - every caller of SECRET_KEY / ADDR_KEY keeps its code. A dotted key (a cfg.patch path
+    '0.parm_telnet.show_monitor', KOORDINATION F4 follow-up): the pattern's separators hold '.', so it matches
+    the path exactly where it matches one of its parts - an exact exception counts per part, a path is a secret
+    if a part that is no exception matches """
 
     def __init__(self, regex, exempt: frozenset):
         self._re, self._exempt = regex, exempt
         self.pattern, self.flags = regex.pattern, regex.flags
 
     def search(self, key, *args):
-        if isinstance(key, str) and key.lower() in self._exempt:
+        if not isinstance(key, str) or args:
+            return self._re.search(key, *args)
+        if key.lower() in self._exempt:
             return None
-        return self._re.search(key, *args)
+        if '.' not in key:
+            return self._re.search(key)
+        for part in key.split('.'):
+            if part.lower() not in self._exempt:
+                hit = self._re.search(part)
+                if hit is not None:
+                    return hit
+        return None
 
 
 SECRET_KEY = _KeyRule(_SECRET_KEY_RE, NOT_SECRET_KEYS)
