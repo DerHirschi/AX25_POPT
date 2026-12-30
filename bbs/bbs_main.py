@@ -1106,13 +1106,21 @@ class BBS:
                                            change_on=bool(self._netx_box_key('netx_change_update')),
                                            quiet_min=self._netx_box_key('netx_change_quiet_min'), now=now)
 
-    def netx_send_now(self, call: str) -> int:
-        """ the sysop's 'send now' for one partner (3.2): whole runs, at most one a UTC day per kind """
+    def netx_send_now(self, call: str, way: str = 'bbs.netx_send_now') -> int:
+        """ the sysop's 'send now' for one partner (3.2): whole runs, at most one a UTC day per kind. One audit
+            line each time (KOORDINATION>GUI-308: by, way, partner, runs sent; also when nothing went) """
         call = str(call or '').upper()
         pcfg = dict(self._netx_partners()).get(call)
-        if pcfg is None:
-            return 0
-        return self.get_netx_sender().send_now(call, pcfg, self._netx_rows_of, self._netx_key_of, self._netx_send_pn)
+        sent = 0 if pcfg is None else self.get_netx_sender().send_now(call, pcfg, self._netx_rows_of,
+                                                                       self._netx_key_of, self._netx_send_pn)
+        try:
+            from core.security import get_security
+            from core.ui_port.actor import current
+            get_security().audit('bbs', 'bbs_netx_send_now', call=call or '-', by=current() or 'system',
+                                 way=str(way)[:40], runs=int(sent), sendable=pcfg is not None)
+        except Exception as ex:      # noqa: BLE001 - sent; the audit never breaks it
+            BBS_LOG.warning(f"NETX: audit not written ({ex!r})")
+        return sent
 
     # NETX facades (bbs_netx.md 6.4, SECURITY>BBS-133): state, switches, send now
     NETX_PARTNER_KEYS = ('netx', 'netx_routes', 'netx_links', 'netx_udb', 'netx_interval')

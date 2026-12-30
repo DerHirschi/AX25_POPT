@@ -10,19 +10,30 @@ The NETX switches share data of the station (a warning line: every change is aud
 user 29.12.); the WP group says that WP goes only when entries changed (FBB /U, KOORDINATION>BBS-264). A partner
 whose SID names no NETX software has the NETX group shut with a note, one without a SID yet a note that it works once
 the partner speaks NETX (bbs.netx_state, KOORDINATION>BBS-265 4).
+Under the NETX group (KOORDINATION>GUI-308 1): the send state of bbs.netx_state (last whole run per kind, a change
+update waiting) and 'Send now' (bbs.netx_send_now, admin, local only; a remote admin may, N172; audited by the BBS).
+Send now takes the core's saved config: it is shut while the dialog's NETX switches differ from it or the settings
+window holds unsaved input, and for a partner that is not sendable; the answer stands in a line, then the state is
+asked again.
 OK writes into the config of the settings window (saved with the window over bbs.cfg_apply); Cancel / Escape drops
 the change - also the one of 'For all partners'. Model: netx_model (pure).
 """
 import copy
+import time
 import tkinter as tk
 from tkinter import ttk
 
 from gui.bbs_gui.bbs_settings import netx_model as nm
 from gui.bbs_gui.bbs_settings.bbs_link import when_done
 from gui.guiMain.ask_again import AskAgain, after_again
+from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.gui_classes.text_colors import hint_fg
 
 WRAP = 400
+
+
+def _when(ts: float) -> str:
+    return time.strftime('%d.%m. %H:%M', time.localtime(ts))
 
 
 class BBSNetxDialog(tk.Toplevel):
@@ -49,6 +60,10 @@ class BBSNetxDialog(tk.Toplevel):
         self._cap = None                # netx_model.capability: None until bbs.netx_state answered
         self._cap_pending = False       # the question is on its way (busy: the remote answer comes a round later)
         self._cap_text = tk.StringVar(self, value='')
+        self._entry_state = None        # this partner in bbs.netx_state (None: no answer yet)
+        self._sending = False           # bbs.netx_send_now on its way
+        self._send_text = tk.StringVar(self, value='')
+        self._send_hint = tk.StringVar(self, value='')
         self._build()
         self._mode_changed()
         self._netx_changed()
@@ -135,6 +150,19 @@ class BBSNetxDialog(tk.Toplevel):
             .grid(row=5, column=0, columnspan=2, sticky='w', pady=(4, 0))
         ttk.Label(nx, textvariable=self._cap_text, wraplength=WRAP, justify=tk.LEFT) \
             .grid(row=6, column=0, columnspan=2, sticky='w', pady=(4, 0))
+        ttk.Label(nx, textvariable=self._send_text, wraplength=WRAP, justify=tk.LEFT) \
+            .grid(row=7, column=0, columnspan=2, sticky='w', pady=(6, 0))
+        send = ttk.Frame(nx)
+        send.grid(row=8, column=0, columnspan=2, sticky='we', pady=(4, 0))
+        send.columnconfigure(1, weight=1)
+        self._btn_send = ttk.Button(send, text=self._tr('bbs_netx_send_now'), command=self.send_now)
+        self._btn_send.grid(row=0, column=0, sticky='nw')
+        self._send_tip = Tooltip(self._btn_send, self._tr('bbs_netx_send_tip'))
+        self._send_hint_lbl = ttk.Label(send, textvariable=self._send_hint, foreground=hint_fg(nx),
+                                        wraplength=WRAP - 120, justify=tk.LEFT)
+        self._send_hint_lbl.grid(row=0, column=1, sticky='w', padx=(8, 0))
+        for var in (self._routes, self._links, self._netx_iv):
+            var.trace_add('write', lambda *_a: self._update_send())
 
     def _mode_changed(self):
         on = nm.interval_active(self.form_now())
@@ -147,6 +175,7 @@ class BBSNetxDialog(tk.Toplevel):
         for widget in (self._chk_routes, self._chk_links):
             widget.state(['!disabled'] if on else ['disabled'])
         self._netx_combo.configure(state='readonly' if on else 'disabled')
+        self._update_send()
 
     def _ask_capability(self):
         """ BBS-265 4: the partner's SID (bbs.netx_state) - without a link (tests, no core) nothing is shown """
@@ -178,11 +207,62 @@ class BBSNetxDialog(tk.Toplevel):
             return
         self._cap = nm.capability(state, self._call)
         self._cap_text.set(self._tr(nm.CAP_HINT[self._cap]) if self._cap in nm.CAP_HINT else '')
+        self._entry_state = nm.partner_state(state, self._call)
+        self._send_text.set('\n'.join(nm.send_lines(self._entry_state, self._tr, _when)))
         self._netx_changed()
 
     def busy(self) -> bool:
-        """ PRIO 176 (pattern of GUI-300 / PRP-136): True while the capability of the partner is asked """
-        return bool(self._cap_pending)
+        """ PRIO 176 (pattern of GUI-300 / PRP-136): True while the capability of the partner is asked or
+            'Send now' is on its way """
+        return bool(self._cap_pending or self._sending)
+
+    # ------------------------------------------------------------------ send now (GUI-308 1)
+    def _saved(self) -> bool:
+        may = getattr(self._tab, 'reach_may_apply', None)      # the settings window holds no unsaved input
+        return bool(may()) if callable(may) else True
+
+    def send_blocked(self):
+        """ the text key why 'Send now' is shut, None when it may go """
+        if self._sending:
+            return 'bbs_netx_send_wait'
+        entry = self._entry_state
+        same = nm.same_netx(entry.get('keys') if isinstance(entry, dict) else None, self.form_now())
+        return nm.send_blocked(entry, same, self._saved())
+
+    def _update_send(self):
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        why = self.send_blocked()
+        self._btn_send.state(['disabled'] if why else ['!disabled'])
+        if why or not self._send_hint.get().startswith(self._sent_mark):
+            self._send_hint.set(self._tr(why) if why else '')
+
+    _sent_mark = '\u2192 '         # the line of the last answer, kept until something blocks again
+
+    def send_now(self) -> bool:
+        """ bbs.netx_send_now(call): whole runs of the kinds on, at most one a UTC day per kind (the BBS audits) """
+        link = getattr(self._tab, '_link', None)
+        if self.send_blocked() or link is None or not hasattr(link, 'request'):
+            return False
+        self._sending = True
+        self._update_send()
+        when_done(self, link.request('bbs.netx_send_now', call=self._call), self._sent)
+        return True
+
+    def _sent(self, res):
+        self._sending = False
+        _side, text = nm.sent_text(res, self._tr)
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        self._send_hint.set(self._sent_mark + text)
+        self._update_send()
+        self._ask_capability()          # the new state: last sent
 
     # ------------------------------------------------------------------ form
     def _gap_value(self):

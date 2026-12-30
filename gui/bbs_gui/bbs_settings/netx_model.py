@@ -70,3 +70,77 @@ def ask_all(pms_cfg: dict, on: bool) -> list:
 def interval_active(form: dict) -> bool:
     """ the interval only counts for 'on' (auto: at most daily while the partner sends WP) """
     return (form or {}).get('wp_out') == 'on'
+
+
+# ---------------------------------------------------------------- send state and 'send now' (KOORDINATION>GUI-308 1)
+SEND_KINDS = ('routes', 'links')        # the kinds the sender builds (udb not yet, bbs_netx.md 3.2)
+
+
+def partner_state(state, call: str):
+    """ the entry of call in the answer of bbs.netx_state, None without one """
+    if not isinstance(state, dict) or not isinstance(state.get('partners'), list):
+        return None
+    call = str(call or '').strip().upper()
+    for entry in state['partners']:
+        if isinstance(entry, dict) and str(entry.get('call', '')).upper() == call:
+            return entry
+    return None
+
+
+def _when(ts, fmt) -> str:
+    if isinstance(ts, bool) or not isinstance(ts, (int, float)) or ts <= 0:
+        return ''
+    try:
+        return fmt(float(ts))
+    except (ValueError, OverflowError, OSError):
+        return ''
+
+
+def send_lines(entry, tr, fmt) -> list:
+    """ the state lines of the dialog: [last sent per kind, waiting change update] - tr(key), fmt(epoch) -> text.
+        A kind without a whole run shows 'not yet'; [] without an entry (no answer: nothing shown) """
+    if not isinstance(entry, dict):
+        return []
+    kinds = entry.get('kinds') if isinstance(entry.get('kinds'), dict) else {}
+    parts = []
+    for kind in SEND_KINDS:
+        one = kinds.get(kind) if isinstance(kinds.get(kind), dict) else {}
+        seq = one.get('seq')
+        when = _when(one.get('ts'), fmt) if isinstance(seq, int) and not isinstance(seq, bool) else ''
+        parts.append(f"{tr('bbs_netx_kind_' + kind)} {when if when else tr('bbs_netx_not_yet')}")
+    lines = [tr('bbs_netx_last_sent').format(', '.join(parts))]
+    throttle = entry.get('throttle') if isinstance(entry.get('throttle'), dict) else {}
+    last = throttle.get('last_change')
+    if isinstance(last, (int, float)) and not isinstance(last, bool) and last > 0:
+        lines.append(tr('bbs_netx_change_waits').format(_when(last, fmt)))
+    return lines
+
+
+def send_blocked(entry, form_same: bool, saved: bool):
+    """ why 'send now' is shut, or None: no answer yet, the partner not sendable (NETX off, no kind on, not PoPT
+        or no key), the dialog's NETX switches changed but not taken over, or the settings window unsaved
+        (send now uses the core's saved config) -> the text key """
+    if not isinstance(entry, dict):
+        return 'bbs_netx_send_wait'
+    if not form_same or not saved:
+        return 'bbs_netx_send_save_first'
+    if entry.get('sendable') is not True:
+        return 'bbs_netx_send_not_sendable'
+    return None
+
+
+def same_netx(entry_keys, form: dict) -> bool:
+    """ the dialog's NETX switches as the core has them (bbs.netx_state keys) """
+    keys = entry_keys if isinstance(entry_keys, dict) else {}
+    return all(keys.get(k) == (form or {}).get(k) for k in NETX_KEYS)
+
+
+def sent_text(answer, tr) -> tuple:
+    """ the line after bbs.netx_send_now: ('up' | 'down', text) - answer ('ok', n) | ('err', text) """
+    if isinstance(answer, (list, tuple)) and len(answer) == 2 and answer[0] == 'ok':
+        n = answer[1]
+        if isinstance(n, int) and not isinstance(n, bool) and n > 0:
+            return 'up', tr('bbs_netx_sent_n').format(n)
+        return 'down', tr('bbs_netx_sent_none')
+    why = str(answer[1])[:80] if isinstance(answer, (list, tuple)) and len(answer) == 2 else '?'
+    return 'down', tr('bbs_netx_send_failed').format(why)
