@@ -1202,8 +1202,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         except (tk.TclError, AttributeError) as ex:
             logger.warning(f"GUI-Main: text font: {ex}")
         qso = getattr(self, 'qso_frame', None)
-        if qso is not None and hasattr(qso, '_bold_font'):
-            qso._bold_font = None           # ANSI bold: built again in the new family
+        if qso is not None and hasattr(qso, 'font_changed'):
+            qso.font_changed()              # ANSI bold / italic: built again in the new family (GUI-2-161)
 
     def stat_bar_limits(self) -> dict:
         """ {'top': n, 'bottom': n}: the largest font size each status bar takes in the window as it is now """

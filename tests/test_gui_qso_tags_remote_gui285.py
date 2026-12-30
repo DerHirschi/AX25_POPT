@@ -41,7 +41,7 @@ class TestQsoTags(unittest.TestCase):
         frame._gui_root = SimpleNamespace(text_size=10)
         frame._qso_txt = tk.Text(self.root)
         frame._all_tag_calls = []
-        frame._bold_font = None
+        frame._ansi_fonts = {}
         frame._ansi_tags = set()
         self.frame = frame
         frame.set_tags()                        # built on the factory copy: no station yet

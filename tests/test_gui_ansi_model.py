@@ -22,10 +22,11 @@ class TestSgr(unittest.TestCase):
         self.assertEqual(d.feed('still'), [('still', (2, None, False))])        # next packet, same colour
         self.assertEqual(d.feed(f'{E}[mplain'), [('plain', None)])
 
-    def test_extended_colours_ignored(self):
+    def test_extended_colours(self):
+        """ GUI-2-161 (R82): 256 colours and RGB are shown now (before: consumed and ignored) """
         d = AnsiDecoder()
         self.assertEqual(d.feed(f'{E}[38;5;196;1mA{E}[48;2;1;2;3;33mB'),
-                         [('A', (None, None, True)), ('B', (3, None, True))])
+                         [('A', (196, None, True)), ('B', (3, '#000000', True))])
 
     def test_split_over_packets(self):
         d = AnsiDecoder()
@@ -68,7 +69,7 @@ class TestTags(unittest.TestCase):
             tag = style_tag('RX-MD1TES', style)
             self.assertEqual(parse_style_tag(tag), ('RX-MD1TES', style))
         self.assertEqual(parse_style_tag('RX-MD1TES'), ('RX-MD1TES', None))
-        self.assertEqual(parse_style_tag('RX~a99..0'), ('RX~a99..0', None))       # out of range: no style
+        self.assertEqual(parse_style_tag('RX~a256..0'), ('RX~a256..0', None))     # out of range: no style (R82: 256)
 
     def test_options(self):
         opts = tag_options((1, None, True), '#aaaaaa', '#000001')

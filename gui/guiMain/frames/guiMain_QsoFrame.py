@@ -14,7 +14,8 @@ from cfg.popt_config import POPT_CFG
 from fnc.gui_fnc import set_new_tags, set_all_tags, limit_ch_vars_output
 from gui.gui_classes.guiCL_autoscroll import AutoScroll
 from gui.gui_classes.autoscroll_model import count_lines
-from gui.gui_classes.ansi_model import AnsiDecoder, style_tag, parse_style_tag, tag_options, wrap_segments
+from gui.gui_classes.ansi_model import (AnsiDecoder, parse_style_tag, tag_options, wrap_segments, TagBudget, TAG_SEP,
+                                        BOLD, ITALIC)
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab, conv_time_DE_str, zeilenumbruch_lines, find_eol_in_str
 from gui.boxmail.hook import feed as boxmail_feed
 from gui.guiMain.frames import text_font
@@ -74,7 +75,8 @@ class QsoFrame(ttk.Frame):
         self._ansi_dec      = {}        # G8: ch_index -> (weakref(conn), AnsiDecoder)
         self._conn_views    = {}        # S2: ch_index -> ConnView of the connection whose lines came last
         self._ansi_tags     = set()     # combined ANSI tags configured in the QSO window
-        self._bold_font     = None
+        self._ansi_fonts    = {}        # GUI-2-161: (bold, italic) -> font of the QSO text in that variant
+        self._ansi_budget   = TagBudget(live=self._live_ansi_tags)    # GUI-2-161: the tags stay bounded
         self.stamper        = Stamper()     # time stamps per channel (sketch 22.12.)
         # ================================
         self._getTabStr     = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
@@ -188,13 +190,44 @@ class QsoFrame(ttk.Frame):
 
     # ================================
     # G8 ANSI colours (only in the QSO window, per channel, default off)
-    def _get_bold_font(self):
+    def _get_ansi_font(self, bold: bool, italic: bool):
+        """ the QSO text font (family of the window, its size) in a bold / italic variant (GUI-2-161) """
         size = self._gui_root.text_size
-        if self._bold_font is None:
-            self._bold_font = tkfont.Font(family=text_font.resolve(self._qso_txt), size=size, weight='bold')
-        elif self._bold_font.cget('size') != size:
-            self._bold_font.configure(size=size)
-        return self._bold_font
+        font = self._ansi_fonts.get((bold, italic))
+        if font is None:
+            font = tkfont.Font(family=text_font.resolve(self._qso_txt), size=size,
+                               weight='bold' if bold else 'normal', slant='italic' if italic else 'roman')
+            self._ansi_fonts[(bold, italic)] = font
+        elif font.cget('size') != size:
+            font.configure(size=size)
+        return font
+
+    def font_changed(self):
+        """ the text font of the GUI settings changed: the ANSI font variants in the new family (guiMain) """
+        self._ansi_fonts = {}
+        self._ansi_tags = set()                 # all configured again, with the new fonts
+        self._config_ansi_tags()
+
+    def _live_ansi_tags(self) -> set:
+        """ the combined ANSI tags still in use: in the window (with text) and in the buffers of the channels.
+            Tags of the window without text are deleted (TagBudget asks when a pool is full) """
+        live = set()
+        try:
+            for tag in self._qso_txt.tag_names():
+                if TAG_SEP not in tag:
+                    continue
+                if self._qso_txt.tag_ranges(tag):
+                    live.add(tag)
+                else:
+                    self._qso_txt.tag_delete(tag)
+                    self._ansi_tags.discard(tag)
+        except tk.TclError:
+            pass
+        chans = getattr(getattr(self._gui_root, 'guiChannels', None), 'channel_vars', None)
+        for ch_var in (dict(chans).values() if isinstance(chans, dict) else ()):
+            live.update(tag for tag, _n in (getattr(ch_var, 'new_tags', None) or ()) if TAG_SEP in str(tag))
+            live.update(tag for tag in (getattr(ch_var, 'output_win_tags', None) or {}) if TAG_SEP in str(tag))
+        return live
 
     def _config_ansi_tags(self):
         """Configure combined ANSI tags not yet known (new style, restored or buffered channel text)."""
@@ -208,8 +241,9 @@ class QsoFrame(ttk.Frame):
             base_fg = self._qso_txt.tag_cget(base, 'foreground') or DEF_QSO_SYSMSG_FG
             base_bg = self._qso_txt.tag_cget(base, 'background') or DEF_QSO_SYSMSG_BG
             opts = tag_options(style, base_fg, base_bg)
-            if style[2]:
-                opts['font'] = self._get_bold_font()
+            flags = int(style[2])
+            if flags & (BOLD | ITALIC):
+                opts['font'] = self._get_ansi_font(bool(flags & BOLD), bool(flags & ITALIC))
             self._qso_txt.tag_config(tag, **opts)
             self._ansi_tags.add(tag)
             new = True
@@ -436,7 +470,7 @@ class QsoFrame(ttk.Frame):
                 self._qso_txt.insert('end', seg)
                 ind2 = self._qso_txt.index('end-1c')
                 if tag_name_rx:
-                    self._qso_txt.tag_add(style_tag(tag_name_rx, style), ind, ind2)
+                    self._qso_txt.tag_add(self._ansi_budget.tag(tag_name_rx, style), ind, ind2)
             if any(style is not None for _seg, style in segments):
                 self._config_ansi_tags()
 
@@ -463,7 +497,7 @@ class QsoFrame(ttk.Frame):
             if tag_name_rx:
                 for seg, style in segments:
                     Ch_var.new_tags.append(
-                        (style_tag(tag_name_rx, style), len(seg))
+                        (self._ansi_budget.tag(tag_name_rx, style), len(seg))
                     )
             limit_ch_vars_output(Ch_var, PARAM_MAX_QSO_LEN)
         Ch_var.rx_beep_tr = True

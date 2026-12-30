@@ -7,7 +7,7 @@ from unittest import mock
 
 from gui.guiMain.guiMain_ChVars import ChVars
 from gui.guiMain.frames.guiMain_QsoFrame import QsoFrame
-from gui.gui_classes.ansi_model import PALETTE, style_tag
+from gui.gui_classes.ansi_model import PALETTE, TagBudget, style_tag
 
 E = '\x1b'
 
@@ -36,7 +36,8 @@ class QsoAnsiCase(unittest.TestCase):
         f._qso_txt = tk.Text(self.root)
         f._scroller = mock.Mock(at_end=lambda: True)
         f._all_tag_calls = ['MD1TES']
-        f._ansi_dec, f._ansi_tags, f._bold_font = {}, set(), None
+        f._ansi_dec, f._ansi_tags, f._ansi_fonts = {}, set(), {}
+        f._ansi_budget = TagBudget(live=f._live_ansi_tags)
         f._qso_txt.tag_config('RX-MD1TES', foreground='#123456', background='#000011')
         self.f = f
         self.conn = SimpleNamespace(user_db_ent=None, my_call_str='MD1TES', my_call='MD1TES', ch_index=1,
