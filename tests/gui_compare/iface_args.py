@@ -101,6 +101,7 @@ QUERY_ARGS = {
     'channel_detail': {'ch_id': 1},
     'channel_states': {},
     'channels': {},
+    'cmdlog.page': {},                                      # PRIO 184 (rest c): command log window
     'conn.comp_state': {'ch_id': 1},
     'connections': {},
     'converse.state': {},

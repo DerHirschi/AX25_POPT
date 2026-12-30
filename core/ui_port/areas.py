@@ -50,6 +50,7 @@ AREA_MODULES = (
     'core.tnc_emu_ui_port',                  # DEV-Config (R58): port.tnc_env (TNC2 emulator settings)
     'core.tnc_term_ui_port',                 # DEV-TNC (R62b): tncterm.* (TNC terminal window)
     'core.telnet_ui_port',                   # DEV-Config (R59, CONFIG-95 F3): telnet.access_log
+    'core.ui_port.cmdlog_port',              # DEV-GUI (PRIO 184 rest c): cmdlog.page, event cmd_log
     'core.notify.notify_ui_port',            # DEV-Config (R59, CONFIG-95 F4): notify.report_preview; R61 status, test; R62b popup_take
     'core.map.map_ui_port',                  # DEV-Config (R59, CONFIG-95 F5): map.tile_source
     'core.mesh_ui_port',                     # DEV-Config (R59, CONFIG-93): mesh.library

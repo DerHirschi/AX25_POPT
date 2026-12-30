@@ -32,6 +32,7 @@ from gui.dama.window import DamaDiagWin
 from gui.routing.routing_window import RoutingWindow
 from gui.plots.statistic.window import StatWindow
 from gui.route_audit.window import RouteAuditWindow
+from gui.cmdlog.window import CmdLogWindow
 from gui.planner.window import PlannerWin
 from gui.guiMain.guiMain_MonFilterWin import MonFilterWin
 from gui.guiMain.guiMain_QsoExportWin import QsoExportWin
@@ -120,6 +121,7 @@ def _forget_dead(manager, win):
 WINDOW_NEEDS = {
     'pms_msg_center': 'bbs.msg_list',       # message center and its hold view
     'pms_fwq_q': 'bbs.fwd_q_state',         # forward queue with its no-route hints
+    'cmd_log': 'cmdlog.page',               # PRIO 184 (rest c): the command log, admin only
 }
 
 
@@ -190,6 +192,7 @@ class ToplevelManager:
         self.security_win           = None
         self.prp_admin_win          = None
         self.right_level_win        = None
+        self.cmd_log_win            = None      # PRIO 184 (rest c): window 'Command log' (gui/cmdlog)
         self.schema_win             = None   # SY2 system schema
         self.schema_detail_circuits = None   # PRIO 49 detail schemas (gui/schema/detail_win.py)
         self.schema_detail_converse = None
@@ -428,6 +431,7 @@ class ToplevelManager:
             'dualPort_monitor': (self.dualPortMon_win, DualPort_Monitor),
             'prp_admin': (self.prp_admin_win, PRP_AdminGUI),
             'right_level_editor': (self.right_level_win, RightLevelEditor),
+            'cmd_log': (self.cmd_log_win, CmdLogWindow),                # PRIO 184 (rest c)
             'system_schema': (self.schema_win, SystemSchemaWin),
             'port_group': (self.port_group_win, PortGroupWin),
             'dama_diag': (self.dama_diag_win, DamaDiagWin),
@@ -668,6 +672,7 @@ class ToplevelManager:
             self.security_win,
             self.prp_admin_win,
             self.right_level_win,
+            self.cmd_log_win,
             self.mon_filter_win,
             self.qso_export_win,
             self.schema_win,

@@ -185,6 +185,7 @@ INVENTORY = {
     'channel_detail': 'Q:operator:local',
     'channel_states': 'Q:viewer:local',
     'channels': 'Q:viewer:net',
+    'cmdlog.page': 'Q:admin:admin',
     'conn.comp_set': 'C:operator:local',
     'conn.comp_state': 'Q:operator:local',
     'connections': 'Q:operator:local',

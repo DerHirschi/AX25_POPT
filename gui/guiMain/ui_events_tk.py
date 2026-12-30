@@ -63,6 +63,7 @@ WINDOW_METHODS = tuple(sorted({m for pair in ALARM_METHODS.values() for m in pai
 
 STATS_READY_METHOD = 'stats_ready'     # a window with stats_ready(kind, provider) asks stats.cached again
 BBS_CHANGED_METHOD = 'bbs_changed'     # S3.4b point 4: a window with bbs_changed(what) renews what it keeps
+CMD_LOG_METHOD = 'cmd_log_row'         # PRIO 184 (rest c): a window with cmd_log_row(row, dropped) shows the command
 
 
 def open_toplevels(root) -> list:
@@ -464,6 +465,10 @@ class TkUiCollector:
         """ S2 (DEV-Statistik): a stats.cached refresh is done - every open window with stats_ready(kind, provider)
         hears it and asks again (first the WX window of DEV-APRS, KOORDINATION>GUI-171); the others ignore it """
         self._to_windows(STATS_READY_METHOD, str(f.get('kind') or ''), str(f.get('provider') or ''))
+
+    def _ev_cmd_log(self, f: dict):
+        """ PRIO 184 (rest c): a CLI command (core/ui_port/cmdlog_port) - the window 'Command log' shows it live """
+        self._to_windows(CMD_LOG_METHOD, f.get('row'), f.get('dropped') or 0)
 
     def _to_windows(self, method: str, *args):
         """ every open window with the method hears the event """

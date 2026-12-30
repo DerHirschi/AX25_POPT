@@ -485,6 +485,7 @@ class GuiUtilities:
             'dx_mode':               lambda: win('dx_mode'),                    # PRIO 53 (DEV-Plan-Automation)
             'remote_gpio':           lambda: win('remote_gpio'),                # R72 PRIO 106 (DEV-GUI-2)
             'right_level_editor':    lambda: win('right_level_editor'),
+            'cmd_log':               lambda: win('cmd_log'),                    # PRIO 184 (rest c)
             'security':              lambda: tm.open_security_win(),            # tab Calls: was 'Block List'
             'keybinds':              lambda: sett('keybinds'),
             'about':                 lambda: sett('about'),

@@ -71,6 +71,66 @@ _FULL_P184_DATE = {
 }
 
 
+# PRIO 184 (rest c): window 'Command log' (gui/cmdlog) - Settings menu, admin only
+_FULL_P184_CMDLOG = {
+    'cl_win_title': ('Befehls-Log', 'Command log', 'Commandolog', 'Journal des commandes', 'Log příkazů',
+                     'Log poleceń', 'Log de comandos', 'Log dei comandi', 'Журнал команд', 'Журнал команд',
+                     'Registro de comandos'),
+    'cl_source': ('Quelle', 'Source', 'Bron', 'Source', 'Zdroj', 'Źródło', 'Fonte', 'Fonte', 'Источник', 'Джерело',
+                  'Origen'),
+    'cl_live': ('Seit Start (live)', 'Since start (live)', 'Sinds start (live)', 'Depuis le démarrage (live)',
+                'Od startu (live)', 'Od startu (live)', 'Desde o início (live)', "Dall'avvio (live)",
+                'С запуска (live)', 'Від запуску (live)', 'Desde el inicio (live)'),
+    'cl_only_bbs': ('nur BBS', 'BBS only', 'alleen BBS', 'BBS seulement', 'jen BBS', 'tylko BBS', 'só BBS',
+                    'solo BBS', 'только BBS', 'лише BBS', 'solo BBS'),
+    'cl_res': ('Ergebnis', 'Result', 'Resultaat', 'Résultat', 'Výsledek', 'Wynik', 'Resultado', 'Esito',
+               'Результат', 'Результат', 'Resultado'),
+    'cl_res_all': ('alle', 'all', 'alle', 'tous', 'vše', 'wszystkie', 'todos', 'tutti', 'все', 'усі', 'todos'),
+    'cl_text': ('Suche', 'Search', 'Zoeken', 'Recherche', 'Hledat', 'Szukaj', 'Procurar', 'Cerca', 'Поиск', 'Пошук',
+                'Buscar'),
+    'cl_older': ('Ältere laden', 'Load older', 'Oudere laden', 'Charger plus anciens', 'Načíst starší',
+                 'Wczytaj starsze', 'Carregar antigos', 'Carica precedenti', 'Загрузить старые', 'Завантажити старші',
+                 'Cargar anteriores'),
+    'cl_c_time': ('Zeit', 'Time', 'Tijd', 'Heure', 'Čas', 'Czas', 'Hora', 'Ora', 'Время', 'Час', 'Hora'),
+    'cl_c_port': ('Port',) * 11,
+    'cl_c_ch': ('CH',) * 11,
+    'cl_c_call': ('Call',) * 11,
+    'cl_c_cli': ('CLI',) * 11,
+    'cl_c_cmd': ('Befehl', 'Command', 'Commando', 'Commande', 'Příkaz', 'Polecenie', 'Comando', 'Comando',
+                 'Команда', 'Команда', 'Comando'),
+    'cl_c_args': ('Argumente', 'Arguments', 'Argumenten', 'Arguments', 'Argumenty', 'Argumenty', 'Argumentos',
+                  'Argomenti', 'Аргументы', 'Аргументи', 'Argumentos'),
+    'cl_c_res': ('Ergebnis', 'Result', 'Resultaat', 'Résultat', 'Výsledek', 'Wynik', 'Resultado', 'Esito',
+                 'Результат', 'Результат', 'Resultado'),
+    'cl_c_sysop': ('Sysop',) * 11,
+    'cl_c_ip': ('IP',) * 11,
+    'cl_st_rows': ('{n} Zeilen', '{n} rows', '{n} regels', '{n} lignes', '{n} řádků', '{n} wierszy', '{n} linhas',
+                   '{n} righe', '{n} строк', '{n} рядків', '{n} filas'),
+    'cl_st_loading': ('lädt …', 'loading …', 'laden …', 'chargement …', 'načítá se …', 'wczytywanie …',
+                      'a carregar …', 'caricamento …', 'загрузка …', 'завантаження …', 'cargando …'),
+    'cl_st_more': ('ältere vorhanden', 'older ones there', 'oudere aanwezig', 'plus anciens disponibles',
+                   'jsou starší', 'są starsze', 'há mais antigos', 'ce ne sono di precedenti', 'есть старые',
+                   'є старші', 'hay anteriores'),
+    'cl_st_gap': ('{n} live ausgelassen (zu viele/s) – Neu laden zeigt sie',
+                  '{n} left out live (too many/s) – Reload shows them',
+                  '{n} live overgeslagen (te veel/s) – Opnieuw laden toont ze',
+                  '{n} omises en direct (trop/s) – Recharger les montre',
+                  '{n} vynecháno živě (příliš mnoho/s) – Znovu načíst je ukáže',
+                  '{n} pominięto na żywo (za dużo/s) – Wczytaj ponownie je pokaże',
+                  '{n} omitidas ao vivo (demasiadas/s) – Recarregar mostra-as',
+                  '{n} omesse dal vivo (troppe/s) – Ricarica le mostra',
+                  '{n} пропущено вживую (слишком много/с) – Перезагрузка покажет их',
+                  '{n} пропущено наживо (забагато/с) – Перезавантаження покаже їх',
+                  '{n} omitidas en vivo (demasiadas/s) – Recargar las muestra'),
+    'cl_st_error': ('Fehler: {e}', 'Error: {e}', 'Fout: {e}', 'Erreur : {e}', 'Chyba: {e}', 'Błąd: {e}',
+                    'Erro: {e}', 'Errore: {e}', 'Ошибка: {e}', 'Помилка: {e}', 'Error: {e}'),
+    'cl_st_no_core': ('keine Verbindung zum Kern', 'no connection to the core', 'geen verbinding met de kern',
+                      'pas de connexion au noyau', 'žádné spojení s jádrem', 'brak połączenia z rdzeniem',
+                      'sem ligação ao núcleo', 'nessuna connessione al nucleo', 'нет связи с ядром',
+                      "немає зв'язку з ядром", 'sin conexión con el núcleo'),
+}
+
+
 STR_TABLE_GUI_R83 = {}
-for _part in (_FULL_P184_WRAP, _FULL_P184_DATE):
+for _part in (_FULL_P184_WRAP, _FULL_P184_DATE, _FULL_P184_CMDLOG):
     STR_TABLE_GUI_R83.update(_part)

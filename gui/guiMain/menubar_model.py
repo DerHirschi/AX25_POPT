@@ -148,6 +148,7 @@ MENUBAR = (
         ('pg_menu', 'port_group'),
         ('right_level_editor', 'right_level_editor'),
         ('mb_security', 'security'),
+        ('cl_win_title', 'cmd_log'),            # PRIO 184 (rest c): window 'Command log' (admin)
     )),
     # user 28.12. (KOORDINATION>PLAN-WIZARD-48): the assistants in a menu of their own - the setup center, then
     # station/ports/access, node/NET/ROM/TNN, BBS/forward, APRS/beacon/converse

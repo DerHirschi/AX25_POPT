@@ -81,6 +81,7 @@ OWNER = {
         'wizard_aprs': 'aprs', 'wizard_node': 'node', 'wizard_netrom': 'node', 'wizard_tnn': 'node',
         'port_group': 'node', 'wizard_converse': 'converse', 'wizard_bbs': 'bbs', 'wizard_fwd': 'bbs',
         'wizard_access': 'tools', 'right_level_editor': 'tools', 'security': 'sec',
+        'cmd_log': 'tools',             # PRIO 184 (rest c): window 'Command log'
     },
     'window': {
         'new_conn': 'term', 'locator_calc': 'term', 'userDB_tree': 'term', 'mon_filter': 'term',
@@ -93,6 +94,7 @@ OWNER = {
         'planner': 'auto', 'dx_mode': 'auto', 'remote_gpio': 'auto',     # R72 PRIO 106 window "Fern-GPIO"
         'prp_admin': 'prp', 'mesh_chat': 'mesh',
         'right_level_editor': 'tools', 'tnc_term': 'tools',
+        'cmd_log': 'tools',             # PRIO 184 (rest c): window 'Command log'
     },
     'settings': {
         'keybinds': 'term', 'about': 'term', 'all_sett': 'term',

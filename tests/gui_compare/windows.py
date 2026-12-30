@@ -255,6 +255,7 @@ MENU_KEY = {
     'bbs_files': 'window:pms_files', 'bbs_fwd_queue': 'window:pms_fwq_q', 'bbs_settings': 'sett:pms_all_sett',
     'right_level_editor': 'window:right_level_editor', 'security': 'menu:security',
     'sysop_msg_all': 'menu:sysop_msg',          # PRIO 184 (a)
+    'cmd_log': 'window:cmd_log',                # PRIO 184 (rest c): window 'Command log'
 }
 MENU_ACTION = frozenset((
     'disconnect', 'disconnect_all', 'port_unblock_all', 'port_block_ignore_all', 'port_block_reject_all', 'restart',
