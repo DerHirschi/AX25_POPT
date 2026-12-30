@@ -1715,6 +1715,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "web.sys_cmds"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "web.sys_facade"
     },
     {
