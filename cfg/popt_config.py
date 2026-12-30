@@ -676,7 +676,7 @@ class Main_CFG:
             folder rule refuses (cfg/dir_rule: inside the PoPT folder or data/) keeps the stored one """
         self._config['ft_cfg'], refused = _dir_kept('ft_cfg', self._config.get('ft_cfg'), normalize_ft_cfg(ft_cfg))
         if refused:
-            log_throttled(logger, logging.WARNING, 'cfg_dir_kept_ft',
+            log_throttled(logger, logging.WARNING, 'dir_kept_ft',
                           f'Config: ft_cfg.{refused} - the stored folder stays')
 
     # Database (PLAN_DATEN S1, cfg/db_cfg.py)
@@ -700,7 +700,7 @@ class Main_CFG:
         self._config['db_maint_cfg'], refused = _dir_kept('db_maint_cfg', self._config.get('db_maint_cfg'),
                                                           normalize_db_maint_cfg(maint_cfg))
         if refused:
-            log_throttled(logger, logging.WARNING, 'cfg_dir_kept_db',
+            log_throttled(logger, logging.WARNING, 'dir_kept_db',
                           f'Config: db_maint_cfg.{refused} - the stored folder stays')
 
     # Web interface (cfg/web_cfg.py, PLAN_WEB §3.9)
