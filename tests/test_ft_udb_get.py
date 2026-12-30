@@ -372,7 +372,7 @@ class TestEndToEnd(Base):
 
 
 class FakeCli:
-    def __init__(self, conn, cli_name='BOX', unproven=False, right=True):
+    def __init__(self, conn, cli_name='BOX', unproven=False, right=True, login=False):
         self.connection = conn
         self.popt_handler = None
         self.userDB = None
@@ -387,7 +387,7 @@ class FakeCli:
         self._notice_lock = threading.Lock()
         self._right = right
         self._unproven = unproven
-        self._user_login_passed = False
+        self._user_login_passed = login
         self._BaycomAuth_srv = None
 
     def sysop_right(self, right='', login_too=False):
@@ -461,7 +461,10 @@ class TestCli(Base):
         reply, _cli, _conn = self.cmd(['PRIVAT'])
         self.assertEqual(reply, '# Your entry is never in a user DB file')
         self.assertIs(self.db.get_entry('MD5ABC', add_new=False).udb_private, True)
-        self.assertEqual(self.cmd(['privat', 'off'])[0], '# Your entry may be in a user DB file again')
+        ent = self.db.get_entry('MD5ABC', add_new=False)
+        ent.bbs_pw = 'geheim12345'                  # E12.76: OFF needs a stored BBS password and its login
+        self.addCleanup(setattr, ent, 'bbs_pw', '')
+        self.assertEqual(self.cmd(['privat', 'off'], login=True)[0], '# Your entry may be in a user DB file again')
         self.assertIs(self.db.get_entry('MD5ABC', add_new=False).udb_private, False)
         self.assertEqual(self.cmd(['PRIVAT', 'maybe'])[0], '# Syntax: UDB PRIVAT [ON|OFF]')
         self.assertIn('proven call', self.cmd(['PRIVAT'], unproven=True)[0])
@@ -536,16 +539,67 @@ class TestCli(Base):
         self.assertEqual(CliCmdUserDB(cli).cmd_udb().strip(), '# Your entry may be in a user DB file again')
         self.assertIs(ent.udb_private, False)
 
-    def test_privat_off_without_password_audited_unchecked(self):
+    def test_privat_off_without_password_refused(self):
+        """ E12.76, handbook UDB PRIVAT: OFF only if a BBS password is stored for the call (and after the BBS login);
+            before R83 it was allowed unchecked (Security SOLL 3) - the handbook counts """
         ft_udb._privat.clear()
         self.addCleanup(ft_udb._privat.clear)
+        ent = self.db.get_entry('MD5ABC', add_new=False)
+        ent.udb_private = True
         audits = []
         sec = types.SimpleNamespace(audit=lambda *a, **k: audits.append((a, k)))
-        with mock.patch('core.security.get_security', lambda: sec), self.assertLogs('PoPT', 'WARNING') as logs:
-            self.assertEqual(self.cmd(['PRIVAT', 'OFF'])[0], '# Your entry may be in a user DB file again')
-        self.assertEqual(audits, [(('userdb', 'udb_privat'),
-                                   dict(call='MD5ABC', on=False, result='ok', checked=False))])
-        self.assertIn('without a password check', '\n'.join(logs.output))
+        with mock.patch('core.security.get_security', lambda: sec):
+            self.assertEqual(self.cmd(['PRIVAT', 'OFF'])[0],
+                             '# UDB PRIVAT OFF needs a BBS password for your call: ask the sysop')
+            self.assertIs(ent.udb_private, True)
+            # not even after a BBS login: without a password stored there is none (fail closed); nor with SYS
+            from cli.cli_commands.cli_cmd_userDB import CliCmdUserDB
+            conn = Conn('MD5ABC', incoming=True)
+            conn.my_call_str = BBS
+            cli = FakeCli(conn)
+            cli.userDB = self.db
+            cli._BaycomAuth_srv = types.SimpleNamespace(is_auth=True)
+            cli.parameter = [b'PRIVAT', b'OFF']
+            self.assertIn('needs a BBS password', CliCmdUserDB(cli).cmd_udb())
+        self.assertIs(ent.udb_private, True)
+        self.assertEqual(audits, [])                                    # nothing changed, nothing audited
+
+    def _privat_cli(self, mode=None, login=False, origin='same'):
+        from cli.cli_commands.cli_cmd_userDB import CliCmdUserDB
+        conn = Conn('MD5ABC', incoming=True)
+        conn.my_call_str = BBS
+        if mode is not None:
+            conn.telnet_login_mode = mode
+        cli = FakeCli(conn)
+        cli.userDB = self.db
+        cli._user_login_passed = login
+        if origin != 'same':
+            cli._origin_conn = lambda: origin           # cliBOX: the connection behind a local link
+        cli.parameter = [b'PRIVAT', b'ON']
+        return CliCmdUserDB(cli).cmd_udb().strip()
+
+    def test_privat_telnet_call_only_is_not_proven(self):
+        """ E12.76: a Telnet login 'nur Rufzeichen' (or guest) proves no call - no PRIVAT ON/OFF; the BBS
+            password login proves it; a Telnet login with password, radio and AXIP stay as before """
+        ft_udb._privat.clear()
+        self.addCleanup(ft_udb._privat.clear)
+        refused = '# Login first: only a proven call may change its entry'
+        done = '# Your entry is never in a user DB file'
+        for mode in ('call', 'guest', 'CALL'):
+            with self.subTest(mode):
+                self.assertEqual(self._privat_cli(mode), refused)
+        ft_udb._privat.clear()
+        for mode, kw in (('password', {}), (None, {}), ('', {}), ('call', dict(login=True))):
+            with self.subTest(mode=mode, **kw):
+                self.assertEqual(self._privat_cli(mode, **kw), done)
+                ft_udb._privat.clear()
+        # behind a local link (NODE -> BBS): the origin counts; an unknown origin proves nothing
+        behind = Conn('MD5ABC', incoming=True)
+        behind.telnet_login_mode = 'call'
+        self.assertEqual(self._privat_cli(None, origin=behind), refused)
+        self.assertEqual(self._privat_cli(None, origin=None), refused)
+        behind.telnet_login_mode = 'password'
+        self.assertEqual(self._privat_cli(None, origin=behind), done)
 
     def test_worker_failure_tells_the_user_through_the_port_thread(self):
         """ KOORDINATION SOLL: build_file raises -> gate free at once, one line queued for cli_cron, nothing sent

@@ -19,6 +19,7 @@ UDB GET [SINCE YYMMDD]
              NET/ROM (too much data for radio).
 UDB PRIVAT [ON|OFF]
              your entry is never (again) in such a file
+             OFF only after the BBS login, with a BBS password stored
 Example:
   UDB MD1ABC
 @sysop

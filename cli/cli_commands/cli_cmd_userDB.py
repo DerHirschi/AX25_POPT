@@ -176,14 +176,31 @@ class CliCmdUserDB(CliModulBase):
     # ============================================
     # UDB GET / UDB PRIVAT (PRIO 91 S3f, userdb_sync.md 3.3 case b; ax25/ax25_ft/ft_udb.py, DEV-FileTransfer)
     def _udb_proven_call(self) -> str:
-        """ the base call of this connection if it is proven (no telnet guest), else '' (fail closed) """
+        """ the base call of this connection if it is proven, else '' (fail closed). Not proven: a telnet guest,
+            and (E12.76, handbook UDB PRIVAT 'bewiesenes Rufzeichen') a Telnet login with access 'nur Rufzeichen'
+            (no password) - also behind a local link (NODE -> BBS) - unless the BBS password login passed here """
         try:
             if self._cliMain.call_unproven():
+                return ''
+            if getattr(self._cliMain, '_user_login_passed', False) is not True and self._telnet_without_password():
                 return ''
         except Exception as ex:             # unknown: not proven
             logger.error(f"User-DB: proven call check failed: {ex!r}")
             return ''
         return str(self._to_call or '').strip().upper()
+
+    def _telnet_without_password(self) -> bool:
+        """ E12.76: the user came in over Telnet with a login mode without password ('call', 'guest'). The
+            connection the user came in on (cliBOX._origin_conn follows local links; unknown origin: True) """
+        from ax25.ax25_ports.telnet import telnet_auth
+        origin_of = getattr(self._cliMain, '_origin_conn', None)
+        conn = origin_of() if callable(origin_of) else self._connection
+        if conn is None:
+            return True
+        mode = getattr(conn, 'telnet_login_mode', None)
+        if not isinstance(mode, str) or not mode:
+            return False                    # no Telnet login (radio, AXIP, local)
+        return telnet_auth.normalize_access(mode) != telnet_auth.TN_ACCESS_PASSWORD
 
     def _udb_get_enabled(self) -> bool:
         """ the UDB GET switch (decision E8: off ex works) """
@@ -199,20 +216,19 @@ class CliCmdUserDB(CliModulBase):
             logger.warning(f"User-DB: UDB GET rights check failed: {ex!r}")
             return False
 
-    def _udb_privat_off_checked(self, call: str):
-        """ Security SOLL 3: (allowed, checked). A call with a BBS password stored needs the password login of the
-            box (or SYS); without one OFF stays allowed, unchecked (audited). Any error: refused """
+    def _udb_privat_off_checked(self, call: str) -> str:
+        """ E12.76, handbook UDB PRIVAT: OFF only after the BBS login and only if a BBS password is stored for the
+            call. -> '' allowed, else the reply line. Any error: refused """
         try:
             ent = self._user_db.get_entry(str(call).split('-')[0], add_new=False)
-            stored = bool(getattr(ent, 'bbs_pw', '')) if ent is not None else False
-            if not stored:
-                return True, False
-            box = getattr(self._cliMain, '_user_login_passed', False) is True
-            sys_ = getattr(getattr(self._cliMain, '_BaycomAuth_srv', None), 'is_auth', False) is True
-            return box or sys_, True
+            if not (ent is not None and getattr(ent, 'bbs_pw', '')):
+                return 'UDB PRIVAT OFF needs a BBS password for your call: ask the sysop'
+            if getattr(self._cliMain, '_user_login_passed', False) is not True:
+                return 'Log in to the box first: a password is stored for your call'
+            return ''
         except Exception as ex:
             logger.warning(f"User-DB: UDB PRIVAT login check failed: {ex!r}")
-            return False, True
+            return 'Log in to the box first: a password is stored for your call'
 
     def _udb_file_cmd(self, cmd: str, args) -> str:
         from ax25.ax25_ft import ft_udb
@@ -225,10 +241,10 @@ class CliCmdUserDB(CliModulBase):
                 return 'Syntax: UDB PRIVAT [ON|OFF]'
             if word == 'ON':
                 return ft_udb.set_private(self._user_db, call, True)
-            allowed, checked = self._udb_privat_off_checked(call)
-            if not allowed:
-                return 'Log in to the box first: a password is stored for your call'
-            return ft_udb.set_private(self._user_db, call, False, checked=checked)
+            refused = self._udb_privat_off_checked(call)
+            if refused:
+                return refused
+            return ft_udb.set_private(self._user_db, call, False)
         if self._cliMain.cli_name != CLI_TYP_BOX or not self._udb_get_enabled():
             return 'UDB GET is not enabled here'
         if not call or not self._udb_get_right(call):
