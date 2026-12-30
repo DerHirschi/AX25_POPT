@@ -751,6 +751,8 @@ class TablePanel(ttk.Frame):
         unit = self._units[idx] if idx < len(self._units) else 'count'
         if unit == 'key' and value:
             return self._tr(str(value))     # string table key of the provider (e.g. a reason code)
+        if isinstance(value, bool):         # R83 (user, MCast channels): yes / no, translated - not 'True'
+            return self._tr('stat_win_yes' if value else 'stat_win_no')
         return raw_cell(value, unit)
 
     def set_chosen(self, chosen):

@@ -4912,6 +4912,15 @@ for _key, _texts in _ROUTE_AUDIT_TAKE.items():
     _DE_EN[_key] = _texts[:2]
     _TR_STAT[_key] = _texts[2:]
 
+# R83 (user, MCast channels): a true/false cell of a statistics table shows yes/no, translated (was 'True'/'False')
+_STAT_BOOL = {
+    'stat_win_yes': ('Ja', 'Yes', 'Ja', 'Oui', 'Ano', 'Tak', 'Sim', 'Sì', 'Да', 'Так', 'Sí'),
+    'stat_win_no': ('Nein', 'No', 'Nee', 'Non', 'Ne', 'Nie', 'Não', 'No', 'Нет', 'Ні', 'No'),
+}
+for _key, _texts in _STAT_BOOL.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_STAT[_key] = _texts[2:]
+
 # PRIO 89: reports of the route audit to the sysops of other BBS (core/route_audit/sysop_report.py, the dialog
 # gui/route_audit/report_dlg.py); German and English only - the report goes out in one of them
 _SYSOP_REPORT = {

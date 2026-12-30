@@ -86,8 +86,8 @@ class McastStatProvider(StatProvider):
     def _channel_table(self, server) -> Table:
         rows = [[r['ch_id'], r['name'], r['members'], r['active'], r['private'], r['rx_feed']]
                 for r in sorted(self._rows(server.mcast_channel_rows), key=lambda r: r['ch_id'])]
-        total = ['', '', sum(r[2] for r in rows), sum(r[3] for r in rows), '', ''] if rows else None
-        return Table('channels', rows=rows, total=total)
+        # R83 (user): no total row - the boxes above (members, active members) show the same sums
+        return Table('channels', rows=rows)
 
     def _member_table(self, server, limit: int) -> Table:
         rows = [[r['call'], r['ch_id'], (round(r['idle_s'], 1) if r['idle_s'] is not None else None),

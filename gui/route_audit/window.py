@@ -855,6 +855,8 @@ class RouteAuditWindow(PoPTToplevel):
                     unit = units[col] if col < len(units) else ''
                     if value is None:
                         cells.append('–')
+                    elif isinstance(value, bool):       # R83 (user): yes / no, translated - not 'True'
+                        cells.append(s('stat_win_yes' if value else 'stat_win_no'))
                     elif unit == 'key':                 # a text key (BBS route state, PRIO 87)
                         cells.append(s(str(value)))
                         tag = STATE_TAG.get(value, tag)

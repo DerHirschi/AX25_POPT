@@ -218,7 +218,11 @@ class TestProvider(SnapshotBase):
     def test_tables(self):
         ch = self.prov.table('channels', *NOW_P)
         self.assertEqual([r[0] for r in ch.rows], [0, 1])
-        self.assertEqual(ch.total[2], 4)
+        # R83 (user): no total row - the boxes show the same sums (members, active members)
+        self.assertIsNone(ch.total)
+        kpis = {k.id: k.value for k in self.prov.kpis(*NOW_P)}
+        self.assertEqual((sum(r[2] for r in ch.rows), sum(r[3] for r in ch.rows)),
+                         (kpis['members'], kpis['members_active']))
         members = self.prov.table('members', *NOW_P, limit=2)
         self.assertEqual([r[0] for r in members.rows], ['MD1AAA', 'MD2BBB'])
         self.assertNotIn(IP_A, repr(members.rows))
