@@ -393,6 +393,19 @@ class Hop:
     cert: str
     cost: float = None
     reason: str = ''
+    link: str = 'digi'              # PRIO 144 (spec 5.4): digi | node_connect | netrom
+
+
+@dataclass
+class Stage:
+    """ PRIO 144 (spec 5.4): one connect of a chain, typed at 'at' (stage 1: the own call) """
+    at: str
+    kind: str = 'ax25'              # ax25 | node_connect | netrom
+    to: str = ''
+    via: list = field(default_factory=list)
+    port: int = -1
+    cert: str = 'uncertain'
+    connect: str = ''
 
 
 @dataclass
@@ -402,6 +415,15 @@ class Path:
     connect: str = ''
     mode: str = ''
     port: int = -1
+    kind: str = 'ax25'              # PRIO 144: ax25 | mixed (over nodes)
+    stages: list = field(default_factory=list)
+
+    @property
+    def digis(self) -> list:
+        """ the digis of stage 1 (an AX.25 way: every call between the own station and the destination) """
+        if self.stages:
+            return list(self.stages[0].via)
+        return self.calls[1:-1]
 
     @property
     def uncertain(self) -> int:
@@ -449,11 +471,25 @@ def parse_route(answer, dest: str = '') -> RouteResult:
         hops = []
         for row in _rows(raw, 'hops'):
             if isinstance(row, (list, tuple)) and len(row) >= 2:
-                row = list(row) + [None] * (5 - len(row))
-                hops.append(Hop(norm_call(row[0]), norm_call(row[1]), _cert(row[2]), _f(row[3]), str(row[4] or '')))
+                row = list(row) + [None] * (6 - len(row))
+                hops.append(Hop(norm_call(row[0]), norm_call(row[1]), _cert(row[2]), _f(row[3]), str(row[4] or ''),
+                                str(row[5] or 'digi')))
         if hops:
+            kind = str(raw.get('kind') or 'ax25')
             out.paths.append(Path(_f(raw.get('cost')), hops, str(raw.get('connect') or ''), str(raw.get('mode') or ''),
-                                  _i(raw.get('port'), -1)))
+                                  _i(raw.get('port'), -1), kind if kind in ('ax25', 'mixed') else 'ax25',
+                                  _stages(raw)))
+    return out
+
+
+def _stages(raw) -> list:
+    out = []
+    for st in _rows(raw, 'stages'):
+        if not isinstance(st, Mapping):
+            continue
+        via = [norm_call(c) for c in (st.get('via') or ()) if norm_call(c)]
+        out.append(Stage(norm_call(st.get('at')), str(st.get('kind') or 'ax25'), norm_call(st.get('to')), via,
+                         _i(st.get('port'), -1), _cert(st.get('cert')), str(st.get('connect') or '')))
     return out
 
 

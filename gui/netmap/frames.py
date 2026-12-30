@@ -29,6 +29,7 @@ from gui.guiMain import ui_access
 from gui.guiMain.ask_again import AskAgain
 from gui.netmap import model, styles
 from gui.netmap.canvas import LegendBox, NetCanvas
+from gui.netmap.chain_panel import Chain, ChainPanel, dial_of
 from gui.netmap.map_view import NetMap
 import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
@@ -800,25 +801,15 @@ class NetromFrame(_NetFrame):
         self.nodes.pack(fill=tk.BOTH, expand=True)
         self.nodes.bind('<<TreeviewSelect>>', self._node_selected)
         pane.add(left, weight=1)
-        right = ttk.LabelFrame(pane, text=s('nm_nr_chain'))
-        top = ttk.Frame(right)
-        top.pack(fill=tk.X)
-        self.chain_var = tk.StringVar(self)
-        self.chain_box = ttk.Combobox(top, textvariable=self.chain_var, state='readonly', width=22)
-        self.chain_box.pack(side=tk.LEFT)
-        self.chain_box.bind('<<ComboboxSelected>>', lambda _e: self.show_chain(self.chain_box.current()))
-        self.nrr_btn = ttk.Button(top, text=s('nm_nr_nrr'), command=self.nrr_check, state='disabled')
-        self.nrr_btn.pack(side=tk.RIGHT)
-        self.links = _tree(right, [('cmd', s('nm_nr_cmd'), 100), ('alias', s('nm_c_alias'), 60),
-                                   ('cert', s('nm_c_cert'), 80), ('reason', s('nm_c_reason'), 200)])
-        self.links.pack(fill=tk.BOTH, expand=True)
-        row = ttk.Frame(right)
-        row.pack(fill=tk.X)
-        ttk.Button(row, text=s('nm_nr_copy'), command=self.copy).pack(side=tk.LEFT)
-        self.first_btn = ttk.Button(row, text=s('nm_nr_connect_first'), command=self.connect_first, state='disabled')
-        self.first_btn.pack(side=tk.LEFT, padx=(4, 0))
-        self.chain_lbl = ttk.Label(row, text='', anchor=tk.W)
-        self.chain_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=4)
+        # PRIO 144 A16 (R83): the chain panel shared with the route audit's AX.25 area (gui/netmap/chain_panel.py);
+        # the old names stay for the readers of this frame
+        self.panel = right = ChainPanel(
+            pane, s('nm_nr_chain'), [('cmd', s('nm_nr_cmd'), 100), ('alias', s('nm_c_alias'), 60),
+                                     ('cert', s('nm_c_cert'), 80), ('reason', s('nm_c_reason'), 200)],
+            s('nm_nr_copy'), s('nm_nr_connect_first'), root_win=self._root_win, check_text=s('nm_nr_nrr'),
+            on_check=self.nrr_check, on_select=self._chain_shown, height=8, box_width=22)
+        self.chain_var, self.chain_box, self.nrr_btn = right.chain_var, right.chain_box, right.check_btn
+        self.links, self.first_btn, self.chain_lbl = right.tree, right.connect_btn, right.label
         pane.add(right, weight=2)
 
     def query_args(self) -> dict:
@@ -876,70 +867,63 @@ class NetromFrame(_NetFrame):
 
     def show_result(self, result: model.NrResult):
         self.result = result
-        self.chain_box.configure(values=[self.s('nm_nr_chain_n').format(i=i + 1, mode=c.mode or '-',
-                                                                           n=len(c.links))
-                                         for i, c in enumerate(result.chains)])
-        self.nrr_btn.configure(state='normal' if result.nrr_possible and result.nrr_node else 'disabled')
+        self.chain = None
+        self.panel.set_check(result.nrr_possible and bool(result.nrr_node))
         if result.ambiguous:
             _fill(self.nodes, [(c, getattr(self.graph.stations.get(c), 'alias', ''), '-', '-', '-')
                                for c in result.ambiguous])
-            self.chain_var.set('')
-            _fill(self.links, [])
-            self.chain = None
-            self.chain_lbl.configure(text=self.s('nm_nr_ambiguous').format(dest=result.dest,
-                                                                          calls=', '.join(result.ambiguous)))
+            self.panel.set_chains([], self.s('nm_nr_ambiguous').format(dest=result.dest,
+                                                                      calls=', '.join(result.ambiguous)))
             return
         if not result.chains:
-            self.chain_var.set('')
-            _fill(self.links, [])
-            self.chain = None
             text = self.s('nm_nr_no_chain').format(dest=result.resolved or result.dest)
             key = 'nm_reason_' + result.nearest_reason
             if key in REASONS:
                 text += ' · ' + self.s(key)
             if result.nearest:
                 text += ' · ' + self.s('nm_nearest').format(call=result.nearest)
-            self.chain_lbl.configure(text=text)
+            self.panel.set_chains([], text)
             return
-        self.chain_box.current(0)
-        self.show_chain(0)
+        self.panel.set_chains([self._panel_chain(i, c) for i, c in enumerate(result.chains)])
 
-    def show_chain(self, index: int):
-        if self.result is None or not 0 <= index < len(self.result.chains):
-            return
-        self.chain = self.result.chains[index]
+    def _panel_chain(self, i: int, chain) -> Chain:
         rows = []
-        for link in self.chain.links:
+        for link in chain.links:
             key = 'nm_reason_' + link.reason
             reason = self.s(key) if key in REASONS else link.reason
             if link.args:
                 reason += ' (' + _args_text(link.args) + ')'
             rows.append((link.connect, link.alias, self.s('nm_cert_' + link.cert), reason))
-        _fill(self.links, rows)
-        self.first_btn.configure(state='normal' if self.first_link() is not None else 'disabled')
-        text = ' → '.join(self.chain.steps)
-        if self.chain.uncertain:
+        text = ' → '.join(chain.steps)
+        if chain.uncertain:
             text += '  ' + self.s('nm_nr_has_uncertain')
-        self.chain_lbl.configure(text=text)
+        first = chain.links[0] if chain.links else None
+        # A16: the whole first connect with its digis ('C MD2NBA via MD9DIG' -> 'MD2NBA MD9DIG'), not only the call
+        dial = (dial_of(first.connect) or first.to) if first is not None else ''
+        return Chain(title=self.s('nm_nr_chain_n').format(i=i + 1, mode=chain.mode or '-', n=len(chain.links)),
+                     rows=rows, calls=[link.to for link in chain.links], dial=dial,
+                     port=first.port if first is not None else -1, copy='\n'.join(chain.steps), text=text)
+
+    def _chain_shown(self, index: int):
+        if self.result is not None and 0 <= index < len(self.result.chains):
+            self.chain = self.result.chains[index]
+
+    def show_chain(self, index: int):
+        self.panel.show(index)
 
     def first_link(self):
         return self.chain.links[0] if self.chain is not None and self.chain.links else None
 
     def connect_first(self):
-        """ D1 (R71): the first link of the chain into the connect dialog - by hand, nothing is sent """
-        from gui.netmap.open import connect_dialog
-        link = self.first_link()
-        if link is not None:
-            connect_dialog(self._root_win, link.to, link.port)
+        """ D1 (R71): the first connect of the chain into the connect dialog - by hand, nothing is sent; A16: with
+        the digis of the first link """
+        self.panel.connect()
 
     def chain_text(self) -> str:
         return '\n'.join(self.chain.steps) if self.chain is not None else ''
 
     def copy(self):
-        text = self.chain_text()
-        if text:
-            self.clipboard_clear()
-            self.clipboard_append(text)
+        self.panel.copy()
 
     def nrr_check(self):
         """ spec 6.6: on this click only - the existing command routing.trace sends the NRR frames """

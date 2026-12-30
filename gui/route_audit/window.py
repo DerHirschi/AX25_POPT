@@ -24,6 +24,7 @@ import core.statistics.csv_export as csv_export
 import core.statistics.route_findings as rf
 from core.statistics.route_const import ROUTE_COLUMNS
 from core.statistics.types import Kpi, Table
+from gui.guiMain import ui_access
 from gui.guiMain.ui_access import core_call_result, core_call_then_try
 from gui.bbs_gui.bbs_settings.settings_draft import can_take, open_bbs_settings_draft
 from gui.gui_classes.guiCL_tooltip import CellTip, Tooltip
@@ -36,6 +37,9 @@ from gui.route_audit.model import (NEIGHBOUR_EXPORT, OVERVIEW, PERIODS, ROUTES_T
 from gui.routing.common import SortableTree, palette
 from gui.netmap.open import NET_AREAS, frame_class
 import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
+from gui.netmap import model as model_netmap
+from gui.netmap.chain_panel import ChainPanel
+from gui.route_audit import chains as cc
 
 POLL_MS = 100
 EXPORT = object()                   # inbox marker: result of a CSV export (not a hub generation)
@@ -46,6 +50,7 @@ CHUNK_GAP_MS = 30                   # ... the pause between two chunks: clicks a
 REFRESH_LOG = Throttle(900.0)       # a lasting refresh fault: one log line per 15 min, not one per refresh
 TIME_FMT = '%d.%m.%Y %H:%M'
 COL = {c: i for i, c in enumerate(ROUTE_COLUMNS)}
+CC_AREA = 'ax25_routes'     # A16: the area with the connect chain panel (core/statistics/ax25_routes_provider.id)
 HIDE_DAYS = 30              # a hidden suggestion comes back after this (core/route_audit/engine.HIDE_DAYS)
 EXPORT_HEADS = ('ra_c_target', 'ra_c_path', 'ra_c_port', 'ra_c_last', 'ra_c_heard', 'ra_c_connects', 'ra_c_ok',
                 'ra_c_quality', 'ra_c_hops')
@@ -103,6 +108,11 @@ class RouteAuditWindow(PoPTToplevel):
         self._sug = None                    # last result of hub 'suggestions' (R6)
         self._kpis_area = None              # area the tiles in _kpis belong to (kept over a refresh)
         self._detail_for = ''               # route id the detail shows
+        self._cc_for = ''                   # A16: route id the connect chain panel is for
+        self._cc_facts = {}                 # ... its facts (route_detail) and net.route answer
+        self._cc_route = None
+        self._cc_note = ''                  # ... a refusal of net.route (remote operator: 'only admin')
+        self._cc_tickets = []               # open net.route / net.station queries of the panel
         self._sug_rows = []                 # [(Suggestion, hidden)] as listed
         self._net_frames = {}               # PRIO 101 N177.4: area id -> frame of gui/netmap, built when first chosen
         self._net_area = ''                 # the network frame shown ('' = the audit body)
@@ -196,10 +206,21 @@ class RouteAuditWindow(PoPTToplevel):
         self._table.tree.bind('<<TreeviewSelect>>', self._route_selected, add='+')
         self._chain = ttk.Frame(self._routes_box)
         self._chain.pack(fill=tk.X, pady=4)
-        self._detail = SortableTree(self._routes_box, [('time', s('stat_win_ev_time'), 130),
-                                                       ('text', s('stat_win_ev_text'), 400)],
+        # PRIO 144 A16 (R83, sketch F1): the connect events and the panel "Connect chain" side by side, no extra
+        # height; the panel only in the AX.25 area (its chains are AX.25 ways)
+        detail_row = ttk.Frame(self._routes_box)
+        detail_row.pack(fill=tk.BOTH, expand=False)
+        self._detail = SortableTree(detail_row, [('time', s('stat_win_ev_time'), 130),
+                                                 ('text', s('stat_win_ev_text'), 300)],
                                     height=6, translate=False)
-        self._detail.pack(fill=tk.BOTH, expand=False)
+        self._detail.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self._cc = ChainPanel(detail_row, s('ra_cc_title'),
+                              [('link', s('ra_cc_c_link'), 90), ('cert', s('nm_c_cert'), 75),
+                               ('reason', s('nm_c_reason'), 230)],
+                              s('nm_nr_copy'), s('ra_cc_connect'), root_win=self._root_win,
+                              check_text=s('ra_cc_check'), on_check=self._cc_check, height=2, box_width=24)
+        # height 2 (R83 fit, classic +10 %): combobox, 2 links and the buttons as high as the 6 events beside it
+        Tooltip(self._cc.label, lambda: s('nm_nr_by_hand'))         # nothing is sent (sketch: as NET/ROM)
         # R71 user find: the overview has only tiles (kpis of every area, no routes): a hint instead of the empty
         # route table and event list
         self._overview_box = ttk.Frame(body)
@@ -462,6 +483,7 @@ class RouteAuditWindow(PoPTToplevel):
         if on_routes:
             self._other_box.pack_forget()
             self._routes_box.pack(fill=tk.BOTH, expand=True)
+            self._cc_place()
             return
         self._routes_box.pack_forget()
         self._other_box.pack(fill=tk.BOTH, expand=True)
@@ -887,6 +909,142 @@ class RouteAuditWindow(PoPTToplevel):
                 pass
         self.after(CHUNK_GAP_MS, step)
 
+    # ================================================================ A16 connect chain (PRIO 144)
+    def _cc_area(self) -> bool:
+        return self.model is not None and self.model.area == CC_AREA
+
+    def _cc_place(self):
+        if self._cc_area():
+            self._cc.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(6, 0))
+        else:
+            self._cc.pack_forget()
+
+    def _cc_refused(self, error) -> str:
+        """ F3 (KOORDINATION 28.12.): net.route / net.station are local_only - locally and for a remote admin
+        (N172); the core refuses a remote operator: the hint 'only admin' instead of the core's text """
+        if ui_access.LOCAL_ONLY in str(error or ''):
+            return self._getTabStr('ra_cc_only_admin')
+        return self._getTabStr('nm_refused').format(error=error or '-')
+
+    def _cc_cancel(self):
+        for ticket in self._cc_tickets:
+            ui_access.core_query_cancel(self, ticket)
+        self._cc_tickets = []
+
+    def _cc_period(self) -> str:
+        name = getattr(self.model, 'period_name', '') if self.model is not None else ''
+        return self._getTabStr(f'stat_win_p_{name}') if name else '-'
+
+    def _cc_show(self, rid: str, facts):
+        """ a route chosen (its detail came): the history chain at once, the ways of net.route when they come """
+        if not self._cc_area():
+            return
+        same = rid == self._cc_for
+        if not same:
+            self._cc_cancel()
+            self._cc_route, self._cc_note = None, ''
+        self._cc_for, self._cc_facts = rid, dict(facts or {})
+        if not rid:
+            self._cc.set_chains([], '')
+            self._cc.set_check(False)
+            return
+        self._cc_fill(keep=same)          # a refresh (REFRESH_MS) keeps the chain chosen
+        if not same:
+            self._cc_ask_route()
+
+    def _cc_fill(self, keep: bool = False):
+        s = self._getTabStr
+        index = self._cc.index
+        hist = cc.history_chain(s, self._cc_for, self._cc_facts, self._cc_period(), self._cc_route)
+        _port, _target, digis = cc.split_route_id(self._cc_for)
+        chains = [hist] + cc.graph_chains(s, self._cc_route, digis)
+        self._cc.set_chains(chains)
+        if keep and 0 <= index < len(chains):
+            self._cc.chain_box.current(index)
+            self._cc.show(index)
+        if self._cc_note:                   # a refusal of the core stays shown
+            self._cc.set_note(self._cc_note)
+        self._cc.set_check(not self._cc_note)
+
+    def _cc_ask_route(self, then=None):
+        rid = self._cc_for
+        _port, target, _digis = cc.split_route_id(rid)
+        if not target:
+            return
+
+        def done(ok, error, value):
+            if not self._cc_alive() or rid != self._cc_for:
+                return
+            if ok:
+                from core.ui_port.plain import thaw
+                self._cc_route, self._cc_note = model_netmap.parse_route(thaw(value), target), ''
+                self._cc_fill(keep=True)
+            else:
+                self._cc_note = self._cc_refused(error)
+                self._cc.set_note(self._cc_note)
+                self._cc.set_check(ui_access.LOCAL_ONLY not in str(error or ''))
+                if ui_access.LOCAL_ONLY in str(error or ''):
+                    return
+            if then is not None:
+                then()
+        ticket = ui_access.core_query_async(self, 'net.route', done, dest=target, mode='all',
+                                            max_hops=cc.MAX_HOPS)
+        if ticket:
+            self._cc_tickets.append(ticket)
+        elif then is not None:
+            then()
+
+    def _cc_check(self):
+        """ F2: "check way" sends nothing - it asks net.route again and net.station for each link of the chain
+        shown; their last heard time goes into the reasons """
+        chain, index, rid = self._cc.current, self._cc.index, self._cc_for
+        if chain is None:
+            return
+        self._cc.set_check(False)
+        self._cc.set_note(self._getTabStr('nm_waiting'))
+        stations = {}
+        calls = [c for c in chain.calls if c]
+
+        def station_done(call):
+            def done(ok, _error, value):
+                if not self._cc_alive() or rid != self._cc_for:
+                    return
+                from core.ui_port.plain import thaw
+                stations[call] = thaw(value) if ok and value is not None else None
+                if len(stations) == len(calls):
+                    self._cc_checked(index, stations)
+            return done
+
+        def ask_stations():
+            if not self._cc_alive() or rid != self._cc_for:
+                return
+            if not calls:
+                self._cc.set_check(True)
+                return
+            for call in calls:
+                ticket = ui_access.core_query_async(self, 'net.station', station_done(call), call=call)
+                if ticket:
+                    self._cc_tickets.append(ticket)
+                else:
+                    stations[call] = None
+            if len(stations) == len(calls):
+                self._cc_checked(index, stations)
+        self._cc_ask_route(then=ask_stations)
+
+    def _cc_checked(self, index: int, stations: dict):
+        chain = self._cc.chains[index] if 0 <= index < len(self._cc.chains) else None
+        if chain is not None:
+            self._cc.chain_box.current(index)
+            self._cc.show(index)
+            self._cc.replace(index, cc.checked(self._getTabStr, chain, stations))
+        self._cc.set_check(True)
+
+    def _cc_alive(self) -> bool:
+        try:
+            return bool(self.winfo_exists())
+        except tk.TclError:
+            return False
+
     def _clear_detail(self):
         self._detail_for = ''
         for child in self._chain.winfo_children():
@@ -895,6 +1053,8 @@ class RouteAuditWindow(PoPTToplevel):
 
     def _show_detail(self, detail):
         self._clear_detail()
+        if self.model is not None:
+            self._cc_show(self.model.route_id if detail else '', (detail or {}).get('facts'))
         if not detail:
             return
         s = self._getTabStr
@@ -977,6 +1137,7 @@ class RouteAuditWindow(PoPTToplevel):
                 pass
             self._poll_id = None
         self._gen += 1
+        self._cc_cancel()
         for var, trace_id in self._traces:
             try:
                 var.trace_remove('write', trace_id)
