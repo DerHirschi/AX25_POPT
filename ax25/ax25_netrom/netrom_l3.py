@@ -277,6 +277,8 @@ class NetRomL3:
                             logger.info(f'NetRom L3: {peer.call} L3RTT echo overdue ({age // 100} s), '
                                         f'link reset deferred: L2 still makes progress')
                         continue
+                    if alive and self._no_l3rtt_partner(peer, tic, l2_alive=True):
+                        continue        # PRP-145: never echoed, L2 lived up to DEFER_MAX: N- instead of a reset
                     if alive:
                         self.e.stat('l3rtt_defer_max_reset')
                         logger.warning(f'NetRom L3: {peer.call} no L3RTT echo for {age // 100} s although L2 makes '
@@ -306,29 +308,34 @@ class NetRomL3:
             else:
                 peer.rtt_time -= 1
 
-    def _no_l3rtt_partner(self, peer, tic: int) -> bool:
+    def _no_l3rtt_partner(self, peer, tic: int, l2_alive: bool = False) -> bool:
         """ PRP-143 (interop LinBPQ without INP3, link type N+): the neighbour never sent one of our L3RTT frames
         back on this link, but it sends classic NODES UI broadcasts (within OBC_BRO) - a NET/ROM node without
         L3RTT, no TNN. Its type was still unknown (N): neither a broadcast (L4NOBAKE) nor an answer to the
         measurement, so the link was reset every L3_RTT_TIMEOUT s and the neighbour never learnt us. Now it works
         as N- for this run (UI NODES both ways, quality from the L2 times, no L3RTT); the config keeps N+.
         A TNN neighbour echoes the first measurement and never comes here (its mini beacon alone does not do it).
+        l2_alive (PRP-145): no NODES of the neighbour needed - its L2 lived (poll answers) until L3_RTT_DEFER_MAX
+        without an echo on this link (LinBPQ with a NODES interval of 60 min). A later L3RTT echo makes it N+ again.
         True: switched, no reset """
         if peer.soll_typ != TNN or peer.typ != NETROM or peer.rtt_echoes:
             return False
         heard = getattr(peer, 'ui_nodes_t', 0)
-        if not heard or tic - heard > OBC_BRO * 60 * 100:
+        nodes = bool(heard) and tic - heard <= OBC_BRO * 60 * 100
+        if not nodes and not l2_alive:
             return False
         self.db.set_peer_typ(peer, THENET)
         peer.rttstart = 0
         peer.rtt_time = 0                   # _rtt_due: the N- quality from L2 at once
         peer.rtt_deferred = False
         peer.obscnt = OBC_BRO
-        self.e.stat('l3rtt_no_partner_nminus')
-        self.db.log_change('type', f'{peer.call}: no L3RTT echo, classic NODES: N+ -> N- (this run)')
+        why = 'classic NODES broadcasts' if nodes else f'its L2 lived for {L3_RTT_DEFER_MAX} s'
+        self.e.stat('l3rtt_no_partner_nminus' if nodes else 'l3rtt_no_partner_l2_nminus')
+        self.db.log_change('type', f'{peer.call}: no L3RTT echo, '
+                                   f'{"classic NODES" if nodes else "L2 alive"}: N+ -> N- (this run)')
         log_throttled(logger, logging.WARNING, ('netrom_no_l3rtt', peer.call, peer.port_id),
                       f'NET/ROM: neighbour {peer.call} (port {peer.port_id}) is configured N+ but sends no L3RTT '
-                      f'echo and classic NODES broadcasts: works as N- now (no link reset; the config keeps N+ - '
+                      f'echo and {why}: works as N- now (no link reset; the config keeps N+ - '
                       f'set N- there, or INP3 on the neighbour)')
         return True
 

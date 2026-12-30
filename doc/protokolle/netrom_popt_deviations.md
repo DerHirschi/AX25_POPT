@@ -757,8 +757,11 @@ polls all the time. Now:
 - A reset after a logged deferral logs "deferral ends: no L2 progress ..., link reset" (stat
   `l3rtt_deferred_reset`), so the log and the DISC agree.
 
-Open, for the coordination to decide: whether such a neighbour should also work as N- without a NODES of its own
-(today the fallback above needs one within `OBC_BRO`).
+- Fallback without a NODES of its own (decided by the coordination, PRP-313): a neighbour configured N+ that has
+  never echoed on this link and whose L2 lived up to `L3_RTT_DEFER_MAX` works as N- for this run instead of a reset
+  (LinBPQ with a NODES interval of 60 min: no NODES of it in the first 30 min). Same warning as above (reason "its L2
+  lived ..."), stat `l3rtt_no_partner_l2_nminus`, the config keeps N+. Never for a neighbour that has echoed on the
+  link: it is reset at `L3_RTT_DEFER_MAX` as before. A later L3RTT echo (LEVEL3_V2.1) makes it N+ again, as above.
 
 Tests: `tests/test_routing_l3rtt_poll_alive_prp145.py`.
 

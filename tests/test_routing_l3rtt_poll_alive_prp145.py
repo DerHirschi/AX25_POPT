@@ -5,13 +5,17 @@ only L2 progress on the quiet link was the acknowledgement of our first L3RTT fr
 (deferred), one second later older than L3_RTT_TIMEOUT (reset, without a line). The neighbour answered our polls
 all the time. Now, until the neighbour's first echo on this link, every frame of it counts as live L2; a neighbour
 that has echoed keeps the strict rule (NR-F4: only V(A) / V(R) count). A reset after a logged deferral logs a line.
+Follow-up (KOORDINATION, PRP-313): such a neighbour whose L2 lived up to L3_RTT_DEFER_MAX without an echo works as
+N- for this run instead of a reset, without a NODES of its own (LinBPQ with a NODES interval of 60 min); never one
+that has echoed on the link; a later L3RTT echo makes it N+ again.
 Course of the capture with made-up calls (BBB of the simulation). Spec: doc/protokolle/netrom_popt_deviations.md.
 """
 import logging
 import unittest
 
+from ax25.ax25_netrom import codec
 from cfg import log_helpers
-from core.routing.constants import L3_RTT_TIMEOUT, NETROM, TNN
+from core.routing.constants import L3_RTT_DEFER_MAX, L3_RTT_TIMEOUT, NETROM, THENET, TNN
 from tests.test_routing_sim import WIRE, RoutingSimBase
 
 POLL_S = 60         # the neighbour answers our T3 poll (RR) once a minute; no I frame of it
@@ -35,7 +39,7 @@ class PollsKeepTheLink(RoutingSimBase):
         self.peer.soll_typ, self.peer.rtt_echoes = TNN, 0
         self.peer._apply_type(NETROM)
 
-    def run_link(self, seconds, polls=True):
+    def run_link(self, seconds, polls=True, i_frames=False):
         """ link just up; our first L3RTT goes out and is acknowledged after 1 s; no echo, no NODES of the
         neighbour; with polls it answers our poll every POLL_S s """
         self.a.l3.send_l3srtt_frame(self.peer)
@@ -47,6 +51,8 @@ class PollsKeepTheLink(RoutingSimBase):
                 self.conn.vs += 1           # our L3RTT I frame acknowledged: V(A) moves
             if polls and second % POLL_S == 0:
                 self.conn.rx_frame_count += 1
+                if i_frames:
+                    self.conn.vr = (self.conn.vr + 1) % 8      # an I frame of the neighbour in sequence
             self.a.l3.l3rtt_service()
             WIRE.clear()
         return [t - start for t in self.resets]
@@ -70,6 +76,36 @@ class PollsKeepTheLink(RoutingSimBase):
         self.peer.rtt_echoes = 1
         got = self.run_link(L3_RTT_TIMEOUT + 10)
         self.assertEqual(len(got), 1, got)
+
+    def test_nodes_interval_60_min_no_disc_and_n_minus_after_defer_max(self):
+        """ LinBPQ NODESINTERVAL 60: no NODES in the first 30 min; before: a reset at DEFER_MAX """
+        with self.assertLogs('', level='WARNING') as logs:
+            got = self.run_link(L3_RTT_DEFER_MAX + 120)
+        self.assertEqual(got, [])
+        self.assertEqual((self.peer.typ, self.peer.soll_typ), (THENET, TNN), 'N- for this run, the config N+')
+        self.assertEqual(self.a.counters.get('l3rtt_no_partner_l2_nminus', 0), 1)
+        self.assertEqual(self.a.counters.get('l3rtt_no_partner_nminus', 0), 0)
+        self.assertTrue([r for r in logs.output if 'configured N+' in r and 'L2 lived' in r], logs.output)
+
+    def test_not_before_defer_max(self):
+        self.run_link(L3_RTT_DEFER_MAX - 10)
+        self.assertEqual(self.peer.typ, NETROM)
+
+    def test_echoed_neighbour_with_live_l2_reset_at_defer_max(self):
+        """ it echoed on this link: never N- - the reset at DEFER_MAX stays (L3 of the neighbour gone) """
+        self.peer.rtt_echoes = 1
+        got = self.run_link(L3_RTT_DEFER_MAX + 10, i_frames=True)
+        self.assertEqual(len(got), 1, got)
+        self.assertEqual(self.peer.typ, NETROM)
+        self.assertEqual(self.a.counters.get('l3rtt_no_partner_l2_nminus', 0), 0)
+
+    def test_back_to_n_plus_on_a_later_echo(self):
+        self.run_link(L3_RTT_DEFER_MAX + 10)
+        self.assertEqual(self.peer.typ, THENET)
+        frame = codec.encode_l3rtt(origin='BBB', tic10=5, srtt=0, rtt=0, ident=7, alias='LBQ5',
+                                   version='MD5TNN', inp=False)
+        self.a.l3.rx_l3rtt_frame(self.peer, 'BBB', 2, frame)
+        self.assertEqual(self.peer.typ, TNN)
 
 
 if __name__ == '__main__':
