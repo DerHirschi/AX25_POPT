@@ -217,47 +217,53 @@ class TestSendFilter(unittest.TestCase):
 
 
 class TestOwnIdentA(unittest.TestCase):
-    """ 2.1: A only with the global switch ansi_cfg.display on; order digit D C L A ?; never from PoPTMCast """
-    def ident(self, typ, display, name='x'):
+    """ 2.1 (user correction 30.12., 4bc88ceef): A in every {...} of PoPT, PoPTNode, PoPT-Conv - no switch;
+        order digit D C L A ?; never from PoPTMCast """
+    def ident(self, typ, name='x'):
         from cli_fake import make_cli
         from types import SimpleNamespace
         from unittest.mock import patch
         c, _ = make_cli(typ)
         c._user_db_ent = SimpleNamespace(Encoding='UTF-8', Name=name, comp_peer='')
         with patch('cli.cli_main.cliMain.DefaultCLI._didadit_rx_ok', return_value=True), \
-                patch('cli.cli_main.cliMain.DefaultCLI._comp_offer_ok', return_value=True), \
-                patch('cli.cli_main.cliMain.ansi_display_on', return_value=display, create=True):
+                patch('cli.cli_main.cliMain.DefaultCLI._comp_offer_ok', return_value=True):
             return c._get_own_identy_str()
 
     def test_order_with_a(self):
         from cfg.constant import VER
-        self.assertEqual(self.ident('SYSOP', True), '{PoPT-' + VER + '-4DCLA}')
-        self.assertEqual(self.ident('NODE', True), '{PoPTNode-' + VER + '-4DCLA}')
-        self.assertEqual(self.ident('SYSOP', True, name=''), '{PoPT-' + VER + '-4DCLA?}')
+        self.assertEqual(self.ident('SYSOP'), '{PoPT-' + VER + '-4DCLA}')
+        self.assertEqual(self.ident('NODE'), '{PoPTNode-' + VER + '-4DCLA}')
+        self.assertEqual(self.ident('SYSOP', name=''), '{PoPT-' + VER + '-4DCLA?}')
 
-    def test_switch_off_no_a(self):
+    def test_a_without_the_other_flags(self):
         from cfg.constant import VER
-        self.assertEqual(self.ident('SYSOP', False), '{PoPT-' + VER + '-4DCL}')
+        from cli_fake import make_cli
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        c, _ = make_cli('SYSOP')
+        c._user_db_ent = SimpleNamespace(Encoding='CP437', Name='', comp_peer='')
+        with patch('cli.cli_main.cliMain.DefaultCLI._didadit_rx_ok', return_value=False), \
+                patch('cli.cli_main.cliMain.DefaultCLI._comp_offer_ok', return_value=False):
+            got = c._get_own_identy_str()
+        self.assertEqual(got, '{PoPT-' + VER + '-0LA?}')
+
+    def test_no_global_switch(self):
+        """ there is no ansi_cfg any more: a channel's display switch never changes the own A """
+        import cfg.default_config as dc
+        self.assertFalse(hasattr(dc, 'getNew_ansi_cfg'), 'ansi_cfg is gone (user correction)')
+        from unittest.mock import patch
+        with patch('cfg.popt_config.POPT_CFG.get_CFG_by_key', return_value={'display': False}):
+            self.assertIn('A', SI.split_ident(self.ident('SYSOP')[1:-1])[2])
 
     def test_never_from_mcast(self):
-        got = self.ident('MCAST', True)
+        got = self.ident('MCAST')
         if got:
             sw, _v, flags = SI.split_ident(got[1:-1])
             self.assertNotIn('A', flags, got)
 
     def test_own_line_reads_back(self):
         """ what PoPT sends, a PoPT reader takes as A """
-        self.assertIs(shows_ansi(SI.get_station_id_obj(self.ident('SYSOP', True))), True)
-
-    def test_switch_default_off_and_errors_off(self):
-        from unittest.mock import patch
-        mod = strip_mod()
-        from cfg.default_config import getNew_ansi_cfg
-        self.assertIs(getNew_ansi_cfg().get('display'), False)
-        with patch('cfg.popt_config.POPT_CFG.get_CFG_by_key', side_effect=RuntimeError('cfg')):
-            self.assertIs(mod.display_on(), False)
-        with patch('cfg.popt_config.POPT_CFG.get_CFG_by_key', return_value={'display': True}):
-            self.assertIs(mod.display_on(), True)
+        self.assertIs(shows_ansi(SI.get_station_id_obj(self.ident('SYSOP'))), True)
 
 
 class TestDecision(unittest.TestCase):
@@ -433,6 +439,92 @@ class TestBeacon(unittest.TestCase):
             task._send_UI()
         sent = task._port_handler.api.send_UI.call_args[0][0]['text']
         self.assertEqual(sent, b'CQ gruen de MD2ABC')
+
+
+class _Events:
+    def __init__(self):
+        self.got = []
+
+    def publish(self, kind, **kw):
+        self.got.append((kind, kw))
+
+
+class TestAnnounce(unittest.TestCase):
+    """ 2.5 receiving: the channel's ANSI display turns on by itself when the peer shows ANSI - user DB 'yes' (at
+        the connect) or 'auto' and A in this connection's {...}; the stored software_str switches nothing on; UI
+        event 'peer_ansi' (ch_id, uid, gen), once per connection, role operator """
+    def conn(self, ansi='auto', ident='', stored='', ch=3, **kw):
+        c = _Conn(ansi, ident, stored, **kw)
+        c.ch_index = ch
+        c.uid = 'u1'
+        return c
+
+    def announce(self, conn, events):
+        return strip_mod().announce_peer_ansi(conn, events)
+
+    def test_yes_at_the_connect(self):
+        ev = _Events()
+        self.assertTrue(self.announce(self.conn('yes'), ev))
+        self.assertEqual([k for k, _ in ev.got], ['peer_ansi'])
+        kw = ev.got[0][1]
+        self.assertEqual((kw['ch_id'], kw['uid']), (3, 'u1'))
+        self.assertIn('gen', kw)
+
+    def test_auto_with_a_of_this_connection(self):
+        ev = _Events()
+        self.assertTrue(self.announce(self.conn('auto', ident='{PoPT-2.127.83-4DCLA}'), ev))
+        self.assertEqual(len(ev.got), 1)
+
+    def test_once_per_connection(self):
+        ev, c = _Events(), self.conn('yes')
+        self.announce(c, ev)
+        self.assertFalse(self.announce(c, ev))
+        self.assertEqual(len(ev.got), 1)
+        self.assertTrue(self.announce(self.conn('yes'), ev))   # a new connection: its own event
+        self.assertEqual(len(ev.got), 2)
+
+    def test_stored_software_str_switches_nothing_on(self):
+        ev = _Events()
+        self.assertFalse(self.announce(self.conn('auto', stored='{PoPT-2.127.83-4DCLA}'), ev))
+        self.assertEqual(ev.got, [])
+
+    def test_no_event(self):
+        ev = _Events()
+        cases = [self.conn('no', ident='{PoPT-2.127.83-4A}'), self.conn('auto'),
+                 self.conn('auto', ident='{TNN-1.79-4A}'), self.conn('auto', ident='{PoPTMCast-2.127.83-4A}'),
+                 self.conn('yes', ch=0)]
+        cases += [self.conn('yes', **kw) for kw in ({'is_link': True}, {'pipe': object()},
+                                                    {'bbs_connection': object()}, {'app_bind': object()})]
+        for c in cases:
+            self.assertFalse(self.announce(c, ev))
+        self.assertEqual(ev.got, [])
+        self.assertFalse(self.announce(self.conn('yes'), None))
+
+    def test_never_raises(self):
+        class Bad:
+            def publish(self, *a, **kw):
+                raise RuntimeError('bus')
+        self.assertFalse(self.announce(self.conn('yes'), Bad()))
+
+    def test_check_rule_without_event(self):
+        rule = strip_mod().peer_announces_ansi
+        self.assertIs(rule('yes'), True)
+        self.assertIs(rule('auto', '{PoPT-Conv-2.127.83-4A}'), True)
+        self.assertIs(rule('', '{PoPTNode-2.127.83-4A}'), True)
+        self.assertIs(rule('no', '{PoPT-2.127.83-4A}'), False)
+        self.assertIs(rule('auto', '{WinSTOP-2.0-4A}'), False)
+        self.assertIs(rule('auto'), False)
+
+    def test_event_in_the_catalogue(self):
+        from core.ui_port import events, roles
+        self.assertEqual(events.KINDS['peer_ansi'][:1], ('ch_id',))
+        self.assertEqual(roles.KIND_ROLE.get('peer_ansi'), 'operator')
+
+    def test_display_off_by_hand_does_not_change_the_filter(self):
+        """ the sysop switches the display off: the send filter still goes by the peer (2.5) """
+        c = self.conn('auto', ident='{PoPT-2.127.83-4DCLA}')
+        c.ansi_display = False
+        self.assertEqual(strip_mod().conn_text_out(c, b'a' + E + b'[1mb'), b'a' + E + b'[1mb')
 
 
 if __name__ == '__main__':
