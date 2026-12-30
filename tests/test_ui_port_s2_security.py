@@ -47,7 +47,8 @@ NET_QUERIES = {'channels', 'ports', 'channel',
                'netrep.list', 'netrep.get',                # SECURITY>BBS-105
                'bbs.mailsrv_state',                        # KOORDINATION>BBS-226 (Security 770): admin, masked
                'rgui.status',                              # GUI-287 (SECURITY via DEV-GUI): calls only for admins
-               'ext.gpio_state'}                           # SECURITY>DIREWOLF-39 (P182 F6): viewer, no pins
+               'ext.gpio_state',                           # SECURITY>DIREWOLF-39 (P182 F6): viewer, no pins
+               'stat.qso_colors'}                          # GUI-315: viewer, calls and colours only
 
 
 class Base(unittest.TestCase):
@@ -488,6 +489,15 @@ class TestS6LocalOnly(unittest.TestCase):
         self.assertEqual({m: e for m, e in areas._loaded.items() if e}, {})     # none failed to load
         self.assertEqual({n for n, c in COMMANDS.items() if not c.local_only}, NET_COMMANDS)
         self.assertEqual({n for n, q in QUERIES.items() if not q.local_only}, NET_QUERIES)
+
+    def test_qso_colors_every_role(self):
+        # KOORDINATION>GUI-318: the remote QSO window colours (GUI-315) - viewer level, so all three roles read them
+        from core.ui_port import areas
+        areas.load()
+        q = QUERIES['stat.qso_colors']
+        self.assertEqual((q.role, q.local_only), ('viewer', False))
+        self.assertEqual([r for r in ('viewer', 'operator', 'admin') if roles.rank(r) >= roles.rank(q.role)],
+                         ['viewer', 'operator', 'admin'])
 
     def test_restricted_areas(self):
         with mock.patch.dict(COMMANDS):
