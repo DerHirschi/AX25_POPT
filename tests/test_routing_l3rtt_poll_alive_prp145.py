@@ -7,7 +7,7 @@ all the time. Now, until the neighbour's first echo on this link, every frame of
 that has echoed keeps the strict rule (NR-F4: only V(A) / V(R) count). A reset after a logged deferral logs a line.
 Follow-up (KOORDINATION, PRP-313): such a neighbour whose L2 lived up to L3_RTT_DEFER_MAX without an echo works as
 N- for this run instead of a reset, without a NODES of its own (LinBPQ with a NODES interval of 60 min); never one
-that has echoed on the link; a later L3RTT echo makes it N+ again.
+that has echoed on the link; a later L3RTT echo makes it N+ again. K7: the poll answers count after an echo too.
 Course of the capture with made-up calls (BBB of the simulation). Spec: doc/protokolle/netrom_popt_deviations.md.
 """
 import logging
@@ -71,11 +71,12 @@ class PollsKeepTheLink(RoutingSimBase):
         self.assertIn('reset deferred', text)
         self.assertIn('deferral ends', text)
 
-    def test_neighbour_that_echoed_keeps_the_strict_rule(self):
-        """ it echoed once on this link (TNN): polls alone do not hold the link (NR-F4 unchanged) """
+    def test_neighbour_that_echoed_is_held_by_its_polls_too(self):
+        """ K7 (KOORDINATION): it echoed once on this link (Xnet): its answers to our polls hold the link as well;
+        before, the strict NR-F4 rule reset it 1 s after an answered poll """
         self.peer.rtt_echoes = 1
-        got = self.run_link(L3_RTT_TIMEOUT + 10)
-        self.assertEqual(len(got), 1, got)
+        self.assertEqual(self.run_link(L3_RTT_TIMEOUT + 10), [])
+        self.assertTrue(self.peer.rtt_deferred)
 
     def test_nodes_interval_60_min_no_disc_and_n_minus_after_defer_max(self):
         """ LinBPQ NODESINTERVAL 60: no NODES in the first 30 min; before: a reset at DEFER_MAX """

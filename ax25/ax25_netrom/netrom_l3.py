@@ -346,15 +346,16 @@ class NetRomL3:
 
     def _watch_l2(self, peer, tic: int):
         """NR-F4: once per second while a measurement runs: note when the link's L2 last made progress
-        (an I frame of ours acknowledged or one of the neighbour's taken in sequence). Polls and RR without a
-        new N(R) do not count."""
+        (an I frame of ours acknowledged or one of the neighbour's taken in sequence) or a frame of the neighbour
+        arrived at all (answers to our polls, PRP-145 / K7)."""
         mark = self._l2_mark(peer)
         old = getattr(peer, 'rtt_l2_mark', None)
         peer.rtt_l2_mark = mark
-        if mark is not None and not getattr(peer, 'rtt_echoes', 0):
-            # PRP-145: a neighbour that never echoed on this link (LinBPQ without INP3) shows its live L2 on a quiet
-            # link only by its answers to our polls: until its first echo every frame of it counts (rx_frame_count).
-            # Before, the progress of the link set-up was ~179 s old at the timeout: 'deferred', reset 1 s later
+        if mark is not None:
+            # PRP-145: a neighbour shows its live L2 on a quiet link only by its answers to our polls: every frame
+            # of it counts (rx_frame_count). Before, the progress of the link set-up was ~179 s old at the timeout:
+            # 'deferred', reset 1 s later. K7 (KOORDINATION): also after its first echo - an Xnet that answered our
+            # poll at once was reset 1 s later; a reset for a missing echo only when its L2 stands still
             rx = int(getattr(mark[0], 'rx_frame_count', 0) or 0)
             old_rx = getattr(peer, 'rtt_l2_rx', None)
             peer.rtt_l2_rx = (mark[0], rx)
@@ -464,7 +465,9 @@ class NetRomL3:
         peer.stats['rx_rtt'] += 1
         if origin == self.myid:     # our own frame came back
             tic = self.e.tic10()
-            if (rtt['ident'] == self.e.peer_ident(peer) and tic > rtt['tic10']
+            # K7 (interop Xnet): tic >= - Xnet echoes within 2 ms; an echo handled in the 10 ms tick of its own
+            # send was dropped (tic >), the measurement stayed open and the link was reset 180 s later
+            if (rtt['ident'] == self.e.peer_ident(peer) and tic >= rtt['tic10']
                     and peer.rttstart == rtt['tic10'] and self._echo_in_time(peer, tic - rtt['tic10'])):
                 measured = tic - rtt['tic10'] + 2
                 peer.last_rtt = measured

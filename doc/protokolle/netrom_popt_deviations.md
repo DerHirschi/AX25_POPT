@@ -753,7 +753,15 @@ polls all the time. Now:
 
 - Until the neighbour's first echo on this link (`rtt_echoes` 0) every frame of it on the link counts as live L2
   (`rx_frame_count` of the L2 connection, poll answers included). The deferral then holds up to `L3_RTT_DEFER_MAX`.
-- A neighbour that has echoed on this link keeps the strict NR-F4 rule; for it nothing changes.
+- K7 (interop Xnet, R82): this holds also after the neighbour's first echo; the strict NR-F4 rule (only V(A) /
+  V(R) count) is gone. Xnet answered our poll at once (RR F) and was reset 1 s later. A reset for a missing echo
+  now comes only when the neighbour's L2 stands still (no frame of it for `L3_RTT_TIMEOUT`); a neighbour that
+  echoed and whose L3 stays silent while its L2 answers is still reset at `L3_RTT_DEFER_MAX` (L3 gone, WARNING),
+  never made N-.
+- K7, echo in its own tick: Xnet reflects an L3RTT frame within 2 ms. An echo handled in the 10 ms tick of its
+  send was dropped (the check wanted a later tick); the measurement stayed open, no new one went out, and 180 s
+  later the link was reset. Now such an echo counts (measured 2 ticks, the minimum). Only PoPT's own frames are
+  checked this way (ident, tic), nothing changes on the wire.
 - A reset after a logged deferral logs "deferral ends: no L2 progress ..., link reset" (stat
   `l3rtt_deferred_reset`), so the log and the DISC agree.
 
@@ -763,7 +771,7 @@ polls all the time. Now:
   lived ..."), stat `l3rtt_no_partner_l2_nminus`, the config keeps N+. Never for a neighbour that has echoed on the
   link: it is reset at `L3_RTT_DEFER_MAX` as before. A later L3RTT echo (LEVEL3_V2.1) makes it N+ again, as above.
 
-Tests: `tests/test_routing_l3rtt_poll_alive_prp145.py`.
+Tests: `tests/test_routing_l3rtt_poll_alive_prp145.py`, `tests/test_routing_l3rtt_xnet_k7.py` (K7).
 
 ### 3.24 Switch "broadcast to NODES" per neighbour (K1, R82; visible to the neighbour)
 
