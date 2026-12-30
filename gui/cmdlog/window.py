@@ -115,7 +115,7 @@ class CmdLogWindow(PoPTToplevel):
         flt = self._filter()
         def done(ok, error, answer):
             self._answer(flt, ok, error, answer)
-        job = core_query_then(self._root_win, model.QUERY, done, **flt.args(model.PAGE, self._before, self._pos))
+        job = core_query_then(self._root_win, 'cmdlog.page', done, **flt.args(model.PAGE, self._before, self._pos))
         if job == 0:
             self._error = self._getTabStr('cl_st_no_core')
         elif job != -1:
@@ -129,7 +129,7 @@ class CmdLogWindow(PoPTToplevel):
             return
         if not ok:
             self._error = str(error or '?')[:200]
-            logger.info(f'Command log window: {model.QUERY} refused ({self._error})')
+            logger.info(f'Command log window: query cmdlog.page refused ({self._error})')
         else:
             self._error = ''
             self._rows += model.answer_rows(answer)

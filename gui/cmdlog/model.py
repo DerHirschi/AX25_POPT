@@ -8,7 +8,6 @@ from datetime import datetime
 
 from fnc import date_fmt
 
-QUERY = 'cmdlog.page'
 LIVE = ''                       # source: the commands since the start of PoPT (the core's ring)
 BBS = 'BOX'                     # cli of the BBS (cfg.constant.CLI_TYP_BOX): the filter 'only BBS'
 RESULTS = ('', 'ok', 'denied', 'unknown', 'ambiguous')      # '' = every result
