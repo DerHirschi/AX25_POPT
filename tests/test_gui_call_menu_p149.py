@@ -8,7 +8,8 @@ gui/gui_classes/call_menu.py.
 Inventory: every call table of the list below has its actions; tables of other teams' windows wait in PENDING
 until they are hooked on their picked state. Stage 2 (A17, R83, KOORDINATION): MH window (MH, DX alarm, connect
 history, beacon tracer), NET/ROM GUI (destinations list and schema, neighbours, L3 heard, heard, refused, links,
-IP), route audit, user DB (overview, connect history), monitor list; New connection waits (GUI-2's AXIP fix).
+IP), route audit, user DB (overview, connect history), monitor list, New connection (favourites, history: route
+and user DB - connecting is the window's own).
 Calls MD<n>xxx.
 """
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
@@ -218,11 +219,10 @@ INVENTORY = (
      ('connect', 'route')),
     ('gui/guiMain/frames/guiMain_MonTreeFrame.py',
      "call_menu.call_entries(self._gui_root, 'from', ('connect', 'route'))", ('connect', 'route')),
+    ('gui/guiNewConnWin.py', "call_menu.call_items(self._main, call, NEW_CONN_CALL_ACTIONS)", ('route', 'userdb')),
 )
 # waiting for their owners' picked state (coordinated by post; move a line to INVENTORY when hooked)
-PENDING = (
-    ('gui/guiNewConnWin.py', 'DEV-GUI', ('route', 'userdb')),       # favourites / history: after GUI-2's AXIP fix
-)
+PENDING = ()                    # stage 2 complete (A17, R83)
 
 
 class TestInventory(unittest.TestCase):
@@ -236,6 +236,32 @@ class TestInventory(unittest.TestCase):
         for path, _owner, actions in PENDING:
             self.assertTrue(os.path.exists(os.path.join(ROOT, path)), path)
             self.assertTrue(set(actions) <= set(cm.ACTIONS))
+
+
+class TestNewConnMenu(unittest.TestCase):
+    """ New connection's lists: route and user DB at the target of the row, greyed for a local target """
+
+    def menu_of(self, dest, port, local_word='LOKAL'):
+        import gui.guiNewConnWin as nc
+        m = Manager()
+        added = []
+        menu = NS(add_separator=lambda: added.append(('sep',)),
+                  add_command=lambda label, command, state: added.append((label, command, state)))
+        fake = NS(_main=main(m), _getTabStr=lambda k: local_word if k == 'gtab_newcon_local' else k)
+        tree = NS(set=lambda iid, col: {'dest': dest, 'port': port}[col])
+        nc.NewConnWin._add_call_items(fake, menu, tree, 'r1')
+        return m, added
+
+    def test_route_and_userdb(self):
+        m, added = self.menu_of('MD2ABC-3', '1 (MD-Port)')
+        self.assertEqual([a[0] for a in added], ['sep', 'cm_show_route', 'rm_open_userdb'])
+        self.assertEqual([a[2] for a in added[1:]], ['normal', 'normal'])
+        added[2][1]()
+        self.assertEqual(m.calls, [('userdb', 'MD2ABC-3')])
+
+    def test_local_target_greyed(self):
+        _m, added = self.menu_of('MD3BOX', 'LOKAL')
+        self.assertEqual([a[2] for a in added[1:]], ['disabled', 'disabled'])
 
 
 class TestStage2Entries(unittest.TestCase):

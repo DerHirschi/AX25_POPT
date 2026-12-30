@@ -18,11 +18,13 @@ from gui import new_conn_local as nl
 from gui.new_conn_model import FAV_MAX, add_fav, clean_favs, default_own_call, fav_refusal, history_rows, \
     join_target, local_bases, local_call, local_ssids, move_fav, port_label, remove_fav, row_values, \
     split_target, stamp, sysop_call
+from gui.gui_classes import call_menu
 from gui.gui_classes.guiCL_row_menu import bind_menu
 
 CONN_HISTORY_MAX = 100      # cleanup 13g (user decision 2026-12-18): oldest entries drop out
 JOB_POLL_MS = 100           # Fern-GUI S2: how often the dialog looks for the job_done of its connect
 HELP_TOPIC = 'newconn'      # data/help/<lang>/topics/newconn.txt (N191)
+NEW_CONN_CALL_ACTIONS = ('route', 'userdb')     # PRIO 149 stage 2: list rows (connecting is the window's own)
 # PRIO 142: the window and its fonts (named fonts: scale_fonts / +10 % reach them; fixed tuples did not)
 WIN_SIZE = (840, 320)       # F1
 WIN_MAX = (1280, 720)       # the smallest screen of the fit rules
@@ -510,6 +512,7 @@ class NewConnWin(PoPTToplevel):
         menu.add_command(label=self._getTabStr('gtab_newcon_down'), command=lambda: self.move_fav(1))
         menu.add_separator()
         menu.add_command(label=self._getTabStr('gtab_newcon_fav_del'), command=self.remove_fav)
+        self._add_call_items(menu, self._fav_tree, iid)
         self._popup(menu, event)
 
     def _hist_menu(self, event):
@@ -521,7 +524,19 @@ class NewConnWin(PoPTToplevel):
         menu = Menu(self, tearoff=False)
         menu.add_command(label=self._getTabStr('gtab_newcon_fav_add'), command=lambda: self.hist_to_fav(key))
         menu.add_command(label=self._getTabStr('gtab_newcon_hist_del'), command=lambda: self.delete_hist(key))
+        self._add_call_items(menu, self._hist_tree, iid)
         self._popup(menu, event)
+
+    def _add_call_items(self, menu, tree, iid):
+        """ PRIO 149 stage 2: route audit and user DB at the target call of the row (call_menu); connecting is
+        this window's own job. A local target (no AX.25 call) and an empty row: greyed """
+        call = tree.set(iid, 'dest') if iid else ''
+        if iid and tree.set(iid, 'port') == self._getTabStr('gtab_newcon_local'):
+            call = ''
+        menu.add_separator()
+        for _kind, key, command in call_menu.call_items(self._main, call, NEW_CONN_CALL_ACTIONS):
+            menu.add_command(label=self._getTabStr(key), command=command,
+                             state='normal' if command else 'disabled')
 
     @staticmethod
     def _popup(menu, event):
