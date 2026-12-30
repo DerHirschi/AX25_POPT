@@ -74,7 +74,8 @@ class TestTabs(_Tk):
             nb.destroy()
 
     def test_rows_fit_425(self):
-        """ main row (gear) and the inner row with the longest names, every theme and language, +10 % fonts """
+        """ main row (gear): nothing cut, every tab reachable; the inner row with the longest names fits; every theme
+            and language, +10 % fonts """
         base = tkfont.nametofont('TkDefaultFont')
         size = base.cget('size')
         style = ttk.Style(self.root)
@@ -85,7 +86,13 @@ class TestTabs(_Tk):
                 style.configure(sp.TAB_STYLE + '.Tab', padding=sp.TAB_PAD)
                 for scale in (1.0, 1.1):
                     base.configure(size=int(round(size * scale)))
-                    rows = {'main': [sp.GROUP_SHORT.get(i) or sp.SHORT[i] for i in sp.main_row()]}
+                    # KOORDINATION>GUI-304: the main row is a ScrollNotebook that pages when wider than 425 px
+                    from test_gui_side_pages import side_row_in
+                    holder, _nb, cuts, lost = side_row_in(self.root, MAX_W)
+                    if cuts or lost:
+                        too_wide[f'{theme} x{scale} main'] = (cuts, lost)
+                    holder.destroy()
+                    rows = {}
                     for lang in range(11):
                         me = side(lang)
                         rows[f'inner {lang}'] = [me._full_text(p) for p in sp.FULL_NAME_PAGES]
