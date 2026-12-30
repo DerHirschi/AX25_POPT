@@ -116,6 +116,7 @@ def _port_no(pid):
     except (TypeError, ValueError):
         return None
 
+AUTO_NOTE_WRAP = 320            # px: the note under a port row of Autorouting (one port: 102 px too wide at 1280)
 MASK = '***'                    # leaks.REDACTED: the core's mark for a value it does not send (GCV-2)
 MASKABLE = {'ip': 'ip', 'axip_share': 'share'}          # routing sections the net may get masked -> their page
 MASK_TITLES = {'ip': 'rt_cfg_ip', 'axip_share': 'rt_cfg_axip_share'}
@@ -848,22 +849,24 @@ class ConfigTab(ttk.Frame):
         if not choices:
             ttk.Label(ports, text=s('rt_auto_no_ports'), name='no_ports').grid(row=0, column=0, sticky='w')  # PRP-136
         else:
-            ttk.Label(ports, text=s('rt_auto_ctext_hold')).grid(row=0, column=3, columnspan=2, sticky='w')
-        for index, (port_id, (name, typ)) in enumerate(choices, start=1):
+            ttk.Label(ports, text=s('rt_auto_ctext_hold')).grid(row=0, column=2, columnspan=2, sticky='w')
+        for number, (port_id, (name, typ)) in enumerate(choices):
+            index = 2 * number + 1          # the note in a row of its own below (a long note made the page too wide)
             ttk.Label(ports, text=f'{port_id}: {name} ({typ})').grid(row=index, column=0, sticky='w', pady=1)
             box = ttk.Combobox(ports, state='readonly', width=14, values=modes)
             box.grid(row=index, column=1, padx=6)
             box.bind('<<ComboboxSelected>>', lambda _e: (self._mark(), self._update_auto_ports()))
             param_tip(pt.AUTO_PORT, box)
-            note = ttk.Label(ports, text='')
-            note.grid(row=index, column=2, sticky='w')
+            note = ttk.Label(ports, text='', wraplength=AUTO_NOTE_WRAP, justify=tk.LEFT)
+            note.grid(row=index + 1, column=1, columnspan=3, sticky='w', padx=6)
+            note.grid_remove()              # shown with a text (_update_auto_ports)
             self._auto_modes[port_id] = (box, note)
             hold = tk.StringVar(self)
             trace_owned(self, hold, 'write', lambda *_a: self._mark())
             spin = ttk.Spinbox(ports, from_=0, to=CTEXT_HOLD_MAX, textvariable=hold, width=4)
-            spin.grid(row=index, column=3, padx=(6, 2))
+            spin.grid(row=index, column=2, padx=(6, 2))
             std = ctext_hold_default(self._mcfg.get_port_CFG_fm_id(port_id) or {})
-            ttk.Label(ports, text=s('rt_auto_ctext_hold_std').format(std)).grid(row=index, column=4, sticky='w')
+            ttk.Label(ports, text=s('rt_auto_ctext_hold_std').format(std)).grid(row=index, column=3, sticky='w')
             param_tip(pt.AUTO_HOLD, spin)
             self._auto_holds[port_id] = hold
 
@@ -918,9 +921,11 @@ class ConfigTab(ttk.Frame):
             if port_id in node_ports:
                 box.state(['!disabled'])
                 note.configure(text='')
+                note.grid_remove()
             else:
                 box.state(['!disabled'] if mode > 0 else ['disabled'])
                 note.configure(text=s('rt_auto_port_not_node'))
+                note.grid()
 
     def _fill_auto(self):
         auto = normalize_auto_cfg(self._cfg.get('auto', {}))
