@@ -239,6 +239,7 @@ IMPORT_PURE_DEPS = frozenset((
     'cfg.value_check',                  # R60 CONFIG-99 1.: number checks of guestbook_cfg / printer_cfg (schemas)
     'ax25aprs.aprs_route_provider',     # R82 B3: beacon_path/path_hops for aprs_beacon_limits (time, stat types)
     'bbs.bbs_mail_beacon',              # R60: RANGES of the MAIL beacon for cfg/schema/bbs.py (stdlib only)
+    'fnc.ansi_strip', 'fnc.station_id_fnc',   # R82 KOORDINATION>CORE-254: the beacons' ANSI filter (no state)
     'core.pipe.runtime',                # R61: loopback_client for core.pipe_model (pure at import, probe)
     'cfg.cfg_schema',                   # R62 CONFIG-102: the schema over all areas (probe: pure; no direct GUI import)
     'ax25.ax25_l2.ax25_xid', 'ax25aprs.aprs_is_override', 'fnc.crc_fnc', 'fnc.lzhuf',   # R63: loaded by

@@ -1,14 +1,7 @@
 from cfg.constant import STATION_ID_SYSOP, STATION_ID_NODE, STATION_ID_BBS, STATION_ID_ENCODING, BBS_FEATURE_FLAGS, \
     BBS_REVERS_FWD_CMD, STATION_ID_MCAST, STATION_ID_CONV, BBS_SID_NO_FLAGS, COMP_OFFER_SW_IDS
 from cfg.logger_config import logger
-
-def split_ident(inner: str):
-    """ '{...}' without the braces -> (sw-id, version, flags): flags are the last field, the version the one before,
-        the name is the rest (it may hold a '-': PoPT-Conv). Fewer than three fields -> None """
-    parts = inner.rsplit('-', 2)
-    if len(parts) < 3 or not parts[0]:
-        return None
-    return parts[0], parts[1], parts[2]
+from fnc.station_id_fnc import split_ident     # noqa: F401  offered on here (pure since R82: fnc.ansi_strip)
 
 
 def get_station_id_obj(inp_line):

@@ -20,6 +20,8 @@ LF, a letter outside the grammar) ends there: the ESC part goes, the byte stays.
 LF, TAB ...).
 """
 
+from fnc.station_id_fnc import split_ident     # pure (no CLI): ansi_strip is loaded by pure modules (BBS beacon)
+
 ESC = 0x1B
 BEL = 0x07
 PENDING_MAX = 64        # an unfinished sequence held between two texts; longer: dropped, the rest is text again
@@ -137,7 +139,6 @@ def _ident_has_a(ident) -> bool:
     text = str(ident or '').strip()
     if not (text.startswith('{') and text.endswith('}')):
         return False
-    from cli.cliStationIdent import split_ident     # lazy: fnc does not load the CLI at import
     parts = split_ident(text[1:-1])
     if not parts:
         return False
