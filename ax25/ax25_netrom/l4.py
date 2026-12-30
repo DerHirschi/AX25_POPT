@@ -653,6 +653,17 @@ class NetRomL4:
         session, cir.session = cir.session, None
         return session
 
+    def _give_up(self, cir: Circuit):
+        """ K2 (interop R82, Xnet): an INFO unanswered after L4_RETRY tries ends the circuit. Before, it ended without
+        a word, and the partner kept its circuit (Xnet: sessions 'con' via us) until it sent something itself. Now
+        one DISREQ goes to the partner's circuit first, without waiting for its DISACK (the way may be dead) """
+        try:
+            self._sdisrq(cir)
+        except Exception as ex:     # noqa: BLE001  the circuit ends in any case
+            logger.warning(f'NetRom L4: circuit {cir.index} DISREQ after the last retry failed: {ex}')
+        self.e.stat('l4_fail_disreq')
+        self._end(cir, 'failure')
+
     def _end(self, cir: Circuit, reason: str):
         """l4nsta(): circuit is gone, report to the session."""
         session = self._detach(cir)
@@ -831,7 +842,7 @@ class NetRomL4:
                             cir.stats['retries'] += 1
                             self._sndfrm(cir, item)
                         else:
-                            self._end(cir, 'failure')
+                            self._give_up(cir)
                             break
                 if cir.state != CONNECTED:
                     continue

@@ -774,6 +774,27 @@ polls all the time. Now:
 
 Tests: `tests/test_routing_l3rtt_poll_alive_prp145.py`, `tests/test_routing_l3rtt_xnet_k7.py` (K7).
 
+### 3.23 DISREQ when a circuit gives up (K2, R82; visible to the partner)
+
+Seen in the interop test R82 against (X)NET: an INFO of ours stayed unanswered; PoPT repeated it and then ended the
+circuit without a frame to the partner (`ax25/ax25_netrom/l4.py` `second_tick`, `_end(cir, 'failure')`). The
+partner kept its circuit (Xnet: sessions "con" via us) until it sent something itself and got the late-frame
+DISREQ of 3.9.
+
+Now (`_give_up`): after the last of `L4_RETRY` tries PoPT sends one DISREQ to the partner's circuit, without
+waiting for its DISACK (the way may be dead; like the DISREQ at shutdown), then the circuit ends as before
+('failure' for the user, the partner address is kept for 3.9). If the DISREQ cannot be sent, a warning is logged
+and the circuit ends anyway. Counter `l4_fail_disreq`.
+
+Not changed: the number of tries and T1; a circuit in set-up (no partner address yet) ends without a frame; the
+DISREQ repeats of a disconnect we started (`DISC_REQUEST`) stay as they are.
+
+Whether TNN sends a DISREQ here is to be shown by a capture (asked of DEV-TestBBS); until then this is listed as
+a PoPT behaviour. A DISREQ for a circuit the partner no longer knows is answered or ignored by every
+implementation in the interop runs (3.9).
+
+Tests: `tests/test_routing_l4_fail_disreq_k2.py`.
+
 ### 3.24 Switch "broadcast to NODES" per neighbour (K1, R82; visible to the neighbour)
 
 Seen in the interop test R82: PoPT sends the NODES broadcasts of a N- neighbour as UI frames addressed to the
@@ -933,6 +954,7 @@ Same as TNN. PoPT-own state exists only for the fast measurement (count and phas
 | `POPT127` | R82 | 3.26: a routing link reset takes the routes back and sends the DISC at once, waiting L3 frames dropped (K8) | all: no routing over a dead link for up to 5 min |
 | `POPT127` | R82 | 3.25: a new link waits for the old L2 link of the neighbour to end, no connect under another SSID (PRP-317) | all: no half-open link after a link change |
 | `POPT127` | R82 | 3.24: switch per N- / N link: NODES broadcasts to `NODES` instead of the neighbour's call (K1, factory off) | Linux netromd: learns PoPT with the switch on; others unchanged |
+| `POPT127` | R82 | 3.23: one DISREQ to the partner when a circuit gives up after `L4_RETRY` tries (K2) | TNN, XRouter, BPQ, Xnet: the partner ends its circuit at once |
 | `POPT127` | R82 | 3.22: N+ link without L3RTT echo but with classic NODES UI works as N- (no reset every 180 s) | BPQ without INP3: now learns us; TNN, XRouter: echo, unchanged |
 
 The L3RTT ident follows the PoPT minor version (`POPT` + middle part of the version string). Neighbours echo the
