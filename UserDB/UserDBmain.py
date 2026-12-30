@@ -712,6 +712,50 @@ class UserDB:
         _cfg().set_global_rights(new_glb)
         _cfg().request_save()         # background writer, created on the first call (R28 S1, USERDB>CONFIG-1)
 
+    def age_wx(self, seen, days: int, now: float = None, own_bases=frozenset()) -> int:
+        """ B18 (audit N10/F2): remove pure APRS-WX entries not seen for days (UserDB/wx_age). seen: {CALL:
+        last_seen} of the network inventory, None without it (nothing ages). The first removal ever keeps the
+        file as it was before as UserDB.json.pre_b18 (written once, mode 600) and logs a WARNING with the number;
+        no copy, no removal. Returns the number removed. """
+        from UserDB import wx_age
+        days = wx_age.age_days(days)
+        if seen is None or not days or self._save_blocked:
+            return 0
+        now = time.time() if now is None else now
+        with self._lock:
+            keys = wx_age.stale_wx(self.db, Client, seen, days, now, frozenset(own_bases))
+        if not keys:
+            return 0
+        backup = CFG_user_db_json + '.pre_b18'
+        first = not os.path.exists(backup)
+        if first and os.path.isfile(CFG_user_db_json):
+            try:
+                shutil.copy2(CFG_user_db_json, backup)
+                secure_file_mode(backup)
+            except OSError as ex:
+                logger.error(f"User-DB: WX aging: no copy of the user DB, nothing removed: {ex}")
+                return 0
+        removed = 0
+        with self._lock:
+            for key in keys:
+                ent = self.db.get(key)
+                if ent is not None and wx_age.is_pure_wx(ent, Client, frozenset(own_bases)) and self.del_entry(key):
+                    removed += 1
+        if not removed:
+            return 0
+        if first:
+            logger.warning(f"User-DB: WX aging, first cleanup: {removed} APRS-WX entries without own data, "
+                           f"not seen for {days} days, removed (copy before: {backup})")
+        else:
+            logger.info(f"User-DB: WX aging: {removed} APRS-WX entries not seen for {days} days removed")
+        try:
+            from core.security import get_security
+            get_security().audit('userdb', 'wx_aged', count=removed, days=days, first=first)
+        except Exception as ex:     # no audit (tests, early start): the log line above stays
+            logger.debug(f"User-DB: WX aging not audited: {type(ex).__name__}")
+        save_soon(self)
+        return removed
+
     @staticmethod
     def _rights_notice(task: dict, new_default: str):
         """ U-3 (Lücken-Audit R42 Teil 6, KOORDINATION>RECHTE-22): the N54 rights change after the upgrade as a

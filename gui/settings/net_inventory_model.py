@@ -24,8 +24,10 @@ TABS = {
     'ni_tab_pos': ('pos_min_move_m', 'pos_track_s', 'pos_jump_km', 'pos_confirm_n'),
     'ni_tab_load': ('buffer_max', 'batch_max_items', 'tx_max_items', 'tx_pause_ms'),
     'ni_tab_keep': ('keep_station_d', 'keep_link_d', 'keep_seen_day_d', 'keep_link_day_d', 'keep_pos_hist_d',
-                    'keep_pos_mobile_d', 'keep_seen_ais_d', 'keep_event_d'),
+                    'keep_pos_mobile_d', 'keep_seen_ais_d', 'keep_event_d', 'udb_wx_age_d'),
 }
+# B18: label and help in all 11 languages (string table), not the DE/EN of the schema: the user DB field
+STR_KEYS = {'udb_wx_age_d': ('ni_udb_wx_label', 'ni_udb_wx_help')}
 KEYS = tuple(key for keys in TABS.values() for key in keys)
 
 
@@ -34,12 +36,21 @@ def _text(pair, lang: int) -> str:
     return pair[0] if lang == 0 else pair[1]
 
 
+def _str(name: str, lang: int) -> str:
+    from fnc.str_fnc import get_strTab
+    return get_strTab(name, lang)
+
+
 def label(key: str, lang: int) -> str:
+    if key in STR_KEYS:
+        return _str(STR_KEYS[key][0], lang)
     return _text(_ENTRY[key]['label'], lang)
 
 
 def help_text(key: str, lang: int) -> str:
     """ help of the schema; for keep_* without the common sentence (shown once on the tab: keep_hint) """
+    if key in STR_KEYS:
+        return _str(STR_KEYS[key][1], lang)
     entry = _ENTRY[key]
     text = _text(entry['help'], lang) if entry['help'] else ''
     common = _text(KEEP_HELP, lang)

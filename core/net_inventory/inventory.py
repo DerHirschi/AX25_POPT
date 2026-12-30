@@ -25,6 +25,8 @@ from core.net_inventory.validate import CheckResult, check_batch, normalize_call
 WARN_EVERY_S = 60.0         # one WARNING per reason and source at most this often
 REJECT_WARN_EVERY_S = 3600.0    # rejected entries: the same reason and source at most once an hour (USERDB-55)
 BAD_CALLS_LOGGED_MAX = 500  # rejected call values named once on INFO per run, at most this many
+DAILY_FIRST_S = 600        # daily jobs (add_daily): first run this long after the start, then every DAILY_S
+DAILY_S = 86400
 _WRITE_ORDER = ('net_station', 'net_seen_day', 'net_pos_hist', 'net_event')
 _LINK_ORDER = ('net_link', 'net_link_day')
 
@@ -56,6 +58,7 @@ class NetInventory:
         self._stop = threading.Event()
         self._thread = None
         self._stop_hooks = []           # callables run once by stop() (suppliers stop collecting)
+        self._daily = []                # [fn, next run]: jobs once a day while the inventory runs (B18 WX aging)
 
     # ---- suppliers
     def register_source(self, src: str, take_fn, own_calls_fn=None) -> bool:
@@ -274,6 +277,24 @@ class NetInventory:
             self.write()
             self.write_profiles()
 
+    def add_daily(self, fn):
+        """ fn() once a day in the worker, the first time DAILY_FIRST_S after now; only while it runs """
+        self._daily.append([fn, self._clock() + DAILY_FIRST_S])
+
+    def run_daily(self):
+        """ the daily jobs that are due; an error is logged, the job runs again the next day """
+        now = self._clock()
+        for job in self._daily:
+            if now < job[1]:
+                continue
+            job[1] = now + DAILY_S
+            try:
+                job[0]()
+            except Exception as ex:
+                log_throttled(logger, logging.ERROR, ('net_inventory_daily', type(ex).__name__),
+                              f"NetInventory: daily job failed: {ex!r}", exc_info=True,
+                              throttle=self._warn_throttle)
+
     # ---- worker
     def start(self):
         if self._thread is not None and self._thread.is_alive():
@@ -310,6 +331,7 @@ class NetInventory:
             except Exception as ex:     # every pull_s: a lasting error must not flood the log (CLEANUP R39)
                 log_throttled(logger, logging.ERROR, ('net_inventory_tick', type(ex).__name__),
                               f"NetInventory: tick failed: {ex!r}", exc_info=True)
+            self.run_daily()
 
     # ---- diagnosis
     def summary(self) -> dict:

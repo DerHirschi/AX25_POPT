@@ -650,6 +650,17 @@ STR_TABLE_USERDB = {
         'nocnego.', 'As alterações valem a partir da próxima tarefa noturna.', 'Le modifiche valgono dal prossimo '
         'lavoro notturno.', 'Изменения действуют со следующего ночного задания.', 'Зміни діють з наступного '
         'нічного завдання.', 'Los cambios se aplican a partir de la próxima tarea nocturna.'),
+    'ni_udb_wx_label': (    # gui/settings/net_inventory_model.py (B18)
+        'User-DB: reine WX-Einträge', 'User DB: pure WX entries', 'User-DB: alleen-WX', 'User-DB : WX seuls',
+        'User-DB: čisté WX', 'User-DB: same WX', 'User-DB: só WX', 'User-DB: solo WX', 'User-DB: только WX',
+        'User-DB: лише WX', 'User-DB: solo WX'),
+    'ni_udb_wx_help': (    # gui/settings/net_inventory_model.py (B18); short: one line in the tab
+        'WX-Einträge ohne eigene Daten; 0 = nie, mind. 30.', 'WX entries without own data; 0 = never, min. 30.',
+        'WX zonder eigen gegevens; 0 = nooit, min. 30.', 'Entrées WX sans données ; 0 = jamais, min. 30.',
+        'WX bez vlastních dat; 0 = nikdy, min. 30.', 'WX bez własnych danych; 0 = nigdy, min. 30.',
+        'WX sem dados próprios; 0 = nunca, mín. 30.', 'WX senza dati propri; 0 = mai, min. 30.',
+        'WX без своих данных; 0 = никогда, мин. 30.', 'WX без власних даних; 0 = ніколи, мін. 30.',
+        'WX sin datos propios; 0 = nunca, mín. 30.'),
     'ni_err_range': (    # gui/settings/net_inventory_model.py
         '{}: nur {} bis {}', '{}: only {} to {}', '{}: alleen {} tot {}', '{} : seulement de {} à {}',
         '{}: jen {} až {}', '{}: tylko od {} do {}', '{}: apenas de {} a {}', '{}: solo da {} a {}',

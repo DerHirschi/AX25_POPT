@@ -38,6 +38,8 @@ LIMITS = {
     'keep_event_d':    (0, 3650),
     'keep_seen_ais_d': (0, 3650),
     'keep_pos_mobile_d': (0, 3650),
+    # B18: pure APRS-WX entries of the user DB (UserDB/wx_age; 0 = off, other values at least AGE_MIN_D)
+    'udb_wx_age_d':    (0, 3650),
 }
 SWITCHES = ('enabled', 'src_nr', 'src_mh', 'src_aprs_rf', 'src_aprs_is', 'src_bbs', 'src_conn')
 

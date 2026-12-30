@@ -86,6 +86,18 @@ class NetInventoryShutdownStep(ShutdownStep):
             logger.warning("NetInventory: stop deadline reached, buffer not written")
 
 
+def _age_userdb_wx(handler, inv) -> int:
+    """ B18: pure APRS-WX user DB entries not seen for udb_wx_age_d days (UserDB/wx_age), by the sightings of
+    this inventory """
+    from UserDB import wx_age
+    get = getattr(handler, 'get_userDB', None)
+    user_db = get() if callable(get) else None
+    if user_db is None or not callable(getattr(user_db, 'age_wx', None)):
+        return 0
+    return wx_age.run(user_db, inv.store, inv.cfg.get('udb_wx_age_d', wx_age.AGE_DEFAULT_D),
+                      own_bases=_own_bases(handler))
+
+
 def start_net_inventory(handler, shutdown=None):
     """ The running NetInventory, or None (off, no DB, DB without the inventory methods, error). """
     cfg = read_cfg()
@@ -106,6 +118,7 @@ def start_net_inventory(handler, shutdown=None):
         register_aprs(inv, handler)               # R41 S4: APRS over radio and APRS-IS (DEV-APRS feed)
         register_feeds(inv, handler, own_node=lambda: _own_node(handler))   # R46: MH, CON, BBS
         inv.register_profiles(profiles.FEED)      # T1: profiles of own connections (switched on only here)
+        inv.add_daily(lambda: _age_userdb_wx(handler, inv))     # B18: only while the inventory runs
         inv.start()
     except Exception as ex:
         logger.error(f"NetInventory: start failed: {ex!r}", exc_info=True)
