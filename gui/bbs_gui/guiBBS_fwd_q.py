@@ -238,12 +238,13 @@ class BBS_fwd_Q(tk.Toplevel):
         self._tree.column("#0", anchor='w', stretch=tk.NO, width=30)
         self._tree.column("FWDID", anchor='w', stretch=tk.NO, width=150)
         self._tree.column("BID", anchor='w', stretch=tk.NO, width=110)
-        # R82 (BBS-253): from/to start at 110 so the fixed columns can take their heading width; they stretch anyway
-        self._tree.column("from", anchor='w', stretch=tk.YES, width=110)
-        self._tree.column("to", anchor='w', stretch=tk.YES, width=110)
-        self._tree.column("fwd_bbs_call", anchor='w', stretch=tk.YES, width=80)
+        # R82 (BBS-253): the stretch columns start small so the fixed columns can take their heading width; they
+        # stretch into the room anyway (KOORDINATION>BBS-273: NL, classic, DejaVu at 1280 were 8 px over, +10 % 15)
+        self._tree.column("from", anchor='w', stretch=tk.YES, width=85)
+        self._tree.column("to", anchor='w', stretch=tk.YES, width=85)
+        self._tree.column("fwd_bbs_call", anchor='w', stretch=tk.YES, width=70)
         self._tree.column("type", anchor='center', stretch=tk.NO, width=50)
-        self._tree.column("sub", anchor='w', stretch=tk.YES, width=100)
+        self._tree.column("sub", anchor='w', stretch=tk.YES, width=80)
         self._tree.column("size", anchor='w', stretch=tk.NO, width=60)
         self._tree.column("flag", anchor='w', stretch=tk.NO, width=45)
         self._tree.column("tx_timer", anchor='w', stretch=tk.NO, width=125)
