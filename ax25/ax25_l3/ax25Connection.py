@@ -452,12 +452,18 @@ class AX25Conn:
         self._prp_remote = PRPremote(self._popt_handler, prp_config, self)
         #self._prp_remote        = init_prpAX25L3(self._popt_handler, self)
         """"""
-        pipe_cfg = POPT_CFG.get_pipe_CFG_fm_UID(call=str(self.my_call_str),
-                                                port_id=-1)
+        pipe_cfg = POPT_CFG.get_conn_pipe_CFG(call=str(self.my_call_str),
+                                              port_id=getattr(self.own_port, 'port_id', -1))
         if not all((pipe_cfg,
                    pipe_cfg.get('pipe_parm_Proto', False))):
             """ Init CLI """
             self._init_cli()
+            if self.cli_type == CLI_TYP_PIPE:
+                # E13.90 (pipe.md 3.1): a station for a pipe without a connected pipe on this port - the link is
+                # disconnected, not left open to swallow the data
+                logger.warning(f"Conn {self.uid}: station {self.my_call_str} is a pipe station, but no connected "
+                               f"pipe for port {getattr(self.own_port, 'port_id', '?')} - disconnected")
+                self._await_disco = True
             if hasattr(self.user_db_ent, 'sys_pw_autologin'):
                 if not self.user_db_ent.sys_pw_autologin and not rx:
                     self.cli.change_cli_state(state=1)

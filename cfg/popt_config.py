@@ -1510,6 +1510,20 @@ class Main_CFG:
             return dict(self._config.get('pipe_cfgs', {}).get(lookup_k, {}))
         return {}
 
+    def get_conn_pipe_CFG(self, call, port_id):
+        """ E13.90: the connected pipe of a link to call on port port_id - the pipe of exactly this port first,
+        then the one of every port (-1; what the station settings write). Before only '-1-<call>' was asked: a
+        pipe stored for one port (cfg.set, import) never came, the link stayed silent. {} = none """
+        try:
+            port_id = int(port_id)
+        except (TypeError, ValueError):
+            port_id = -1
+        if port_id != -1:
+            cfg = self.get_pipe_CFG_fm_UID(call, port_id)
+            if cfg:
+                return cfg
+        return self.get_pipe_CFG_fm_UID(call, -1)
+
     @_locked
     def del_pipe_CFG_fm_CallPort(self, call, port_id=-1):
         cfg_keys = list(self._config.get('pipe_cfgs', {}).keys())

@@ -380,7 +380,7 @@ class TestConnection(_Base):
         self.mgr.task()
         self.assertEqual(self.backends(), [])
         self.assertIn('refused', self.mgr.status('-1-MD1ABC-5')['last_error'])
-        with mock.patch.object(self.cfg, 'get_pipe_CFG_fm_UID', create=True, return_value={}):
+        with mock.patch.object(self.cfg, 'get_conn_pipe_CFG', create=True, return_value={}):
             self.assertFalse(self.mgr.attach_to_conn(_Conn(self.ports[1])))
 
     def test_old_pipe_object_detach(self):

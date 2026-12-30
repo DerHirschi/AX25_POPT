@@ -161,6 +161,7 @@ READER_AREAS = {
     'get_digi_default_CFG':     CONST,
     'get_pipe_CFG':             'pipe_cfgs',
     'get_pipe_CFG_fm_UID':      'pipe_cfgs',
+    'get_conn_pipe_CFG':        'pipe_cfgs',
     'get_stat_CFGs_by_typ':     'stat_cfgs',
     'get_stat_CFGs':            'stat_cfgs',
     'get_stat_CFG_fm_call':     'stat_cfgs',

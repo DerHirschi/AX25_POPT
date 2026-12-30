@@ -112,7 +112,10 @@ MaxFrame 0–7 (0 = value of the port), `pipe_parm_pid` 0–255, MaxPacDelay 1�
 - **Connected pipe:** the configuration is made in the station settings (`pipe_parm_Proto = True`). When a
   connection to this own callsign is built, `set_pipe` calls `PipeManager.attach_to_conn`. The connection
   gets a `ConnPipeEndpoint` instead of the CLI. If no back end can be built or the binding is refused, the
-  connection is disconnected.
+  connection is disconnected. The pipe of exactly this port (`<port>-<call>`, e.g. set by `cfg.set` or an import)
+  comes first, then the one of every port (`-1-<call>`, what the station settings write). A station of type
+  `PIPE` without a connected pipe on this port is disconnected too, with a warning in the log (E13.90, R83: before,
+  only `-1-<call>` was asked and such a link stayed open and swallowed the data).
 - The back end opens without blocking: state `starting`, then `up`, `waiting` or `error` (see 4).
 - When the back end is up: `pipe_be_send_at_init` goes to the back end before any air data (tcp-server: when a
   client connects); `pipe_parm_c_text` goes to air (file: at start; tcp-server: when a client connects;
