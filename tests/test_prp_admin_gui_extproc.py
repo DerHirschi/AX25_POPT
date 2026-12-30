@@ -14,11 +14,27 @@ from tests.ext_process_mgr_fake import FakeExtManager, run_inline
 from tests.test_prp_admin_gui_flow import setup  # noqa: F401  (Fixture)
 
 
+# KOORDINATION>PRP-141 (R82 full run, busy host: 4 red, 'list not loaded'): the list, the actions and the login
+# answer come from core jobs in a worker thread - a fixed number of rounds passed in less wall time than the job
+# took (reproduced: 0.3 s per worker job). Each wait is now for its answer, up to WAIT_S (a hang, not a slow host);
+# the rounds stop as soon as it is there. With the deadline the list came after 0.4 s there: no lost answer.
+WAIT_S = 30.0
+
+
+def _until(s, done, wait=WAIT_S):
+    """ pump until done() is true or wait s are over; done()'s last value """
+    deadline = time.monotonic() + wait
+    while not done() and time.monotonic() < deadline:
+        s.pump(1)
+        time.sleep(0.005)       # let the job threads run
+    return done()
+
+
 def _login(s):
-    s.win._auth_action(); s.pump()
-    assert s.a.prp.is_handshake
-    s.win._auth_action(); s.pump(30)
-    assert s.a.prp.get_rem_state_by_key('login_ok')
+    s.win._auth_action()
+    assert _until(s, lambda: s.a.prp.is_handshake)
+    s.win._auth_action()
+    assert _until(s, lambda: s.a.prp.get_rem_state_by_key('login_ok'))
 
 
 def _tab(s):
@@ -38,8 +54,13 @@ def _with_mgr(s, states):
 
 
 def _load(s, tab):
-    tab._load()
-    s.pump(40)
+    """ asks the list and waits until the tab has taken its answer (_on_list: shown or refused) - a refresh waits
+    for the new answer, not the cached one; the job ends a round before the window has it """
+    seen = []
+    shown = tab._on_list
+    with mock.patch.object(tab, '_on_list', side_effect=lambda job: (seen.append(job), shown(job))):
+        tab._load()
+        _until(s, lambda: seen)
     return tab.client.cached(CK_EXTPROC)
 
 
@@ -78,7 +99,7 @@ def test_list_and_actions(setup):
             tab._run_action('extproc_stop', 'prpa_ext_stop', 'prpa_ext_stop_txt')
         assert conf.call_args[0][2] == s.a.prp.to_call_str          # typed callsign of the station
         assert 'dw1' in conf.call_args[0][4]
-        s.pump(40)
+        _until(s, lambda: mgr.calls and tab._selected()['busy'])      # the station first, then its answer
         assert mgr.calls == [('stop', 'dw1')]
         assert tab._selected()['busy'] is True
         assert all(str(b.cget('state')) == 'disabled' for b in tab._buttons.values())
@@ -105,10 +126,7 @@ def test_unknown_reason_shown(setup):
             tab._run_action('extproc_restart', 'prpa_ext_restart', 'prpa_ext_restart_txt')
         # until the answer is shown, not a fixed number of rounds (S3.3: 200 ms latency per round)
         want = tr('prpa_ext_r_unknown')
-        deadline = time.monotonic() + 10.0
-        while want not in s.win._status.cget('text') and time.monotonic() < deadline:
-            s.pump(1)
-        assert want in s.win._status.cget('text')
+        assert _until(s, lambda: want in s.win._status.cget('text')), s.win._status.cget('text')
     finally:
         patch.stop()
 
@@ -135,7 +153,7 @@ def test_older_station(setup):
     ops[14] = ('sysinfo', ('sysinfo',))                       # station before P-11
     with mock.patch.object(prpAdmin_handler, 'SUB_OP_OPS', ops):
         tab._load()
-        s.pump(40)
+        _until(s, lambda: tab._note.cget('text') == tr('prpa_ext_r_old'))
     assert tab._note.cget('text') == tr('prpa_ext_r_old')
 
 
