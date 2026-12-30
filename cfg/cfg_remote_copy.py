@@ -382,6 +382,20 @@ class RemoteCopy:
                 self._queue.put((rank, next(self._n), area, time.monotonic()))
         self._ensure_thread()
 
+    def read_back(self, areas) -> float:
+        """ KOORDINATION>GUI-2-173 (TESTBBS F4): areas this GUI wrote, again from the core at once (rank 0, before
+            the login's reads) -> the time asked; read_since() says when all of them came """
+        asked = time.monotonic()
+        for area in areas:
+            if area in self._areas:
+                self._queue.put((0, next(self._n), area, asked))
+        self._ensure_thread()
+        return asked
+
+    def read_since(self, areas, asked: float) -> bool:
+        """ every area of areas (of this copy) read from the core at asked or later """
+        return all(self._loaded_at.get(area, -1.0) >= asked for area in areas if area in self._areas)
+
     def on_changed(self, area: str, version=None):
         """ cfg_changed of the core: the area again (in the loader thread); the copy read stays meanwhile """
         if area in self._gui_areas or area not in self._areas:

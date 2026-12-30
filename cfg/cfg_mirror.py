@@ -631,6 +631,16 @@ class CfgMirror:
         if self._remote is not None:
             self._remote.window_closed(token)
 
+    def read_back(self, areas):
+        """ F4 (KOORDINATION>GUI-2-173): the remote GUI reads the areas it wrote again from the core -> a token for
+            read_since; None locally (the copy is the config itself, written already) """
+        if self._remote is None:
+            return None
+        return self._remote.read_back(tuple(areas))
+
+    def read_since(self, areas, token) -> bool:
+        return token is None or self._remote is None or self._remote.read_since(tuple(areas), token)
+
     def remote_job(self, area: str, value_wire, base_version: int) -> tuple:
         """ remote GUI (PRIO 172 S2): (command, args) for one changed core area - cfg.patch of the changed paths
         with version and epoch, cfg.set of the area where no paths can say it; (None, None) when nothing changed """

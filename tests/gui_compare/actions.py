@@ -199,6 +199,58 @@ def port_t3(gui, finish):
     _wait(gui, loaded, act, give_up)
 
 
+F4_T3 = 190            # KOORDINATION>GUI-2-173 (TESTBBS F4): the first save (seed 180); the second changes only N2
+F4_N2 = 17
+
+
+def port_f4_state(gui, finish):
+    """ station side: T3 and N2 of port 0 as the core stored them """
+    from cfg.popt_config import POPT_CFG
+    cfg = POPT_CFG.get_port_CFG_fm_id(0) or {}
+    finish({'t3': cfg.get('parm_T3'), 'n2': cfg.get('parm_N2')})
+
+
+def _f4_save(gui, finish, field, value, shown_field, shown_value):
+    """ remote side: settings window, page 'port', port 0 - field set, Save as the button does it; then waits until
+        the page was drawn again (after the core's answer) and gives what the redrawn page shows for shown_field """
+    from gui.wizard.core_link import open_settings_page
+    win = open_settings_page(gui, 'all_sett', 'port')
+    page = win.page('port') if win is not None else None
+    if page is None:
+        finish({'error': 'no port page'})
+        return
+
+    def tab_now():
+        now = win.page('port')              # the window builds its pages again after saving: ask it each time
+        tab = now.show_port(0) if now is not None else None
+        return tab if tab is not None and field in getattr(tab, '_vars', {}) else None
+
+    def act(tab):
+        before = {'t3': tab._vars['t3'].get(), 'n2': tab._vars['n2'].get()}
+        tab._vars[field].set(str(value))
+        win._save_cfg()
+        t0 = time.monotonic()
+
+        def redrawn():
+            new = tab_now()
+            if new is None or new is tab:
+                return None             # not drawn again yet (the window redraws after the core's answer)
+            return new
+        _wait(gui, redrawn, lambda new: finish({'before': before, 'shown': new._vars[shown_field].get(),
+                                                'want': str(shown_value),
+                                                'after_s': round(time.monotonic() - t0, 1)}),
+              lambda why: finish({'before': before, 'error': f'not redrawn: {why}'}))
+    _wait(gui, tab_now, act, lambda why: finish({'error': f'port 0 not shown: {why}'}))
+
+
+def port_f4_t3(gui, finish):
+    _f4_save(gui, finish, 't3', F4_T3, 't3', F4_T3)
+
+
+def port_f4_n2(gui, finish):
+    _f4_save(gui, finish, 'n2', F4_N2, 't3', F4_T3)
+
+
 GPIO_MAX_NEW = 30      # CORE-257 / SECURITY>CORE-187: remote_max_s of pin_17 lowered (closing: open from the net)
 
 
@@ -264,4 +316,5 @@ def gpio_name(gui, finish):
 
 ACTIONS = {'sec_state': sec_state, 'sec_unban': sec_unban, 'sec_whitelist': sec_whitelist,
            'port_state': port_state, 'port_t3': port_t3, 'gpio_state': gpio_state, 'gpio_max': gpio_max,
-           'gpio_name': gpio_name}
+           'gpio_name': gpio_name, 'port_f4_state': port_f4_state, 'port_f4_t3': port_f4_t3,
+           'port_f4_n2': port_f4_n2}
