@@ -87,7 +87,7 @@ class TestState(unittest.TestCase):
                         get=lambda c: {'software': 'POPTBOX', 'version': '2.128.1'} if c == 'MD3BBS' else {})
         b.get_partner_sid = lambda: sid
         b._netx_box_key = lambda k: {'netx_tell_ip_links': False, 'netx_change_update': True,
-                                     'netx_change_quiet_min': 30}[k]
+                                     'netx_change_quiet_min': 30, 'route_auto': 0}[k]
         st = b.netx_state()
         self.assertEqual(st['box'], {'netx_tell_ip_links': False, 'netx_change_update': True,
                                      'netx_change_quiet_min': 30})

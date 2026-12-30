@@ -107,8 +107,12 @@ class TestBoxKeysModel(unittest.TestCase):
         keys += ['bbs_netx_grp_netx', 'bbs_netx_netx', 'bbs_netx_routes', 'bbs_netx_links', 'bbs_netx_monthly',
                  'bbs_netx_ask_auto', 'bbs_netx_ask_gap', 'bbs_netx_ask_all', 'bbs_netx_ask_all_done',
                  'bbs_netx_netx_help']
+        from cfg.string_tab_netx_auto import STR_TABLE_NETX_AUTO     # R83 A6: full rows of stage 2
         for key in keys:
             with self.subTest(key=key):
+                if key in STR_TABLE_NETX_AUTO:
+                    self.assertEqual(len(STR_TABLE_NETX_AUTO[key]), 11)
+                    continue
                 self.assertEqual(len(STR_TABLE_BBS[key]), 11)
                 self.assertIn(key, _TR_BBS)
 

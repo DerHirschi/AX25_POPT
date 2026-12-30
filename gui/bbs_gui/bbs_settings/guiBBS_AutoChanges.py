@@ -95,6 +95,10 @@ class BBSAutoChangesDialog(tk.Toplevel):
             self._note.set('' if rows else self._tr('bbs_ac_none'))
         self._states()
 
+    def busy(self) -> bool:
+        """ PRIO 176: the list or an undo is still out """
+        return self._busy
+
     def selected(self):
         sel = self._tree.selection()
         return self._rows.get(sel[0]) if sel else None

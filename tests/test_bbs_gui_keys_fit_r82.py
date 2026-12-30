@@ -77,6 +77,11 @@ class GuiKeysFit(TestWindow):
                             seen += 1
                         box = gen.open_box_keys()
                         rows += self._dialog_rows('box dialog', box, theme, lang)
+                        from gui.bbs_gui.bbs_settings import box_keys_model as bkm     # R83: the note shows
+                        err = max((box._tr(k) for k in ('bbs_err_k1_range', 'bbs_err_k1_value')), key=len)
+                        box._note.set(max((f'{box._tr(bkm.label_key(k))}: {err} (abc; 1-3650)' for k in bkm.KEYS),
+                                          key=len))     # only with an error: the longest one (worst case)
+                        rows += self._dialog_rows('box dialog note', box, theme, lang)
                         auto = box.open_auto_changes()          # R83 A6 stage 2: 12 rows, the longest note
                         auto.show([{'id': i, 'ts': 1766900000 + i, 'target': 'MD9BBS', 'partner': 'MD22BBS',
                                     'state': ('active', 'kept', 'undone', 'by_hand')[i % 4],

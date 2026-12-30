@@ -20,7 +20,7 @@ from gui.bbs_gui.bbs_settings import k1_form
 from gui.gui_classes.text_colors import hint_fg
 from gui.gui_classes.guiCL_tooltip import attach_texts
 
-WRAP = 420
+WRAP = 760                              # R83: wider, fewer lines (fit at 1280x720 with the note)
 
 
 class BBSBoxKeysDialog(tk.Toplevel):
@@ -59,8 +59,10 @@ class BBSBoxKeysDialog(tk.Toplevel):
                     ttk.Label(group, text=self._tr('bbs_share_warn'), foreground=hint_fg(group),
                               wraplength=WRAP - 20, justify=tk.LEFT) \
                         .grid(row=2 * line + 1, column=0, columnspan=2, sticky='w', padx=(20, 0))
-        ttk.Label(page, textvariable=self._note, wraplength=WRAP, justify=tk.LEFT) \
-            .grid(row=len(bm.GROUPS), column=0, sticky='w', pady=(6, 0))
+        note = ttk.Label(page, textvariable=self._note, wraplength=WRAP, justify=tk.LEFT)
+        note.grid(row=len(bm.GROUPS), column=0, sticky='w', pady=(6, 0))
+        note.grid_remove()                      # only an error needs the line (fit at 1280x720)
+        self._note.trace_add('write', lambda *_a: note.grid() if self._note.get() else note.grid_remove())
         btns = ttk.Frame(page)
         btns.grid(row=len(bm.GROUPS) + 1, column=0, sticky='e', pady=(8, 0))
         ttk.Button(btns, text=self._tr('OK'), command=self.ok).pack(side=tk.LEFT)
@@ -73,15 +75,17 @@ class BBSBoxKeysDialog(tk.Toplevel):
             var = tk.StringVar(self, value=texts[bm.choice_index(key, value)])
             label = ttk.Label(group, text=self._tr(bm.label_key(key)) + ':', wraplength=WRAP - 160, justify=tk.LEFT)
             label.grid(row=line, column=0, sticky='w', pady=2)
-            widget = ttk.Combobox(group, textvariable=var, values=texts, state='readonly',
+            cell = ttk.Frame(group)             # the list and, for route_auto, its button in one line (fit)
+            cell.grid(row=line, column=1, sticky='e', padx=(6, 0), pady=2)
+            widget = ttk.Combobox(cell, textvariable=var, values=texts, state='readonly',
                                   width=max(len(t) for t in texts) + 2)
-            widget.grid(row=line, column=1, sticky='e', padx=(6, 0), pady=2)
+            widget.pack(side=tk.LEFT)
             widget.bind('<<ComboboxSelected>>', lambda _e, k=key, v=value: self._chosen(k, v))
             self._last[key] = var.get()
             self._tips.append(attach_texts(label, self._tr(bm.tip_key(key))))
-            if key == 'route_auto':             # 3.6.2: the list of stage 2 (one line under the choice)
-                btn = ttk.Button(group, text=self._tr('bbs_bk_auto_btn'), command=self.open_auto_changes)
-                btn.grid(row=line + 1, column=1, sticky='e', padx=(6, 0), pady=(0, 2))
+            if key == 'route_auto':             # 3.6.2: the list of stage 2, beside the choice
+                btn = ttk.Button(cell, text=self._tr('bbs_bk_auto_btn'), command=self.open_auto_changes)
+                btn.pack(side=tk.LEFT, padx=(6, 0))
                 self._tips.append(attach_texts(btn, self._tr('bbs_bk_tip_auto_btn')))
         elif k1_form.is_number(key):
             low, high = k1_form.bounds(key)

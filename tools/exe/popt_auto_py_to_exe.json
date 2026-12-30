@@ -623,7 +623,15 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_bbs_hk"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.string_tab_bbs_spn"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_bbs_window"
     },
     {
       "optionDest": "hiddenimports",
@@ -688,6 +696,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "cfg.string_tab_msgcenter"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_netx_auto"
     },
     {
       "optionDest": "hiddenimports",
