@@ -462,7 +462,7 @@ _PROTO = {
     't2e_dama_back_s': ("Zurück zum bevorzugten nach (s)", "Back to preferred after (s)",
                         "Terug naar voorkeur na (s)", "Retour au préféré après (s)", "Zpět k preferovanému po (s)",
                         "Powrót do preferowanego po (s)", "Voltar ao preferido após (s)",
-                        "Ritorno al preferito dopo (s)", "Возврат к предпочтительному через (с)",
+                        "Ritorno al preferito dopo (s)", "Возврат к основному через (с)",
                         "Повернення до пріоритетного через (с)", "Volver al preferido tras (s)"),
     't2e_dama_back_s_tip': (
         "Nach dieser Zeit wechselt PoPT zurück zu einem weiter vorn eingetragenen Master. Ab Werk 300 s.",
@@ -476,6 +476,60 @@ _PROTO = {
         "Через это время PoPT возвращается к мастеру выше по списку. По умолчанию 300 с.",
         "Через цей час PoPT повертається до майстра вище у списку. Типово 300 с.",
         "Tras este tiempo PoPT vuelve a un maestro situado más arriba en la lista. Por defecto 300 s."),
+    # P181 / PRIO 46: DAMA slave criterion 3 - the distance to the master (own locator to its locator, user database)
+    't2e_dama_max_km': ("Master höchstens entfernt (km)", "Master at most away (km)", "Master hoogstens op (km)",
+                        "Maître au plus à (km)", "Master nejvýše vzdálen (km)", "Maks. odległość mastera (km)",
+                        "Mestre no máximo a (km)", "Master al massimo a (km)", "Мастер не дальше (км)",
+                        "Майстер не далі (км)", "Maestro como máximo a (km)"),
+    't2e_dama_max_km_tip': (
+        "Ein Master gilt nur bis zu dieser Entfernung (eigener Locator zum Locator des Masters aus der "
+        "Benutzerdatenbank). 0 = keine Grenze (ab Werk).",
+        "A master counts only up to this distance (own locator to the master's locator from the user database). "
+        "0 = no limit (default).",
+        "Een master telt alleen tot deze afstand (eigen locator tot de locator van de master uit de "
+        "gebruikersdatabase). 0 = geen grens (standaard).",
+        "Un maître ne compte que jusqu'à cette distance (propre locator jusqu'au locator du maître dans la base "
+        "des utilisateurs). 0 = pas de limite (par défaut).",
+        "Master platí jen do této vzdálenosti (vlastní lokátor k lokátoru mastera z databáze uživatelů). "
+        "0 = bez omezení (výchozí).",
+        "Master liczy się tylko do tej odległości (własny lokator do lokatora mastera z bazy użytkowników). "
+        "0 = bez limitu (domyślnie).",
+        "Um mestre só conta até esta distância (locator próprio até ao locator do mestre na base de dados de "
+        "utilizadores). 0 = sem limite (predefinição).",
+        "Un master vale solo fino a questa distanza (proprio locator fino al locator del master nel database "
+        "utenti). 0 = nessun limite (predefinito).",
+        "Мастер учитывается только до этого расстояния (свой локатор до локатора мастера из базы "
+        "пользователей). 0 = без ограничения (по умолчанию).",
+        "Майстер враховується лише до цієї відстані (свій локатор до локатора майстра з бази користувачів). "
+        "0 = без обмеження (типово).",
+        "Un maestro solo cuenta hasta esta distancia (locator propio hasta el locator del maestro en la base de "
+        "usuarios). 0 = sin límite (por defecto)."),
+    't2e_dama_unknown_ok': ("Master ohne Locator gilt", "Master without locator counts",
+                            "Master zonder locator telt", "Maître sans locator compte", "Master bez lokátoru platí",
+                            "Bez lokatora: liczy się", "Mestre sem locator conta",
+                            "Master senza locator vale", "Без локатора: учитывать",
+                            "Без локатора: враховувати", "Maestro sin locator cuenta"),
+    't2e_dama_unknown_ok_tip': (
+        "An (ab Werk): ein Master ohne bekannte Entfernung gilt. Aus: nur mit Locator und innerhalb der "
+        "Entfernung.",
+        "On (default): a master with an unknown distance counts. Off: only with a locator and within the "
+        "distance.",
+        "Aan (standaard): een master met onbekende afstand telt. Uit: alleen met locator en binnen de afstand.",
+        "Activé (par défaut) : un maître à distance inconnue compte. Désactivé : seulement avec un locator et dans "
+        "la distance.",
+        "Zapnuto (výchozí): master s neznámou vzdáleností platí. Vypnuto: jen s lokátorem a v rámci vzdálenosti.",
+        "Włączone (domyślnie): master o nieznanej odległości się liczy. Wyłączone: tylko z lokatorem i w zasięgu "
+        "odległości.",
+        "Ligado (predefinição): um mestre com distância desconhecida conta. Desligado: só com locator e dentro da "
+        "distância.",
+        "Attivo (predefinito): un master a distanza sconosciuta vale. Disattivo: solo con locator ed entro la "
+        "distanza.",
+        "Вкл. (по умолчанию): мастер с неизвестным расстоянием учитывается. Выкл.: только с локатором и в "
+        "пределах расстояния.",
+        "Увімк. (типово): майстер з невідомою відстанню враховується. Вимк.: лише з локатором і в межах "
+        "відстані.",
+        "Activado (por defecto): un maestro con distancia desconocida cuenta. Desactivado: solo con locator y "
+        "dentro de la distancia."),
     # -- DAMA master
     't2e_dama_master': ("Als DAMA-Master arbeiten", "Work as DAMA master", "Als DAMA-master werken",
                         "Fonctionner en maître DAMA", "Pracovat jako DAMA master", "Pracuj jako DAMA master",

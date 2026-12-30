@@ -18,6 +18,7 @@ from gui.netmap import open as nm_open
 from gui.netmap.frames import FwdFrame, LagebildFrame, NetromFrame
 import tests.test_route_audit_take_r7 as _take
 import test_gui_mh_leak_r69 as _mhw
+from tests.display_ok import display_ok
 
 
 class RouteAuditNetTest(_take.TakeTest):
@@ -69,7 +70,7 @@ class RouteAuditNetTest(_take.TakeTest):
 
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class MhTabTest(_mhw.MhWindowWorld, unittest.TestCase):
     STATIONS = 5
     HISTORY = 3

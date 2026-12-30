@@ -19,8 +19,16 @@ from cfg.popt_config import POPT_CFG  # noqa: E402
 POPT_CFG.set_first_setup(True)
 from gui_compare import seed  # noqa: E402
 seed.seed_cfg()
+if os.environ.get('GC_SEED_GPIO'):          # CORE-257: gpio_cfg with one pin (that test only)
+    seed.seed_gpio()
 from core.popt_core import PoPTCore  # noqa: E402
 core = PoPTCore(gui_app=True)
+if os.environ.get('GC_OPEN_QUERY'):
+    # B32 SOLL counter check (SECURITY>KOORDINATION-848): queries opened on purpose for every role and the network -
+    # the admin-field check of the role runs must then turn red (test station only, never in the product)
+    from core.ui_port.queries import QUERIES  # noqa: E402
+    for _name in os.environ['GC_OPEN_QUERY'].split(','):
+        QUERIES[_name].role, QUERIES[_name].local_only = 'viewer', False
 seed.seed_mh(core)
 seed.seed_netrep()
 MODE = os.environ.get('GC_MODE', 'windows')
@@ -65,7 +73,12 @@ from gui.guiMain.guiMain import PoPT_GUI_Main  # noqa: E402
 from gui_compare.drive import Drive  # noqa: E402
 
 GUI = []
-WAIT_S = float(os.environ.get('GC_WAIT_S', '300'))
+# KOORDINATION>TESTWACHE-200 (CORE-261): the core stays until the remote side is done (run.py writes remote.done
+# when process B ends or after RUN_S) - before, it went 300 s after the local end and the remote hunt lost its
+# connection (role runs of 6-9 min: 'Lost'). GC_WAIT_S only as a guard; its end is printed, the remote side then
+# sees Lost (red in the role tests)
+from gui_compare.run import RUN_S  # noqa: E402
+WAIT_S = float(os.environ.get('GC_WAIT_S') or RUN_S)
 
 
 def _end():
@@ -73,7 +86,11 @@ def _end():
     t0 = time.monotonic()
 
     def wait():
-        if os.path.exists(os.path.join(OUT, 'remote.done')) or time.monotonic() - t0 > WAIT_S:
+        done = os.path.exists(os.path.join(OUT, 'remote.done'))
+        if done or time.monotonic() - t0 > WAIT_S:
+            if not done:
+                print(f'GC176 station: remote side not done {WAIT_S:.0f} s after the local end - the core ends',
+                      flush=True)
             open(os.path.join(OUT, 'local.done'), 'w').close()
             sys.stdout.flush()
             os._exit(0)

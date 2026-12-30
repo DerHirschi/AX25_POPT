@@ -337,11 +337,18 @@ def _changed_keys(before, after) -> list:
 _MISSING = object()
 
 
-def _audit_area(area: str, before, after, paths=None):
+def _audit_area(area: str, before, after, paths=None, way: str = 'cfg.set'):
     """ R68 L2 (KOORDINATION>CORE-131, AUDIT_EINSTELLUNGSSEITEN_RECHTE L2): one audit line per changed area -
     service cfg, action area_set, the area and its changed top-level keys, by = who ran the command
     (core/ui_port/actor, 'system' outside a UI or CLI command); cfg.patch also names its paths (PRIO 172). Never a
-    value. Never raises. """
+    value. Never raises. bbs_main: the sharing switches besides, one line each (bbs/bbs_share_audit, KOORDINATION>
+    BBS-266, with way). """
+    if area == 'bbs_main':
+        try:
+            from bbs import bbs_share_audit
+            bbs_share_audit.audit(before, after, way)       # never raises itself
+        except Exception as ex:     # noqa: BLE001 - an import failure: logged like a lost line below
+            log_throttled(logger, logging.WARNING, ('cfg_audit_share',), f'UI cfg audit: sharing: {ex!r}')
     try:
         keys = _changed_keys(before, after) if before is not None else ['?']
         if not keys:
@@ -474,7 +481,7 @@ def _cfg_patch(core, area, changes, base_version, epoch=None, client=''):
                 _note_routing_writer(core, value)
     except ValueError as ex:            # PatchError, StaleVersion, a value the schema refuses: nothing written
         raise JobFailed(f'{type(ex).__name__}: {ex}') from None
-    _audit_area(area, before, after, paths=sorted(changes))    # the paths, never their values
+    _audit_area(area, before, after, paths=sorted(changes), way='cfg.patch')    # the paths, never their values
     cfg.request_save()
 
 
@@ -513,7 +520,7 @@ def _cfg_set_many(core, items, epoch=None, client=''):
         except ValueError as ex:        # StaleVersion: 'area1, area2' (every stale one)
             raise JobFailed(f'{type(ex).__name__}: {ex}') from None
         for change in changes:          # all written: one line per changed area, outside the config lock
-            _audit_area(*change)
+            _audit_area(*change, way='cfg.set_many')
         cfg.request_save()
         return
     with cfg._cfg_lock:                 # RLock: set_area takes it again; nobody else writes in between
@@ -547,7 +554,7 @@ def _cfg_set_many(core, items, epoch=None, client=''):
             done.append((item['area'], new_version, before))
         changes = [(area, before, _area_now(cfg, area)) for area, _version, before in done]
     for change in changes:              # all written: one line per changed area, outside the config lock
-        _audit_area(*change)
+        _audit_area(*change, way='cfg.set_many')
     cfg.request_save()
 
 

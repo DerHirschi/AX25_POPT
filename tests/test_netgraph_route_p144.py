@@ -172,20 +172,26 @@ def big_graph(stations=2000, seed=144):
     return g, calls
 
 
+# CPU time of the calling thread (time.thread_time: Py 3.7+, every target); process_time where a platform lacks it
+_cpu = getattr(time, 'thread_time', time.process_time)
+
+
 class TestLoad(unittest.TestCase):
     def test_x20_under_100_ms(self):
         """ KOORDINATION: computing time < 100 ms at x20 (mode all: three AX.25 and up to three mixed searches).
-        CPU time of this process, the best of 5 runs per destination: the suite runs blocks in parallel on a busy
-        host, the wall clock measures the host. Measured 28.12. on ws: ~35 ms per search (best of 20) """
+        CPU time of this thread, the best of 5 runs per destination: the suite runs blocks in parallel on a busy
+        host, the wall clock measures the host. Measured 28.12. on ws: ~35 ms per search (best of 20).
+        KOORDINATION>TESTWACHE-192: thread_time, not process_time - in a suite block the process still has threads of
+        tests before this one (instances, workers, Tk taskers); process_time counted their CPU too """
         g, calls = big_graph()
         worst = 0.0
         found = 0
         for dest in calls[-20:]:
             spent = []
             for _ in range(5):
-                t = time.process_time()
+                t = _cpu()
                 res = ax25_route.search(g, {'MD1NOD'}, dest, now=NOW)
-                spent.append(time.process_time() - t)
+                spent.append(_cpu() - t)
             worst = max(worst, min(spent))
             found += bool(mixed(res))
         self.assertLess(worst, 0.100, f'worst {worst * 1000:.1f} ms')

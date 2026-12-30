@@ -1,6 +1,7 @@
 import copy
 import functools
 import glob
+import hashlib
 import logging
 import os
 import pickle
@@ -35,6 +36,7 @@ from cfg.stat_compaction_cfg import getNew_stat_compaction_cfg
 from cfg.pms_compose_cfg import getNew_pms_quote_cfg, getNew_pms_signatures_cfg
 from cfg.pms_footer_cfg import default_config as getNew_pms_footer_cfg
 from cfg.route_audit_cfg import getNew_route_audit_cfg
+from cfg.sd_mode_const import getNew_sd_mode_cfg
 from automation.rules_store import getNew_automation_rules_cfg, normalize_automation_rules_cfg
 from cfg.planner_cfg import getNew_planner_cfg, normalize_planner_cfg
 from cfg.aprs_srv_cfg import normalize_aprs_srv_cfg
@@ -207,9 +209,13 @@ class Main_CFG:
         self._port_files_ver = 0                # version of port_cfgs last in the port files (request_save)
         self._dump_gen = 0                      # number of the last snapshot taken
         self._saved_gen = 0                     # number of the snapshot in the file
+        self._saved_digest = None               # sha256 of the bytes this run last wrote (PRIO 164 S4, M5)
+        self._saves_unchanged = 0               # saves left out: the same bytes in the file (KOORDINATION>CORE-249)
+        self._unchanged_lock = threading.Lock()  # its own lock: counted under _save_lock and under _bg_lock
         # Background saving (K2): request_save() hands snapshots to self._writer
         self._bg_lock = threading.Lock()        # snapshot number + submit in the same order
         self._bg_gen = 0                        # number of the newest snapshot given to the writer
+        self._bg_digest = None                  # sha256 of that snapshot (PRIO 164 S4, M5)
         self._writer = None                     # BackgroundFileWriter, created by the first request_save()
         self._writer_closed = False             # after close_saves() every save is synchronous
         self._saves_discarded = False           # after discard_saves() nothing is written any more
@@ -239,6 +245,8 @@ class Main_CFG:
             'stat_audit_export': getNew_stat_audit_export_cfg,
             # statistics retention, local (cfg/stat_compaction_cfg.py, DEV-Statistik S2b)
             'stat_compaction': getNew_stat_compaction_cfg,
+            # SD card protection mode and its intervals, local (cfg/sd_mode.py, DEV-Core PRIO 164 S2)
+            'sd_mode_cfg': getNew_sd_mode_cfg,
             # writing mails in the message center: signatures, quote (cfg/pms_compose_cfg.py, PRIO 86)
             'pms_signatures': getNew_pms_signatures_cfg,
             'pms_quote': getNew_pms_quote_cfg,
@@ -356,6 +364,7 @@ class Main_CFG:
         """ MCast CFGs"""
         self._update_old_MCast_ch_cfgs()
         self._update_old_PIPE_CFGs()    # new pipe fields get their defaults (PIPE S8)
+        self._note_pipe_paths_at_start()    # CORE-264: only these paths count as old settings
         """
         print('---------- PIPE CFG -------------')
         for call, cfg in self._config['pipe_cfgs'].items():
@@ -820,9 +829,27 @@ class Main_CFG:
             if gen < self._saved_gen:
                 logger.debug(f"Main CFG: older state #{gen} not saved, #{self._saved_gen} is in the file")
                 return False
-            write_file_atomic(CFG_data_path + CFG_MAIN_data_file, lambda file: file.write(raw), mode=CFG_SECRET_MODE)
+            path = CFG_data_path + CFG_MAIN_data_file
+            digest = hashlib.sha256(raw).digest()
+            if digest == self._saved_digest and os.path.isfile(path):
+                # PRIO 164 S4 (M5): the same bytes are in the file already - no rewrite, no fsync
+                self._saved_gen = gen
+                self._count_unchanged()
+                return True
+            write_file_atomic(path, lambda file: file.write(raw), mode=CFG_SECRET_MODE)
             self._saved_gen = gen
+            self._saved_digest = digest
             return True
+
+    def saves_unchanged(self) -> int:
+        """ KOORDINATION>CORE-249: how many saves of the main config were left out because the file holds these
+        bytes already (S4). A console tool's FileWatch counts such a save as done, not as 'not written' """
+        with self._unchanged_lock:
+            return self._saves_unchanged
+
+    def _count_unchanged(self):
+        with self._unchanged_lock:      # innermost lock, never held while taking another
+            self._saves_unchanged += 1
 
     def save_MAIN_CFG_to_file(self):
         # Routing changes are saved from a helper thread (core/routing/config_saver.py).
@@ -907,13 +934,20 @@ class Main_CFG:
         except (EOFError, TypeError, pickle.PicklingError) as e:
             logger.error(f"save_to_file Error: {CFG_MAIN_data_file}: {e!r} - old file kept")
             return False
+        digest = hashlib.sha256(raw).digest()
         with self._bg_lock:
             if self._writer_closed:
                 writer = None
             elif gen < self._bg_gen:
                 return True                 # a newer snapshot is already with the writer
+            elif (digest == self._saved_digest == self._bg_digest
+                  and os.path.isfile(CFG_data_path + CFG_MAIN_data_file)):
+                # PRIO 164 S4 (M5): these bytes are in the file and nothing else waits - no rewrite, no fsync
+                writer = self._writer
+                self._count_unchanged()
             else:
                 self._bg_gen = gen
+                self._bg_digest = digest
                 if self._writer is None:
                     self._writer = BackgroundFileWriter('CFG-Writer', write_fn=self._write_from_writer)
                 self._writer.submit(CFG_data_path + CFG_MAIN_data_file, raw, priority=True)
@@ -944,12 +978,14 @@ class Main_CFG:
             return
         t_start = time.monotonic()
         with self._save_lock:
-            gen = self._bg_gen
+            with self._bg_lock:
+                gen, digest = self._bg_gen, self._bg_digest
             if gen < self._saved_gen:
                 logger.debug(f"Main CFG: older state #{gen} not saved, #{self._saved_gen} is in the file")
                 return
             write_file_atomic(path, write, mode=CFG_SECRET_MODE)
             self._saved_gen = gen
+            self._saved_digest = digest
         logger.info(f'Main CFG: Config saved to {CFG_MAIN_data_file} in the background '
                     f'({round((time.monotonic() - t_start) * 1000)} ms)')
 
@@ -1150,6 +1186,11 @@ class Main_CFG:
 
     @_locked
     def set_CFG_by_key(self, cfg_key: str, data):
+        if cfg_key == 'pipe_cfgs':      # CORE-266: --set-cfg, PRP SET_CONFIG, an import - the pipe path rule
+            from core.pipe.paths import area_refusal
+            reason = area_refusal(data)
+            if reason:
+                raise ValueError(f'pipe_cfgs not stored: {reason}')
         self._config[cfg_key] = data
 
     ####################
@@ -1466,14 +1507,34 @@ class Main_CFG:
             return True
         return False
 
+    def _note_pipe_paths_at_start(self):
+        """ CORE-264 (E13.88): the TX/RX paths stored in the file at the start - the only 'old settings' outside
+        data/pipe/<id>/ (core/pipe/paths.note_start, once per process). Errors: logged, no path counts as old """
+        try:
+            from core.pipe.paths import note_start
+            note_start(self._config.get('pipe_cfgs', {}))
+        except Exception as ex:     # noqa: BLE001  fail closed: a new and an old outside path are refused alike
+            logger.warning(f'Main CFG: pipe paths at the start not noted ({type(ex).__name__})')
+
     @_locked
     def set_pipe_CFG(self, pipe_cfg):
+        """ stores one pipe config; False (nothing stored) when a TX/RX path breaks the path rule (CORE-264: a new
+        path outside data/pipe/<id>/, '..', a PoPT data file, a symlink out - the callers check before) """
         call = pipe_cfg.get('pipe_parm_own_call', '')
         port = pipe_cfg.get('pipe_parm_port', -1)
         if not call:
-            return
+            return False
         uid = f'{port}-{call}'
+        try:
+            from core.pipe.paths import check_cfg
+            bad = check_cfg(pipe_cfg, uid)
+        except Exception as ex:     # noqa: BLE001  fail closed
+            bad = [('', f'not checked ({type(ex).__name__})')]
+        if bad:
+            logger.warning(f"Main CFG: pipe {uid[:64]} not stored: {bad[0][0]} {bad[0][1]}")
+            return False
         self._config['pipe_cfgs'][uid] = pipe_cfg
+        return True
 
     @_locked
     def del_pipe_CFG(self, uid):

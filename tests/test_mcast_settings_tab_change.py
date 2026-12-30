@@ -12,6 +12,7 @@ from tkinter import ttk
 from types import SimpleNamespace
 
 from mcast_fake import mcast_cfg, IP_A, IP_B, IP_C, settings_owner
+from tests.display_ok import display_ok
 
 
 def owner():
@@ -23,7 +24,7 @@ def owner():
     return settings_owner(server)           # R56: the window reads mcast.state over the facade
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+@unittest.skipUnless(display_ok(), 'no display (use xvfb-run)')
 class TestTabChangeKeepsInput(unittest.TestCase):
     def setUp(self):
         self.root = tk.Tk()

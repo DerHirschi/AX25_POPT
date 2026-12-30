@@ -1,7 +1,9 @@
 # PoPT CLI help (db_maint, en) - lines <= 79, see data/help/README.txt
 @short Database care: nightly backup, check, retention
-@see STAT
-The nightly job cares for the database (Settings > Database > Nightly job),
+@see STAT, SD_CARD
+The nightly job cares for the database (Settings > System > Database, tab
+"Nightly job"; the retention times and the peer parameters on tab
+"Retention"),
 default value in brackets. It reads the values anew every night.
  Time (03:30): time of the nightly job, HH:MM.
  Nightly backup (off): backs up the database every night.
@@ -19,6 +21,12 @@ default value in brackets. It reads the values anew every night.
  Measure peer parameters (on): PoPT estimates the AX.25 parameters of each
    peer (T1, T3, N2, MaxFrame, Paclen) from the traffic it hears and keeps
    them; nothing is sent for it. Off: nothing is measured any more, what
-   is kept stays and can be deleted in the station info.
+   is kept stays. The user DB shows the values (tab "Stations"); the
+   nightly job deletes entries not heard for 365 days.
+ Take over the peer's PacLen (on, only with measuring): a new direct link
+   without XID raises its PacLen to the largest I field the peer sent on
+   several links, at most to the port's "Auto PacLen up to" (0 = radio
+   236, IP 256). Only raising, never lowering; a fixed PacLen, XID and the
+   DX mode come first.
  Peer parameters at most (entries) (5000, 100-50000): when the table is
    full, the station not heard for the longest time is dropped.

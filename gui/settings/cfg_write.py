@@ -62,6 +62,10 @@ def _core_main():
     return None
 POLL_MS = 40
 WAIT_S = 15.0
+# KOORDINATION>GUI-2-173 (TESTBBS F4): the remote GUI waits this long after the core's answer for the areas it wrote
+# to come back from the core before on_done - a window redrawn from the old copy showed the old values, and its next
+# save sent them again (the change before was undone). Over: on_done all the same, the log says so
+READ_BACK_S = 10.0
 
 
 def mirror_of(owner, depth: int = 6, module_globals=None):
@@ -386,6 +390,8 @@ class CfgJobWatch:
                               f"Settings: config written, no answer possible ({ex})")
                 self._pending.clear()
         self._client = client
+        self._read_token = None             # F4: the mirror's read_back of the written areas, once answered
+        self._read_t0 = 0.0
         self._poll()
 
     def _event(self, kind, fields):
@@ -416,8 +422,49 @@ class CfgJobWatch:
             self.failed.extend((what, RESULT_UNKNOWN) for what in self._pending.values())     # PRIO 98: not failed
             self._pending.clear()
         self._drop_unknown()
+        if self._read_back():
+            return
         if not self._ask_step_up():
             self._finish()
+
+    def _written(self) -> list:
+        """ the config areas this transaction wrote and the core took (job ids of cfg.set / cfg.patch / set_many;
+            commands and refused or unknown parts left out) """
+        mirror = getattr(self._tx, '_mirror', None)
+        known = set(getattr(getattr(mirror, '_remote', None), '_areas', ()) or ())
+        bad = {str(what) for what, _error in self.failed}
+        areas = []
+        for what in (getattr(self._tx, 'jobs', {}) or {}).values():
+            if str(what) in bad:
+                continue
+            areas += [a for a in str(what).split('+') if a in known and a not in areas]
+        return areas
+
+    def _read_back(self) -> bool:
+        """ F4: True while the remote GUI waits for the written areas from the core (polled with after()) """
+        mirror = getattr(self._tx, '_mirror', None)
+        if not callable(getattr(mirror, 'read_back', None)):
+            return False
+        areas = self._written()
+        if not areas:
+            return False
+        if self._read_token is None:
+            self._read_token = mirror.read_back(areas)
+            self._read_t0 = time.monotonic()
+            if self._read_token is None:
+                return False            # local: the copy is written already
+        if mirror.read_since(areas, self._read_token):
+            return False
+        if time.monotonic() - self._read_t0 >= READ_BACK_S:
+            log_throttled(logger, logging.WARNING, 'settings_read_back',
+                          f"Settings: {', '.join(areas)} not read back from the core in {READ_BACK_S:g} s - the "
+                          f"window shows the copy it has")
+            return False
+        try:
+            self._widget.after(POLL_MS, self._poll)
+        except Exception:               # window gone (TclError): finish here
+            return False
+        return True
 
     def _ask_step_up(self) -> bool:
         """ True: the step-up dialog took the refused parts over (_finish follows after it) """

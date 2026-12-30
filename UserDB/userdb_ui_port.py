@@ -53,7 +53,7 @@ from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
 from UserDB.userdb_fields import CALL_MAX, TEXT_MAX, FIELD_MAX, SYS_PW_MAX, CALLS_MAX, ENTRY_FIELDS, \
-    SET_FIELDS, ONE_LINE_FIELDS, PAC_LEN_RANGE, MAX_PAC_RANGE, TN_ACCESS_MODES, \
+    SET_FIELDS, ONE_LINE_FIELDS, PAC_LEN_RANGE, MAX_PAC_RANGE, TN_ACCESS_MODES, ANSI_MODES, \
     CONN_HIST_ROWS_MAX, CONN_HIST_SKIP_MAX, SYMBOLS_MAX, SYMBOL_TEXT_MAX, CONN_HIST_TEXT_MAX, CONN_HIST_VIA_MAX, CONN_HIST_FIELDS     # noqa: F401 (the window's lists)
 
 STATIONS_MAX = 200          # calls per question (a monitor batch asks for a few dozen)
@@ -228,6 +228,9 @@ def _entry(core, call):
     out['mail_hint'] = _mail_hint(ent)
     g = str(getattr(ent, 'heard_reported', '') or '')
     out['heard_reported'] = g if len(g) == 6 and g.isdigit() else ''    # PRIO 122 S3a field G, read only
+    # B22 (P79): the user's own opt-in for game invitations, of the base call; the sysop sees it, may only reset it
+    get_invite = getattr(udb, 'get_game_invite', None)
+    out['game_invite'] = get_invite(ent.call_str) if callable(get_invite) else 'off'
     return out
 
 
@@ -336,6 +339,8 @@ def _checked_fields(fields: dict) -> dict:
         raise ValueError('TYP: unknown station type')
     if out.get('Encoding') and out['Encoding'] not in ENCODINGS:
         raise ValueError('Encoding: unknown')
+    if 'ansi' in out and out['ansi'] not in ANSI_MODES:
+        raise ValueError('ansi: auto, yes or no')
     if out.get('Sysop_Call'):
         out['Sysop_Call'] = _call(out['Sysop_Call'])
     for name in ('sys_pw_type', 'bbs_pw_type'):
@@ -353,6 +358,18 @@ def _checked_fields(fields: dict) -> dict:
         if not out['bbs_pw'] and 'bbs_pw_type' not in out:
             out['bbs_pw_type'] = 'OFF'                                                  # as 'delete' / A PW OFF
     return out
+
+
+def _by() -> str:
+    """ who runs the command for the audit (SECURITY 883 KANN): a remote actor of core.ui_port.actor by name
+        ('MD1ABC (admin)', 'net (admin)'); the local GUI ('local') and outside a UI command 'gui' as before -
+        audit text only, never for rights """
+    try:
+        from core.ui_port import actor
+        who = actor.current()
+        return who if who and who != 'local' else 'gui'
+    except Exception:       # noqa: BLE001 - the audit never stops the change
+        return 'gui'
 
 
 def _audit(action: str, **fields):
@@ -380,10 +397,10 @@ def _revoking(ent, checked: dict) -> bool:
         if old != new:
             old_t, new_t = _rights_text(old), _rights_text(new)
             revoke = revoke or not isinstance(new, str) or level_lowered(old_t, new_t)
-            _audit('level_set', call=call, by='gui', level=new_t, old=old_t)
+            _audit('level_set', call=call, by=_by(), level=new_t, old=old_t)
     if 'blocked' in checked and bool(checked['blocked']) != bool(getattr(ent, 'blocked', False)):
         revoke = revoke or bool(checked['blocked'])
-        _audit('blocked_set' if checked['blocked'] else 'blocked_clear', call=call, by='gui')
+        _audit('blocked_set' if checked['blocked'] else 'blocked_clear', call=call, by=_by())
     for name in ('sys_pw', 'bbs_pw'):
         if name in checked and getattr(ent, name, '') and checked[name] != getattr(ent, name, ''):
             revoke = True
@@ -526,24 +543,28 @@ def _prp_password_set(core, call, password):
         '' removes it """
     rights = _rights_manager(core)
     if not password:
-        rights.clear_prp_password(_call(call), by='gui')
+        rights.clear_prp_password(_call(call), by=_by())
         return
-    error = rights.set_prp_password(_call(call), password, by='gui')
+    error = rights.set_prp_password(_call(call), password, by=_by())
     if error:
         raise JobFailed(error)
 
 
-@command('userdb.sys_password_set', role='admin', local_only=True, args={'call': str, 'password': str})
+@command('userdb.sys_password_set', role='admin', local_only=True, args={'call': str, 'password': str},
+         result=True)
 def _sys_password_set(core, call, password):
-    """ N169: the SYS login password of call (base call, clear text for Baycom/MD5; same rules as PRP);
-        '' removes it. Never touches the PRP password. """
+    """ N169: the SYS login password of call (base call, clear text for Baycom/MD5; at least 8 characters);
+        '' removes it. Never touches the PRP password. C6: result {'warning': text or ''} - under 16 characters
+        set, with a warning for the GUI """
+    from prp.prp_password import sys_password_warning
     rights = _rights_manager(core)
     if not password:
-        rights.clear_sys_login_password(_call(call), by='gui')
-        return
-    error = rights.set_sys_login_password(_call(call), password, by='gui')
+        rights.clear_sys_login_password(_call(call), by=_by())
+        return {'warning': ''}
+    error = rights.set_sys_login_password(_call(call), password, by=_by())
     if error:
         raise JobFailed(error)
+    return {'warning': sys_password_warning(password)}
 
 
 @command('userdb.telnet_access_set', role='admin', local_only=True,
@@ -830,11 +851,24 @@ def _mail_state(core, call):
     return mail_state(core.get_userDB(), _call(call))
 
 
+@command('userdb.game_invite_off', role='admin', local_only=True, args={'call': str})
+def _game_invite_off(core, call):
+    """ B22 (P79): game invitations of call off (base call); only the user turns them on (GAME OPTIN) """
+    udb = core.get_userDB()
+    old = udb.get_game_invite(_call(call))
+    if not udb.set_game_invite(_call(call), 'off'):
+        raise JobFailed('udb_game_reset_failed')
+    if old != 'off':
+        _audit('game_invite_off', call=_call(call), by=_by(), old=old)
+        from UserDB.UserDBmain import save_soon
+        save_soon(udb)
+
+
 @command('userdb.mail_access_set', role='admin', local_only=True, args={'call': str, 'on': bool})
 def _mail_access_set(core, call, on):
     """ mail access on/off; off is saved at once and ends the running mail sessions of the call """
     from UserDB.mail_access import set_mail_access
-    error = set_mail_access(core.get_userDB(), _call(call), bool(on), by='gui')
+    error = set_mail_access(core.get_userDB(), _call(call), bool(on), by=_by())
     if error:
         raise JobFailed(error)
 
@@ -843,7 +877,7 @@ def _mail_access_set(core, call, on):
 def _mail_pw_set(core, call, password):
     """ the mail password (8..64, stored as PBKDF2 hash only; a replaced one ends the sessions); error key """
     from UserDB.mail_access import set_mail_pw
-    error = set_mail_pw(core.get_userDB(), _call(call), password, by='gui')
+    error = set_mail_pw(core.get_userDB(), _call(call), password, by=_by())
     if error:
         raise JobFailed(error)
 
@@ -852,7 +886,7 @@ def _mail_pw_set(core, call, password):
 def _mail_pw_clear(core, call):
     """ removes the mail password (saved at once, the sessions end) """
     from UserDB.mail_access import clear_mail_pw
-    clear_mail_pw(core.get_userDB(), _call(call), by='gui')
+    clear_mail_pw(core.get_userDB(), _call(call), by=_by())
 
 
 

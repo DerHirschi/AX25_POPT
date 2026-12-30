@@ -11,8 +11,13 @@ Log and shutdown:
  Shutdown: time to disconnect (10 s, 0-120): at shutdown all links are
    first disconnected cleanly, after this time hard; 0 = hard at once.
 Guest book:
+ One guestbook shared by node and box (SHOUT/GUEST).
  Interval per call (10 min, 0 = no limit) and Entries per call and day (5,
    0-1000, 0 = no limit).
+ $shout in a C, info or news text: the newest 3 entries, one per line
+   (date, call, text). Empty while the guestbook is off; while it is empty
+   a short hint in the user's language (nothing in beacons). Variables in
+   entries are never replaced.
 Units:
  Unit system (metric or imperial) and Wind speed (empty = by the unit
    system, else km/h, mph, m/s or kn).

@@ -69,7 +69,7 @@ class _FakeBBS:
         self.got = []
         self.answer = answer
 
-    def apply_cfg(self, new):
+    def apply_cfg(self, new, way=''):
         self.got.append(copy.deepcopy(new))
         if self.answer is not None:
             return self.answer
@@ -302,7 +302,7 @@ if sys.argv[3:] == ['bbs']:
     flags = []
     fake = types.SimpleNamespace(_APPLY_LOCK=threading.Lock(), _fwd_connections=[],
                                  set_pms_cfg=lambda: flags.append('reinit'))
-    bbs = types.SimpleNamespace(apply_cfg=lambda cfg: BBS.apply_cfg(fake, cfg))
+    bbs = types.SimpleNamespace(apply_cfg=lambda cfg, way='bbs.cfg_apply': BBS.apply_cfg(fake, cfg, way))
 run = WizardRun(fwd_wizard.build(POPT_CFG.get_BBS_cfg(), POPT_CFG.get_port_CFGs(), POPT_CFG.get_stat_CFGs()),
                 state={k: v for k, v in json.loads(sys.argv[2]).items() if k != 'connect'}, ctx={'bbs': bbs})
 if json.loads(sys.argv[2]).get('connect'):

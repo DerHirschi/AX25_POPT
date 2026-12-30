@@ -15,6 +15,7 @@ from cfg.popt_config import POPT_CFG
 from gui.settings.cfg_write import cfg_tx, mirror_of
 from fnc.str_fnc import get_strTab
 from gui.guiMsgBoxes import AskMsg
+from gui.gui_classes.guiCL_scroll_notebook import ScrollNotebook
 from gui.gui_classes.guiCL_tooltip import TabTip
 from gui.settings import core_link
 from gui.settings.port_settings import effect_model
@@ -25,7 +26,6 @@ __all__ = ['PortSetTab', 'PortSettingsWin']
 
 
 TAB_NAME_MAX = 8                     # characters of the port name on its tab (A2: 7-8 ports in one row)
-NO_TABS_STYLE = 'PortNoTabs.TNotebook'      # notebook without its tab row (the port choice is shown instead)
 
 
 def _name_type(cfg):
@@ -85,21 +85,12 @@ class PortSettingsWin(ttk.Frame):
         del_st_bt.grid(row=0, column=0, sticky='e', padx=20, pady=(10, 6))
 
         # Root Tab (height/width: requested size only)
-        self._tabControl = ttk.Notebook(self, height=win_height - 140, width=win_width - 40)
+        self._tabControl = ScrollNotebook(self, height=win_height - 140, width=win_width - 40)
         self._tabControl.grid(row=1, column=0, sticky='nsew', padx=20, pady=(0, 10))
-        # GUI-121 (KOORDINATION): a node can have 20 ports - no tab is ever cut off. When the tabs do not fit the
-        # row, the row goes and a port choice ('number · name · type') stands between New and Delete. A probe
-        # notebook (never shown) with the same texts measures the row in the current theme and fonts.
-        ttk.Style(self).layout(f'{NO_TABS_STYLE}.Tab', [])
+        # GUI-121 (KOORDINATION): a node can have 20 ports - no tab is ever cut off. GUI-2-151 (user 29.12.): the
+        # tabs stay; when they do not fit the row, arrows ◀ ▶ page through it (ScrollNotebook, the active port always
+        # shown; Ctrl+Page Up/Down). The tooltip of a tab says 'number · name · type'.
         self._full_text = {}                # tab path -> 'number · name · type (!)'
-        self._tabs_shown = True
-        self._row_job = None
-        self._probe = ttk.Notebook(self)
-        self._pick_var = tk.StringVar(self)
-        self._pick = ttk.Combobox(self, textvariable=self._pick_var, state='readonly', width=40)
-        self._pick.bind('<<ComboboxSelected>>', self._picked)
-        self._tabControl.bind('<<NotebookTabChanged>>', lambda _e: self._sync_pick(), add='+')
-        self.bind('<Configure>', lambda _e: self._schedule_row(), add='+')
         TabTip(self._tabControl, lambda page: self._full_text.get(str(page), ''))
         # Tab Vars
         self._tab_list: {int: ttk.Frame} = {}
@@ -174,58 +165,17 @@ class PortSettingsWin(ttk.Frame):
             self._full_text[str(tab.tab)] = port_full_text(port_id, tab.port_setting, down)
         self._update_port_row()
 
-    # ------------------------------------------------------------ tab row or port choice (GUI-121)
-    def _schedule_row(self):
-        if self._row_job is None:
-            self._row_job = self.after_idle(self._update_port_row)
-
-    def tabs_fit(self) -> bool:
-        """ the tab texts fit the row of the notebook as it is now (probe in the current theme and fonts) """
-        probe, nb = self._probe, self._tabControl
-        for old in probe.tabs():
-            probe.nametowidget(old).destroy()
-        for tab_id in nb.tabs():
-            probe.add(ttk.Frame(probe, width=1, height=1), text=nb.tab(tab_id, 'text'))
-        probe.update_idletasks()
-        room = nb.winfo_width()
-        if room <= 1:
-            room = int(nb.cget('width'))        # not laid out yet: the requested size
-        return probe.winfo_reqwidth() <= room
-
+    # ------------------------------------------------------------ the tab row (GUI-121, GUI-2-151)
     def _update_port_row(self):
-        self._row_job = None
-        if getattr(self, '_probe', None) is None:
-            return                      # window not built (stand-ins in tests build only the notebook)
-        try:
-            fit = self.tabs_fit()
-        except tk.TclError:
-            return                      # window closing
-        if fit != self._tabs_shown:
-            self._tabs_shown = fit
-            self._tabControl.configure(style='TNotebook' if fit else NO_TABS_STYLE)
-            if fit:
-                self._pick.grid_remove()
-            else:
-                self._pick.grid(row=0, column=0, pady=(10, 6))
-        self._pick.configure(values=[self._full_text.get(t, '') for t in self._tabControl.tabs()])
-        self._sync_pick()
-
-    def _sync_pick(self):
-        try:
-            current = self._tabControl.select()
-        except tk.TclError:
-            return
-        self._pick_var.set(self._full_text.get(str(current), ''))
-
-    def _picked(self, _event=None):
-        index = self._pick.current()
-        tabs = self._tabControl.tabs()
-        if 0 <= index < len(tabs):
-            self._tabControl.select(tabs[index])
+        """ a tab came, went or got a new text: the row is measured again (the arrows if it does not fit) """
+        relayout = getattr(self._tabControl, 'relayout_soon', None)
+        if callable(relayout):
+            relayout()
 
     def ports_shown_as(self) -> str:
-        """ 'tabs' or 'choice' (tests, smoke) """
-        return 'tabs' if self._tabs_shown else 'choice'
+        """ 'tabs' (the row fits) or 'arrows' (it pages, GUI-2-151) - tests, smoke """
+        overflowing = getattr(self._tabControl, 'overflowing', None)
+        return 'arrows' if callable(overflowing) and overflowing() else 'tabs'
 
     def switch_mcast_chb(self, disable: bool, port_nr: int):
         for port_id, tab in self._tab_list.items():
@@ -244,7 +194,7 @@ class PortSettingsWin(ttk.Frame):
         self._full_text[str(tab.tab)] = port_full_text(prt_id, new_prtcfg, False)
         self._tabControl.select(tab.tab)        # the new tab (by index it was another one if ids have gaps)
         self._tab_list[prt_id] = tab
-        self._update_port_row()                 # GUI-121: in the row or the choice at once
+        self._update_port_row()                 # GUI-121: the new tab measured at once (arrows if needed)
 
     def _del_port_btn_cmd(self):
         msg = AskMsg(titel=get_strTab('losche_Port',self._lang), message=get_strTab('losche_Port_msg', self._lang), parent_win=self)
@@ -292,6 +242,13 @@ class PortSettingsWin(ttk.Frame):
             pass                            # settings window closed meanwhile: the port is gone all the same
         self._need_GUI_reinit = True        # Reinit SettingsGUI Tabs
 
+
+    def has_changes(self) -> bool:
+        """ settings_base: unsaved input on the page - a new port, a port whose fields were typed in or whose type
+            changed (need_reinit: what save_config applies; a deleted port is done by the core already). Asked by
+            Cancel and by GUI-281 (SettingsMain.cfg_reloaded): without it the remote GUI built the pages again when
+            the station's values came, and an unsaved new port was gone (KOORDINATION>DIREWOLF-71) """
+        return any(tab.need_reinit() for tab in self._tab_list.values())
 
     def save_config(self):
         """ every port tab writes into the settings window's transaction; the ports take the new config once the

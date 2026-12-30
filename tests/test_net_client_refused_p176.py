@@ -20,7 +20,7 @@ def stub(status=403, msg=SWITCH):
     c.query_names = frozenset({'zz.listed'})
     sent = []
 
-    def request(gen, way, body, sent_matters=False):
+    def request(gen, way, body, sent_matters=False, **_kw):     # PRIO 200: small=, part= of _ctl_request
         sent.append(body['name'])
         if body['name'] == 'zz.listed':
             return 200, {'ok': True, 'value': 1}
@@ -73,7 +73,7 @@ class TestRefused(unittest.TestCase):
         c, sent = stub(msg='step-up needed')
         self.addCleanup(c.close)
         real = c._ctl_request
-        c._ctl_request = lambda gen, way, body, sent_matters=False: (
+        c._ctl_request = lambda gen, way, body, sent_matters=False, **_kw: (
             real(gen, way, body)[0], {'error': 'StepUpRequired', 'msg': 'the password once more'})
         ask(self, c, 'zz.reveal_me')
         ask(self, c, 'zz.reveal_me')

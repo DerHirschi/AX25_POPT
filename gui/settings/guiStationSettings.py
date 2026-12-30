@@ -9,6 +9,7 @@ from tkinter.colorchooser import askcolor
 
 from cfg.constant import COLOR_MAP, CLI_NAMES, CLI_TYP_PIPE, CLI_TYP_NO_CLI, CLI_TYP_CONVERSE
 from cfg.default_config import getNew_pipe_cfg, getNew_station_cfg, PIPE_TCP_DEFAULT_ADDR
+from gui.gui_classes.guiCL_scroll_notebook import ScrollNotebook
 from gui.settings.pipe_fields import PipeFlowFields, PipeRxLimitField, PipeReinitField, PipeFolderLabel, \
     dialog_dir, keep_stored, stored_name
 from cfg.logger_config import logger
@@ -204,7 +205,7 @@ class StatSetTab:
         # ========================================================================================
         # Tabs for C-Text and so on
         # Root Tab
-        self._textTab = ttk.Notebook(tab_frame)
+        self._textTab = ScrollNotebook(tab_frame)    # GUI-2-154: ◀ ▶ instead of a cut tab row
         self._textTab.pack(fill='both', expand=True)
         # ########################################################################################
         # ========================================================================================
@@ -485,19 +486,20 @@ class StatSetTab:
 
         # ===========================================================================================
         #
-        self._textTab.add(tab_ctext,        text=self._getTabStr('c_text'))
-        self._textTab.add(tab_byetext,      text=self._getTabStr('q_text'))
-        self._textTab.add(tab_infotext,     text=self._getTabStr('i_text'))
-        self._textTab.add(tab_loinfotext,   text=self._getTabStr('li_text'))
-        self._textTab.add(tab_akttext,      text=self._getTabStr('news_text'))
-        self._textTab.add(tab_unknown,      text=self._getTabStr('stx_unknown_tab'))
+        # GUI-295: short tab labels (the row was up to 476 px too wide in ES/FR/PT and classic)
+        self._textTab.add(tab_ctext,        text=self._getTabStr('st_tab_c'))
+        self._textTab.add(tab_byetext,      text=self._getTabStr('st_tab_q'))
+        self._textTab.add(tab_infotext,     text=self._getTabStr('st_tab_i'))
+        self._textTab.add(tab_loinfotext,   text=self._getTabStr('st_tab_li'))
+        self._textTab.add(tab_akttext,      text=self._getTabStr('st_tab_news'))
+        self._textTab.add(tab_unknown,      text=self._getTabStr('st_tab_unknown'))
         # PRIO 52 P52-4: text variants per port / schedule (gui/settings/guiStationTextTab.py)
         self.text_variant_tab = StationTextTab(
             self._textTab, self._stat_call, mirror_of(self).get_station_text_cfg(self._stat_call),
             self._load_fm_file, self._station_ports(), normal_texts=self._normal_texts)
-        self._textTab.add(self.text_variant_tab, text=self._getTabStr('stx_tab'))
+        self._textTab.add(self.text_variant_tab, text=self._getTabStr('st_tab_variants'))
         self._textTab.add(tab_pipe,         text='Pipe')
-        self._textTab.add(tab_colors,       text=self._getTabStr('qso_win_color'))
+        self._textTab.add(tab_colors,       text=self._getTabStr('st_tab_colors'))
         self._textTab.add(self._winstop_tab(), text='WinSTOP')
         self._pipe_tab = tab_pipe   # selected by the widget: index 5 has not been 'Pipe' since more text tabs came
 
@@ -791,6 +793,18 @@ class StatSetTab:
                     bad.append(field.error_label)
         return bad
 
+    def path_errors(self) -> list:
+        """ CORE-264 (E13.88): 'TX'/'RX' when the pipe file breaks the path rule (a new path outside
+        data/pipe/<port>-<call>/, symlinks resolved; only a path stored before the start stays) - checked before
+        anything is taken, the old pipe configuration stays """
+        if self._cli_select_var.get() != CLI_TYP_PIPE:
+            return []
+        from core.pipe_model import path_errors
+        cfg = {'pipe_parm_own_call': self.call_var.get().upper(), 'pipe_parm_port': -1,
+               'pipe_parm_pipe_tx': str(self._tx_filename_var.get()),
+               'pipe_parm_pipe_rx': str(self._rx_filename_var.get())}
+        return [args[0] for _field, _key, args in path_errors(cfg)]
+
     def set_vars_to_cfg(self):
         with cfg_tx(self) as tx:            # the settings window's transaction if one is open
             return self._set_vars_to_cfg(tx)
@@ -972,7 +986,7 @@ class StationSettingsWin(ttk.Frame):
         ####################################
         # Tab
         # Root Tab
-        self._tabControl = ttk.Notebook(upper_frame)
+        self._tabControl = ScrollNotebook(upper_frame)  # GUI-2-154: one tab per station, ◀ ▶ when many
         self._tabControl.pack(fill='both', expand=True)
         # Tab Vars
         # self.tab_index = 0
@@ -1019,8 +1033,19 @@ class StationSettingsWin(ttk.Frame):
                 return False
         return True
 
+    def _path_vali(self):
+        """ CORE-264: a pipe file outside its folder (new) - nothing is taken, the tab is shown """
+        for el in self._tab_list:
+            bad = el.path_errors() if hasattr(el, 'path_errors') else []
+            if bad:
+                self._tabControl.select(self._tab_list.index(el))
+                messagebox.showerror(self._getTabStr('stat_num_err_title'),
+                                     self._getTabStr('ptab_pipe_err_path').format(', '.join(bad)), parent=self)
+                return False
+        return True
+
     def _set_all_vars_to_cfg(self) -> bool:
-        if not self._call_vali() or not self._text_vali() or not self._number_vali():
+        if not self._call_vali() or not self._text_vali() or not self._number_vali() or not self._path_vali():
             return False
         dbl_calls = []
         for el in self._tab_list:
@@ -1028,6 +1053,7 @@ class StationSettingsWin(ttk.Frame):
             if call not in dbl_calls:
                 el.set_vars_to_cfg()
                 self._tabControl.tab(self._tab_list.index(el), text=call)
+                self._tabControl.relayout_soon()     # the tab got wider or narrower
                 dbl_calls.append(call)
             else:
                 el.call_var.set(getNew_station_cfg().get('stat_parm_Call', 'NOCALL'))

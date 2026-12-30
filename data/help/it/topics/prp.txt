@@ -9,11 +9,12 @@ Per PRP admin la stazione chiamante ha bisogno sulla stazione di
 destinazione di:
 - "Accesso remoto generalmente permesso" attivo lì, livello di diritti
   admin,
-- una password (almeno 8 caratteri): database utenti della stazione di
+- una password (almeno 10 caratteri): database utenti della stazione di
   destinazione, nominativo base della stazione chiamante, scheda
   "Diritti Remoti", riquadro "Password", campo "PRP" (separata dalla
   password SYS, salvata solo come hash; senza GUI:
   PoPT.py --set-password <call> --for prp).
+  Le vecchie password di 8 o 9 caratteri restano valide; reimpostale.
 Dalla sua parte PoPT fa il login con la password PRP nella voce della
 stazione di destinazione. La sua "Password Sys" non vale più per questo:
 senza password PRP nessun login (avviso nel log, --for prp).
@@ -53,3 +54,19 @@ Si toglie solo qui: "Togli i blocchi" (o attendendo la scadenza).
 Password: la password PRP dell'altra stazione dovrebbe avere almeno 10
 caratteri. Se è più corta o la lunghezza è ignota, la console si apre
 comunque, con un avviso nella finestra e nel log.
+@sub HANDSHAKE
+L'handshake PRP dice alla stazione remota che qui gira PoPT
+(identificativo e stati). Da solo PoPT lo invia solo su un nominativo
+sysop, e solo se "Invia handshake PRP (solo stazioni sysop)" è attivo
+(Impostazioni > PRP, disattivato di fabbrica) o se la voce della stazione
+remota nel database utenti lo richiede (scheda "Opzioni PRP",
+sì/no/globale; la voce prevale).
+Node, BBS, converse, MCAST e stazioni senza CLI non lo inviano mai da sé,
+nemmeno con "sì" nel database utenti. Mai su una connessione di forward o
+su una connessione inoltrata.
+A mano funziona sempre: admin PRP, "Start handshake".
+A un handshake in entrata si risponde se l'accesso remoto è consentito e
+la stazione non è bloccata; altrimenti viene rifiutato.
+La regola per tipo di stazione è fissa, non c'è un'impostazione per tipo.
+Dalla PRIO 171 node e BBS non inviano più un handshake proprio; le
+impostazioni salvate restano come sono.

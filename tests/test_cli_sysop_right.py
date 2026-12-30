@@ -109,15 +109,17 @@ class TestSysopRightFailClosed(unittest.TestCase):
             c.rights_manager = object()                      # no is_cli_right at all
             self.assertFalse(c.sysop_right(RIGHT_MESH))
             c._BaycomAuth_srv._is_auth = True
-            self.assertTrue(c.is_sysop_login)                # SYS login does not need the manager
+            self.assertFalse(c.is_sysop_login)               # E12.08: SYS needs the level check, fail closed
             from cfg.logger_config import logger
             logger.error('marker')
             c2, _ = make_cli('NODE', call='MD1NOD')         # next connection, same fault: throttled
             c2.rights_manager.is_cli_right.side_effect = RuntimeError('db gone')
             self.assertFalse(c2.is_sysop_auth)
         lines = [line for line in logs.output if 'sysop right check failed' in line]
-        # one line per right and error type: routing/RuntimeError, security/RuntimeError, mesh/no manager
-        self.assertEqual(len(lines), 3, lines)
+        # one line per right and error type: routing/RuntimeError, security/RuntimeError, mesh/no manager,
+        # SYS/no sysop level check (E12.08)
+        self.assertEqual(len(lines), 4, lines)
+        self.assertIn('(SYS): no sysop level check', lines[3])
         self.assertIn(CLI_RIGHT_ROUTING_SYSOP, lines[0])
         for line in lines:
             self.assertNotIn('MD1ABC', line)

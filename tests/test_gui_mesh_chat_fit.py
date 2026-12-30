@@ -18,10 +18,11 @@ from test_mesh_chat_ui_port_r63 import window_client
 
 LANG = 'gui.guiToplevelBase.POPT_CFG.get_guiCFG_language'
 from fit_themes import THEMES  # noqa: E402  built in + awdark/awlight where the host has awthemes (GUI-2-101)
+from tests.display_ok import display_ok
 STATES = ('mesh_chat_no_ports', 'mesh_chat_bridge_off', 'mesh_chat_disconnected')
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestMeshChatFits(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

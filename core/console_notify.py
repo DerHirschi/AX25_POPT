@@ -40,17 +40,20 @@ def read_token(from_stdin=False, stdin=None, getpass_fnc=getpass.getpass, out=pr
         return None
 
 
-def _save(cfg, notify_cfg) -> str:
-    """ '' = stored and written """
+def _save(cfg, notify_cfg, info: dict = None) -> str:
+    """ '' = stored and written - or the file holds these bytes already (S4: not rewritten, info['unchanged'] True,
+        KOORDINATION>CORE-249) """
     error = check_writable()
     if error:
         return error
     main_file = CFG_data_path + CFG_MAIN_data_file
-    watch = FileWatch([main_file])
+    watch = FileWatch([main_file], cfg)
     cfg.set_notify_cfg(notify_cfg)
     cfg.save_MAIN_CFG_to_file()
     if watch.not_written():
         return f'{main_file} not written (see log)'
+    if info is not None:
+        info['unchanged'] = bool(watch.unchanged)
     return ''
 
 
@@ -93,12 +96,14 @@ def run_notify_switch(cfg, value: str, out=print) -> int:
         return EXIT_ERROR
     notify_cfg = cfg.get_notify_cfg()
     notify_cfg['enabled'] = value == 'on'
-    error = _save(cfg, notify_cfg)
+    info = {}
+    error = _save(cfg, notify_cfg, info)
     if error:
         out(f"Not changed: {error}")
         return EXIT_ERROR
     targets = [n for n, t in notify_cfg['targets'].items() if t.get('enabled')]
-    out(f"Notifications {value} (targets: {', '.join(targets) or 'none'})")
+    same = ', unchanged' if info.get('unchanged') else ''        # CORE-249: already so - a success
+    out(f"Notifications {value} (targets: {', '.join(targets) or 'none'}{same})")
     logger.info(f"Console-Notify: notifications {value} (console)")
     return EXIT_OK
 

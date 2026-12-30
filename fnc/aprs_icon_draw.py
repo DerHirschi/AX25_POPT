@@ -8,7 +8,10 @@
 """
 import string
 
-from PIL import Image, ImageDraw, ImageFont
+try:
+    from PIL import Image, ImageDraw, ImageFont
+except ImportError:     # core-only install without Pillow (PRIO 166, A11): the symbol names (normalize_key,
+    Image = ImageDraw = ImageFont = None    # icon_file_name) of the web map work; drawing is the GUI's, with Pillow
 
 SYMBOL_CODES = ''.join(chr(c) for c in range(0x21, 0x7F))     # 94 codes per table
 OVERLAY_CHARS = string.digits + string.ascii_uppercase          # 36 overlays (alternate table)

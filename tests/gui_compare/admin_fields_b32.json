@@ -1,0 +1,544 @@
+{
+ "operator": {
+  "bbs:noroute_hints": {
+   ".!frame.!label2": "empty"
+  },
+  "menu:block_list": {
+   ".!notebook.!callstab.!incomingmodebar.!label2": "empty",
+   ".!notebook.!callstab.!incomingmodebar.!radiobutton": "notice",
+   ".!notebook.!callstab.!notebook.!frame.!frame2.!detailtext.!text": "empty",
+   ".!notebook.!callstab.!notebook.!portallowpage.!frame.!sortabletree.!treeview": "empty",
+   ".!notebook.!callstab.!notebook.!portallowpage.!frame2.!label": "empty"
+  },
+  "menu:converse_store": {
+   ".!frame.!label2": "empty"
+  },
+  "menu:linkprobe": {
+   ".!label2": "empty",
+   ".!notebook": "notice"
+  },
+  "menu:msg_center": {
+   ".!frame.!frame2.!label2": "notice",
+   ".!frame.!label": "notice"
+  },
+  "menu:new_conn": {
+   ".!frame.!frame.!frame.!button": "notice",
+   ".!frame.!frame.!frame.!button2": "empty",
+   ".!frame.!frame.!frame5.!optionmenu": "empty"
+  },
+  "menu:security": {
+   ".!notebook.!overviewtab.!frame.!label": "empty",
+   ".!notebook.!overviewtab.!frame.!label2": "empty",
+   ".!notebook.!overviewtab.!frame2.!stackedbars": "notice",
+   ".!notebook.!overviewtab.!frame3.!frame.!label": "empty",
+   ".!notebook.!overviewtab.!frame3.!frame.!label11": "empty",
+   ".!notebook.!overviewtab.!frame3.!frame.!label12": "empty",
+   ".!notebook.!overviewtab.!frame3.!frame.!label13": "empty",
+   ".!notebook.!overviewtab.!frame3.!frame.!label14": "empty",
+   ".!notebook.!overviewtab.!frame3.!frame.!label2": "empty",
+   ".!notebook.!overviewtab.!frame3.!frame.!label3": "empty",
+   ".!notebook.!overviewtab.!frame3.!frame.!label5": "empty",
+   ".!notebook.!overviewtab.!frame3.!frame.!label6": "empty",
+   ".!notebook.!overviewtab.!frame3.!frame.!label7": "empty",
+   ".!notebook.!overviewtab.!frame3.!frame.!label8": "empty",
+   ".!notebook.!overviewtab.!frame3.!frame.!label9": "empty",
+   ".!notebook.!overviewtab.!frame3.!frame2.!label": "empty",
+   ".!notebook.!overviewtab.!frame3.!frame2.recent_lists.!frame2.!sortabletree.!treeview": "empty"
+  },
+  "menu:user_db": {
+   ".!frame.!frame.!frame.!frame2.!treeview": "empty",
+   ".!frame.!frame.!frame2.!frame2.!notebook.!frame5.!gui_prp_rights.!labelframe.!notebook.!frame3.!labelframe.!checkbutton": "empty"
+  },
+  "sett:aprs_sett": {
+   ".!frame.!navnotebook.!frame.!aprsaissettings.!frame.!frame6.!label": "empty",
+   ".!frame.!navnotebook.!frame.!aprsbeaconsettings.!frame2.!notebook.!frame.!frame.!frame2.!frame.!checkbutton": "notice",
+   ".!frame.!navnotebook.!frame.!aprsbeaconsettings.!frame2.!notebook.!frame.!frame.!frame2.!frame.!checkbutton2": "empty",
+   ".!frame.!navnotebook.!frame.!aprsblntxsettings.!labelframe.!frame.!checkbutton": "empty",
+   ".!frame.!navnotebook.!frame.!aprsblntxsettings.!labelframe3": "notice",
+   ".!frame.!navnotebook.!frame.!aprsdigisettings.!labelframe.!frame3.!checkbutton": "empty",
+   ".!frame.!navnotebook.!frame.!aprsigatesettings.!labelframe.!frame4.!checkbutton": "empty",
+   ".!frame.!navnotebook.!frame.!aprsmsgsettings.!labelframe.!treeview": "empty",
+   ".!frame.!navnotebook.!frame.!aprsserversettings.!label": "empty"
+  },
+  "sett:pms_all_sett": {
+   ".!frame.!navnotebook.!frame.!bbs_fwd_portsettings.!frame.!label": "notice",
+   ".!frame.!navnotebook.!frame.!bbs_fwd_portsettings.!frame.!label2": "empty",
+   ".!frame.!navnotebook.!frame.!bbs_fwd_portsettings.!frame.!label3": "empty",
+   ".!frame.!navnotebook.!frame.!bbs_fwd_portsettings.!frame.!label4": "empty",
+   ".!frame.!navnotebook.!frame.!bbs_fwd_portsettings.!frame.!label5": "empty",
+   ".!frame.!navnotebook.!frame.!bbs_fwd_portsettings.!frame.!spinbox": "empty",
+   ".!frame.!navnotebook.!frame.!bbs_fwd_portsettings.!frame.!spinbox3": "empty",
+   ".!frame.!navnotebook.!frame.!bbsgeneralsettings.!frame.!frame.!labelframe3.!entry": "empty",
+   ".!frame.!navnotebook.!frame.!bbsgeneralsettings.!frame.!frame.!labelframe3.!label": "notice",
+   ".!frame.!navnotebook.!frame.!bbsmailbeaconsettings.!notebook": "empty",
+   ".!frame.!navnotebook.!frame.!bbsmailbeaconsettings.!notebook.!frame.!button": "empty",
+   ".!frame.!navnotebook.!frame.!bbsmailbeaconsettings.!notebook.!frame.!frame.!checkbutton": "empty",
+   ".!frame.!navnotebook.!frame.!bbsmailbeaconsettings.!notebook.!frame.!frame.!checkbutton2": "empty",
+   ".!frame.!navnotebook.!frame.!bbsmailbeaconsettings.!notebook.!frame.!label": "empty",
+   ".!frame.!navnotebook.!frame.!bbsmailbeaconsettings.!notebook.!frame.!text": "empty",
+   ".!frame.!navnotebook.!frame.!bbsmailsrvsettings.!label": "notice",
+   ".!frame.!navnotebook.!frame.!bbspassivefwdsettings.!frame.!label3": "notice"
+  },
+  "settings:MCast": {
+   ".!frame.!checkbutton": "empty",
+   ".!frame.!frame.!label": "empty",
+   ".!frame.!frame.!spinbox": "empty",
+   ".!frame.!frame2.!label": "empty",
+   ".!frame.!frame2.!spinbox": "empty",
+   ".!frame.!frame3.!label": "empty",
+   ".!frame.!frame3.!spinbox": "empty",
+   ".!frame2.!label": "empty",
+   ".!frame2.!label2": "empty",
+   ".!frame2.!label3": "empty",
+   ".!frame2.!label4": "empty",
+   ".!frame2.!spinbox": "empty",
+   ".!frame2.!spinbox2": "empty",
+   ".!frame2.!spinbox3": "empty",
+   ".!frame3.!checkbutton": "empty",
+   ".!frame3.!label": "empty",
+   ".!frame4.!button": "empty",
+   ".!frame4.!button2": "empty",
+   ".!frame4.!label": "empty",
+   ".!notebook": "empty",
+   ".!notebook.!mcast_channel_cfg_tab.!frame.!checkbutton": "empty",
+   ".!notebook.!mcast_channel_cfg_tab.!frame.!checkbutton2": "empty",
+   ".!notebook.!mcast_channel_cfg_tab.!frame.!label": "empty",
+   ".!notebook.!mcast_channel_cfg_tab.!frame2.!entry": "empty",
+   ".!notebook.!mcast_channel_cfg_tab.!frame2.!label": "empty",
+   ".!notebook.!mcast_channel_cfg_tab.!frame3.!label": "empty",
+   ".!notebook.!mcast_channel_cfg_tab.!frame4.!button": "empty",
+   ".!notebook.!mcast_channel_cfg_tab.!frame4.!button2": "empty",
+   ".!notebook.!mcast_channel_cfg_tab.!frame4.!button3": "empty",
+   ".!notebook.!mcast_channel_cfg_tab.!frame4.!button4": "empty"
+  },
+  "settings:converse_settings": {
+   ".!frame.!label2": "notice",
+   ".!frame.!label3": "empty",
+   ".!notebook.!frame.!labelframe2.!frame3.!entry": "empty",
+   ".!notebook.!frame2.!frame.!treeview": "empty",
+   ".!notebook.!frame2.!labelframe.!combobox2": "empty"
+  },
+  "settings:mqtt_settings": {
+   ".!notebook.!frame.!label2": "notice"
+  },
+  "settings:notify_settings": {
+   ".!notebook.!frame2.!frame.!label2": "notice",
+   ".!notebook.!frame2.!frame.!label3": "empty"
+  },
+  "settings:stat_settings": {
+   ".!frame.!scrollnotebook": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame.!frame.!frame.!entry": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame.!frame.!frame.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame.!frame.!frame2.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame.!frame.!frame2.!optionmenu": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame.!frame.!frame3.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame.!frame2.!frame.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame.!frame2.!frame2.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame.!frame2.!frame3.!combobox": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame.!frame2.!frame3.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame.!frame2.!frame3.!label2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame.!frame.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame.!frame.!text": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame2.!frame.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame2.!frame.!text": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame3.!frame.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame4.!frame.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame5.!frame.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame6.!frame.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe.!frame.!combobox": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe.!frame.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe.!frame.!label2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe.!frame.!label3": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe.!frame.!label4": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe.!frame.!spinbox": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe.!label2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe.!spinbox": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe.!spinbox2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe2.!combobox": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe2.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe3": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe3.!button": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe3.!button2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe3.!frame.!frame.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe3.!frame.!frame.!label2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe3.!frame.!frame.!spinbox": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe3.!frame.!frame2.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe3.!frame.!frame2.!label2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe3.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe3.!label2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe4": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe4.!checkbutton": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe4.!entry": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe4.!frame.!checkbutton": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe4.!frame.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe4.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe4.!label2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe4.!label3": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe5": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe5.!combobox2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe5.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe5.!label2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame8.!button": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame8.!button2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame8.!button3": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame8.!text": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame8.!text2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame9.!frame.!checkbutton": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame9.!frame.!checkbutton2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame9.!frame.!checkbutton3": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame9.!frame.!checkbutton4": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame9.!frame.!checkbutton5": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame9.!frame.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame.!frame.!frame.!combobox": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame.!frame.!frame.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame.!frame.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame.!frame.!text": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame.!labelframe": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame.!labelframe.!button": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame.!labelframe.!button2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame.!labelframe.!button3": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!labelframe": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!labelframe.!combobox": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!labelframe.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!labelframe.!radiobutton": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!labelframe.!radiobutton2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!labelframe2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!labelframe2.!frame.!button": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!labelframe2.!frame.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!labelframe2.!frame2.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!labelframe2.!frame2.!label10": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!labelframe2.!frame2.!label2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!labelframe2.!frame2.!label3": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!labelframe2.!frame2.!label4": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!labelframe2.!frame2.!label5": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!labelframe2.!frame2.!label6": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!labelframe2.!frame2.!label7": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!labelframe2.!frame2.!label8": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!labelframe2.!frame2.!label9": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame3.!combobox": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame3.!combobox2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame3.!combobox3": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame3.!frame.!button": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame3.!frame.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame3.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame3.!label2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame3.!label3": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame3.!label4": "empty"
+  },
+  "window:aprs_mon": {
+   ".!frame.!panedwindow.!frame2.!notebook.!aprschatframe.!frame.!frame2.!combobox": "empty",
+   ".!frame.!panedwindow.!frame2.!notebook.!monstatsframe.!panedwindow.!frame.!text": "notice"
+  },
+  "window:aprs_msg": {
+   ".!frame.!combobox": "empty"
+  },
+  "window:dx_mode": {
+   ".!frame.!labelframe.!checkbutton": "notice"
+  },
+  "window:new_conn": {
+   ".!frame.!frame.!frame.!button": "notice",
+   ".!frame.!frame.!frame.!button2": "empty",
+   ".!frame.!frame.!frame5.!optionmenu": "empty"
+  },
+  "window:pms_msg_center": {
+   ".!frame.!frame2.!label2": "notice",
+   ".!frame.!label": "notice"
+  },
+  "window:pms_new_msg": {
+   ".!frame3.!frame2.!label2": "empty"
+  },
+  "window:port_group": {
+   ".!frame.!notebook.!settingstab.!label": "notice"
+  },
+  "window:route_audit": {
+   ".!frame.!panedwindow.!frame2.!frame2.!kpitiles.!labelframe": "empty",
+   ".!frame.!panedwindow.!frame2.!frame2.!kpitiles.!labelframe.!label": "empty"
+  },
+  "window:system_schema": {
+   ".!systemschemaframe.!schemacanvas": "notice"
+  },
+  "window:userDB_tree": {
+   ".!frame.!panedwindow.!frame.!treeview": "empty"
+  },
+  "window:wx_win": {
+   ".!frame.!label3": "empty"
+  }
+ },
+ "viewer": {
+  "bbs:noroute_hints": {
+   ".!frame.!label2": "empty"
+  },
+  "menu:block_list": {
+   ".!notebook.!callstab.!incomingmodebar.!label2": "empty",
+   ".!notebook.!callstab.!incomingmodebar.!radiobutton": "notice",
+   ".!notebook.!callstab.!notebook.!frame.!frame2.!detailtext.!text": "empty",
+   ".!notebook.!callstab.!notebook.!portallowpage.!frame.!sortabletree.!treeview": "empty",
+   ".!notebook.!callstab.!notebook.!portallowpage.!frame2.!label": "empty"
+  },
+  "menu:converse_store": {
+   ".!frame.!label2": "empty"
+  },
+  "menu:linkprobe": {
+   ".!label2": "empty",
+   ".!notebook": "notice"
+  },
+  "menu:msg_center": {
+   ".!frame.!frame2.!label2": "notice",
+   ".!frame.!label": "notice"
+  },
+  "menu:new_conn": {
+   ".!frame.!frame.!frame.!button": "notice",
+   ".!frame.!frame.!frame.!button2": "empty",
+   ".!frame.!frame.!frame5.!optionmenu": "empty"
+  },
+  "menu:security": {
+   ".!notebook.!overviewtab.!frame.!label": "empty",
+   ".!notebook.!overviewtab.!frame.!label2": "empty",
+   ".!notebook.!overviewtab.!frame2.!stackedbars": "notice",
+   ".!notebook.!overviewtab.!frame3.!frame.!label": "empty",
+   ".!notebook.!overviewtab.!frame3.!frame.!label11": "empty",
+   ".!notebook.!overviewtab.!frame3.!frame.!label12": "empty",
+   ".!notebook.!overviewtab.!frame3.!frame.!label13": "empty",
+   ".!notebook.!overviewtab.!frame3.!frame.!label14": "empty",
+   ".!notebook.!overviewtab.!frame3.!frame.!label2": "empty",
+   ".!notebook.!overviewtab.!frame3.!frame.!label3": "empty",
+   ".!notebook.!overviewtab.!frame3.!frame.!label5": "empty",
+   ".!notebook.!overviewtab.!frame3.!frame.!label6": "empty",
+   ".!notebook.!overviewtab.!frame3.!frame.!label7": "empty",
+   ".!notebook.!overviewtab.!frame3.!frame.!label8": "empty",
+   ".!notebook.!overviewtab.!frame3.!frame.!label9": "empty",
+   ".!notebook.!overviewtab.!frame3.!frame2.!label": "empty",
+   ".!notebook.!overviewtab.!frame3.!frame2.recent_lists.!frame2.!sortabletree.!treeview": "empty"
+  },
+  "menu:user_db": {
+   ".!frame.!frame.!frame.!frame2.!treeview": "empty",
+   ".!frame.!frame.!frame2.!frame2.!notebook.!frame5.!gui_prp_rights.!labelframe.!notebook.!frame3.!labelframe.!checkbutton": "empty"
+  },
+  "sett:aprs_sett": {
+   ".!frame.!navnotebook.!frame.!aprsaissettings.!frame.!frame6.!label": "empty",
+   ".!frame.!navnotebook.!frame.!aprsbeaconsettings.!frame2.!notebook.!frame.!frame.!frame2.!frame.!checkbutton": "notice",
+   ".!frame.!navnotebook.!frame.!aprsbeaconsettings.!frame2.!notebook.!frame.!frame.!frame2.!frame.!checkbutton2": "empty",
+   ".!frame.!navnotebook.!frame.!aprsblntxsettings.!labelframe.!frame.!checkbutton": "empty",
+   ".!frame.!navnotebook.!frame.!aprsblntxsettings.!labelframe3": "notice",
+   ".!frame.!navnotebook.!frame.!aprsdigisettings.!labelframe.!frame3.!checkbutton": "empty",
+   ".!frame.!navnotebook.!frame.!aprsigatesettings.!labelframe.!frame4.!checkbutton": "empty",
+   ".!frame.!navnotebook.!frame.!aprsmsgsettings.!labelframe.!treeview": "empty",
+   ".!frame.!navnotebook.!frame.!aprsserversettings.!label": "empty"
+  },
+  "sett:pms_all_sett": {
+   ".!frame.!navnotebook.!frame.!bbs_fwd_portsettings.!frame.!label": "notice",
+   ".!frame.!navnotebook.!frame.!bbs_fwd_portsettings.!frame.!label2": "empty",
+   ".!frame.!navnotebook.!frame.!bbs_fwd_portsettings.!frame.!label3": "empty",
+   ".!frame.!navnotebook.!frame.!bbs_fwd_portsettings.!frame.!label4": "empty",
+   ".!frame.!navnotebook.!frame.!bbs_fwd_portsettings.!frame.!label5": "empty",
+   ".!frame.!navnotebook.!frame.!bbs_fwd_portsettings.!frame.!spinbox": "empty",
+   ".!frame.!navnotebook.!frame.!bbs_fwd_portsettings.!frame.!spinbox3": "empty",
+   ".!frame.!navnotebook.!frame.!bbsgeneralsettings.!frame.!frame.!labelframe3.!entry": "empty",
+   ".!frame.!navnotebook.!frame.!bbsgeneralsettings.!frame.!frame.!labelframe3.!label": "notice",
+   ".!frame.!navnotebook.!frame.!bbsmailbeaconsettings.!notebook": "empty",
+   ".!frame.!navnotebook.!frame.!bbsmailbeaconsettings.!notebook.!frame.!button": "empty",
+   ".!frame.!navnotebook.!frame.!bbsmailbeaconsettings.!notebook.!frame.!frame.!checkbutton": "empty",
+   ".!frame.!navnotebook.!frame.!bbsmailbeaconsettings.!notebook.!frame.!frame.!checkbutton2": "empty",
+   ".!frame.!navnotebook.!frame.!bbsmailbeaconsettings.!notebook.!frame.!label": "empty",
+   ".!frame.!navnotebook.!frame.!bbsmailbeaconsettings.!notebook.!frame.!text": "empty",
+   ".!frame.!navnotebook.!frame.!bbsmailsrvsettings.!label": "notice",
+   ".!frame.!navnotebook.!frame.!bbspassivefwdsettings.!frame.!label3": "notice"
+  },
+  "settings:MCast": {
+   ".!frame.!checkbutton": "empty",
+   ".!frame.!frame.!label": "empty",
+   ".!frame.!frame.!spinbox": "empty",
+   ".!frame.!frame2.!label": "empty",
+   ".!frame.!frame2.!spinbox": "empty",
+   ".!frame.!frame3.!label": "empty",
+   ".!frame.!frame3.!spinbox": "empty",
+   ".!frame2.!label": "empty",
+   ".!frame2.!label2": "empty",
+   ".!frame2.!label3": "empty",
+   ".!frame2.!label4": "empty",
+   ".!frame2.!spinbox": "empty",
+   ".!frame2.!spinbox2": "empty",
+   ".!frame2.!spinbox3": "empty",
+   ".!frame3.!checkbutton": "empty",
+   ".!frame3.!label": "empty",
+   ".!frame4.!button": "empty",
+   ".!frame4.!button2": "empty",
+   ".!frame4.!label": "empty",
+   ".!notebook": "empty",
+   ".!notebook.!mcast_channel_cfg_tab.!frame.!checkbutton": "empty",
+   ".!notebook.!mcast_channel_cfg_tab.!frame.!checkbutton2": "empty",
+   ".!notebook.!mcast_channel_cfg_tab.!frame.!label": "empty",
+   ".!notebook.!mcast_channel_cfg_tab.!frame2.!entry": "empty",
+   ".!notebook.!mcast_channel_cfg_tab.!frame2.!label": "empty",
+   ".!notebook.!mcast_channel_cfg_tab.!frame3.!label": "empty",
+   ".!notebook.!mcast_channel_cfg_tab.!frame4.!button": "empty",
+   ".!notebook.!mcast_channel_cfg_tab.!frame4.!button2": "empty",
+   ".!notebook.!mcast_channel_cfg_tab.!frame4.!button3": "empty",
+   ".!notebook.!mcast_channel_cfg_tab.!frame4.!button4": "empty"
+  },
+  "settings:converse_settings": {
+   ".!frame.!label2": "notice",
+   ".!frame.!label3": "empty",
+   ".!notebook.!frame.!labelframe2.!frame3.!entry": "empty",
+   ".!notebook.!frame2.!frame.!treeview": "empty",
+   ".!notebook.!frame2.!labelframe.!combobox2": "empty"
+  },
+  "settings:mqtt_settings": {
+   ".!notebook.!frame.!label2": "notice"
+  },
+  "settings:notify_settings": {
+   ".!notebook.!frame2.!frame.!label2": "notice",
+   ".!notebook.!frame2.!frame.!label3": "empty"
+  },
+  "settings:stat_settings": {
+   ".!frame.!scrollnotebook": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame.!frame.!frame.!entry": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame.!frame.!frame.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame.!frame.!frame2.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame.!frame.!frame2.!optionmenu": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame.!frame.!frame3.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame.!frame2.!frame.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame.!frame2.!frame2.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame.!frame2.!frame3.!combobox": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame.!frame2.!frame3.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame.!frame2.!frame3.!label2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame.!frame.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame.!frame.!text": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame2.!frame.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame2.!frame.!text": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame3.!frame.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame4.!frame.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame5.!frame.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame6.!frame.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe.!frame.!combobox": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe.!frame.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe.!frame.!label2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe.!frame.!label3": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe.!frame.!label4": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe.!frame.!spinbox": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe.!label2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe.!spinbox": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe.!spinbox2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe2.!combobox": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe2.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe3": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe3.!button": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe3.!button2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe3.!frame.!frame.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe3.!frame.!frame.!label2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe3.!frame.!frame.!spinbox": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe3.!frame.!frame2.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe3.!frame.!frame2.!label2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe3.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe3.!label2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe4": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe4.!checkbutton": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe4.!entry": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe4.!frame.!checkbutton": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe4.!frame.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe4.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe4.!label2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe4.!label3": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe5": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe5.!combobox2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe5.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame7.!labelframe5.!label2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame8.!button": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame8.!button2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame8.!button3": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame8.!text": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame8.!text2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame9.!frame.!checkbutton": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame9.!frame.!checkbutton2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame9.!frame.!checkbutton3": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame9.!frame.!checkbutton4": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame9.!frame.!checkbutton5": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!frame9.!frame.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame.!frame.!frame.!combobox": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame.!frame.!frame.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame.!frame.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame.!frame.!text": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame.!labelframe": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame.!labelframe.!button": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame.!labelframe.!button2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame.!labelframe.!button3": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!labelframe": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!labelframe.!combobox": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!labelframe.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!labelframe.!radiobutton": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!labelframe.!radiobutton2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!labelframe2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!labelframe2.!frame.!button": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!labelframe2.!frame.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!labelframe2.!frame2.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!labelframe2.!frame2.!label10": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!labelframe2.!frame2.!label2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!labelframe2.!frame2.!label3": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!labelframe2.!frame2.!label4": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!labelframe2.!frame2.!label5": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!labelframe2.!frame2.!label6": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!labelframe2.!frame2.!label7": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!labelframe2.!frame2.!label8": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame2.!scrollframe.!canvas.!frame.!labelframe2.!frame2.!label9": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame3.!combobox": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame3.!combobox2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame3.!combobox3": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame3.!frame.!button": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame3.!frame.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame3.!label": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame3.!label2": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame3.!label3": "empty",
+   ".!frame.!scrollnotebook.!frame.!frame2.!scrollnotebook.!stationtexttab.!notebook.!frame3.!label4": "empty"
+  },
+  "window:aprs_mon": {
+   ".!frame.!panedwindow.!frame2.!notebook.!aprschatframe.!frame.!frame2.!combobox": "empty",
+   ".!frame.!panedwindow.!frame2.!notebook.!monstatsframe.!panedwindow.!frame.!text": "notice"
+  },
+  "window:aprs_msg": {
+   ".!frame.!combobox": "empty"
+  },
+  "window:dx_mode": {
+   ".!frame.!labelframe.!checkbutton": "notice"
+  },
+  "window:new_conn": {
+   ".!frame.!frame.!frame.!button": "notice",
+   ".!frame.!frame.!frame.!button2": "empty",
+   ".!frame.!frame.!frame5.!optionmenu": "empty"
+  },
+  "window:pms_msg_center": {
+   ".!frame.!frame2.!label2": "notice",
+   ".!frame.!label": "notice"
+  },
+  "window:pms_new_msg": {
+   ".!frame3.!frame2.!label2": "empty"
+  },
+  "window:port_group": {
+   ".!frame.!notebook.!settingstab.!label": "notice"
+  },
+  "window:route_audit": {
+   ".!frame.!panedwindow.!frame2.!frame2.!kpitiles.!labelframe": "empty",
+   ".!frame.!panedwindow.!frame2.!frame2.!kpitiles.!labelframe.!label": "empty"
+  },
+  "window:system_schema": {
+   ".!systemschemaframe.!schemacanvas": "notice"
+  },
+  "window:userDB_tree": {
+   ".!frame.!panedwindow.!frame.!treeview": "empty"
+  },
+  "window:wx_win": {
+   ".!frame.!label3": "empty"
+  }
+ }
+}

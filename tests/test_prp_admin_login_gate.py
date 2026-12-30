@@ -159,7 +159,13 @@ class TestLocalOnlyFields(TmpDataDirMixin, unittest.TestCase):
         pipe = getNew_pipe_cfg()
         pipe.update(pipe_parm_own_call='MD1XXX', pipe_parm_port=0, pipe_parm_pipe_tx='/tmp/x/tx',
                     pipe_parm_pipe_rx='/tmp/x/rx', **kw)
-        self.cfg.set_pipe_CFG(pipe)
+        # CORE-264: paths outside data/pipe/<id>/ only as an old setting (stored so when PoPT started)
+        from core.pipe import paths
+        at_start = mock.patch.dict(paths._AT_START, {('0-MD1XXX', 'pipe_parm_pipe_tx'): '/tmp/x/tx',
+                                                     ('0-MD1XXX', 'pipe_parm_pipe_rx'): '/tmp/x/rx'})
+        at_start.start()
+        self.addCleanup(at_start.stop)
+        self.assertTrue(self.cfg.set_pipe_CFG(pipe))
         return pipe
 
     def test_pipe_file_and_backend_fields_refused(self):

@@ -1,6 +1,6 @@
 import aprslib
 from ax25aprs.aprs_constant import APRS_SW_ID_TAP, APRS_FALLBACK_FORMATS
-from ax25aprs import aprs_is_override
+from ax25aprs import aprs_is_override, aprs_parse_safe
 from ax25aprs.aprs_checks import is_cq_call, parse_aprs_fm_aprsframe  # noqa: F401  (moved there, re-exported)
 
 
@@ -11,7 +11,7 @@ def parse_aprs_with_fallback(packet):
     Such packets are marked 'popt_fallback' (receive/display only, never digi/IGate).
     Raises the aprslib exception otherwise, like aprslib.parse(). """
     try:
-        return aprslib.parse(packet)
+        return aprs_parse_safe.parse(packet)
     except aprslib.UnknownFormat:
         try:
             pack = aprs_is_override.parse(packet)

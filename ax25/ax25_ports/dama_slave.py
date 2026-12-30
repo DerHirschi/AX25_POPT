@@ -11,7 +11,9 @@ only becomes OUR master when all criteria hold (8.11.1):
 1. other direction proven (mandatory): it answered or addressed one of our calls (UA/DM to us, an I or S frame to
    us = it acknowledges our frames, a poll = command with P to us). Listening alone never counts.
 2. minimum activity: at least min_frames DAMA frames from it within window_s.
-3. distance: optional, later (locator source with DEV-UserDB / the reachability block of DEV-NetRom).
+3. distance (P181 / PRIO 46, ax25/reach_proof.distance_reason, the same rule as the autorouting): at most
+   dama_max_km away (0 = no limit, the default); a master without locator passes only with dama_unknown_ok
+   (default on). Own locator from the station settings, the master's from the UserDB, looked up once per master.
 4. loss: no frame from it for lost_s -> slave mode off, back to CSMA, the next master of the list.
 Mode (dama_slave_mode): 'off' (default), 'fixed' (only the masters in the list), 'auto' (the list first, then
 unknown masters with all criteria). The first master of the list that meets the criteria is active; back to a
@@ -26,12 +28,14 @@ from collections import deque
 from fnc.ax25_fnc import reverse_uid
 from cfg.log_helpers import log_throttled
 from ax25.ax25_ports.dama_const import DAMA_SLAVE_MODES, DAMA_SLAVE_DEFAULTS, DAMA_SLAVE_RANGES  # noqa: F401 (R60)
+from ax25.ax25_ports.dama_const import DAMA_SLAVE_MAX_KM_RANGE
+from ax25.reach_proof import (PROOF_FLAGS, default_locate, distance_km, distance_reason,  # noqa: F401 (P181)
+                              is_proof_frame)
 
 logger = logging.getLogger(__name__)
 
 _LIMITS = DAMA_SLAVE_RANGES
 RANGES = _LIMITS     # public: cfg/schema reads the limits from here (one source, DEV-Config SC2)
-PROOF_FLAGS = ('UA', 'DM', 'I', 'RR', 'RNR', 'REJ', 'SREJ')
 CANDIDATES_MAX = 50
 
 
@@ -62,6 +66,11 @@ def normalize_dama_slave_cfg(cfg) -> dict:
         if value != value:      # NaN
             value = default
         out[key] = min(high, max(low, value))
+    km = cfg.get('dama_max_km', DAMA_SLAVE_DEFAULTS['dama_max_km'])
+    km = km if type(km) is int else DAMA_SLAVE_DEFAULTS['dama_max_km']
+    out['dama_max_km'] = min(DAMA_SLAVE_MAX_KM_RANGE[1], max(DAMA_SLAVE_MAX_KM_RANGE[0], km))
+    unknown_ok = cfg.get('dama_unknown_ok', DAMA_SLAVE_DEFAULTS['dama_unknown_ok'])
+    out['dama_unknown_ok'] = unknown_ok if isinstance(unknown_ok, bool) else DAMA_SLAVE_DEFAULTS['dama_unknown_ok']
     return out
 
 
@@ -73,12 +82,17 @@ class _Candidate:
         self.proof = 0.0                    # time of the last proof of the other direction
         self.ok_since = None                # criteria met without a break since
         self.polls = 0
+        self.km = None                      # distance in km, None = unknown
+        self.km_known = False               # looked up (once, only while a distance rule is set)
 
 
 class DamaSlave:
-    def __init__(self, cfg=None, own_calls=(), clock=time.monotonic):
+    audit = None                    # B28: callable(kind, text) or None, set by the port
+
+    def __init__(self, cfg=None, own_calls=(), clock=time.monotonic, locate=default_locate):
         self._lock = threading.Lock()
         self._clock = clock
+        self._locate = locate       # call -> (own_locator, its_locator); tests replace it
         self.cfg = normalize_dama_slave_cfg(cfg)
         self.own_calls = {str(c).upper() for c in own_calls}
         self._cand = {}         # call -> _Candidate
@@ -119,7 +133,7 @@ class DamaSlave:
                 cand = self._cand[call] = _Candidate(call)
             cand.frames.append(now)
             cand.last = now
-            if to_us and (flag in PROOF_FLAGS or poll):
+            if is_proof_frame(flag, to_us) or poll:
                 cand.proof = now
             if poll:
                 cand.polls += 1
@@ -150,7 +164,19 @@ class DamaSlave:
         recent = sum(1 for t in cand.frames if now - t <= self.cfg['dama_window_s'])
         if recent < self.cfg['dama_min_frames']:
             return 'too few frames'
-        return ''
+        return self._distance(cand)
+
+    def _distance(self, cand) -> str:
+        """ criterion 3: '' or the reason; without a rule (max 0, unknown ok) no lookup at all """
+        if not self.cfg['dama_max_km'] and self.cfg['dama_unknown_ok']:
+            return ''
+        if not cand.km_known:
+            cand.km_known = True
+            try:
+                cand.km = distance_km(*self._locate(cand.call))
+            except Exception:       # noqa: BLE001  a broken lookup: distance unknown, never a crash in the port thread
+                cand.km = None
+        return distance_reason(cand.km, self.cfg['dama_max_km'], self.cfg['dama_unknown_ok'])
 
     def _select(self, now):
         mode = self.cfg['dama_slave_mode']
@@ -186,6 +212,11 @@ class DamaSlave:
         self._master = call
         self._since = now
         self.events.append((now, 'master', call or '', f'{old or "-"} -> {call or "-"}: {why}'))
+        if self.audit is not None:          # B28: the audit window
+            try:
+                self.audit('dama_master', f'{old or "-"} -> {call or "-"}: {why}')
+            except Exception:       # noqa: BLE001  never on the slave's path
+                pass
 
     def active(self, now=None) -> bool:
         return self.master(now) is not None
@@ -265,6 +296,8 @@ class DamaSlavePortMixin:
         self._dama = None
         if cfg['dama_slave_mode'] != 'off':
             self._dama = DamaSlave(cfg, own_calls=own_calls() if callable(own_calls) else own_calls)
+            from ax25.ax25_ports import port_events  # lazy: this module stays pure (ring holds a lock)
+            self._dama.audit = port_events.recorder(getattr(self, 'port_id', -1))
         self._dama_polled = {}          # connections key -> time of the master's poll
         self._dama_any_poll = 0.0
         self._dama_held = 0

@@ -1,0 +1,22 @@
+# PoPT CLI help (sd_card, de) - lines <= 79 chars, see data/help/README.txt
+@short SD-Karten schonen: seltener auf den Datenträger schreiben
+@see DB_MAINT
+Einstellungen › Datenbank › SD-Karte. Der SD-Schonmodus schreibt seltener auf
+den Datenträger, damit eine SD-Karte länger hält. Automatisch (ab Werk): an auf
+einem Raspberry Pi oder wenn die Daten auf einer SD-Karte oder einem USB-Stick
+liegen. Die Zeile oben zeigt den Zustand dieses Starts, z. B. "Jetzt: aktiv
+(erkannt: mmcblk0)". Änderungen wirken nach einem Neustart.
+Preis: Bei Stromausfall fehlen höchstens die Werte der eingestellten Takte; die
+Datenbank bleibt heil.
+ Datenbank zurückschreiben nach (600 s, 30-3600): nach so viel Ruhe gehen neue
+   Seiten in die Datenbankdatei.
+ Statistik schreiben alle (600 s, 60-3600): Statistik, Verbindungen und Wetter
+   gehen als ein Block in die Datenbank.
+ Automatisch sichern alle (240 min, 10-1440): MH-Liste, Benutzer-Datenbank und
+   Einstellungen, nur bei Änderungen.
+ Laufzeit-Datei schreiben alle (1800 s, 600-7200): die Laufzeit-Datei der
+   Benachrichtigungen.
+ BBS-Forward-Wege aufbewahren (3650 Tage, 30-3650): gilt immer: ältere gelernte
+   Wege löscht der Nachtjob.
+Die Takte gelten nur, solange der Modus aktiv ist. Für sehr große Stationen ist
+eine SSD oder USB-SSD am Pi besser als eine SD-Karte.

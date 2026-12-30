@@ -12,6 +12,7 @@ import bbs.bbs_ui_port_msg  # noqa: F401  (registers bbs.footer_info)
 import core.ui_port.cfg_port  # noqa: F401  (registers cfg.get / cfg.set)
 from bbs import bbs_mail_footer as mf
 from gui.bbs_gui.bbs_settings import footer_model as fm
+from tests.display_ok import display_ok
 
 ON = {'on': True, 'full_version': True, 'machine': True, 'bl': False, 'auto': True, 'extra': ''}
 INFO = {'ver': '2.127.80', 'f': '7N', 'cs': 4}
@@ -57,7 +58,7 @@ class TestDialog(unittest.TestCase):
     """ decision E: one line in General (switch + Edit...), the modal dialog saves only at OK """
     @classmethod
     def setUpClass(cls):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('no display (use xvfb-run)')
         import tkinter as tk
         try:

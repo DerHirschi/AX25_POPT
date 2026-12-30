@@ -110,3 +110,10 @@ def install():
 
 
 install()
+
+# Windows fit stage 1 (KOORDINATION>TESTWACHE-178): the runner imports this module first - with
+# POPT_FUNK_FIT_WIN=1 the Windows font and scaling are set up before the first Tk (tests/fit_win.py); without it
+# nothing is imported
+import os as _os
+if _os.environ.get('POPT_FUNK_FIT_WIN', '').strip() == '1':
+    import fit_win  # noqa: F401,E402

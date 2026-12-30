@@ -33,6 +33,13 @@ Receive quality (DW_EMPFANGSGUETE, P99): frozen answers for the MH list and the 
     ext.rx_hints   query, admin (name): instance hints {kind: (count, last time, channel)} (level_high,
                    fx25_too_long, no_level, no_fx25, no_quiet_decode)
 
+GPIO status (P182, core/ext_process/gpio_status.py; frame "GPIO status" of the Dire Wolf port):
+    ext.gpio_status  query, admin, slow (port -1): the GPIO signals of a Dire Wolf port (PTT, DCD LED, TXINH of
+                   Dire Wolf; PoPT's own DCD / PTT inputs) - state, since, changes, pin level. Read only: a pin
+                   of Dire Wolf is never requested; levels by 'pinctrl get', fixed argv
+    ext.gpio_state   query, viewer, also from the net (P182 F6, SECURITY>DIREWOLF-39): the same without pin
+                   numbers, levels, instance: signal, on/off/?, since (s), a fixed hint key; never a program
+
 Timing advice (P99 (2), core/ext_process/timing_advice.py; frame "Timing proposal" on the AX.25 tab of the port):
     ext.timing_advice  query, admin (port): {'rows': timing_advice.advise() of the port, 'txc': the port measures
                    its transmissions (TX confirmation runs), 'links': per-link data came (port.link_timing_stats)}.
@@ -55,11 +62,14 @@ import sys
 import threading
 import time
 
+from core.ext_process.fec_airtime import fec_args  # noqa: F401  (moved there, R82; the name stays here)
 from core.ui_port import leaks
 from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
 
+GPIO_STATUS_PORTS_MAX = 32  # ports of one ext.gpio_status answer at most
+GPIO_STATE_CACHE_S = 1.0    # ext.gpio_state: one answer for every client this long
 RX_CELLS_MAX = 500          # MH cells of one answer at most (ext.rx_cells)
 LOG_LINES_MAX = 1000        # lines of one answer at most (the ring of an instance holds 500)
 PATH_MAX = 4096             # characters of a path argument
@@ -185,39 +195,12 @@ def _rx_cells(core, port, since):
 @query('ext.rx_own_fec', role='admin', args={'port': int}, slow=True, local_only=True)
 def _rx_own_fec(core, port):
     """ own FEC transmit of a Dire Wolf port for the FX.25 / IL2P hint: {fx25tx, il2ptx, source}. fx25tx 0 = off,
-        il2ptx -1 = off, None = not known; source 'gen' (conf written by PoPT), 'conf' (own conf) or None """
-    from core.ext_process import direwolf as dw
+        il2ptx -1 = off, None = not known; source 'gen' (conf written by PoPT), 'conf' (own conf) or None
+        (R82: the reading moved to fec_airtime.own_fec, the port's air time uses it too) """
+    from core.ext_process import dw_version, fec_airtime
     pcfg = (_cfg().get_port_CFGs() or {}).get(port) or {}
-    name = pcfg.get('parm_ext_instance') or ''
-    inst = next((c for c in (_cfg().get_ext_process_cfg() or []) if isinstance(c, dict) and c.get('name') == name),
-                None)
-    if not name or inst is None:
-        return {'fx25tx': None, 'il2ptx': None, 'source': None}
-    if inst.get('conf_mode') == 'popt' and isinstance(inst.get('gen'), dict):
-        g = inst['gen']
-        res = {'fx25tx': g.get('fx25tx'), 'il2ptx': g.get('il2ptx'), 'source': 'gen'}
-    else:
-        path = inst.get('conf') or ''
-        text, _reason = _read_conf_plain(path) if path else (None, '')
-        if text is None:
-            return {'fx25tx': None, 'il2ptx': None, 'source': None}
-        info = dw.parse_conf(text)
-        ch = int(pcfg.get('parm_kiss_channel', 0) or 0)
-        res = {'fx25tx': info.fx25tx.get(ch, 0), 'il2ptx': info.il2ptx.get(ch, -1), 'source': 'conf'}
-    res.update(fec_args(inst.get('extra_args')))
-    return res
-
-
-def fec_args(argv) -> dict:
-    """ FEC transmit switched on in the extra arguments (man direwolf: -X n FX.25, -I n / -i n IL2P); they win
-        over the conf. {} when none is given """
-    args = [str(a) for a in (argv or ())] if isinstance(argv, (list, tuple)) else []
-    out = {}
-    for i, a in enumerate(args):
-        opt, val = a[:2], a[2:] or (args[i + 1] if i + 1 < len(args) else '')
-        if opt in ('-X', '-I', '-i') and val.isdigit():
-            out['fx25tx' if opt == '-X' else 'il2ptx'] = int(val)
-    return out
+    return fec_airtime.own_fec(pcfg, _cfg().get_ext_process_cfg() or [], lambda path: read_conf_plain(path)[0],
+                               dw_version.of)
 
 
 @query('ext.rx_hints', role='admin', args={'name': str}, local_only=True)
@@ -243,6 +226,61 @@ def _timing_advice(core, port):
     from core.ext_process import timing_advice as ta
     pcfg = (_cfg().get_port_CFGs() or {}).get(port) or {}
     return ta.collect(pcfg, _live_port(core, port), time.monotonic())
+
+
+@query('ext.gpio_status', role='admin', args={'port': (int, -1)}, slow=True, local_only=True)
+def _gpio_status(core, port):
+    """ P182 status (core/ext_process/gpio_status): {'ports': [port_status()]} of one port, or with port -1 of every
+        port with a Dire Wolf of PoPT or a GPIO input of its own (at most GPIO_STATUS_PORTS_MAX). Read only: Dire
+        Wolf's lines, PoPT's edges, pin levels by 'pinctrl get' (slow: a program, at most every 0.5 s) """
+    return {'ports': _gpio_ports(core, port)}
+
+
+def _gpio_ports(core, port, cached_only=False):
+    """ port_status() of one port, or (port -1) of every port with a Dire Wolf of PoPT or an input of its own """
+    from core.ext_process import gpio_status
+    from poptGPIO.edge_service import dcd_gpio_cfg, get_edge_inputs, ptt_gpio_cfg
+    pcfgs = _cfg().get_port_CFGs() or {}
+    ext_cfgs = _cfg().get_ext_process_cfg() or []
+    if port >= 0:
+        ids = [port] if port in pcfgs else []
+    else:
+        ids = [pid for pid, c in sorted(pcfgs.items(), key=lambda kv: str(kv[0])) if isinstance(c, dict) and
+               (c.get('parm_ext_instance') or dcd_gpio_cfg(c) or ptt_gpio_cfg(c))][:GPIO_STATUS_PORTS_MAX]
+    manager, edges, out = _manager(core), get_edge_inputs(), []
+    for pid in ids:
+        pcfg = pcfgs.get(pid) or {}
+        live = _live_port(core, pid)
+        inst = manager.get_instance(pcfg.get('parm_ext_instance')) if manager is not None and \
+            pcfg.get('parm_ext_instance') else None
+        running = None if inst is None else bool(inst.is_ready())
+        out.append(gpio_status.port_status(pid, pcfg, ext_cfgs, getattr(live, '_txc', None), edges, running,
+                                           cached_only=cached_only))
+    return out
+
+
+_gpio_state_cache = {}         # port arg -> (monotonic, answer): one answer for every client (SECURITY-39 KANN 1)
+_gpio_state_lock = threading.Lock()
+
+
+@query('ext.gpio_state', role='viewer', args={'port': (int, -1)}, local_only=False)
+def _gpio_state(core, port):
+    """ P182 F6 (user decision; SECURITY>DIREWOLF-39): the GPIO status for viewer and operator, also over the net -
+        {'ports': [gpio_status.viewer_view()]}: signal, on/off/?, whole seconds since, a fixed hint key. No pin
+        number, no level, no instance. Never starts a program (levels only from the cache ext.gpio_status filled),
+        so not slow; one answer kept GPIO_STATE_CACHE_S for every client """
+    from core.ext_process import gpio_status
+    now = time.monotonic()
+    with _gpio_state_lock:
+        hit = _gpio_state_cache.get(port)
+        if hit is not None and now - hit[0] < GPIO_STATE_CACHE_S:
+            return hit[1]
+    answer = {'ports': [gpio_status.viewer_view(p) for p in _gpio_ports(core, port, cached_only=True)]}
+    with _gpio_state_lock:
+        if len(_gpio_state_cache) > GPIO_STATUS_PORTS_MAX + 1:
+            _gpio_state_cache.clear()
+        _gpio_state_cache[port] = (now, answer)
+    return answer
 
 
 @query('ext.timing_auto_log', role='admin', args={'port': int}, local_only=True)
@@ -332,8 +370,9 @@ def _reason_only(text: str) -> str:
     return out[:300]
 
 
-def _read_conf_plain(path: str):
-    """ (text, reason): only a plain file (no link, no folder, no FIFO), at most CONF_MAX_BYTES """
+def read_conf_plain(path: str):
+    """ (text, reason): only a plain file (no link, no folder, no FIFO), at most CONF_MAX_BYTES. Public since R82
+        (DEV-Core): TxConfirmPortMixin.tx_fec reads the own conf with it """
     try:
         st = os.lstat(path)
     except FileNotFoundError:
@@ -381,7 +420,7 @@ def _dw_conf(core, path):
         kiss_disabled, agw_port, channels, conf_channels, gpio_pins, warnings}. error: the reason only. """
     from core.ext_process import direwolf_gen as dwg
     _check_path(path)
-    text, reason = _read_conf_plain(path)
+    text, reason = read_conf_plain(path)
     if text is None:
         return {'ok': False, 'error': f'direwolf.conf {reason}'}
     info = dwg.parse_conf(text)

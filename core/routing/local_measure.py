@@ -294,6 +294,11 @@ class LocalMeasure:
             return
         own_call = f"{node_call.split('-')[0]}-{int(self.e.params.get('test_ssid', 15))}"
         links = self.e.links
+        if links.pair_in_port(peer, own_call, skip=peer.meas_conn):
+            # PRP-317: the last test connect is still ending - skip this round instead of a connect under another
+            # SSID (the neighbour would take it as a user connect, not as the test connect)
+            self.e.post('lplus', peer, None, 'setup_failed')
+            return
         axip = links.resolve_axip(peer) if links.is_axip_port(peer.port_id) else ('', 0)
         cm = self.e.popt.connection_manager
         conn, msg = cm.new_outgoing_connection(
@@ -302,6 +307,9 @@ class LocalMeasure:
         )
         if not conn:
             peer.last_error = str(msg).strip()
+            self.e.post('lplus', peer, None, 'setup_failed')
+            return
+        if links.wrong_ssid(conn, own_call, 'L+ test connect'):
             self.e.post('lplus', peer, None, 'setup_failed')
             return
         conn.set_l3_link(_TestLink(self.e, peer))

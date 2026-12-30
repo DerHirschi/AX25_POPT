@@ -35,6 +35,10 @@ L3RTT auf langsamen Links (ab R42, NR-F4): Bleibt das Echo länger als 180 s aus
 wenn L2 in den letzten 180 s keinen Fortschritt hatte (keine Quittung, kein neuer I-Rahmen des Nachbarn);
 höchstens 30 min Aufschub. Ein spätes Echo (über 100 s) der offenen Messung zählt. TNN setzt solche Links nach
 180 s zurück und beendet damit alle Circuits darauf. Auf dem Draht ändert sich nichts.
+N+ ohne L3RTT-Partner (ab R82, PRP-143, 3.22): Ein als N+ eingetragener Nachbar, der auf diesem Link nie ein
+L3RTT-Echo schickt, aber klassische NODES-UI sendet (BPQ ohne INP3), läuft für diesen Lauf als N-: kein
+Link-Reset alle 180 s mehr, NODES-UI in beide Richtungen; die Konfiguration bleibt N+. Misst er später mit TNN-L3RTT,
+wird der Link wieder N+.
 Circuits zu einem verlorenen Knoten (ab R42, 3.12): Fällt der Zielknoten aus der Knotenliste (gleich aus welchem Grund), endet der Circuit nach `params.l4_node_gone` (60 s, 0 = aus), wenn der Knoten nicht zurückkommt; der Nutzer liest „Failure with <call> (NET/ROM): node unreachable“. Ein Circuit im Abbau endet sofort. Gesendet wird nichts; TNN beendet sofort und still.
 IP (3.6): Der VC-Modus (IP über eine AX.25-Verbindung, laut TNN-Handbuch auf DAMA Pflicht) und dynamische Adressen für Nutzer (`IPR +`, `ARP +`) sind nicht gebaut; VC-Einträge gehen als UI-Datagramme hinaus. Beides kommt nach dem Umstieg.
 
@@ -700,6 +704,183 @@ Limits:
   carry entries only while `obscnt` runs.
 - Tests: `tests/test_routing_tb_nr1_r77.py`.
 
+### 3.22 N+ link to a neighbour without L3RTT (PRP-143, R82; visible to the neighbour)
+
+Seen in the interop test R82 against LinBPQ 6.0.26.7 without INP3 (`ROUTES` without `INP3=1`), link type N+ on
+our side: BPQ does not echo L3RTT frames and sends classic NODES UI broadcasts. The neighbour's type stayed
+unknown (`N`, TNN detects N+ only from an L3RTT frame with `LEVEL3_V2.1`), so with `L4NOBAKE` it got no
+broadcast of any kind and never learnt us, and every measurement ran out: a link reset every 180 s, or after
+the 3.11 deferral while L2 moved (capture: DISC/SABM every 3 to 4 minutes, our L3RTT never back).
+
+TNN behaves the same (it only knows N+ from a measurement). PoPT deviates
+(`ax25/ax25_netrom/netrom_l3.py` `_no_l3rtt_partner`, called from `l3rtt_service` when a measurement is overdue):
+
+- Condition: configured N+ (`soll_typ` TNN), current type still unknown (`N`), no echo of our L3RTT on this link
+  since its link up (`peer.rtt_echoes` 0, reset by the engine's link-up tail), and a classic NODES UI broadcast of
+  the neighbour within `OBC_BRO` minutes (`peer.ui_nodes_t`, set in `rx_ui_broadcast`).
+- Then the link works as N- for this run: no link reset, the measurement ends; quality from the L2 times as for
+  every N- link (`_rtt_due`), `obscnt` starts at `OBC_BRO`, so the next minute broadcast (`broadcast_bake`)
+  carries our nodes. The type stays N- over a link reset (only INP/TNN fall back to `N` there).
+- Log: one warning per neighbour and port (`configured N+ but sends no L3RTT echo and classic NODES broadcasts:
+  works as N- now`), routing log `type`, counter `l3rtt_no_partner_nminus`. The config keeps N+: the sysop sets
+  `N-` there, or INP3 on the neighbour (then the link is detected as I, unchanged).
+- Back to N+: an L3RTT frame of the neighbour with `LEVEL3_V2.1` (it now measures, TNN) makes the link N+ again,
+  as a `N` link is upgraded (`rx_l3rtt_frame`).
+
+Not changed:
+
+- A neighbour that echoed once on this link (a TNN whose L3 went away) and one that sends no NODES UI at all are
+  reset after 180 s (3.11) as before.
+- Configured `N` and `N-` links: unchanged (`N` gets no L3RTT under `L4NOBAKE`; UI NODES of a `N` neighbour make it
+  N- as TNN-CB's THENETMOD does).
+
+Answer to a NODES UI addressed to the neighbour (interop R82 finding L2): on the first UI broadcast of a N-
+neighbour (`obscnt` 0, after `OBC_BRO` minutes of silence or a new link) PoPT answers at once with a NODES header
+addressed to the neighbour's call instead of `NODES` (`rx_ui_broadcast`), so the link becomes usable before the
+next minute broadcast; on AXIP ports the minute broadcast of a N- neighbour goes to its call too (`_send_bake`).
+BPQ takes both. Which address TNN uses is to be shown from the TNN manual and captures (open, interop finding K1).
+The AX.25 response bit on these UI frames is PoPT's default for every UI frame it sends (`send_UI_frame`
+`cmd_poll=(False, False)`), not special to NODES.
+
+Tests: `tests/test_routing_nplus_no_l3rtt_prp143.py` (the course of the capture with made-up calls).
+
+Live L2 of a neighbour without an echo (PRP-145, R82): the TestBBS check of the above still showed a DISC exactly
+180 s after the link set-up, right after the line "link reset deferred: L2 still makes progress", until the first
+NODES of LinBPQ arrived (with a NODES interval of 30-60 min a DISC/SABM every 3 min until then). On the quiet link
+the only L2 progress (NR-F4: V(A) or V(R) moved) was the acknowledgement of our first L3RTT frame; at the timeout it
+was just under 180 s old (deferred), one second later older (reset, without a line of its own). LinBPQ answered our
+polls all the time. Now:
+
+- Until the neighbour's first echo on this link (`rtt_echoes` 0) every frame of it on the link counts as live L2
+  (`rx_frame_count` of the L2 connection, poll answers included). The deferral then holds up to `L3_RTT_DEFER_MAX`.
+- K7 (interop Xnet, R82): this holds also after the neighbour's first echo; the strict NR-F4 rule (only V(A) /
+  V(R) count) is gone. Xnet answered our poll at once (RR F) and was reset 1 s later. A reset for a missing echo
+  now comes only when the neighbour's L2 stands still (no frame of it for `L3_RTT_TIMEOUT`, or our I frames stay
+  unacknowledged that long - its answers without a new N(R) then do not count); a neighbour that
+  echoed and whose L3 stays silent while its L2 answers is still reset at `L3_RTT_DEFER_MAX` (L3 gone, WARNING),
+  never made N-.
+- K7, echo in its own tick: Xnet reflects an L3RTT frame within 2 ms. An echo handled in the 10 ms tick of its
+  send was dropped (the check wanted a later tick); the measurement stayed open, no new one went out, and 180 s
+  later the link was reset. Now such an echo counts (measured 2 ticks, the minimum). Only PoPT's own frames are
+  checked this way (ident, tic), nothing changes on the wire.
+- A reset after a logged deferral logs "deferral ends: no L2 progress ..., link reset" (stat
+  `l3rtt_deferred_reset`), so the log and the DISC agree.
+
+- Fallback without a NODES of its own (decided by the coordination, PRP-313): a neighbour configured N+ that has
+  never echoed on this link and whose L2 lived up to `L3_RTT_DEFER_MAX` works as N- for this run instead of a reset
+  (LinBPQ with a NODES interval of 60 min: no NODES of it in the first 30 min). Same warning as above (reason "its L2
+  lived ..."), stat `l3rtt_no_partner_l2_nminus`, the config keeps N+. Never for a neighbour that has echoed on the
+  link: it is reset at `L3_RTT_DEFER_MAX` as before. A later L3RTT echo (LEVEL3_V2.1) makes it N+ again, as above.
+
+Tests: `tests/test_routing_l3rtt_poll_alive_prp145.py`, `tests/test_routing_l3rtt_xnet_k7.py` (K7).
+
+### 3.23 DISREQ when a circuit gives up (K2, R82; visible to the partner)
+
+Seen in the interop test R82 against (X)NET: an INFO of ours stayed unanswered; PoPT repeated it and then ended the
+circuit without a frame to the partner (`ax25/ax25_netrom/l4.py` `second_tick`, `_end(cir, 'failure')`). The
+partner kept its circuit (Xnet: sessions "con" via us) until it sent something itself and got the late-frame
+DISREQ of 3.9.
+
+Now (`_give_up`): after the last of `L4_RETRY` tries PoPT sends one DISREQ to the partner's circuit, without
+waiting for its DISACK (the way may be dead; like the DISREQ at shutdown), then the circuit ends as before
+('failure' for the user, the partner address is kept for 3.9). If the DISREQ cannot be sent, a warning is logged
+and the circuit ends anyway. Counter `l4_fail_disreq`.
+
+Not changed: the number of tries and T1; a circuit in set-up (no partner address yet) ends without a frame; the
+DISREQ repeats of a disconnect we started (`DISC_REQUEST`) stay as they are.
+
+TNN does not (capture of the interop island R82, TNN 1.79 as the circuit's origin, the way back blocked): every
+INFO goes three times (1 + 2 repeats, 30 s apart, window 10), then TNN drops the circuit without a DISREQ and sends
+nothing more to the partner; Xnet kept that circuit half open. The DISREQ here is a deliberate deviation from TNN
+(coordination, K2): it clears the half-open circuit at the partner as soon as the way carries again, instead of
+leaving it until the partner sends something itself. A DISREQ for a circuit the partner no longer knows is answered
+or ignored by every implementation in the interop runs (3.9).
+
+Tests: `tests/test_routing_l4_fail_disreq_k2.py`.
+
+### 3.24 Switch "broadcast to NODES" per neighbour (K1, R82; visible to the neighbour)
+
+Seen in the interop test R82: PoPT sends the NODES broadcasts of a N- neighbour as UI frames addressed to the
+neighbour's call (minute broadcast `_send_bake`, and the immediate answer to its first broadcast in
+`rx_ui_broadcast`). LinBPQ and (X)NET take that; Linux netromd evaluates only frames to `NODES` and never learnt
+PoPT (`/proc/net/nr_nodes` empty, reach "no answer to us").
+
+The factory behaviour stays as it is (no change against the live network). Which address TNN uses is to be shown
+by captures (asked of DEV-TestBBS). New, per link: `links[].bcast_nodes` (dialog "Edit link", checkbox
+"Broadcast to NODES" beside "Hidden", with an info symbol; only active for type N- and N; factory off):
+
+- On: the minute broadcast and the immediate answer to this neighbour go to `NODES` instead of its call. AXIP: per
+  neighbour with its own address, destination `NODES`. KISS and other ports: still one broadcast per port; it goes
+  to `NODES` once a N- neighbour on the port has the switch (one frame reaches every neighbour there).
+- Other link types store no switch (`normalize_link` drops it), so nothing changes for N+, I, L or F links.
+- The field goes with the link entry over the existing ways (local dialog, `routing.link_put` of the remote GUI,
+  admin `link_update`); no new setting outside the link entry.
+
+Not part of this section: when the first broadcast after a start or a port rebuild comes (today after the
+`broadcast` interval). That follows the captures.
+
+Tests: `tests/test_routing_bcast_nodes_k1.py`.
+
+### 3.25 New link only after the old one has ended (PRP-317, R82; visible to the neighbour)
+
+Found in the routing hunt (two real instances over AXIP, fault proxy in between, CPU load): after a runtime change
+of a link (type N+ / N-, any config reload that rebuilds the peer) the old L2 link was still ending - its DISC not
+answered yet under loss and load - when the link manager connected again. The port then took the next free SSID
+(own station call, R46 L1), and the new link ran as `<node>-1 > <neighbour>`. The neighbour does not know that call
+as its link: it took the connect as a user connect to its node CLI. Its own connects under the right call were ended
+here as a "second L2 link, the old one stays", every 30 s, for minutes (in the hunt up to about 4 min), while our
+side showed the link as up.
+
+Now (`link_manager.old_link_ending`):
+
+- Before a connect try the link manager looks for an L2 link between our node call and the neighbour's call in the
+  port that is not the peer's own link (either direction). While there is one, the link waits a second at a time;
+  no try is counted, no pause starts.
+- `_connect` checks it again in the core thread; if the old link came back meanwhile, the try is taken back
+  (`link_port_wait`).
+- A connection under another SSID (a user connect) does not hold the link.
+- At most `OLD_LINK_WAIT_S` (120 s; AX.25 ends an unanswered DISC long before): then the link tries as before,
+  with the warning "the old L2 link did not end within 120 s".
+- Never under another SSID (coordination): a connection the port sets up under another call than the node call
+  is ended at once (`link_manager.wrong_ssid`, warning "set it up as ... instead of ..."); it counts as a failed
+  try, so the next one follows after the usual pause, not every second.
+- The L+ test connect (our call with the test SSID, `local_measure.connect`) has the same lock: while its last test
+  connect is still in the port this round is skipped (`setup_failed`, no change of the reach), and a connection
+  under another SSID is ended at once.
+- Not affected: downlinks of users (their own call, R46 L1 never changes it), NODES answers (UI frames). Auto
+  links run through the same link manager. Whether the port should choose another SSID for node links at all is
+  a question for the port side (DEV-AX25, R83).
+
+Tests: `tests/test_routing_relink_old_link_prp317.py`.
+
+### 3.26 Routing link reset: routes back and DISC at once (K8, R82; visible to the neighbour)
+
+Found in the TestBBS check with a silent Xnet: "deferral ends: no L2 progress for 180 s, link reset" was logged at
+11:25:38, but the DISC came at 11:30:59. L3 frames of the link still waited (611 bytes), and the reset only asked L2
+for an orderly end, which waits up to `DISCO_FLUSH_S` (300 s) without progress. The neighbour stayed up with its
+routes and nodes all that time: routing over a dead link. Against LinBPQ without waiting data the DISC came at once.
+
+Now a routing link reset (L3RTT timeout, also at the end of a deferral and at `L3_RTT_DEFER_MAX`;
+`link_manager.reset`):
+
+- The routes, the quality and the nodes over the neighbour go at once: the link's down handling runs in the same
+  second (down line "own DISC: L3RTT timeout"); the later end of the old L2 connection changes nothing.
+- L2 ends the link at once: when data waits, the second `conn_disco()` (hard end) sends the DISC now and drops the
+  waiting frames. Without waiting data one DISC as before - nothing changes on the wire. A silent neighbour that
+  does not answer the DISC is no longer the routing's matter (its routes are gone already).
+- The new link waits until the old connection has left the port (3.25).
+- L4 circuits over the link: the nodes behind it leave the table with the routes, the circuits end after
+  `l4_node_gone` (3.12, default 60 s) unless the node is reachable over another neighbour, and the user session is
+  told (`node_gone`). No DISREQ: no route is left to carry it. Before, they ran on into the dead link until the DISC.
+- Only the routing link of the reset is ended hard; other connections on the port (user connects) and every
+  disconnect by a user stay as they are.
+- Other ends (by sysop, link removed from the config, N- without L3 activity, port mode) stay orderly: user data
+  still goes out, the routes go when L2 reports the end.
+- Log: INFO "link <call> port <n> reset (L3RTT timeout): <n> route(s) withdrawn at once, L2 link ended now", and
+  with data waiting "hard L2 end of the reset routing link, <n> frame(s) / <n> bytes dropped".
+
+Tests: `tests/test_routing_l3rtt_reset_k8.py`.
+
 ## 4. States
 
 Same as TNN. PoPT-own state exists only for the fast measurement (count and phases per neighbour,
@@ -773,6 +954,11 @@ Same as TNN. PoPT-own state exists only for the fast measurement (count and phas
 | – | R42 | 3.6: IP over AX.25 fragmented to `ip.limits.ax25_mtu` (256), DF: ICMP 'fragmentation needed' (IP-RX1) | TNN, others: get fragments of at most 256 bytes; the end station reassembles |
 | – | R42 | 3.6: IP fragments to the own address are reassembled (IP-RX2); before, each one got ICMP 'protocol unreachable' | TNN, others: pings and datagrams over 256 bytes to PoPT are answered |
 | `POPT127` | R42 | 2.1: L3RTT `ident` random per neighbour instead of a memory address | TNN, XRouter, BPQ: echo the frame unchanged, nothing changes |
+| `POPT127` | R82 | 3.26: a routing link reset takes the routes back and sends the DISC at once, waiting L3 frames dropped (K8) | all: no routing over a dead link for up to 5 min |
+| `POPT127` | R82 | 3.25: a new link waits for the old L2 link of the neighbour to end, no connect under another SSID (PRP-317) | all: no half-open link after a link change |
+| `POPT127` | R82 | 3.24: switch per N- / N link: NODES broadcasts to `NODES` instead of the neighbour's call (K1, factory off) | Linux netromd: learns PoPT with the switch on; others unchanged |
+| `POPT127` | R82 | 3.23: one DISREQ to the partner when a circuit gives up after `L4_RETRY` tries (K2) | TNN, XRouter, BPQ, Xnet: the partner ends its circuit at once |
+| `POPT127` | R82 | 3.22: N+ link without L3RTT echo but with classic NODES UI works as N- (no reset every 180 s) | BPQ without INP3: now learns us; TNN, XRouter: echo, unchanged |
 
 The L3RTT ident follows the PoPT minor version (`POPT` + middle part of the version string). Neighbours echo the
 L3RTT frame unchanged, so a new ident does not affect the measurement.
@@ -782,15 +968,20 @@ L3RTT frame unchanged, so a new ident does not affect the measurement.
 | System | Status | Notes |
 |---|---|---|
 | TNN (N+, I) | fully compatible | visible only: ident `POPT<minor>` in L3RTT (2.1), more L3RTT in the first minutes (3.1), optional extra NRR (3.2) |
-| BPQ (classic NET/ROM, N-, no measurement) | compatible | L3RTT and INP play no role; filters (3.4) visible as missing entries; classic NET/ROM cannot withdraw, so a filtered destination only expires there by ageing |
+| BPQ (classic NET/ROM, N-, no measurement) | compatible | a link set N+ by mistake works as N- (3.22); L3RTT and INP play no role; filters (3.4) visible as missing entries; classic NET/ROM cannot withdraw, so a filtered destination only expires there by ageing |
 | XRouter (INP) | compatible, as TNN | ident in L3RTT and fast measurement visible |
 | FBB | not affected | no NET/ROM node |
 
 Whether and where a neighbour shows the `POPT<minor>` ident is up to that system (not verified).
 
+NODES display of INP nodes (interop R82, K6): TNN writes the call of an INP node in lowercase as soon as its RIF
+carried options besides the alias (seen with XRouter: options 16, 17, 23, 18, 20 - `XRT5:md5xrt`), and in uppercase
+while only the alias is known (`XRT5:MD5XRT`); nothing lowercase is on the wire. PoPT shows them the same way
+(`cli_view._putnod`); the call is stored, keyed and passed on in uppercase, so there are no double entries.
+
 Deliberate deviations from TNN: fast measurement of new links (faster first report to INP neighbours); NRR over
 a chosen first hop; filters `no_export_via`, `export_self_only`, `no_transit_with`, `transit_self_only`, `bridge`, `hidden`; locks with probation;
-the route to a silent N- neighbour with a fixed quality stays (3.21);
+the route to a silent N- neighbour with a fixed quality stays (3.21); one DISREQ when an L4 circuit gives up (3.23);
 autorouting filters; IP: first reporter wins, ARP per address, ICMP and queue limits, no AX.25 VC mode.
 
 ## 9. Examples

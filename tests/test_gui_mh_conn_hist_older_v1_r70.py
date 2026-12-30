@@ -1,4 +1,5 @@
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+from tests.display_ok import display_ok
 """V1 (R70, KOORDINATION>GUI-209): the connect history of the MH window goes back past the core's memory - when the
 view reaches the end of every row the window asks mh.conn_hist_page (DEV-Core, R69) for the next older page over
 query_async (before_id 0, then 'next', until 'more' is False); the Tk thread never waits. ConnHistPager Tk-free with
@@ -96,7 +97,7 @@ class TestPager(unittest.TestCase):
         self.assertEqual(self.core.cancelled, [1])
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestOnEnd(unittest.TestCase):
     def setUp(self):
         try:
@@ -133,7 +134,7 @@ class TestOnEnd(unittest.TestCase):
         self.assertEqual(self.ends, [])
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestWindow(world.MhWindowWorld, unittest.TestCase):
     HISTORY = 40
     OLDER = 600                     # entries in the database below memory: three pages (HIST_PAGE 250)

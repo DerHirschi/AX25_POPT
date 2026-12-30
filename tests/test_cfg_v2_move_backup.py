@@ -22,6 +22,7 @@ from sql_db import db_main
 from sql_db.db_main import SQL_Database
 
 from cfg_tmpdir import TmpDataDirMixin
+from db_close_helper import close_sql  # noqa: E402
 
 WAIT = 30
 T0 = datetime(2026, 12, 1, 10, 0, 0)
@@ -58,9 +59,7 @@ class V2MoveBackupTest(TmpDataDirMixin, unittest.TestCase):
         self.assertIsNotNone(self.sql.db)
 
     def tearDown(self):
-        if self.sql.db:
-            self.sql.db.close()
-            self.sql.db = None
+        close_sql(self.sql)     # all connections: Windows keeps data/popt_db locked otherwise (W-T2)
         super().tearDown()
 
     # helpers

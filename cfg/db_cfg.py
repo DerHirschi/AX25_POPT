@@ -62,6 +62,9 @@ def getNew_db_maint_cfg() -> dict:
         # R43: switch of spec AX25_GEGENSTATION_PARAMETER 5, measure the peer parameters; read by DEV-AX25
         # (ax25/ax25_l3/peer_params.enabled) at link start and at the write (KOORDINATION>CONFIG-62)
         peer_params=True,
+        # C4 (user 29.12., KOORDINATION>CORE-237): a new link without XID raises its PacLen to the peer's learnt
+        # paclen_min (only raising, up to the port's parm_PacLen_auto_max); off with peer_params too
+        peer_paclen_auto=True,
     )
 
 
@@ -105,7 +108,7 @@ def normalize_db_maint_cfg(raw) -> dict:
     if not isinstance(raw, dict):
         return default
     cfg = dict(raw)
-    for key in ('backup_on', 'check_on', 'net_inventory_purge_on', 'peer_params'):
+    for key in ('backup_on', 'check_on', 'net_inventory_purge_on', 'peer_params', 'peer_paclen_auto'):
         cfg[key] = cfg[key] if isinstance(cfg.get(key), bool) else default[key]
     time = cfg.get('time')
     cfg['time'] = time.strip() if isinstance(time, str) and _TIME_RE.fullmatch(time.strip()) else default['time']

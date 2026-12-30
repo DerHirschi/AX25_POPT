@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import cli  # noqa: F401,E402  # Must be imported before UserDB/cfg to avoid circular imports.
+from tests.display_ok import display_ok
 
 try:
     import tkinter as tk
@@ -16,7 +17,7 @@ except ImportError:  # pragma: no cover
     raise unittest.SkipTest('tkinter fehlt')
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'kein Display (xvfb-run benutzen)')
+@unittest.skipUnless(display_ok(), 'kein Display (xvfb-run benutzen)')
 class AdminWindowLeavesManager(unittest.TestCase):
 
     def setUp(self):

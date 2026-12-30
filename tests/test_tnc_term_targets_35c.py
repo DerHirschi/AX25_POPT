@@ -16,6 +16,7 @@ from ax25.ax25_ports.tnc_emu.config import PORT_TYPE
 from fnc.str_fnc import get_strTab
 from core.tnc_term_targets import LocalTargets, EmuTarget, TARGET_KINDS, TermTarget, find_targets
 from gui.tnc_term.term_model import TermModel
+from tests.display_ok import display_ok
 
 TERM_KEYS = ('t2e_term_title', 't2e_term_open', 't2e_term_port', 't2e_term_connect', 't2e_term_disconnect',
              't2e_term_channel', 't2e_term_esc', 't2e_term_esc_hint', 't2e_term_send', 't2e_term_no_ports',
@@ -159,7 +160,7 @@ class TestTexts(unittest.TestCase):
 class TestWindowConfirm(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('no display (use xvfb-run)')
         import tkinter as tk
         try:

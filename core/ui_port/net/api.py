@@ -321,8 +321,8 @@ class GuiApi:
     @staticmethod
     def _dummy(password):
         try:
-            from ax25.ax25_ports.telnet.telnet_auth import dummy_verify
-            dummy_verify(password)
+            from UserDB.rights_manager import dummy_gui_verify    # CORE-262: the cost of a GUI password check
+            dummy_gui_verify(password)
         except Exception as ex:     # noqa: BLE001 - only the time; B-0318: logged (SECURITY>KOORDINATION-405 KANN)
             log_throttled(logger, logging.WARNING, ('gui_dummy', ex.__class__.__name__),
                           f'GUI listener: dummy password check failed ({ex.__class__.__name__})')

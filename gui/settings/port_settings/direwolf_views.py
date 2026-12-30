@@ -25,8 +25,9 @@ from gui.gui_classes.guiCL_bind import trace_owned
 from gui.guiMain.ask_again import AskAgain, after_again
 from gui.settings import core_link
 from gui.settings.port_settings import direwolf_model as dm
+from gui.settings.port_settings import direwolf_msgs as dmsg
 from gui.settings.port_settings import model as port_model
-from gui.gui_classes.guiCL_info import info_icon
+from gui.gui_classes.guiCL_info import elide, info_icon
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings.port_settings.common import show_state, text_colors
 from gui.settings import remote_fields
@@ -38,6 +39,11 @@ NUMBER_ROWS = ('ready_timeout', 'restart_backoff', 'restart_max', 'restart_windo
 LOG_HEIGHT = 4          # lines asked for; the log grows with the status tab
 TIMING_ROWS = ('dwait', 'dcd_gpio')      # TXDELAY/PERSIST/SLOTTIME/TXTAIL/duplex: from the port (PRIO 39 D1)
 TIMING_TIPS = {'dcd_gpio': 'dw_g_dcd_gpio_tip'}    # R71 gap audit: Dire Wolf's own DCD output
+# the window with all hints (KOORDINATION>DIREWOLF-65): at most HINTS_COL_ROWS hints per column, the columns
+# together HINTS_WIDTH px (fits 1280x720 with every typed field wrong at once, no scroll bar)
+HINTS_COL_ROWS = 8
+HINTS_WIDTH = 1160
+HINTS_WRAP = 560        # px per line with one column
 
 
 class DirewolfView:
@@ -62,6 +68,13 @@ class DirewolfView:
         self._file_check = None         # ext.dw_check answer {'key', 'errors', 'warnings'} or dm.CONF_NO_CORE
         self._file_key = None           # the paths the last ext.dw_check was asked for
         self._preview_win = None        # the one preview window (reused, closed in stop())
+        self._hints_win = None          # the one window with all hints (closed in stop())
+        # the hints that window shows: every core answer renders the hints again, the window is filled anew only
+        # when they changed (a refill on each answer gave the window new widgets all the time - on a slow remote
+        # side P176 saw no stable take, KOORDINATION>DIREWOLF-68)
+        self._hints_filled = None
+        self._hints = []                # all hints of the page, sorted (dm.sorted_hints)
+        self._hint_rows = []            # [(label, full text)] of the shown lines
         self._fec_fields = {}           # 'fx25tx' / 'il2ptx' -> combobox (focus_field, P99 hint button)
         self.prog_frame = self._build_prog(left)
         self.prog_frame.grid(row=row_left, column=0, sticky='we', pady=(6, 0))
@@ -122,6 +135,8 @@ class DirewolfView:
         row += 1
         self._hint_frame = ttk.Frame(frame)
         self._hint_frame.grid(row=row, column=0, columnspan=3, sticky='we', pady=(4, 0))
+        self._hint_frame.columnconfigure(0, weight=1)
+        self._hint_frame.bind('<Configure>', lambda _e: self._fit_hints(), add='+')
         row += 1
         return frame
 
@@ -302,7 +317,8 @@ class DirewolfView:
         self._show_kiss()
         text, errors = dm.gen_preview(self._current_form(), self._tab.port_setting)
         if errors:
-            text = self._get('dw_preview_errors').format('\n' + '\n'.join(errors))
+            lines = [dmsg.check_line(self._get, e) for e in errors]
+            text = self._get('dw_preview_errors').format('\n' + '\n'.join(lines))
         self._close_preview()           # one preview window only (DEV-GUI review)
         win = tk.Toplevel(self.prog_frame)
         win.title(self._get('dw_grp_gen'))
@@ -488,11 +504,87 @@ class DirewolfView:
             txc_form = self._vals()
             txc_form['port_tx_confirm'] = self._txc_value()
             hints += dm.txc_hints(txc_form, self._tab.port_setting)
-        for row, (tag, key, args) in enumerate(hints):
-            # wide: the program group has the whole inner tab (user 22.12.), fewer lines
-            label = ttk.Label(self._hint_frame, wraplength=820, justify='left')
-            label.grid(row=row, column=0, sticky='w')
-            show_state(label, tag, self._get(key).format(*args))
+        shown, rest = dm.fold_hints(hints)
+        self._hints = shown + rest
+        self._hint_rows = []
+        for row, (tag, key, args) in enumerate(shown):
+            # one line each, cut to the group (width=1: the text never widens it), the whole text as tooltip
+            label = ttk.Label(self._hint_frame, width=1)
+            label.grid(row=row, column=0, sticky='we')
+            show_state(label, tag, dmsg.hint_text(self._get, key, args))
+            full = label.cget('text')
+            Tooltip(label, full)
+            self._hint_rows.append((label, full))
+        if rest:
+            # a line that opens the window with all hints (mouse, Enter or space): a button would make the row taller
+            # than the page has room for in some themes (classic +10 %: 19 px)
+            key, args = dm.more_text(rest)
+            label = ttk.Label(self._hint_frame, width=1, cursor='hand2', takefocus=True)
+            label.grid(row=len(shown), column=0, sticky='we')
+            text = self._get(key).format(*args) + ' – ' + self._get('dw_chk_all')
+            show_state(label, 'down' if key == 'dw_chk_more_err' else 'wait', text)
+            for seq in ('<Button-1>', '<Return>', '<space>'):
+                label.bind(seq, lambda _e: self._show_all_hints())
+            Tooltip(label, self._get('dw_chk_title'))
+            self._hint_rows.append((label, label.cget('text')))
+        self._fit_hints()
+        if self._hints_win is not None and self._hints != self._hints_filled:
+            self._fill_hints_win()
+
+    def _fit_hints(self):
+        """ cut every shown hint to the width of the group (it changes with the window and the language) """
+        try:
+            room = self._hint_frame.winfo_width()
+            if room <= 1:
+                return                          # not drawn yet: <Configure> comes
+            for label, full in self._hint_rows:
+                elide(label, full, room - 4)
+        except tk.TclError:
+            pass                                # rebuilt or closed meanwhile
+
+    def _show_all_hints(self):
+        """ one window with every hint of the page, wrapped (KOORDINATION>DIREWOLF-65) """
+        if self._hints_win is not None:
+            try:
+                self._hints_win.lift()
+                return
+            except tk.TclError:
+                self._hints_win = None
+        win = tk.Toplevel(self.prog_frame)
+        win.title(self._get('dw_chk_title'))
+        win.transient(self.prog_frame.winfo_toplevel())
+        win.protocol('WM_DELETE_WINDOW', self._close_hints)
+        win.bind('<Escape>', lambda _e: self._close_hints())
+        self._hints_win = win
+        self._fill_hints_win()
+
+    def _fill_hints_win(self):
+        win = self._hints_win
+        try:
+            for child in win.winfo_children():
+                child.destroy()
+            body = ttk.Frame(win, padding=(12, 10))
+            body.grid(row=0, column=0, sticky='nsew')
+            cols = max(1, -(-len(self._hints) // HINTS_COL_ROWS))
+            wrap = min(HINTS_WRAP, HINTS_WIDTH // cols - 16)
+            for n, (tag, key, args) in enumerate(self._hints):
+                label = ttk.Label(body, wraplength=wrap, justify='left')
+                label.grid(row=n % HINTS_COL_ROWS, column=n // HINTS_COL_ROWS, sticky='nw', pady=1, padx=(0, 16))
+                show_state(label, tag, dmsg.hint_text(self._get, key, args))
+            ttk.Button(body, text='OK', command=self._close_hints).grid(row=HINTS_COL_ROWS, column=0, columnspan=cols,
+                                                                       pady=(8, 0))
+            self._hints_filled = list(self._hints)
+        except tk.TclError:
+            self._hints_win = None
+
+    def _close_hints(self):
+        win, self._hints_win = self._hints_win, None
+        self._hints_filled = None
+        if win is not None:
+            try:
+                win.destroy()
+            except tk.TclError:
+                pass                    # closed by the window manager already
 
     def sync(self, form: dict):
         """ widgets -> form['direwolf'] (called from PortSetTab._sync_form) """
@@ -516,6 +608,7 @@ class DirewolfView:
             btn = ttk.Button(buttons, text=self._get(f'dw_btn_{key}'), command=lambda k=key: self._action(k))
             btn.grid(row=0, column=col, padx=(0, 6))
             self._buttons[key] = btn
+        self.gpio_btn = self._build_gpio(buttons, col=9)       # after the leftover button's place
         # only for a Dire Wolf left over from an earlier PoPT run (PID file), local only (KOORDINATION)
         self._leftover_btn = ttk.Button(buttons, text=self._get('dw_btn_end_leftover'), command=self._end_leftover)
         self._leftover_shown = False
@@ -537,6 +630,24 @@ class DirewolfView:
         scroll.grid(row=0, column=1, sticky='ns')
         xscroll.grid(row=1, column=0, sticky='we')
         return frame
+
+    def _build_gpio(self, buttons, col: int):
+        """ P182 (DEV-Direwolf, KOORDINATION>GUI-289, user 29.12. F7): 'GPIO status' next to Start/Stop/Restart opens
+        the side tab GPIO of the main window. The compact frame did not fit on this page (test_gui_direwolf_fit:
+        too high at 1064x570) - F7 says a button then. A new port without a number has none """
+        port = self._tab.port_setting.get('parm_PortNr', -1)
+        if not isinstance(port, int) or port < 0:
+            return None
+        btn = ttk.Button(buttons, text=self._get('dw_gs_title'),
+                         command=lambda: self._open_gpio(core_link.owner_of(self._win())))
+        btn.grid(row=0, column=col, padx=(12, 6))
+        return btn
+
+    @staticmethod
+    def _open_gpio(owner):
+        opener = getattr(owner, 'open_gpio_status', None)
+        if callable(opener):
+            opener()
 
     def _build_supervisor(self, frame, row: int):
         """ restart after a crash and the supervisor numbers: next to Start/Stop/Restart (GUI-2>DIREWOLF-4,
@@ -672,3 +783,4 @@ class DirewolfView:
                 pass
         self._after = None
         self._close_preview()
+        self._close_hints()

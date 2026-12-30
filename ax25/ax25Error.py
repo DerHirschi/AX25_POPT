@@ -6,7 +6,7 @@ line, str(exception) carries the context.
 import errno
 
 from cfg.logger_config import logger
-from cfg.log_helpers import mask_host
+from cfg.log_helpers import host_is_local, mask_host
 
 
 class AX25EncodingERROR(Exception):
@@ -76,6 +76,19 @@ def fmt_addr(addr) -> str:
     if not addr or not addr[0]:
         return '-'
     return f'{mask_host(addr[0])}:{addr[1] if len(addr) > 1 else ""}'
+
+
+def fmt_bind(addr) -> str:
+    """ KOORDINATION>CORE-244: an own bind / listen address (host, port) for a log line - loopback, wildcard and
+    localhost plain (cfg.log_helpers.host_is_local: with two instances on one computer the taken address is what
+    the user needs, PRIO 194), any other host masked like fmt_addr. Never for a peer's address. """
+    if not addr or not addr[0]:
+        return '-'
+    if not host_is_local(addr[0]):
+        return fmt_addr(addr)
+    host = str(addr[0]).strip()
+    host = f'[{host}]' if ':' in host and not host.startswith('[') else host
+    return f'{host}:{addr[1] if len(addr) > 1 else ""}'
 
 
 class AX25ConnectionERROR(Exception):

@@ -26,6 +26,7 @@ class ChVars(object):
     t2speech_buf        = ''
     autoscroll          = True
     ansi_opt            = False     # G8: ANSI colours in the QSO window for this channel
+    ansi_uid            = ''        # R82 (CORE>GUI-2-14): the connection ansi_opt belongs to; a new one: off
 
     def __init__(self):
         # H48F-GUI-4: the mutable ones per channel, not one class list for all channels

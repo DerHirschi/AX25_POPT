@@ -43,6 +43,8 @@ Formats from the node manuals and own captures, no foreign source code. Protocol
 """
 import re
 
+from cfg.logger_config import logger
+
 FWD_CONNECT_WINDOW_S = 180.0
 FWD_TYPED_WINDOW_S = 30.0      # 6.: a node's short command is answered at once
 CONNECT_WORDS = frozenset(('c', 'co', 'conn', 'connect'))
@@ -207,6 +209,24 @@ def target_matches(target: str, call: str, alias: str) -> bool:
     if is_call(typed):
         return _norm(typed) == _norm(call)
     return bool(typed)
+
+
+def alias_hop_is_own(target: str, call: str, own_calls=None) -> bool:
+    """ BBS-243 a) (live 2.127.97): a typed alias fits any call (target_matches), so a node's 'connected to' naming
+        one of our own station calls (core.routing.config.get_own_calls: station configs with the node station,
+        the station calls of all ports; exact SSID) would make us our own next hop. True: such an answer of an alias
+        target, never taken. own_calls: for tests; unreadable config: no own calls known (nothing refused) """
+    if not by_alias(target):
+        return False
+    if own_calls is None:
+        try:
+            from cfg.popt_config import POPT_CFG
+            from core.routing.config import get_own_calls
+            own_calls = get_own_calls(POPT_CFG)
+        except Exception as ex:     # noqa: BLE001 - the answer is judged as before
+            logger.debug(f'fwd_connect: own calls not read: {ex!r}')
+            return False
+    return _norm(str(call or '')) in {_norm(str(c)) for c in own_calls or ()}
 
 
 def by_alias(target: str) -> bool:

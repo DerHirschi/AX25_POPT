@@ -33,14 +33,19 @@ def _p(kind, modules, writes=(), areas=(), local=(), note=''):
 
 
 REMOTE_PAGES = {
+    # PRIO 193: the speech block writes the core's voice (sound.voice_set) and plays its test at the core's computer
     'general_settings': _p('core', ('guiGeneralSettings.py', 'general_model.py'),
-                           {'core.autosave_reinit'}, {'unit_cfg', 'guestbook', 'log_cfg', 'shutdown_cfg'}),
+                           {'core.autosave_reinit', 'sound.voice_set', 'sound.voice_test',
+                            # R82 GUI-2-164: the button 'Guestbook' opens the window (guestbook_window): admin
+                            'guestbook.add', 'guestbook.delete', 'guestbook.pin'},
+                           {'unit_cfg', 'guestbook', 'log_cfg', 'shutdown_cfg'}),
     'prp_settings': _p('core', ('guiPRPSettings.py',),
                        {'prp.shell_set', 'prp.shell_check', 'prp.shell_brake_lift', 'prp.shell_key_new',
-                        'prp.shell_key_set', 'prp.shell_key_remove', 'prp.ui_key_set', 'prp.ui_key_remove'},
+                        'prp.shell_key_set', 'prp.shell_key_remove', 'prp.ui_key_set', 'prp.ui_key_remove',
+                        'prp.shell_end'},                   # B17: ends the running console
                        {'prp_cfg'},
                        {'prp.shell_set', 'prp.shell_check', 'prp.shell_brake_lift', 'prp.shell_key_new',
-                        'prp.shell_key_set', 'prp.shell_key_remove'},
+                        'prp.shell_key_set', 'prp.shell_key_remove', 'prp.shell_end'},
                        note='PRP-Konsole (prp.shell_*, Schlüssel und Bremse) nur am Kernrechner; RUN_COMMAND '
                             'weiter nur mit remote_system; die Schlüssel von PRP über UI (prp.ui_key_*) auch fern'),
     'stat_settings': _p('core', ('guiStationSettings.py',), {'stat.delete', 'stat.texts_save'},

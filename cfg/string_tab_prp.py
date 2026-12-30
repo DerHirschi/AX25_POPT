@@ -3973,6 +3973,114 @@ STR_TABLE_PRP.update({
         'Снять блокировки',
         'Зняти блокування',
         'Levantar bloqueos'),
+    # B17 (gap audit, prp.md D.10 'local'): the running console and its end button (prp.shell_end)
+    'prp_sh_session': (
+        'Laufende Sitzung: {} seit {} min, {} min ohne Eingabe.',
+        'Running session: {} for {} min, {} min without input.',
+        'Lopende sessie: {} sinds {} min, {} min zonder invoer.',
+        'Session en cours : {} depuis {} min, {} min sans saisie.',
+        'Běžící relace: {} už {} min, {} min bez vstupu.',
+        'Trwająca sesja: {} od {} min, {} min bez wpisu.',
+        'Sessão em curso: {} há {} min, {} min sem entrada.',
+        'Sessione in corso: {} da {} min, {} min senza input.',
+        'Идёт сеанс: {} уже {} мин, {} мин без ввода.',
+        'Триває сеанс: {} вже {} хв, {} хв без введення.',
+        'Sesión en curso: {} desde hace {} min, {} min sin entrada.'),
+    'prp_sh_session_short': (
+        'Sitzung: {} ({} min)',
+        'Session: {} ({} min)',
+        'Sessie: {} ({} min)',
+        'Session : {} ({} min)',
+        'Relace: {} ({} min)',
+        'Sesja: {} ({} min)',
+        'Sessão: {} ({} min)',
+        'Sessione: {} ({} min)',
+        'Сеанс: {} ({} мин)',
+        'Сеанс: {} ({} хв)',
+        'Sesión: {} ({} min)'),
+    'prp_sh_session_none': (
+        'Keine Sitzung läuft.',
+        'No session running.',
+        'Geen sessie actief.',
+        'Aucune session en cours.',
+        'Žádná relace neběží.',
+        'Brak trwającej sesji.',
+        'Nenhuma sessão em curso.',
+        'Nessuna sessione in corso.',
+        'Сеанса нет.',
+        'Сеансу немає.',
+        'Ninguna sesión en curso.'),
+    'prp_sh_session_end': (
+        'Sitzung beenden',
+        'End session',
+        'Sessie beëindigen',
+        'Terminer la session',
+        'Ukončit relaci',
+        'Zakończ sesję',
+        'Terminar sessão',
+        'Termina sessione',
+        'Завершить сеанс',
+        'Завершити сеанс',
+        'Terminar sesión'),
+    'prp_sh_session_ask': (
+        'Die Konsolen-Sitzung von {} jetzt beenden? Die Shell und ihre Programme werden sofort beendet.',
+        'End the console session of {} now? The shell and its programs are ended at once.',
+        "De consolesessie van {} nu beëindigen? De shell en zijn programma's worden meteen beëindigd.",
+        'Terminer maintenant la session console de {} ? Le shell et ses programmes sont arrêtés aussitôt.',
+        'Ukončit teď relaci konzole {}? Shell a jeho programy se okamžitě ukončí.',
+        'Zakończyć teraz sesję konsoli {}? Powłoka i jej programy zostaną od razu zakończone.',
+        'Terminar agora a sessão de consola de {}? A shell e os seus programas terminam de imediato.',
+        'Terminare ora la sessione console di {}? La shell e i suoi programmi vengono chiusi subito.',
+        'Завершить сеанс консоли {} сейчас? Оболочка и её программы будут сразу остановлены.',
+        'Завершити сеанс консолі {} зараз? Оболонка та її програми одразу зупиняться.',
+        '¿Terminar ahora la sesión de consola de {}? La shell y sus programas se cierran al instante.'),
+    'prp_sh_session_ended': (
+        'Sitzung von {} beendet.',
+        'Session of {} ended.',
+        'Sessie van {} beëindigd.',
+        'Session de {} terminée.',
+        'Relace {} ukončena.',
+        'Sesja {} zakończona.',
+        'Sessão de {} terminada.',
+        'Sessione di {} terminata.',
+        'Сеанс {} завершён.',
+        'Сеанс {} завершено.',
+        'Sesión de {} terminada.'),
+    'prp_sh_session_gone': (
+        'Es lief keine Sitzung mehr.',
+        'No session was running any more.',
+        'Er liep geen sessie meer.',
+        'Plus aucune session ne tournait.',
+        'Žádná relace už neběžela.',
+        'Żadna sesja już nie trwała.',
+        'Já não havia sessão em curso.',
+        "Non c'era più nessuna sessione.",
+        'Сеанс уже не шёл.',
+        'Сеанс уже не тривав.',
+        'Ya no había ninguna sesión.'),
+    'prp_sh_session_tip': (
+        'Beendet die laufende Konsole sofort, mit allen Programmen darin (Grund „local“ im Audit). Die Zeile '
+            'zeigt den Stand beim Öffnen; „Übernehmen“ liest neu.',
+        'Ends the running console at once, with every program in it (reason "local" in the audit). The line '
+            'shows the state when opened; "Apply" reads it again.',
+        'Beëindigt de lopende console meteen, met alle programma\'s erin (reden "local" in de audit). De regel'
+            ' toont de stand bij het openen; "Toepassen" leest opnieuw.',
+        "Termine aussitôt la console en cours, avec tous ses programmes (motif « local » dans l'audit). La "
+            "ligne montre l'état à l'ouverture ; « Appliquer » le relit.",
+        'Okamžitě ukončí běžící konzoli i se všemi programy (důvod „local“ v auditu). Řádek ukazuje stav při '
+            'otevření; „Použít“ ho načte znovu.',
+        'Od razu kończy trwającą konsolę ze wszystkimi programami (powód „local” w audycie). Wiersz pokazuje '
+            'stan z chwili otwarcia; „Zastosuj” czyta go ponownie.',
+        'Termina de imediato a consola em curso, com todos os programas (motivo "local" na auditoria). A '
+            'linha mostra o estado ao abrir; "Aplicar" volta a ler.',
+        'Termina subito la console in corso, con tutti i programmi (motivo "local" nell\'audit). La riga '
+            'mostra lo stato all\'apertura; "Applica" lo rilegge.',
+        'Сразу завершает идущую консоль со всеми программами (причина «local» в аудите). Строка показывает '
+            'состояние при открытии; «Применить» читает заново.',
+        'Одразу завершує консоль з усіма програмами (причина «local» в аудиті). Рядок показує стан під час '
+            'відкриття; «Застосувати» читає знову.',
+        'Termina al instante la consola en curso, con todos sus programas (motivo "local" en la auditoría). '
+            'La línea muestra el estado al abrir; "Aplicar" vuelve a leer.'),
     # R74 H5 (GUI audit R72, GUI-2-246): tooltips of the console section (prp/prp_shell_const.py, prp/prp_shell)
     'prp_sh_calls_tip': (
         'Nur diese Rufzeichen dürfen die Konsole öffnen, mit SSID, getrennt durch Komma oder Leerzeichen. „*“ und '

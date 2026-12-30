@@ -1,0 +1,49 @@
+"""
+The dialog 'Exchange / reroute ...' (KOORDINATION>BBS-262 b): the box keys of bbs/bbs_cfg_compat.NEW_KEYS that had no
+place in the GUI. Pure (no Tk, no core state); the dialog saves over bbs.cfg_apply on the stored config (like the
+themes dialog), where net_admin asks a step-up when a sharing switch goes on.
+
+    WP server       wp_server               answer WP requests (bbs_netx.md 3.11.3)
+    Reroute         fwd_auto_reroute        one automatic reroute after a refusal (bbs_forward.md 3.8.1)
+                    noroute_reroute         on a no-route answer reroute instead of Hold (3.8.3 b)
+                    noroute_block_days      how long such a partner stays blocked for that recipient (1-365)
+    AutoPath        pn_auto_path_pn_only    learn PN ways only (bbs_forward.md 3.16.1, PRIO 185 G)
+                    pn_auto_path_days       at most this many days old (1-3650)
+    NETX            netx_change_update      the change update to the partners (bbs_netx.md 3.2.1)
+                    netx_change_quiet_min   its quiet time (10-240 min)
+                    netx_tell_ip_links      name links over IP (the medium only, never an address)
+"""
+from gui.bbs_gui.bbs_settings import k1_form
+
+GROUPS = (('bbs_bk_grp_wp', ('wp_server',)),
+          ('bbs_bk_grp_reroute', ('fwd_auto_reroute', 'noroute_reroute', 'noroute_block_days')),
+          ('bbs_bk_grp_autopath', ('pn_auto_path_pn_only', 'pn_auto_path_days')),
+          ('bbs_bk_grp_netx', ('netx_change_update', 'netx_change_quiet_min', 'netx_tell_ip_links')))
+KEYS = tuple(key for _group, keys in GROUPS for key in keys)
+NUMBERS = tuple(key for key in KEYS if k1_form.is_number(key))
+
+
+def label_key(key: str) -> str:
+    return f'bbs_bk_{key}'
+
+
+def tip_key(key: str) -> str:
+    return f'bbs_bk_tip_{key}'
+
+
+def form_from_cfg(pms_cfg) -> dict:
+    return k1_form.form_of(pms_cfg, KEYS)
+
+
+def form_from_widgets(values: dict) -> dict:
+    """ the texts of the number fields as ints (a text that is none stays None: an error at the field) """
+    return {key: k1_form.parse(key, value) for key, value in (values or {}).items() if key in KEYS}
+
+
+def check_form(form) -> list:
+    return k1_form.errors(form, KEYS)
+
+
+def apply_form(pms_cfg: dict, form) -> list:
+    """ the changed, allowed values into pms_cfg (the stored config copy the dialog saves) -> the keys written """
+    return k1_form.apply(pms_cfg, form, KEYS)

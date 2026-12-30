@@ -10,6 +10,7 @@ from unittest import mock
 from cfg.constant import CFG_gui_conn_hist_path, CFG_aprs_icon_path, CFG_gui_icon_path, CLI_TYP_DIGI, \
     CLI_TYP_SYSOP, CLI_TYP_NODE, CLI_TYP_BOX, CLI_TYP_TASK_FWD, CLI_TYP_CONVERSE
 from gui.guiMain import conn_icons as ci
+from tests.display_ok import display_ok
 
 
 def _l2(**kw):
@@ -93,7 +94,7 @@ class TestHistoryImageTyp(unittest.TestCase):
         self.assertEqual(self._entry(self._conn(CLI_TYP_BOX, l4=True))['image_typ'], 'BOX-CONN-IN')
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+@unittest.skipUnless(display_ok(), 'no display (use xvfb-run)')
 class TestGuiIcons(unittest.TestCase):
     def setUp(self):
         self.root = tk.Tk()

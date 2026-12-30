@@ -26,10 +26,14 @@ class TestTable(unittest.TestCase):
 
     def test_copy_and_unknown(self):
         values = port_type_defaults('KISSTCP')
-        self.assertEqual(values, {'parm_kiss_send_init': False, 'parm_tx_confirm': 'ptt'})   # R42: tx_confirm
+        self.assertEqual(values, {'parm_kiss_send_init': False, 'parm_tx_confirm': 'ptt',   # R42: tx_confirm
+                                  'parm_kiss_TXD': 30, 'parm_kiss_Pers': 63, 'parm_kiss_Slot': 10,
+                                  'parm_kiss_Tail': 10})                                  # B25 R82
         values['parm_kiss_send_init'] = True
         self.assertFalse(PORT_TYPE_DEFAULTS['KISSTCP']['parm_kiss_send_init'])
-        self.assertEqual(port_type_defaults('KISSSER'), {'parm_tx_confirm': 'ptt'})
+        self.assertEqual(port_type_defaults('KISSSER'), {'parm_tx_confirm': 'ptt', 'parm_kiss_TXD': 50,
+                                                         'parm_kiss_Pers': 63, 'parm_kiss_Slot': 10,
+                                                         'parm_kiss_Tail': 15})          # B25 R82
         self.assertEqual(port_type_defaults(''), {})
         self.assertEqual(port_type_defaults(None), {})
 

@@ -74,6 +74,8 @@ def connection_row(conn, key: str, ch: int) -> dict:
         'port_id': _int(getattr(conn, 'port_id', 0)),
         'typ': _typ(conn),
         'link': hasattr(conn, 'circuit'),
+        # KOORDINATION>GUI-314 (PRIO 118 b): the L2 connection of a node interlink (NET/ROM, INP, FlexNet)
+        'router': getattr(conn, 'l3_link', None) is not None and not hasattr(conn, 'circuit'),
         'digi': getattr(conn, 'is_link', False) is True,
         'bell': bool(getattr(conn, 'noty_bell', False)),
         'conn_start': _epoch(getattr(conn, 'time_start', None)),
@@ -84,7 +86,7 @@ def connection_row(conn, key: str, ch: int) -> dict:
           local_only=True)
 def _connections(core):
     """ [row] of every connection, also the many on channel 0: key, ch, to_call, my_call, port_id, typ (as the
-        side tab shows it), link, digi, bell, conn_start (epoch); sorted by channel, then the oldest first """
+        side tab shows it), link, router, digi, bell, conn_start (epoch); sorted by channel, then the oldest first """
     rows, used = [], set()
     conns = _all(core)
     numbers = _numbers(conns)

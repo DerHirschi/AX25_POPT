@@ -44,6 +44,7 @@ INVENTORY = {
     'gui/bbs_gui/bbs_settings/bbs_link.py': (WRAP, 'query_then/when_done: a Request, nothing kept'),
     'gui/bbs_gui/bbs_settings/footer_group.py': (AGAIN, 'cfg.get pms_footer, bbs.footer_info'),
     'gui/bbs_gui/bbs_settings/guiBBS_General_Settings.py': (AGAIN, 'bbs.mid'),
+    'gui/bbs_gui/bbs_settings/guiBBS_Netx.py': (AGAIN, 'bbs.netx_state (the partner\'s SID, KOORDINATION>BBS-265)'),
     'gui/bbs_gui/bbs_settings/guiBBS_MailAccess_Settings.py': (AGAIN, 'bbs.mailsrv_users'),
     'gui/bbs_gui/bbs_settings/guiBBS_Passive_Settings.py': (AGAIN, 'bbs.passive_stats'),
     'gui/bbs_gui/bbs_settings/guiBBS_Suggest.py': (AGAIN, 'bbs.suggestions'),
@@ -67,6 +68,8 @@ INVENTORY = {
                                                       'same seq (test_dw_monitor_remote_p180)'),
     'gui/guiMain/frames/guiMain_TabbedSideFrame.py': (TICK, 'routing.status (Audit 122): the next tasker round '
                                                            'asks again, the view stays'),
+    'gui/guiMain/gpio_status_view.py': (TICK, 'ext.gpio_status (P182): no answer - the rows stay grey and "stale", '
+                                              'the next POLL_MS tick asks again (test_gpio_status_view_p182)'),
     'gui/guiMain/qso_comp_menu.py': (USER, 'conn.comp_state: each time the menu opens'),
     'gui/guiMain/ui_round.py': (WRAP, 'the round query helper'),
     'gui/guiMain/ui_streams_tk.py': (OWN, 'qso / monitor pages (A3): a failed page keeps the position, asked again '
@@ -75,7 +78,8 @@ INVENTORY = {
     'gui/guiMH/guiMH.py': (USER, 'PRIO 162 row tooltip Signal: mh.rxq + ext.rx_quality per hover, without answer '
                                  'asked again at the next hover after RXQ_TIP_S (test_gui_mh_signal_p162)'),
     'gui/guiMH/gui_ConnPath_plot.py': (AGAIN, 'mh.by_port pages of the first graph draw (R76): after_again'),
-    'gui/guiMH/mh_facade.py': (AGAIN, 'mh.conn_hist_page (ConnHistPager)'),
+    'gui/guiMH/mh_facade.py': (AGAIN, 'mh.conn_hist_page (ConnHistPager); mh.alarm_cfg (TW-176/2 R82: AskAgain, '
+                               'alarm_cfg_ready from the MH tasker, saving locked until loaded)'),
     'gui/guiMH/rx_cells.py': (AGAIN, 'ext.rx_cells'),
     'gui/msgcenter/attach_model.py': (USER, 'files folder/get: button, error shown'),
     'gui/msgcenter/center_win.py': (USER, 'bbs.template_save: row menu one-shot, failure in the status line'),
@@ -102,15 +106,20 @@ INVENTORY = {
     'gui/security/tab_overview.py': (TICK, 'web.status every RGUI_EVERY_S on the snapshot, last answer kept'),
     'gui/security/tab_rules.py': (TICK, '_load() again on the next snapshot'),
     'gui/settings/core_link.py': (WRAP, 'query_then/query_async of the settings: nothing kept'),
+    'gui/settings/guestbook_window.py': (USER, 'guestbook.entries at the opening: error shown, Refresh asks again '
+                                               '(GUI-2-160)'),
     'gui/settings/gpio_remote_frame.py': (AGAIN, 'ext.dw_gpio_pins, gpio.remote_sensors, gpio.pin_live'),
     'gui/settings/gui1WireSettings.py': (USER, 'onewire.sensors: button, error shown'),
     'gui/settings/guiConverseSettings.py': (TICK, 'converse.state on each tick'),
+    'gui/settings/guiDBSettings.py': (USER, 'sd.status of the SD card tab at its build: unknown on failure, '
+                                            'the next open asks'),
     'gui/settings/guiGPIO_PinSetup.py': (USER, 'gpio.check_pin: user action'),
     'gui/settings/guiNotifySettings.py': (USER, 'notify.report_preview: button'),
     'gui/settings/guiWebSettings.py': (AGAIN, 'map.tile_source'),
     'gui/settings/port_settings/direwolf_views.py': (AGAIN, 'ext.dw_check (dw_audio button, dw_conf per input)'),
     'gui/settings/port_settings/tab.py': (USER, 'ext.dw_gpio_pins: again when GPIO is chosen again'),
     'gui/settings/port_settings/telnet_views.py': (USER, 'telnet.access_log: refresh button, filter'),
+    'gui/settings/speech_block.py': (AGAIN, 'sound.voices (PRIO 193; voice_set / voice_test: USER, error shown)'),
     'gui/settings/web_apply.py': (WRAP, 'web.status None = unknown, read again by the callers'),
     'gui/UserDB/guiUserDB.py': (USER, 'per selection; userdb.sys_profiles at the next show'),
     'gui/UserDB/guiUserDB_connHistory.py': (USER, 'per selection'),
@@ -349,6 +358,22 @@ class TestBbsSettings(unittest.TestCase):
             tab._mid_answer(('err', 'query timed out'))
         tab._w_rec.run()
         self.assertEqual(shown, [1])
+
+    def test_netx_capability_asked_again(self):
+        # the NETX dialog (BBS-265): no answer of bbs.netx_state - nothing shown, asked again; an answer ends it
+        from gui.bbs_gui.bbs_settings import guiBBS_Netx as nx
+        cls = [c for c in vars(nx).values() if isinstance(c, type) and hasattr(c, '_capability_answer')][0]
+        dlg = widget_of(cls)
+        shown, asks = [], []
+        dlg.show_capability = shown.append
+        dlg._ask_capability = lambda: asks.append(1)
+        dlg._capability_answer(('err', 'query timed out'))
+        self.assertEqual(shown, [None])
+        dlg._w_rec.run()
+        self.assertEqual(asks, [1])
+        dlg._capability_answer(('ok', {'partners': []}))
+        self.assertEqual(shown, [None, {'partners': []}])
+        self.assertEqual(dlg._cap_again.failures, 0)
 
     def test_mail_settings_read_again_until_loaded(self):
         from gui.bbs_gui.bbs_settings import guiBBS_Mail_Settings as ms

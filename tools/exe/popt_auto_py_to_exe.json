@@ -535,6 +535,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.schema.sd_mode"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.schema.stat_audit"
     },
     {
@@ -548,6 +552,14 @@
     {
       "optionDest": "hiddenimports",
       "value": "cfg.schema.web"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.sd_mode"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.sd_mode_const"
     },
     {
       "optionDest": "hiddenimports",
@@ -628,6 +640,14 @@
     {
       "optionDest": "hiddenimports",
       "value": "cfg.string_tab_ft_tr"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_guestbook"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_gui_r82"
     },
     {
       "optionDest": "hiddenimports",
@@ -719,7 +739,15 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_tr_b35"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.string_tab_userdb"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_voice"
     },
     {
       "optionDest": "hiddenimports",
@@ -1071,6 +1099,14 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cli.guestbook_admin"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.guestbook_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cli.station_text_rules"
     },
     {
@@ -1248,6 +1284,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "core.statistics.portgroup_provider"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.statistics.sched_provider"
     },
     {
       "optionDest": "hiddenimports",

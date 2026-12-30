@@ -34,7 +34,7 @@ class WriteFileAtomicTest(TmpDataDirMixin, unittest.TestCase):
     def test_text_and_binary(self):
         write_file_atomic('data/a.json', lambda f: json.dump({'k': 'ä'}, f), binary=False)
         write_file_atomic('data/b.bin', lambda f: f.write(b'\x00\xff'))
-        with open('data/a.json') as f:
+        with open('data/a.json', encoding='utf-8') as f:
             self.assertEqual(f.read(), json.dumps({'k': 'ä'}))
         self.assertEqual(self.read_bytes('data/b.bin'), b'\x00\xff')
 
@@ -152,7 +152,7 @@ class UserDBSaveErrorTest(TmpDataDirMixin, unittest.TestCase):
             f.write('{"OLD": {}}')
 
     def _check_old_file(self):
-        with open('data/UserDB.json') as f:
+        with open('data/UserDB.json', encoding='utf-8') as f:
             self.assertEqual(f.read(), '{"OLD": {}}')
         self.assertEqual(sorted(os.listdir('data')), ['UserDB.json', 'userdata'])
 

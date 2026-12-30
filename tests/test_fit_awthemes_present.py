@@ -10,6 +10,7 @@ from tkinter import ttk
 from unittest import mock
 
 import fit_themes
+from tests.display_ok import display_ok
 
 
 class TestThemeList(unittest.TestCase):
@@ -38,9 +39,10 @@ class TestThemeList(unittest.TestCase):
 
 
 @unittest.skipIf(fit_themes.missing_reason(), fit_themes.missing_reason())
+@unittest.skipIf(fit_themes.win_limited(), fit_themes.win_limited())
 class TestAwthemesLoad(unittest.TestCase):
     def test_awdark_and_awlight_load_and_switch(self):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             self.skipTest('no display (use xvfb-run)')
         root = tk.Tk()
         try:

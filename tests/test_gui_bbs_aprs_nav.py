@@ -15,12 +15,12 @@ from cfg.constant import LANG_IND
 from cfg.popt_config import POPT_CFG
 from gui.settings.settings_nav import NavNotebook
 from bbs_settings_link import open_settings_main
+from tests.display_ok import display_ok
 
-THEMES = ('default', 'clam', 'alt', 'classic')     # built in (awthemes need data/)
 
 
 def _tk_root():
-    if not os.environ.get('DISPLAY'):
+    if not display_ok():
         raise unittest.SkipTest('needs a display (xvfb-run)')
     try:
         root = tk.Tk()
@@ -128,7 +128,7 @@ class WindowMixin:
         bad = []
         try:
             guiCL_fit.scale_fonts(self.root, scale)
-            for theme in [t for t in THEMES if t in style.theme_names()]:
+            for theme in list(__import__('fit_themes').ready(style)):
                 style.theme_use(theme)
                 for lang in sorted(LANG_IND.values()):
                     with mock.patch.object(POPT_CFG, 'get_guiCFG_language', return_value=lang):
@@ -149,8 +149,12 @@ class WindowMixin:
         self.assertEqual([nb.nametowidget(t) for t in nb.tabs()], list(win._tab_list.values()))
         for name, page in win._tab_list.items():
             self.assertIs(page.master, nb.area, name)
-        self.assertTrue(win.show_tab(list(win._tab_list)[-1]))
-        self.assertIs(win.nametowidget(nb.select()), list(win._tab_list.values())[-1])
+        # R82: the APRS server page is locked (user 29.12.) - the last page that can be shown
+        from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_Main import LOCKED_TABS
+        last = [k for k in win._tab_list if k not in LOCKED_TABS][-1]
+        self.assertTrue(win.show_tab(last))
+        self.assertIs(win.nametowidget(nb.select()), win._tab_list[last])
+        self.assertFalse(win.show_tab(list(LOCKED_TABS)[0]))
         win.destroy_win()
 
     def test_fits(self):

@@ -145,6 +145,18 @@ path at its usual load, not a fixed setting.
   minus our last N(R) sent, plus one (modulo 8 or 128).
 - `paclen_min` = largest info field of an I frame of the peer.
 - Both are lower bounds: a peer with little to send never shows its maxima. The display says "at least".
+- **Use (C4, user 29.12., KOORDINATION>CORE-237, built R82):** a new **direct** link without XID raises its PacLen
+  to the learnt `paclen_min` - only raising, never lowering (a peer that types short lines shows a small value).
+  Conditions: the value was seen on at least 2 links (`links`, the "usable" of a bound) within 180 days; at most
+  the port's `parm_PacLen_auto_max` (0 = by port kind: radio 236, IP 256, `port_limits.paclen_auto_max`); never
+  with a fixed station PacLen or user DB `pac_len`, a DX mode on the port, or a digi path (a digi may have smaller
+  buffers; the record keeps no path). XID (`_xid_apply`, min) and the DX cap still win. T1 is computed again for
+  the larger frames. After 2 repeats of frames above the own PacLen the link goes back to it for its rest (log
+  line). Switch `db_maint_cfg.peer_paclen_auto` (default on, only with `peer_params`). The value comes from the
+  store's memory cache (`PeerParamsStore.paclen_learned`, at most 20000, filled at the start by one read of
+  `peer_params_paclen_rows` in a thread of its own and by every `put_link`): no DB access in the port thread (R52).
+  Corpus check (local anonymised TNN AXIP captures 1 h/3 h, aggregates only): 77 % of the I frames under 32 bytes;
+  15 of 18 senders reach 236 or more at their largest, none above 256.
 
 ### 3.6 Modulo, DAMA, software, XID
 
@@ -211,6 +223,7 @@ Per parameter:
 |---|---|---|
 | RNR courtesy | peer `t3.med` | not used (R52 decision 1: no DB read in the port thread; the courtesy T3 is `max(own T3, rnr_courtesy_max_s + rnr_courtesy_rr_min_s)`, `ax25Connection.py` `_courtesy_t3_stretch`) |
 | Station info (GUI, node CLI) | all fields with confidence and "at least" for lower bounds | GUI built (User DB window, tab Stations, read only, `guiUserDB_peer_params.py`, U7-6); node CLI planned (not built) |
+| PacLen of a new link (C4) | peer `paclen_min` (links >= 2) | built R82: only raising, section 3.5 |
 | Own parameters | a suggestion on the link: e.g. "peer T1 ≈ 4 s, adaptive; peer Paclen ≥ 236" | planned (not built: no suggestion, no switch `peer_params_apply` yet). Shown only. Applied only with the switch `peer_params_apply` (default off), only to this link, only within our own ranges (PORT_LIMITS), never N2 below 3, never T3 below our T1 × 2 |
 
 ## 7. Errors, edge cases, limits

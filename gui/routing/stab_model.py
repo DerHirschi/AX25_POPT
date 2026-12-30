@@ -14,6 +14,10 @@ from core.routing.config import STABILITY_LIMITS, normalize_stability_cfg
 
 MODES = ('off', 'observe', 'active')
 VALUES = tuple(STABILITY_LIMITS)    # R78 audit A8: the number keys, on the page 'route audit' (a local admin only)
+# B15 fit (6 themes): quarantine_hits not on 'route audit' - an 11th number was a sixth row there (17-33 px
+# too high in awdark/awlight at 1280x720); it goes with the quarantine switch (dialog 'neighbour check', PRP-135)
+BOX_VALUES = ('quarantine_hits',)
+AUDIT_VALUES = tuple(key for key in VALUES if key not in BOX_VALUES)
 SUSPECT = ('tnn64', 'p3', 'p4', 'p5')
 TIP_KEYS = SUSPECT + ('out_refused', 'flood', 'hold_unreach', 'hold_s')
 DOWN = '↓'
@@ -103,7 +107,7 @@ def can_edit(client) -> bool:
 # demoted neighbour's ways count less worse, 1 is off (7.1); release_quiet lower - released sooner (7.2);
 # new_dest_max / jump_factor / demote_hits higher - more new destinations, bigger jumps, more suspects before a demotion
 LOWER_WEAKER = ('min_hop_tt', 'hyst_pct', 'hyst_min', 'echo_hold_s', 'report_min_s', 'demote_factor', 'release_quiet')
-HIGHER_WEAKER = ('new_dest_max', 'jump_factor', 'demote_hits')
+HIGHER_WEAKER = ('new_dest_max', 'jump_factor', 'demote_hits', 'quarantine_hits')     # quarantine_hits: B15
 
 
 def weaker(old, new) -> list:
@@ -115,6 +119,11 @@ def weaker(old, new) -> list:
         out.append('mode')
     if set(b['trusted']) - set(a['trusted']):
         out.append('trusted')
+    # audit B15 (7.5): the quarantine switched off, a call taken out of it by hand
+    if a['quarantine'] and not b['quarantine']:
+        out.append('quarantine')
+    if set(a['quarantine_calls']) - set(b['quarantine_calls']):
+        out.append('quarantine_calls')
     for key in VALUES:
         if (key in LOWER_WEAKER and b[key] < a[key]) or (key in HIGHER_WEAKER and b[key] > a[key]):
             out.append(key)
@@ -154,9 +163,12 @@ def value_texts(cfg) -> dict:
 
 def collect_values(values: dict) -> tuple:
     """ form texts -> ({key: number} of the good ones, keys with a bad value). A bad value (no whole number or
-        outside the limits) is not clamped, as on the route audit thresholds: the admin sees it, nothing is saved """
+        outside the limits) is not clamped, as on the route audit thresholds: the admin sees it, nothing is saved.
+        A key without a field (BOX_VALUES on 'route audit') is left out: its stored value stays """
     good, bad = {}, []
     for key in VALUES:
+        if key not in (values or {}):
+            continue
         low, high = limits(key)
         try:
             number = int(str((values or {}).get(key, '')).strip())

@@ -10,11 +10,12 @@ from types import SimpleNamespace as NS
 
 import test_gui_side_pages as base
 from gui import gui_modules as gm
+from tests.display_ok import display_ok
 
 TERM = gm.make_cfg(gm.PROFILES['term'])
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display')
+@unittest.skipUnless(display_ok(), 'no display')
 class TestGlobalSwitches(base.TestGlobalTab):
     def texts(self):
         groups = self.tab.frame.grid_slaves(row=0)

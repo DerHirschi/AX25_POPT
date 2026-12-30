@@ -13,7 +13,8 @@ import logging
 import threading
 from collections import deque
 
-from ax25.ax25_ports.serial_opt import serial, require_serial, tnc_write_timeout  # F5
+from ax25.ax25_ports.serial_opt import (serial, require_serial, tnc_write_timeout, serial_write_timeout,  # noqa: F401
+                                        serial_format_kwargs)  # F5
 
 from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR, log_device_fail, log_close_error
 from ax25.ax25_l2.ax25_6pack import SixPackLink, led_cmd
@@ -50,9 +51,10 @@ class SixPackSerial(DeviceReopenMixin, AX25Port):
 
     # ------------------------------------------------------------------ device
     def _open_serial(self):
+        line = dict(bytesize=serial.EIGHTBITS, parity=serial.PARITY_NONE, stopbits=serial.STOPBITS_ONE)
+        line.update(serial_format_kwargs(self._port_cfg))       # B25: only values other than 8 N 1
         return serial.Serial(self._port_param[0], self._port_param[1], timeout=SIXPACK_READ_TIMEOUT,
-                             write_timeout=tnc_write_timeout(self._port_param[1]),
-                             bytesize=serial.EIGHTBITS, parity=serial.PARITY_NONE, stopbits=serial.STOPBITS_ONE)
+                             write_timeout=serial_write_timeout(self._port_cfg, self._port_param[1]), **line)
 
     def init(self):
         if not self._loop_is_running:

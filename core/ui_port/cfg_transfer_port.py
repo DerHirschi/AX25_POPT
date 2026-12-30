@@ -238,6 +238,24 @@ def _rows(preview) -> list:
     return rows
 
 
+def _bbs_now(cfg):
+    """ a copy of bbs_main for the audit of its sharing switches; None when it cannot be read """
+    try:
+        return cfg.get_BBS_cfg()
+    except Exception:       # noqa: BLE001 - no BBS config: nothing to compare, no line
+        return None
+
+
+def _audit_bbs_sharing(before, after):
+    if before is None or after is None:
+        return
+    try:
+        from bbs import bbs_share_audit
+        bbs_share_audit.audit(before, after, 'cfg.import')         # never raises itself
+    except Exception as ex:     # noqa: BLE001 - imported; the lost line is logged
+        log_throttled(logger, logging.WARNING, ('ui_cfg_import_share',), f'UI cfg.import: sharing audit: {ex!r}')
+
+
 @command('cfg.import', role='admin', slow=True, local_only=True, result=True, key='',
          args={'path': str, 'sections': (list, None), 'modes': (dict, None), 'dry_run': (bool, True),
                'block_list_remove': (bool, False)})
@@ -271,10 +289,14 @@ def _cfg_import(core, path, sections, modes, dry_run, block_list_remove=False):
             preview = T.preview_import(cfg, doc, modes, sections=use, block_list_remove=block_list_remove)
             return {'dry_run': True, 'file': _file_info(doc), 'preview': _rows(preview), 'ui_sections': ui}
         reloaded = []
-        # TODO(S3, SECURITY-264 S2): who from the client/account ('UI <account>') before the network release
-        result = T.apply_import(cfg, doc, modes=modes, sections=use, who='UI',
-                                on_written=lambda name: _reload_running(core, name, reloaded),
-                                block_list_remove=block_list_remove)
+        bbs_before = _bbs_now(cfg)          # the sharing switches: one audit line each (KOORDINATION>BBS-266)
+        try:
+            # TODO(S3, SECURITY-264 S2): who from the client/account ('UI <account>') before the network release
+            result = T.apply_import(cfg, doc, modes=modes, sections=use, who='UI',
+                                    on_written=lambda name: _reload_running(core, name, reloaded),
+                                    block_list_remove=block_list_remove)
+        finally:                            # SECURITY>BBS-137 SOLL 2: also when a later section fails
+            _audit_bbs_sharing(bbs_before, _bbs_now(cfg))
     except T.TransferError as ex:
         raise JobFailed(f'cfg_import_invalid: {ex}') from None
     except OSError as ex:

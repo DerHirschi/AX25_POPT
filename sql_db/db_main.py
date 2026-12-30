@@ -1,4 +1,6 @@
+import collections
 import logging
+import threading
 import time
 from datetime import datetime, timezone
 
@@ -17,6 +19,8 @@ from sql_db.db_bbs_pop3 import BbsPop3DBMixin
 from sql_db.db_bbs_search import BbsSearchDBMixin
 from sql_db.db_bbs_mark import BbsMarkDBMixin
 from sql_db.db_bbs_reroute import BbsRerouteDBMixin
+from sql_db.db_migrate_backup import MigrationBackupMixin
+from sql_db.db_bbs_hk import BbsHousekeepingDBMixin
 from sql_db.db_bbs_bid import BbsBidDBMixin
 from sql_db.db_bbs_net import BbsNetDBMixin, bbs_net_group_indexes, bbs_net_tables
 from sql_db.db_checkpoint import CheckpointMixin
@@ -40,9 +44,21 @@ from sql_db.sql_str import SQL_BBS_OUT_MAIL_TAB_IS_EMPTY, SQL_GET_LAST_MSG_ID, S
 DEFAULT_MYSQL_PORT = 3306
 SQLITE_DB_FILE = sqlite_db_file()          # keeps its name; 'name' of the database settings is the MySQL one
 FWD_ID_MAX = 20                            # pms_fwd_q.FWDID VARCHAR(20)
+WX_PENDING_MAX = 20000                     # PRIO 164 S3b: WX rows kept for the StatBatch at most (oldest go)
+_WX_QUEUE_LOCK = threading.Lock()
+
+
+def _stat_batch_holding() -> bool:
+    """ PRIO 164 S3b: the StatBatch runs (core/stat_batch; late, sql_db needs no core module otherwise) """
+    try:
+        from core.stat_batch import holding
+        return holding()
+    except Exception:       # noqa: BLE001 - written at once as before
+        return False
 FWD_CALL_MAX = 10                          # pms_fwd_q.fwd_bbs_call VARCHAR(10)
 FWD_MOVE_FLAGS = ('F',)                    # bbs_fwd_q_move: waiting in the table
 FWD_MOVE_FLAGS_RESERVED = ('F', '$')       # ... with reserved=True: also loaded into the BBS queue (BBS>DB-18)
+FWD_PATHS_DELETE_BATCH = 500               # P164 S6 / M8: fwdPaths/fwdNodes rows per lock hold
 
 
 
@@ -173,7 +189,10 @@ def popt_schema(mysql: bool) -> dict:
 class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, BbsNetDBMixin, BbsReadDBMixin,
                    AprsWxDBMixin, StatisticDBMixin, NetInventoryDBMixin, BbsHoldMixin, DbSizeMixin,
                    IndexBuildMixin, MysqlMaintMixin, CheckpointMixin, PeerParamsDBMixin, BbsSearchDBMixin,
-                   BbsMarkDBMixin, BbsPop3DBMixin, BbsNntpDBMixin, BbsRerouteDBMixin):
+                   BbsMarkDBMixin, BbsPop3DBMixin, BbsNntpDBMixin, BbsRerouteDBMixin,
+                   MigrationBackupMixin, BbsHousekeepingDBMixin):
+    _wx_pending = None          # PRIO 164 S3b: deque of (query, data) while the StatBatch holds (_wx_queue)
+
     def __init__(self, port_handler, db_cfg: dict = None):
         """ db_cfg: backend/host/port/name/user/password; None: db_settings() (config, else cfg/constant.py). """
         self._logTag = "Database: "
@@ -307,6 +326,10 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
                         self.create_db_tables(tables[tab])
                 if group == 'port_stat':
                     self._stat_migrate()            # S2c: tx columns in hour/day tables of older states
+                if group == 'bbs':
+                    self._fwd_migrate()             # PRIO 185 G: fwdPaths.lastPN in an older table
+                if group == 'guestbook':
+                    self._gb_migrate()              # R82: pinned column in an older cli_guestbook
                 if group == 'peer_params':
                     self._peer_migrate()            # R47: modulo 128 (TINYINT UNSIGNED) in an older MySQL table
                 indexes = {'net_inventory': net_group_indexes, 'bbs_net': bbs_net_group_indexes,
@@ -325,6 +348,22 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
                 logger.info(self._logTag + f"column {col} added")
         except SQLSyntaxError as e:
             logger.error(self._logTag + f"tx columns not added: {e}")
+
+    def _fwd_migrate(self):
+        """ PRIO 185 G: adds fwdPaths.lastPN; a failure is logged, the PN-only ways are then empty (BBS falls back). """
+        try:
+            for col in self.fwd_paths_migrate_columns():
+                logger.info(self._logTag + f"column {col} added")
+        except SQLSyntaxError as e:
+            logger.error(self._logTag + f"fwdPaths.lastPN not added: {e}")
+
+    def _gb_migrate(self):
+        """ R82: adds cli_guestbook.pinned; a failure is logged, the guestbook then works without pins. """
+        try:
+            for col in self.gb_migrate_columns():
+                logger.info(self._logTag + f"column {col} added")
+        except SQLSyntaxError as e:
+            logger.error(self._logTag + f"cli_guestbook.pinned not added: {e}")
 
     def _peer_migrate(self):
         """ R47: widens peer_params.modulo; a failure is logged, rows of modulo-128 peers then fail to write. """
@@ -420,9 +459,8 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
     # BBS - PMS
     def bbs_check_mid_exists(self, bid_mid: str):
 
-        if search_sql_injections(bid_mid):
-            logger.warning(f"BBS BID_MID SQL Injection Warning. !!")
-            return False
+        # parameterised query: a pattern hit is logged only (A8 / N2/7)
+        search_sql_injections(bid_mid)
         # query = f"SELECT EXISTS(SELECT pms_pn_msg.BID FROM pms_pn_msg WHERE BID = 'MD2SAW');"
         query = "SELECT EXISTS(SELECT pms_in_msg.BID FROM pms_in_msg WHERE BID = %s);"
         ret = self._send_query_bin(query, (bid_mid,))
@@ -460,15 +498,14 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
                 not msg_size or \
                 typ not in ['B', 'P']:
             return False
-        for el in [from_call, from_bbs, to_call, to_bbs, subject]:
-            if search_sql_injections(el):
-                return False
-        if search_sql_injections(msg.decode('UTF-8', 'ignore')):
-            logger.warning(f"SQL-Injection erkannt in Nachricht {bid} von {from_call}@{from_bbs}")
-            return False
-        if search_sql_injections(subject):
-            logger.warning(f"SQL-Injection erkannt in Betreff {bid} von {from_call}@{from_bbs}")
-            return False
+        # KOORDINATION>BBS-244 (audit A8, N2/7): the INSERT is parameterised, so a pattern hit
+        # never drops the mail; the log names the fields only, never their text.
+        hits = [name for name, val in (('from_call', from_call), ('from_bbs', from_bbs), ('to_call', to_call),
+                                       ('to_bbs', to_bbs), ('subject', subject), ('msg', msg))
+                if search_sql_injections(val)]
+        if hits:
+            log_throttled(logger, logging.WARNING, ('sqlinj_fwd',),
+                          f"SQL injection pattern in mail {str(bid)[:16]!r} ({', '.join(hits)}), stored anyway")
         """
         table = {
             'P': 'pms_in_msg',
@@ -506,7 +543,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
             res = self._commit_query_bin(query, query_data)
             if res is None:
                 return False
-        self._fwd_paths_insert(msg_struc.get('fwd_path', []))  # TODO don't like accessing DB so many times
+        self._fwd_paths_insert(msg_struc.get('fwd_path', []), msg_struc.get('message_type', ''))  # TODO don't like accessing DB so many times
         self._fwd_path_node_insert(msg_struc.get('fwd_path', []))  # TODO don't like accessing DB so many times
         return True
 
@@ -926,16 +963,14 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
         self._commit_query_bin(query, temp_data)
 
     def bbs_get_msg_fwd_check(self):
-        query = ("SELECT * "
-                 "FROM pms_in_msg "
-                 "WHERE flag='$' ORDER BY MSGID;")
-        # "WHERE flag='$' OR flag='S=';")
-        res = self._commit_query_bin(query, ())
-
-        query = ("UPDATE pms_in_msg SET flag='F' "
-                 "WHERE flag='$';")
-        # "WHERE flag='$' OR flag='S=';")
-        self._commit_query(query)
+        """ The mails waiting for the forward check (flag '$'), marked 'F' as taken. P164 S6 / M6: one transaction,
+            and only the rows read are marked (a mail stored between SELECT and UPDATE stayed unchecked as 'F');
+            no UPDATE and so no empty commit when nothing waits (the check runs every minute). """
+        with self.transaction():
+            res = self._send_query_bin("SELECT * FROM pms_in_msg WHERE flag='$' ORDER BY MSGID;", ())
+            if res:
+                marks, data = self._in_list(row[0] for row in res)
+                self._commit_query_bin(f"UPDATE pms_in_msg SET flag='F' WHERE flag='$' AND MSGID IN {marks};", data)
         return res
 
     # LL #######################
@@ -1322,7 +1357,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
                  "size, "
                  "flag "
                  "FROM pms_in_msg "
-                 "WHERE flag='DL' ORDER BY MSGID;")
+                 "WHERE flag IN ('DL', 'X') ORDER BY MSGID;")      # A7: expired mails (X) too
 
         res = self._send_query(query)
         return res
@@ -1707,29 +1742,100 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
     ############################################
     # BBS/PMS Forward Path Ana
     def bbs_get_fwdPaths(self):
-        q = "SELECT * FROM fwdPaths;"
+        """ All learned ways: (path, destBBS, fromBBS, hops, destR1..destR6, lastUpdate); the 11 columns named, so
+            lastPN (PRIO 185 G) does not change the shape the readers take by position. """
+        q = ("SELECT `path`, destBBS, fromBBS, hops, destR1, destR2, destR3, destR4, destR5, destR6, lastUpdate "
+             "FROM fwdPaths;")
         return self._send_query(q)
 
-    def bbs_get_fwdPaths_lowHop(self, destBBS: str):
+    def _fwd_columns(self) -> set:
+        if self.MYSQL:
+            ret = self._run("SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() "
+                            "AND table_name = %s;", ('fwdPaths',))
+            return {str(r[0]) for r in ret or ()}
+        return {str(r[1]) for r in self._run("PRAGMA table_info(fwdPaths);") or ()}
+
+    def fwd_paths_migrate_columns(self) -> list:
+        """ PRIO 185 G (BBS>DB-37): adds lastPN (varchar(30) NULL, at the end; old rows NULL = no PN seen) to an
+            older fwdPaths after the migration backup. Returns the columns added; a second call adds nothing.
+            Called by check_tables_exists('bbs'). """
+        self.__dict__.pop('_fwd_pn_have', None)
+        have = self._fwd_columns()
+        if not have or 'lastPN' in have:
+            return []                       # DB off, or created / migrated with the column
+        if not self._before_migration('fwdPaths.lastPN'):
+            return []                       # no backup: nothing changed, tried again at the next start
+        self._run("ALTER TABLE fwdPaths ADD COLUMN lastPN varchar(30) NULL;", commit=True)
+        self.__dict__.pop('_fwd_pn_have', None)
+        return ['fwdPaths.lastPN']
+
+    def _fwd_pn(self) -> bool:
+        """ fwdPaths has lastPN (cached). False only for an older table whose migration was skipped (no backup). """
+        if '_fwd_pn_have' not in self.__dict__:
+            cols = self._fwd_columns()
+            self.__dict__['_fwd_pn_have'] = not cols or 'lastPN' in cols
+        return self.__dict__['_fwd_pn_have']
+
+    def _fwd_ways(self, destBBS, order: str, pn_since):
+        """ The ways to destBBS; pn_since (datetime or 'YYYY-MM-DD HH:MM:SS'): only ways a PN came over since then
+            (PRIO 185 G); without lastPN (migration skipped) none, so the BBS falls back to all ways. """
+        args = [str(destBBS or '').upper()]
+        cond = ''
+        if pn_since is not None:
+            if not self._fwd_pn():
+                return []
+            if isinstance(pn_since, datetime):
+                pn_since = pn_since.strftime(SQL_TIME_FORMAT)
+            cond = "AND lastPN IS NOT NULL AND lastPN >= %s "
+            args.append(str(pn_since)[:19])
         q = ("SELECT fromBBS, hops, path "
              "FROM fwdPaths "
-             "WHERE UPPER(destBBS)=%s "
-             f"ORDER BY hops ;")
-        return _fwd_rows_merged(self._send_query_bin(q, (str(destBBS or '').upper(),)))
+             f"WHERE UPPER(destBBS)=%s {cond}"
+             f"ORDER BY {order};")
+        return _fwd_rows_merged(self._send_query_bin(q, tuple(args)))
 
-    def bbs_get_fwdPaths_mostCurrent(self, destBBS: str):
-        q = ("SELECT fromBBS, hops, path "
-             "FROM fwdPaths "
-             "WHERE UPPER(destBBS)=%s "
-             f"ORDER BY lastUpdate DESC;")
-        return _fwd_rows_merged(self._send_query_bin(q, (str(destBBS or '').upper(),)))
+    def bbs_get_fwdPaths_lowHop(self, destBBS: str, pn_since=None):
+        """ Ways to destBBS, fewest hops first; pn_since: only PN ways (see _fwd_ways). """
+        return self._fwd_ways(destBBS, "hops", pn_since)
 
-    def _fwd_paths_insert(self, path: list):
+    def bbs_get_fwdPaths_mostCurrent(self, destBBS: str, pn_since=None):
+        """ Ways to destBBS, newest first; with pn_since only PN ways, the newest PN first (lastPN DESC). """
+        return self._fwd_ways(destBBS, "lastUpdate DESC" if pn_since is None else "lastPN DESC, lastUpdate DESC",
+                              pn_since)
+
+    def bbs_fwd_paths_delete_older(self, before, should_stop=None, batch=FWD_PATHS_DELETE_BATCH):
+        """ P164 S6 / M8 (CORE>BBS-26): retention of the learned forward ways for the night job. Deletes fwdPaths
+            rows with lastUpdate < before (datetime or 'YYYY-MM-DD HH:MM:SS'; text compare in SQL_TIME_FORMAT) and
+            fwdNodes rows not updated since before, in portions of `batch` rows, one short lock each, should_stop()
+            between them. Returns the rows deleted (both tables), None if the DB is off or before is None. """
+        if before is None or not self.db:
+            return None
+        if isinstance(before, datetime):
+            before = before.strftime(SQL_TIME_FORMAT)
+        before, batch, total = str(before)[:19], max(1, int(batch)), 0
+        for table, key in (('fwdPaths', 'path'), ('fwdNodes', 'node')):
+            while not (should_stop and should_stop()):
+                with self.transaction():
+                    rows = self._send_query_bin(f"SELECT `{key}` FROM `{table}` WHERE `lastUpdate` < %s LIMIT %s;",
+                                                (before, batch))
+                    if rows is None:
+                        return None if not total else total
+                    if rows:
+                        marks, data = self._in_list(row[0] for row in rows)
+                        self._commit_query_bin(f"DELETE FROM `{table}` WHERE `{key}` IN {marks};", data)
+                        total += len(rows)
+                if len(rows or ()) < batch:
+                    break
+                self._pace(should_stop)         # the WAL is copied back before the next portion (R44)
+        return total
+
+    def _fwd_paths_insert(self, path: list, typ: str = ''):
         """ one learned way (KOORDINATION>BBS-202, JAGD_R_ZEILEN_R79).
             :param path: [(address, ts|None), ...] newest R: line first (bbs_fnc.parse_fwd_paths); a plain address
             string counts too. fromBBS = the newest hop (our partner), destBBS = the lowest (origin). Calls in upper
             case (R8), a box stamped twice in a row once (R7), at most FWD_HOPS hops; lastUpdate = the time of the
             newest R: line, never later than now, and never moves back (R6); every value fits its MySQL column (R9).
+            typ 'P' (PRIO 185 G): lastPN = that time too, never moving back; a bulletin leaves lastPN as it is.
         """
         hops = _fwd_hops(path)
         if not hops:
@@ -1737,15 +1843,21 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
         path_k = '>'.join(h[0] for h in hops)[:FWD_PATH_MAX]
         regions = _fwd_regions(hops[-1][1])
         time_stamp = _fwd_time(hops[0][2])
+        pn = str(typ or '').upper() == 'P' and self._fwd_pn()
+        big = 'GREATEST' if self.MYSQL else 'MAX'
+        sets = [f"`lastUpdate` = {big}(`lastUpdate`, %s)"]
+        if pn:
+            sets.append(f"`lastPN` = {big}(COALESCE(`lastPN`, %s), %s)")
         if self.MYSQL:
-            update = "ON DUPLICATE KEY UPDATE `lastUpdate` = GREATEST(`lastUpdate`, %s);"
+            update = "ON DUPLICATE KEY UPDATE " + ", ".join(sets) + ";"
         else:
-            update = "ON CONFLICT(path) DO UPDATE SET `lastUpdate` = MAX(`lastUpdate`, %s);"
-        query = ("INSERT INTO `fwdPaths` "
-                 "(`path`, `destBBS`, `fromBBS`, `hops`, `destR1`, `destR2`, `destR3`, `destR4`, `destR5`, `destR6`, "
-                 "`lastUpdate`) "
-                 "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) " + update)
-        query_data = (path_k, hops[-1][0], hops[0][0], len(hops), *regions, time_stamp, time_stamp)
+            update = "ON CONFLICT(path) DO UPDATE SET " + ", ".join(sets) + ";"
+        cols = ("`path`, `destBBS`, `fromBBS`, `hops`, `destR1`, `destR2`, `destR3`, `destR4`, `destR5`, `destR6`, "
+                "`lastUpdate`" + (", `lastPN`" if pn else ""))
+        query = (f"INSERT INTO `fwdPaths` ({cols}) "
+                 f"VALUES ({', '.join(['%s'] * (12 if pn else 11))}) " + update)
+        query_data = (path_k, hops[-1][0], hops[0][0], len(hops), *regions, time_stamp) + \
+                     ((time_stamp, time_stamp, time_stamp, time_stamp) if pn else (time_stamp,))
         res = self._commit_query_bin(query, query_data)
         if res is None:
             log_throttled(BBS_LOG, logging.WARNING, 'fwd_path_insert', f'BBS: forward way {path_k[:60]} not stored')
@@ -1904,9 +2016,44 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
             str(now)[:19],
             str(data_struc.get('comment', ''))[:200],
         )
+        if _stat_batch_holding():
+            # PRIO 164 S3b: kept until the StatBatch's block (aprsWX_flush_pending); rx_time is taken now
+            self._wx_queue().append((query, query_data))
+            return True
         return self._commit_query_bin(query, query_data)
 
+    def _wx_queue(self):
+        pend = self._wx_pending
+        if pend is None:
+            with _WX_QUEUE_LOCK:
+                if self._wx_pending is None:
+                    self._wx_pending = collections.deque(maxlen=WX_PENDING_MAX)
+                pend = self._wx_pending
+        return pend
+
+    def aprsWX_flush_pending(self) -> int:
+        """ PRIO 164 S3b: the WX rows kept while the StatBatch holds, in one transaction (inside the batch's own
+        block it joins it); every WX read and delete calls it first, so a reader (WX window, CLI, statistics) sees
+        them at once. Rows written; nothing to do: 0 without touching the database """
+        pend = self._wx_pending
+        if not pend:
+            return 0
+        written = 0
+        with self.transaction():
+            while True:
+                try:
+                    query, data = pend.popleft()
+                except IndexError:
+                    break
+                try:
+                    self._commit_query_bin(query, data)
+                    written += 1
+                except Exception as ex:     # noqa: BLE001 - one bad row (logged by the layer) never stops the rest
+                    log_throttled(logger, logging.ERROR, 'aprs_wx_pending', f'APRS-WX: row not written: {ex!r}')
+        return written
+
     def aprsWX_get_data_f_wxTree(self, last_rx_days=0):
+        self.aprsWX_flush_pending()           # PRIO 164 S3b: kept rows first
         ids = self._aprsWX_get_ids_fm_last_ent(last_rx_days)
         if not ids:
             return []
@@ -1937,6 +2084,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
 
     def aprsWX_get_data_f_call(self, call: str):
         """ WX Plot"""
+        self.aprsWX_flush_pending()           # PRIO 164 S3b: kept rows first
         if not call:
             return []
         query = ("SELECT "
@@ -1965,6 +2113,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
         return ret
 
     def aprsWX_get_data_f_CLItree(self, last_rx_days=3):
+        self.aprsWX_flush_pending()           # PRIO 164 S3b: kept rows first
         ids = self._aprsWX_get_ids_fm_last_ent(last_rx_days)
         if not ids:
             return []
@@ -2014,6 +2163,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
         return ids
 
     def aprsWX_delete_data(self):
+        self.aprsWX_flush_pending()           # PRIO 164 S3b: kept rows first
         if self.MYSQL:
             self._commit_query("TRUNCATE TABLE APRSwx;")
         else:

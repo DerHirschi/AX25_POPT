@@ -922,6 +922,9 @@ def _gui_rounds(popt_core, shutdown, args, gui_main=None, prompt_factory=None):
         if win is not None and not getattr(win, 'gui_only_closed', False):
             return 'closed'                     # the normal end: the window closed the core
         del win
+        # KOORDINATION (live v.100, core 15 min still): what is left of the window is freed here in the Tk thread
+        # (gui/guiMain/tk_del_guard.py keeps a core thread from calling Tcl for what still comes later)
+        _drop_tk_rests()
         logger.info("PoPT: GUI closed, the core keeps running (console prompt)")
         popt_core.gui_detached()
         if shutdown.is_set():                   # a stop came while the window closed

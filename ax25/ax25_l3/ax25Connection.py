@@ -18,7 +18,7 @@ from ax25.ax25_l3.ax25Pid8 import Pid8Reassembler, segment, PID_SEGMENT
 from ax25.ax25_l3.rnr_courtesy import (COURTESY_BOOL, COURTESY_INT, NO_COURTESY_PORT_TYPES, REASONS, STATES,
                                        Courtesy, courtesy_cfg)
 from ax25.ax25_l3.fwd_connect import (by_alias, fwd_state, is_end_answer, is_progress_line, norm_call, parse_answer,
-                                      target_matches)
+                                      target_matches, alias_hop_is_own)
 from cfg.constant import TAG_QSO_PRP_STATUS_RX, TAG_QSO_PRP_STATUS_TX, CLI_TYP_PIPE, CLI_TYP_NO_CLI, CLI_TYP_TASK_FWD, \
     CLI_TYP_TNC, CLI_TYP_NODE
 from classes.CLbuffers import ByteArrayBuffer, ListBuffer
@@ -38,6 +38,7 @@ from cfg.logger_config import logger, LOG_BOOK
 from cfg.log_helpers import fmt_logbook, log_throttled, safe_text
 from cfg.popt_config import POPT_CFG
 from UserDB import userdb_meta as udb_meta
+from fnc.ansi_strip import conn_text_out
 from fnc.ax25_fnc import reverse_uid
 from fnc.str_fnc import conv_time_DE_str
 from prp import PRPremote
@@ -61,6 +62,9 @@ def _ch_of(conn) -> int:
 # AXIP links (no shared radio channel): floor of the initial round trip time (T1 = 3 x IRTT) and
 # upper limit of the automatic T2, both in the units of calc_irtt (IRTT ms, T2 s). Live test 2026-12-20.
 AXIP_IRTT_MIN    = 500
+# PRIO 198 (AX25_POLL_BURST_SCHUTZ.md, user decision 2026-12-29): estimate of a half duplex peer for the T1 burst guard
+PEER_TXD_MIN_S   = 0.5      # its TXD, at least
+PEER_T2_S        = 3.0      # its T2, at least (AX.25 2.2 default)
 AXIP_T2_AUTO_MAX = 0.2
 T2_LEARN_MIN_S = 0.01      # PRIO 50 F2: lower limit of the learned T2 (10 ms)
 # R50 (KOORDINATION>AX25-78, foreign_protocols_ax25.md L11): automatic T2 on a radio port =
@@ -623,7 +627,63 @@ class AX25Conn:
                 self.parm_PacLen = int(self.user_db_ent.pac_len)
             if int(self.user_db_ent.max_pac):
                 self.parm_MaxFrame = int(self.user_db_ent.max_pac)
+        self._paclen_auto_apply()
         self._dx_apply()
+
+    # C4 (user 29.12., KOORDINATION>CORE-237, AX25>CORE-34): the learnt PacLen of the peer
+    PACLEN_AUTO_REPEATS = 2         # repeats of a frame above the own PacLen, then back to it for this link
+
+    def _paclen_auto_apply(self):
+        """ A new direct link raises PacLen to the peer's learnt paclen_min (store cache, no DB here: R52) -
+            only raising, at most the port's paclen_auto_max; never with a fixed station or user DB PacLen, a DX mode
+            on the port, or the switch off. Before _dx_apply (the DX cap and XID, later, still win) and before
+            calc_irtt (T1 follows the frame size). Never raises into the link start. """
+        self.__dict__['_paclen_own'] = None
+        try:
+            if self.via_calls or not peer_params.paclen_auto_on():
+                return
+            if int(self._stat_cfg.get('stat_parm_PacLen', 0) or 0):
+                return
+            if self.user_db_ent and int(getattr(self.user_db_ent, 'pac_len', 0) or 0):
+                return
+            if self._dx_overlay() is not None:
+                return
+            get_store = getattr(self._popt_handler, 'get_peer_params', None)
+            store = get_store() if callable(get_store) else None
+            learnt = store.paclen_learned(self.to_call_str, self.port_id) if store is not None else None
+            if not learnt:
+                return
+            from ax25.ax25_ports.port_limits import paclen_auto_max
+            own = int(self.parm_PacLen)
+            new = min(int(learnt), paclen_auto_max(self._port_cfg))
+            if new <= own:
+                return
+            self.parm_PacLen = new
+            self.__dict__['_paclen_own'] = own
+            self.__dict__['_paclen_repeats'] = 0
+            self.calc_irtt()                    # T1 for the larger frames (AX25>CORE-34 point 3)
+            log_throttled(logger, logging.INFO, ('paclen_auto', self.to_call_str, self.port_id),
+                          f"Conn {getattr(self, 'uid', '?')}: PacLen {own} -> {new} (learnt from "
+                          f"{self.to_call_str})")
+        except Exception as ex:     # noqa: BLE001 - the link starts with its own PacLen
+            logger.debug(f"Conn {getattr(self, 'uid', '?')}: learnt PacLen not used: {ex!r}")
+
+    def _paclen_auto_repeat(self, frames):
+        """ C4 (AX25>CORE-34 point 1): after PACLEN_AUTO_REPEATS repeats of frames larger than the own PacLen this
+            link goes back to it - a raised link must not hang on a bad HF/1200 Bd path """
+        own = self.__dict__.get('_paclen_own')
+        if not own:
+            return
+        big = sum(1 for pac in frames if len(getattr(pac, 'payload', b'') or b'') > own)
+        if not big:
+            return
+        self.__dict__['_paclen_repeats'] = self.__dict__.get('_paclen_repeats', 0) + big
+        if self.__dict__['_paclen_repeats'] < self.PACLEN_AUTO_REPEATS:
+            return
+        logger.info(f"Conn {getattr(self, 'uid', '?')}: PacLen {self.parm_PacLen} -> {own} (repeats)")
+        self.parm_PacLen = own
+        self.__dict__['_paclen_own'] = None
+        self.calc_irtt()
 
     ###################################################################
     # DX mode (PRIO 53 E8, planung/AUTOMATION/SKIZZE_DXMODUS.md §10): PacLen/MaxFrame overlay of the port
@@ -720,6 +780,11 @@ class AX25Conn:
         if not isinstance(data, (bytes, bytearray)):
             logger.error(f"Incorrect Datatype: data({type(data)}) should be bytes or bytearray")
             return False
+        if not file_trans:
+            # R82 (cli_station_ident_login.md 2.5): no ESC sequences to a peer that shows no ANSI
+            data = conn_text_out(self, data)
+            if not data:
+                return True                             # only a sequence (or its held start): nothing to send
         self._link_holder_reset()
         if not file_trans and not self.is_incoming_conn:
             if from_cli or self.__dict__.get('app_bind') is not None:
@@ -1150,6 +1215,15 @@ class AX25Conn:
         else:
             self.tx_buf_ctl.append(new_axFrame)
 
+    def _fec_extra_s(self, nbytes: int) -> float:
+        """ R82: s Dire Wolf's FX.25 adds to one frame of nbytes on this link's port (0.0 without, on any fault) """
+        from ax25.ax25_ports.port_group import port_tx_fec     # lazy: the ax25_ports package imports us
+        fec = port_tx_fec(getattr(self, 'own_port', None))
+        if not fec:
+            return 0.0
+        from core.ext_process.fec_airtime import extra_s
+        return extra_s(nbytes, self._parm_baud, fec)
+
     def _eax_on_air(self) -> bool:
         """ modulo-128 link on a radio port (AXIP: air time means nothing, k_cfg rules) """
         return self.modulo == 128 and not self._is_axip_link()
@@ -1159,10 +1233,14 @@ class AX25Conn:
         return 17 + 7 * len(self.via_calls) + int(self.parm_PacLen)
 
     def _airtime(self, nbytes: int, txd: bool = False) -> float:
-        from ax25.ax25_ports.port_group import estimate_airtime     # lazy: the ax25_ports package imports us
+        """ s on air of one frame of nbytes, with Dire Wolf's FX.25 of the port (R82, own_port.tx_fec(): None,
+            'off' and 'unknown' add nothing) """
+        from ax25.ax25_ports.port_group import estimate_airtime, port_tx_fec     # lazy: ax25_ports imports us
+        fec = port_tx_fec(getattr(self, 'own_port', None))
         if not txd:
-            return estimate_airtime(nbytes, self._parm_baud)
-        return estimate_airtime(nbytes, self._parm_baud, self._parm_Kiss_TXD * 10, self._parm_Kiss_Tail * 10)
+            return estimate_airtime(nbytes, self._parm_baud, fec=fec)
+        return estimate_airtime(nbytes, self._parm_baud, self._parm_Kiss_TXD * 10, self._parm_Kiss_Tail * 10,
+                                fec=fec)
 
     def _k_air(self) -> int:
         """ k_eff = floor(burst_max_s / air time of one full I frame), at least 1 (1200 Bd PacLen 160: 7) """
@@ -1176,6 +1254,35 @@ class AX25Conn:
         return (self._airtime(frames * self._i_frame_bytes(), txd=True)
                 + self._airtime(17 + 7 * len(self.via_calls), txd=True)
                 + float(self._parm_T2))
+
+    def _t1_guard_mod8(self) -> bool:
+        """ PRIO 198 (doc/protokolle/AX25_POLL_BURST_SCHUTZ.md): the burst guard also on a modulo 8 link - half
+            duplex radio (_t2_radio: not AXIP, not full duplex, not KISS F-duplex) with keying (Kiss TXD > 0), no TX
+            confirmation running on the
+            port (its tracker moves T1 to our end of transmission), and this T1 start follows new I frames (not a
+            poll in timer recovery) """
+        if not self.tx_buf_unACK or getattr(self, 'modulo', 8) == 128 or not getattr(self, '_port_cfg', None):
+            return False
+        if not self._t2_radio() or float(getattr(self, '_parm_Kiss_TXD', 0) or 0) <= 0:
+            return False            # Kiss TXD 0: no keying (cable, pty, fast link), as the R50 T2 reserve
+        if getattr(getattr(self, 'own_port', None), '_txc', None) is not None:
+            return False
+        anchor = self.__dict__.get('_t1_anchor')
+        return anchor is not None and getattr(getattr(anchor, 'ctl_byte', None), 'flag', None) == 'I'
+
+    def _t1_guard_s(self) -> float:
+        """ PRIO 198: our own T2 wait still to run (the port hands our frames only after t2, ax25Port
+            _tx_connection_buf; T1 starts when they are queued) + our unacknowledged block on air + peer TXD (at
+            least PEER_TXD_MIN_S) + the peer's T2 (ours, at least PEER_T2_S) + its RR without TXD """
+        frames = max(1, len(self.tx_buf_unACK))
+        peer_txd = max(float(self._parm_Kiss_TXD) / 100, PEER_TXD_MIN_S)
+        t2_wait = max(0.0, float(getattr(self, 't2', 0) or 0) - time.time())
+        return (t2_wait
+                + frames * self._airtime(self._i_frame_bytes())          # each frame with its flags (+4 octets)
+                + self._airtime(0, txd=True) - self._airtime(0)          # our TXD + tail once for the block
+                + peer_txd
+                + max(float(self._parm_T2), PEER_T2_S)
+                + self._airtime(17 + 7 * len(self.via_calls)))
 
     def _frame_for_modulo(self, ax25_frame):
         """ The port decodes every frame modulo 8 (it does not know the connection yet). On a modulo-128
@@ -1663,7 +1770,15 @@ class AX25Conn:
             return None
         if result:
             self.l3_link = result
+            self.hist_claimed()
         return result
+
+    def hist_claimed(self):
+        """ PRIO 118b: claimed after the connect - the CONN entry of the history gets the ROUTER icon (once) """
+        cm = getattr(getattr(self, '_popt_handler', None), 'connection_manager', None)
+        claimed = getattr(cm, 'conn_hist_claimed', None)
+        if callable(claimed):
+            claimed(self)
 
     def set_l3_link(self, handler):
         """ Mark (outgoing) connection as node interlink. No CLI is used on it.
@@ -1805,6 +1920,7 @@ class AX25Conn:
             self.diag.event('resend', count=1, ns_from=int(self._nr), ns_to=int(self._nr), why='srej')
         link_timing.of(self).repeats += 1       # P99 (2)
         self._karn_discard(self._nr)            # Karn: no RTT sample from a repeated frame
+        self._paclen_auto_repeat((pac,))
         self.set_T1()
         self._is_resented = True
 
@@ -1828,6 +1944,7 @@ class AX25Conn:
                 self.tx_buf_2send.append(pac)
             self._karn_discard(index_list[i])   # Karn: no RTT sample from a repeated frame
         link_timing.of(self).repeats += min(max_pac, len(index_list))      # P99 (2)
+        self._paclen_auto_repeat([self.tx_buf_unACK[k] for k in index_list[:max_pac]])
         if self.diag is not None:
             count = min(max_pac, len(index_list))
             self.diag.event('resend', count=count, ns_from=int(index_list[0]), ns_to=int(index_list[count - 1]),
@@ -3071,6 +3188,8 @@ class AX25Conn:
         self._t1_anchor = self._last_t1_frame()
         if self.tx_buf_unACK and self._eax_on_air():
             self.t1 = max(self.t1, time.time() + self._t1_block_s())
+        elif self._t1_guard_mod8():
+            self.t1 = max(self.t1, time.time() + self._t1_guard_s())     # PRIO 198 burst guard
         if self.diag is not None:
             self.diag.event('t1_set', t1_s=round(self.t1 - time.time(), 3), srtt=round(srtt), irtt=round(self.IRTT),
                             n2=n2, unack=len(self.tx_buf_unACK),
@@ -3513,6 +3632,9 @@ class AX25Conn:
     def calc_irtt(self):
         header_len      = 16 + len(self.via_calls) * 7
         init_t2: float  = (((self.parm_PacLen + header_len) * 8) / self._parm_baud) * 1000
+        # R82: Dire Wolf's FX.25 of the full frame (DEV-Core: only this; RTT samples, peer_params and the TX
+        # confirmation measure and stay untouched)
+        init_t2 += self._fec_extra_s(int(self.parm_PacLen) + header_len) * 1000
         #pac_len         = 256
         #init_t2: float  = (((pac_len + header_len) * 8) / self._parm_baud) * 1000
         irit = (init_t2 +
@@ -4123,6 +4245,11 @@ class AX25Conn:
                 elif not target_matches(expect['target'], call, alias):
                     # never another destination than typed (Security SOLL S1): foreign text in the window
                     logger.debug(f"Conn {uid}: '{tmp_line}' ignored, not the destination {expect['target']}")
+                    continue
+                elif alias_hop_is_own(expect['target'], call):
+                    # BBS-243 a): an alias target resolved to one of our own calls - never our own next hop
+                    logger.info(f"Conn {uid}: '{safe_text(tmp_line)}' ignored, alias {expect['target']} names an own "
+                                f"call")
                     continue
                 unproven = True if typed else by_alias(expect['target'])
                 reconnect = False

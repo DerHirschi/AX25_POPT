@@ -16,7 +16,7 @@ PRP_SECRET_FIELD = 'prp_pw_sha256'
 SYS_PW_FIELD = 'auth_password'
 _HEX = frozenset(string.hexdigits.lower())
 # H of the empty password: no PRP password (R68, SECURITY>KOORDINATION-405 KANN) - only reached by a hand edit or
-# a foreign import, a set_prp_password never stores it (min. 8 characters)
+# a foreign import, a set_prp_password never stores it (min. 10 characters since C6)
 EMPTY_H = hashlib.sha256(b'').hexdigest()
 
 

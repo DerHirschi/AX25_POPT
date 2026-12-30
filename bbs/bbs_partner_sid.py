@@ -1,6 +1,6 @@
 """
 NETX S1 (bbs_netx.md 2.1, 3.9.1): the SID of each forward partner from its last forward session, for "only to PoPT
-boxes" and NETX_MIN_VER - only a hint for NETX and WP out, never for rights (SECURITY>BBS-94 SOLL 2). One JSON file <bbs data>/bbs_partner_sid.json, mode 0600, written atomically when a value
+boxes" and bbs_netx_software.NETX_SOFTWARE - only a hint for NETX and WP out, never for rights (SECURITY>BBS-94 SOLL 2). One JSON file <bbs data>/bbs_partner_sid.json, mode 0600, written atomically when a value
 changes. Only configured partners write here (the forward session exists only with one); at most PARTNERS_MAX.
 Read only by NETX and WP out: nothing else changes with it.
 """

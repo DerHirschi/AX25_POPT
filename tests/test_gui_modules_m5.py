@@ -11,7 +11,6 @@ from unittest import mock
 from cfg.string_tab_modules import STR_TABLE_MODULES
 from gui import gui_modules as gm
 
-THEMES = ('default', 'clam', 'alt', 'classic')     # as tests/settings_fit_base.THEMES
 SCALES = (1.0, 1.1)
 
 # the same word in several languages on purpose (cognates and names)
@@ -73,7 +72,7 @@ class TestHintFits(unittest.TestCase):
         for factor in SCALES:
             if factor != 1.0:
                 scale_fonts(self.root, factor)
-            for theme, lang in [(t, lang) for t in THEMES if t in style.theme_names() for lang in range(11)]:
+            for theme, lang in [(t, lang) for t in __import__('fit_themes').ready(style) for lang in range(11)]:
                 style.theme_use(theme)
                 with mock.patch.object(module_hint.POPT_CFG, 'get_guiCFG_language', lambda lang=lang: lang):
                     for mid in hidden:
@@ -88,6 +87,34 @@ class TestHintFits(unittest.TestCase):
                             self.assertLessEqual(hint.winfo_width(), 600)      # sizes to its content: not wide
                             self.assertLessEqual(hint.winfo_height(), 400)
                         hint.destroy()
+
+
+class TestLongTick(unittest.TestCase):
+    """ KOORDINATION>GUI-305: a module name wider than its column breaks into two lines (ttk.Checkbutton has no
+        wraplength); one that fits stays as it is """
+    def setUp(self):
+        import tkinter as tk
+        try:
+            self.root = tk.Tk()
+        except tk.TclError:
+            self.skipTest('Tk not available')
+        self.addCleanup(_destroy, self.root)
+
+    def _box(self, text, room):
+        from tkinter import ttk
+        from gui.wizard.modules_app import _fit_tick
+        box = ttk.Checkbutton(self.root, text=text)
+        _fit_tick(box, room)
+        return box.cget('text')
+
+    def test_breaks_at_the_slash(self):
+        self.assertEqual(self._box('Planificador / automatización', 60), 'Planificador /\nautomatización')
+
+    def test_breaks_at_a_space(self):
+        self.assertEqual(self._box('Gestión remota PRP', 40), 'Gestión\nremota PRP')
+
+    def test_fits_stays(self):
+        self.assertEqual(self._box('Planificador / automatización', 2000), 'Planificador / automatización')
 
 
 class TestWindowFits(unittest.TestCase):
@@ -107,8 +134,9 @@ class TestWindowFits(unittest.TestCase):
         from gui.gui_classes.guiCL_fit import overflow, scale_fonts, scroll_report
         from gui.wizard.modules_app import WIN_H, WIN_W, ModulesWindow
         style = ttk.Style(self.root)
-        themes = [t for t in THEMES if t in style.theme_names()]
-        self.assertIn('classic', themes)
+        themes = list(__import__('fit_themes').ready(style))
+        if not __import__('fit_themes').win_limited():     # the Windows fit runs 'default' only
+            self.assertIn('classic', themes)
         for factor in SCALES:
             if factor != 1.0:
                 scale_fonts(self.root, factor)

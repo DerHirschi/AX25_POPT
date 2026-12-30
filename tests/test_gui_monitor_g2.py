@@ -143,6 +143,8 @@ class TestQsoFrame(TkCase):
                                see_end_qso_win=lambda: None,
                                _scroller=mock.Mock(at_end=lambda: True))       # G5 autoscroll helper
         fake._ansi_dec, fake._ansi_tags = {}, set()                                  # G8 ANSI helpers
+        from gui.gui_classes.ansi_model import TagBudget
+        fake._ansi_budget = TagBudget(live=lambda: set())                           # GUI-2-161 tag bound
         fake._ansi_segments = lambda *a: QsoFrame._ansi_segments(fake, *a)
         fake._config_ansi_tags = lambda: QsoFrame._config_ansi_tags(fake)
         fake._tag_call = lambda *a: QsoFrame._tag_call(fake, *a)                   # CORE-53 tag helper

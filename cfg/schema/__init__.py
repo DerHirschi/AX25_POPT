@@ -27,6 +27,7 @@ LOCAL_ONLY_SECTIONS = frozenset((
     'bbs_mail_servers',     # BBS POP3 server: listener, bind, TLS, allow_plain (BBS-126, N51)
     'stat_audit_export',    # audit export: writes a file on this computer (DEV-Statistik U8)
     'stat_compaction',      # statistics retention: the disk of this computer (DEV-Statistik S2b)
+    'sd_mode_cfg',          # SD card protection: the disk of this computer (PRIO 164 S2)
     'dx_mode_cfg',      # DX mode: stops beacons, forward and transfers on radio ports (PRIO 53, B-0403)
     'printer_cfg',      # devices, files and lpr: no remote redirect of printed QSOs (CONFIG>TNC-5)
     'automation_rules_cfg',     # own rules: radio and GPIO actions, PRP/web never write them (R40)

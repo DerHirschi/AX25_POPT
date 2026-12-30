@@ -100,8 +100,11 @@ class TestBuild(unittest.TestCase):
 
     def test_options(self):
         text = dwc.build_conf(_gen(modem=9600, dcd_gpio=22, fulldup=True, fx25tx=16, txdelay=50), 10094)
-        for line in ('MODEM 9600', 'DCD GPIO 22', 'FULLDUP ON', 'FX25TX 16', 'TXDELAY 50', 'KISSPORT 10094'):
+        for line in ('MODEM 9600', 'DCD GPIO 22', 'FULLDUP ON', 'TXDELAY 50', 'KISSPORT 10094'):
             self.assertIn(line + '\n', text)
+        # R82: no FX25TX line (Dire Wolf 1.6 ignores it), FX.25 goes as -X 16 (test_dw_version_r82)
+        self.assertNotIn('\nFX25TX', text)
+        self.assertIn('# FX.25: -X 16 on the command line', text)
         self.assertIn('IL2PTX 1\n', dwc.build_conf(_gen(il2ptx=1), 10093))
 
     def test_lowercase_call(self):
@@ -390,7 +393,7 @@ class TestProfile(unittest.TestCase):
         port = dict(parm_kiss_TXD=25, parm_kiss_Pers=192, parm_kiss_Slot=5, parm_kiss_Tail=3, parm_kiss_F_Duplex=1)
         cfg, errors = dw.prepare_instance(self.cfg(), data_path=self.tmp, port_cfg=port)
         self.assertEqual(errors, [])
-        with open(cfg['conf']) as f:
+        with open(cfg['conf'], encoding='utf-8') as f:
             text = f.read()
         for line in ('TXDELAY 25', 'PERSIST 192', 'SLOTTIME 5', 'TXTAIL 3', 'FULLDUP ON', 'DWAIT 0'):
             self.assertIn(line + '\n', text)

@@ -17,6 +17,7 @@ from gui.security import model
 from gui.security.model import tr
 from gui.security.tab_lists import fix_notice, open_notice_cause
 from gui.security.widgets import StackedBars, legend, update_legend, sec_palette, apply_tags
+from gui.gui_classes.guiCL_scroll_notebook import ScrollNotebook
 
 RECENT_EVENTS = 6
 RGUI_EVERY_S = 5.0          # PRIO 133 a: web.status (the remote GUI listener) asked again after this
@@ -94,7 +95,10 @@ class OverviewTab(ttk.Frame):
         self._todo_note.bind('<Button-1>', lambda _e: self._win.show('notices'))
         self._notices = {}
         # -- newest admin changes (audit, C1)
-        self._lists = ttk.Notebook(right)
+        # a fixed name: the newest audit records and events are live lists - the PRIO 176 comparison takes the
+        # local and the remote picture moments apart (tests/gui_compare/windows.VOLATILE, KOORDINATION>SECURITY-234)
+        # GUI-2-151: a narrow right column pages its list tabs with arrows ◀ ▶ (the row was cut, RU / +10 %)
+        self._lists = ScrollNotebook(right, name='recent_lists')
         self._lists.grid(row=3, column=0, sticky='nsew')
         changes_tab = ttk.Frame(self._lists, padding=(4, 4, 4, 0))
         changes_tab.columnconfigure(0, weight=1)

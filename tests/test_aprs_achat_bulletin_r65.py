@@ -129,10 +129,41 @@ class TestAchat(_Aprs):
         self.run_spooler()
         self.assertEqual(len(self.port.sent), 1)
         frame = self.port.sent[0]
-        self.assertEqual(frame['own_call'], 'MD2USR')                  # the user's base call
+        self.assertEqual(frame['own_call'], 'MD2USR-3')                # B2 (audit N8/14): full call with SSID
         self.assertEqual(frame['add_str'], 'APZPOP MD1XYZ-1* WIDE7-7')  # 12.2: station call marked
         self.assertTrue(frame['digi'])
         self.assertRegex(frame['text'].decode(), r'^:MD2ABC   :hallo\{\d+$')
+
+    def pool(self):
+        for frm, addr, text in (('MD2ABC', 'MD2USR-3', 'mine'), ('MD2ABC', 'MD2USR', 'base'),
+                                ('MD2ABC', 'MD2USR-7', 'other')):
+            self.sms.aprs_msg_pool['message'].append({'from': frm, 'addresse': addr, 'message_text': text})
+
+    def test_b2_full_and_base_call_seen_other_ssid_not(self):
+        """ B2 + KOORDINATION>APRS-87: MD2USR-3 sees messages to MD2USR-3 and to MD2USR, not to MD2USR-7 """
+        self.pool()
+        self.assertEqual(self.cmd._own_read_calls(), ('MD2USR-3', 'MD2USR'))
+        listing = self.cmd._get_recent_aprs_msgs()
+        self.assertIn('mine', listing)
+        self.assertIn('base', listing)
+        self.assertNotIn('other', listing)
+        self.cli_main.parameter = []
+        listing = self.cmd.cmd_aprs_msgs()                      # //AMSGS
+        self.assertIn('base', listing)
+        self.assertNotIn('other', listing)
+
+    def test_b2_aclear_full_call_only(self):
+        """ //ACLEAR of MD2USR-3 clears its own messages; the base call's stay (only a login without SSID) """
+        self.pool()
+        self.cmd.cmd_aprs_clear()
+        self.assertEqual(sorted(m['message_text'] for m in self.sms.aprs_msg_pool['message']), ['base', 'other'])
+
+    def test_b2_login_without_ssid_clears_base(self):
+        self.pool()
+        self.cmd._to_call_str = 'MD2USR'
+        self.assertEqual(self.cmd._own_read_calls(), ('MD2USR',))
+        self.cmd.cmd_aprs_clear()
+        self.assertEqual(sorted(m['message_text'] for m in self.sms.aprs_msg_pool['message']), ['mine', 'other'])
 
     def test_cq_without_number(self):
         self.achat('ALL')

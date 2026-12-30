@@ -26,15 +26,26 @@ DB methods of DEV-DB (sql_db/db_peer_params.py; rows are dicts, see record_to_ro
     peer_params_update(call, port, fn) -> fn(old row or None) -> new row, read and write in ONE transaction
         (two links of the same peer ending at once lose nothing); put_link() uses it when the DB has it
     peer_params_delete(call, port=None) -> rows deleted or None
-Thread safety: PeerParamsStore keeps no state of its own; it relies on the DB methods, which lock themselves.
+Thread safety: PeerParamsStore keeps no state of its own but the PacLen cache (C4, under its own lock); it relies
+on the DB methods, which lock themselves.
+C4 (KOORDINATION>CORE-237): paclen_learned(call, port) - the learnt paclen_min of a peer seen on at least
+PACLEN_MIN_LINKS links, from memory only (the port thread reads it at link start, R52: no DB there). Filled by
+paclen_fill() at the start (a thread of start_peer_params) and by every put_link; at most PACLEN_CACHE_MAX.
 The record semantics: UserDB/peer_params_model.py (pure). No Tk, no I/O at import. Never raises on broken stored data: such a record is ignored (spec 7).
 """
+import threading
+import time
+
 from cfg.logger_config import logger
 from UserDB.peer_params_model import (  # noqa: F401  (the record semantics, pure; names kept here)
     RECORD_VER, RING_LEN, SW_MAX, PARAMS, RANGES, PACLEN_RANGE, MAXFRAME_RANGE, AGE_DOWNGRADE_S,
     ADAPTIVE_MIN_SAMPLES, ADAPTIVE_RATIO, RX_PARAMS, SAMPLE_KINDS, rx_part, rx_stats, LEVEL_UNKNOWN, LEVEL_WEAK, LEVEL_USABLE, LEVEL_SURE, LEVELS,
     empty_record, in_range, normalize, merge_records, next_part, param_stats, t1_adaptive, xid_value, level,
     level_at_least, value, display_rows, ROW_COLUMNS, record_to_row, row_to_record, _num, _int)
+
+
+PACLEN_CACHE_MAX = 20000       # C4: entries of the PacLen cache (the station limit)
+PACLEN_MIN_LINKS = 2            # C4: 'usable' for a bound - seen on several links (spec 4)
 
 
 class PeerParamsStore:
@@ -50,6 +61,8 @@ class PeerParamsStore:
             -> the DB default (5000) """
         self._db = db
         self._max_rows = max_rows
+        self._paclen = {}                   # C4: (call, port) -> learnt paclen_min, newest set last
+        self._paclen_lock = threading.Lock()
 
     def max_rows(self):
         value = self._max_rows
@@ -100,6 +113,36 @@ class PeerParamsStore:
         recs = [row_to_record(r) for r in self._call('peer_params_get', str(call or '').upper(), None) or []]
         return sorted((r for r in recs if r is not None), key=lambda r: -r['last_seen'])
 
+    # ------------------------------------------------------------ C4: PacLen cache
+    def paclen_learned(self, call: str, port):
+        """ the peer's learnt paclen_min (int) or None - memory only, for the port thread at link start """
+        with self._paclen_lock:
+            return self._paclen.get((str(call or '').upper(), _int(port)))
+
+    def _paclen_note(self, call, port, paclen, links, last_seen, now=None):
+        key = (str(call or '').upper(), _int(port))
+        paclen, links, last_seen = _int(paclen), _int(links) or 0, _num(last_seen) or 0.0
+        now = time.time() if now is None else now
+        ok = (paclen is not None and PACLEN_RANGE[0] <= paclen <= PACLEN_RANGE[1] and links >= PACLEN_MIN_LINKS
+              and now - last_seen <= AGE_DOWNGRADE_S)
+        with self._paclen_lock:
+            self._paclen.pop(key, None)             # re-set: newest last, the oldest goes first when full
+            if not ok:
+                return
+            while len(self._paclen) >= PACLEN_CACHE_MAX:
+                self._paclen.pop(next(iter(self._paclen)))
+            self._paclen[key] = paclen
+
+    def paclen_fill(self) -> int:
+        """ start: the cache from the table (newest first, at most PACLEN_CACHE_MAX); entries in the DB order """
+        rows = self._call('peer_params_paclen_rows', PACLEN_CACHE_MAX, PACLEN_MIN_LINKS) or []
+        n = 0
+        for call, port, paclen, links, last_seen in reversed(list(rows)):
+            if (call, port) and self.paclen_learned(call, port) is None:     # a put_link meanwhile wins
+                self._paclen_note(call, port, paclen, links, last_seen)
+                n += 1
+        return n
+
     def put_link(self, link_rec) -> dict:
         """ merge a finished link's record into the stored one and write it; returns the merged record or None """
         link_rec = normalize(link_rec)
@@ -119,11 +162,19 @@ class PeerParamsStore:
             if self._call('peer_params_update', link_rec['call'], link_rec['port'], _merge, **kw) is None \
                     or not done:
                 return None
+            self._paclen_rec(done[-1])
             return done[-1]
         merged = merge_records(self.get(link_rec['call'], link_rec['port']), link_rec)
         if self._call('peer_params_put', [record_to_row(merged)], **kw) is None:
             return None
+        self._paclen_rec(merged)
         return merged
+
+    def _paclen_rec(self, rec):
+        try:
+            self._paclen_note(rec['call'], rec['port'], rec.get('paclen_min'), rec.get('links'), rec.get('last_seen'))
+        except Exception as ex:     # noqa: BLE001 - the cache never stops the write
+            logger.warning(f'peer_params: PacLen cache not updated: {ex!r}')
 
     def delete(self, call: str, port=None):
         """ station info 'delete' (spec 5): one port or all ports of call """
@@ -150,7 +201,18 @@ def start_peer_params(handler, shutdown=None):
         logger.error(f'peer_params: store not started: {ex!r}')
         return None
     logger.info(f"peer_params: store {'ready' if store.available() else 'without DB methods (reads None)'}")
+    threading.Thread(target=_paclen_fill, args=(store,), name='PeerParams-PacLen', daemon=True).start()
     return store
+
+
+def _paclen_fill(store):
+    """ C4: the PacLen cache at the start, in its own thread (one read; never slows the core start) """
+    try:
+        n = store.paclen_fill()
+        if n:
+            logger.info(f'peer_params: PacLen of {n} peers learnt')
+    except Exception as ex:     # noqa: BLE001 - without the cache links start with their own PacLen
+        logger.warning(f'peer_params: PacLen cache not filled: {ex!r}')
 
 
 def close_peer_params(store):

@@ -12,6 +12,7 @@ from cfg.popt_config import Main_CFG
 from cfg.schema import notify as SN
 from cfg_tmpdir import TmpDataDirMixin
 from gui.settings import notify_model as nm
+from tests.display_ok import display_ok
 
 DE, EN = 0, 1
 TOKEN = '123456:' + 'B' * 35        # test value, format only
@@ -369,7 +370,7 @@ class TestCategoryTranslations(unittest.TestCase):
         self.assertEqual(nm.category_label('dx_mode', None), SN.CATEGORY_TEXTS['dx_mode'][0][1])
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+@unittest.skipUnless(display_ok(), 'no display (use xvfb-run)')
 class TestTab(TmpDataDirMixin, unittest.TestCase):
     def setUp(self):
         super().setUp()

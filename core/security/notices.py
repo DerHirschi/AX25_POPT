@@ -7,8 +7,11 @@ key) is counted instead of doubled; if it was seen or done, it is open again - s
 Seen and done notices are forgotten KEEP_DAYS after they were acknowledged (the audit keeps who did it
 for 360 days). At most MAX_NOTICES: done ones go first, then seen ones, then the oldest open ones.
 
-Stored in data/security/notices.json by the engine (debounced like bans.json). Thread-safe: add() is
-called from any thread (the API), the rest from the worker or the admin runner.
+Stored in data/security/notices.json by the engine. P164 S3c (M9, SD card): the same notice again only counts up;
+the file is written at most every effective('stat_flush_s') (cfg/sd_mode.py: 600 s in the SD mode, 60 s normal),
+at once only when `urgent` - a new notice, or one opened again or raised, of severity warn or higher. The engine
+writes it at the stop too. Thread-safe: add() is called from any thread (the API), the rest from the worker or the
+admin runner.
 """
 import threading
 
@@ -18,6 +21,7 @@ MAX_NOTICES = 500
 KEEP_DAYS = 30
 TEXT_LEN = 300
 ARGS_MAX = 12
+URGENT_FROM = SEVERITIES.index('warn')     # P164 S3c: from this severity a new notice is written at once
 
 
 def _clean_args(args) -> dict:
@@ -39,6 +43,7 @@ class Notices:
         self.keep_days = keep_days
         self.max_notices = max_notices
         self.dirty = False
+        self.urgent = False         # P164 S3c: a change the file should get at once (see the module doc)
         self.generation = 0
 
     # ------------------------------------------------------------------ write
@@ -52,7 +57,10 @@ class Notices:
         with self._lock:
             nid = self._by_key.get(key)
             ent = self._items.get(nid) if nid else None
+            urgent = SEVERITIES.index(severity) >= URGENT_FROM
             if ent is not None:
+                raised = SEVERITIES.index(severity) > SEVERITIES.index(ent['severity'])
+                urgent = urgent and (raised or ent['state'] != 'open')     # counting up an open one: not urgent
                 ent['count'] += 1
                 ent['last'] = now
                 ent['args'] = _clean_args(args) or ent['args']
@@ -73,6 +81,7 @@ class Notices:
                 self._by_key[key] = nid
                 self._trim()
             self.dirty = True
+            self.urgent = self.urgent or urgent
             self.generation += 1
             return nid
 
@@ -190,4 +199,5 @@ class Notices:
             self._next = max([int((data or {}).get('next', 1) or 1)] + [n + 1 for n in self._items])
             self._trim()
             self.dirty = False
+            self.urgent = False
             self.generation += 1

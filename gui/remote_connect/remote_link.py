@@ -62,19 +62,29 @@ class RemoteLink:
                 todo.append(kid)
         return out
 
+    def _prefix(self) -> str:
+        """ GUI-294: 'MD2ABC · ' in front of every window of this GUI - next to a local PoPT the windows have the
+            same names ('MyHeard'), and a task bar shows the start of a title """
+        session = self.session
+        call = str((getattr(session, 'profile', None) or {}).get('call') or '') if session is not None else ''
+        return f'{call} · ' if call else ''
+
     def mark_windows(self):
         """ TB-FG-5: a window opened while the connection is lost showed empty tables without a word - every
             window of this GUI carries the state in its title (the main window does since R71); the suffix goes
-            when the session works again. Only the title: no window changes its layout """
-        want = self._suffix()
+            when the session works again. GUI-294: and the station's call in front. Only the title: no window
+            changes its layout """
+        want, front = self._suffix(), self._prefix()
         for win in self._toplevels():
             try:
                 title = win.title()
                 had = getattr(win, '_popt_remote_suffix', '')
+                had_front = getattr(win, '_popt_remote_prefix', '')
                 base = title[:-len(had)] if had and title.endswith(had) else title
-                if base + want != title:
-                    win.title(base + want)
-                win._popt_remote_suffix = want
+                base = base[len(had_front):] if had_front and base.startswith(had_front) else base
+                if front + base + want != title:
+                    win.title(front + base + want)
+                win._popt_remote_suffix, win._popt_remote_prefix = want, front
             except (tk.TclError, AttributeError) as ex:
                 logger.debug(f'Remote GUI: window title: {type(ex).__name__}')
 
@@ -82,7 +92,9 @@ class RemoteLink:
         """ windows opened while lost get the suffix within MARK_S; nothing to do while the session works and no
             window carries one """
         try:
-            if self._suffix() or any(getattr(w, '_popt_remote_suffix', '') for w in self._toplevels()):
+            # GUI-294: with the call in front every new window is marked (cheap: titles only, every MARK_S)
+            if self._suffix() or self._prefix() or any(getattr(w, '_popt_remote_suffix', '')
+                                                       for w in self._toplevels()):
                 self.mark_windows()
             self._win.after(int(MARK_S * 1000), self._mark_round)
         except (tk.TclError, AttributeError) as ex:
@@ -98,9 +110,12 @@ class RemoteLink:
         # GUI-437: the remote window says which station and role it is (the local PoPT may run beside it)
         role = session.role
         role_txt = self._tr(f'rcon_role_{role}') if role in ('admin', 'operator', 'viewer') else role
-        title = f"{self._title} – {session.profile['call']} ({role_txt}) @ {session.server}"
+        # GUI-294 (user 29.12.: local and remote windows side by side): the station in FRONT - a task bar cuts a
+        # title at its end, and the program name is the same in every PoPT window
+        title = f"{session.profile['call']} ({role_txt}) @ {session.server}"
         if session.read_only:
             title = f"{title} – {self._tr('rcon_st_' + session.state)}"
+        title = f"{title} – {self._title}"
         try:
             self._win.title(title)
         except (tk.TclError, AttributeError) as ex:

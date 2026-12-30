@@ -37,7 +37,7 @@ STATUS_FRM_CFG = {
                 'diesel': {
                     'icon_size': 12,
                     'state_cfg': {
-                        STAT_FRAME_DEF_STAT_KEY: {'symbol': '➿',
+                        STAT_FRAME_DEF_STAT_KEY: {'symbol': '∞',  # GUI-310: U+221E (U+27BF: an arrow in mono fonts)
                                           'color': 'orange',
                                           'color_disabled': STATE_ICON_DEF_COLOR_DISABLED,
 
@@ -53,7 +53,7 @@ STATUS_FRM_CFG = {
                 'conn_block': {
                     'icon_size': 13,
                     'state_cfg': {
-                        STAT_FRAME_DEF_STAT_KEY: {'symbol': '⛝',
+                        STAT_FRAME_DEF_STAT_KEY: {'symbol': '⊘',  # GUI-310 (U+26DD: no glyph on Pi OS, macOS, Win)
                                           'color': '#fa2020',
                                           'blink_rate': 'alarm_025',
                                           'init_state': False,
@@ -156,7 +156,7 @@ STATUS_FRM_CFG = {
                 'new_aprs_mail': {
                     'icon_size': 15,
                     'state_cfg': {
-                        STAT_FRAME_DEF_STAT_KEY: {'symbol': 'Ⓐ✉',
+                        STAT_FRAME_DEF_STAT_KEY: {'symbol': 'A✉',  # GUI-310 (U+24B6: no glyph on Pi OS)
                                           'color': '#18e002',
                                           'blink_rate': 'alarm_1',
                                           'alarm_reset_behavior': 'disable',
@@ -209,7 +209,7 @@ STATUS_FRM_CFG = {
                 'remote_lock': {
                     'icon_size': 12,
                     'state_cfg': {
-                        STAT_FRAME_DEF_STAT_KEY: {'symbol': '⚿',
+                        STAT_FRAME_DEF_STAT_KEY: {'symbol': '⊠',  # GUI-310 (U+26BF: no glyph on Pi OS, macOS, Win)
                                                   'color': '#fa2020',
                                                   'blink_rate': STAT_FRAME_DEF_VAL_NO_ALARM,
                                                   'alarm_reset_behavior': 'restore',
@@ -597,6 +597,15 @@ class AlarmIconFrame(tk.Frame):
             if name not in off and name in packs:
                 tab[name].icon.pack(**packs[name])
 
+    def _sync_dx_alarm(self):
+        """ PRIO 170: the main window's DX alarm switch follows the station's """
+        sync = getattr(getattr(self, '_main_gui', None), 'sync_dx_alarm', None)
+        if callable(sync):
+            try:
+                sync()
+            except Exception as ex:     # noqa: BLE001 - the bar must never stop for it
+                logger.debug(f'Alarm bar: DX alarm switch: {type(ex).__name__}')
+
     def statusbar_tasker(self):
         self._status_frame.tasker()
         self._init_icon_tasker()
@@ -605,6 +614,7 @@ class AlarmIconFrame(tk.Frame):
             self._TracerIcon_tasker()
         else:
             self.service_icons_tasker()
+            self._sync_dx_alarm()
             self.dx_tasker()
             self.activity_tasker()
         self._flip05 = not self._flip05

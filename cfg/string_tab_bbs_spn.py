@@ -414,6 +414,18 @@ SPN = {
         'Guardado, pero no puesto en cola (en los borradores): MID {0}\r'),
 
     # ------------------------------------------------------------------ no route / not queued
+    'bbs_spn_hk_return_noroute': (   # A7 spec 5: the reason line of a return; {0} the target box, {1} days
+        'Für {0} gibt es seit {1} Tagen keinen Weg; die Mail konnte nicht zugestellt werden.',
+        'There has been no route to {0} for {1} days; the mail could not be delivered.',
+        'Er is al {1} dagen geen route naar {0}; de mail kon niet worden bezorgd.',
+        "Aucune route vers {0} depuis {1} jours ; le mail n'a pas pu être remis.",
+        'K {0} není cesta už {1} dní; zprávu nebylo možné doručit.',
+        'Od {1} dni brak trasy do {0}; wiadomości nie można było doręczyć.',
+        'Não há rota para {0} há {1} dias; o mail não pôde ser entregue.',
+        'Da {1} giorni non c’è un percorso per {0}; la mail non è stata consegnata.',
+        'Уже {1} дн. нет маршрута к {0}; письмо не удалось доставить.',
+        'Уже {1} дн. немає маршруту до {0}; лист не вдалося доставити.',
+        'No hay ruta a {0} desde hace {1} días; el correo no pudo entregarse.'),
     'bbs_spn_no_route_short': (
         'Mail {0}: keine BBS für den Forward - {1}', 'Msg: {0}: No BBS to FWD - {1}',
         'Bericht {0}: geen BBS voor de forward - {1}', 'Message {0} : aucune BBS pour le forward - {1}',
@@ -552,18 +564,31 @@ SPN = {
     'bbs_spn_t_wp_server': (
         'WP-SERVER', 'WP SERVER', 'WP-SERVER', 'SERVEUR WP', 'WP SERVER', 'SERWER WP', 'SERVIDOR WP', 'SERVER WP',
         'WP SERVER', 'WP SERVER', 'SERVIDOR WP'),        # a subject: Latin-1 (R67), as the other titles
+    # the path = the GUI texts (KOORDINATION>BBS-262: BBS menu > BBS settings > Housekeeping > 'Exchange /
+    # reroute' > the switch; tests/test_bbs_gui_keys_pn_r82 keeps them equal)
     'bbs_spn_wp_server_note': (
-        'Der WP-Server ist verfügbar und nach dem Update aus.\rEinstellungen: BBS -> WP -> WP-Server',
-        'The WP server is available and off after the update.\rSettings: BBS -> WP -> WP server',
-        'De WP-server is beschikbaar en na de update uit.\rInstellingen: BBS -> WP -> WP-server',
-        'Le serveur WP est disponible et désactivé après la mise à jour.\rRéglages : BBS -> WP -> Serveur WP',
-        'WP server je k dispozici a po aktualizaci vypnutý.\rNastavení: BBS -> WP -> WP server',
-        'Serwer WP jest dostępny i po aktualizacji wyłączony.\rUstawienia: BBS -> WP -> Serwer WP',
-        'O servidor WP está disponível e desligado após a atualização.\rDefinições: BBS -> WP -> Servidor WP',
-        'Il server WP è disponibile e spento dopo l\'aggiornamento.\rImpostazioni: BBS -> WP -> Server WP',
-        'WP-сервер доступен и после обновления выключен.\rНастройки: BBS -> WP -> WP-сервер',
-        'WP-сервер доступний і після оновлення вимкнений.\rНалаштування: BBS -> WP -> WP-сервер',
-        'El servidor WP está disponible y apagado tras la actualización.\rAjustes: BBS -> WP -> Servidor WP'),
+        'Der WP-Server ist verfügbar und nach dem Update aus.\r'
+        'BBS -> BBS-Einstellungen -> Housekeeping -> Austausch / Umleiten -> WP-Anfragen beantworten',
+        'The WP server is available and off after the update.\r'
+        'BBS -> BBS settings -> Housekeeping -> Exchange / reroute -> Answer WP requests',
+        'De WP-server is beschikbaar en na de update uit.\r'
+        'BBS -> BBS-instellingen -> Housekeeping -> Uitwisseling / omleiden -> WP-verzoeken beantwoorden',
+        'Le serveur WP est disponible et désactivé après la mise à jour.\r'
+        'BBS -> Paramètres BBS -> Nettoyage -> Échange / déviation -> Répondre aux demandes WP',
+        'WP server je k dispozici a po aktualizaci vypnutý.\r'
+        'BBS -> Nastavení BBS -> Úklid -> Výměna / přesměrování -> Odpovídat na dotazy WP',
+        'Serwer WP jest dostępny i po aktualizacji wyłączony.\r'
+        'BBS -> Ustawienia BBS -> Porządki -> Wymiana / przekierowanie -> Odpowiadać na zapytania WP',
+        'O servidor WP está disponível e desligado após a atualização.\r'
+        'BBS -> Definições BBS -> Limpeza -> Troca / desvio -> Responder a pedidos WP',
+        "Il server WP è disponibile e spento dopo l'aggiornamento.\r"
+        'BBS -> Impostazioni BBS -> Pulizia -> Scambio / deviazione -> Rispondere alle richieste WP',
+        'WP-сервер доступен и после обновления выключен.\r'
+        'BBS -> Настройки BBS -> Очистка -> Обмен / перенаправление -> Отвечать на запросы WP',
+        'WP-сервер доступний і після оновлення вимкнений.\r'
+        'BBS -> Налаштування BBS -> Очищення -> Обмін / перенаправлення -> Відповідати на запити WP',
+        'El servidor WP está disponible y apagado tras la actualización.\r'
+        'BBS -> Ajustes BBS -> Limpieza -> Intercambio / desvío -> Responder a solicitudes WP'),
     # PRIO 154 T3 (bbs_forward.md 3.8.1): one more line of the 'rejected' PN
     'bbs_spn_rerouted': (
         'Umgeleitet über {0}', 'Rerouted over {0}', 'Omgeleid via {0}', 'Redirigé par {0}', 'Přesměrováno přes {0}',
@@ -594,6 +619,84 @@ SPN = {
         'MSG: {0}\r{1} сообщает: неизвестен (отправлено через {2})',
         'MSG: {0}\r{1} повідомляє: невідомий (надіслано через {2})',
         'MSG: {0}\rcomunicado como desconocido por {1} (enviado por {2})'),
+    # A7 3.8.3 b: the no-route reaction ({0} box, {1} BID, {2} target, {3} what was done)
+    'bbs_spn_t_noroute_report': (
+        'NO ROUTE GEMELDET ({0})', 'NO ROUTE REPORTED ({0})', 'NO ROUTE GEMELD ({0})', 'NO ROUTE SIGNALÉ ({0})',
+        'NO ROUTE HLÁSENO ({0})', 'NO ROUTE ZGLOSZONO ({0})', 'NO ROUTE COMUNICADO ({0})',
+        'NO ROUTE SEGNALATO ({0})', 'NO ROUTE REPORTED ({0})', 'NO ROUTE REPORTED ({0})',
+        'NO ROUTE INFORMADO ({0})'),
+    'bbs_spn_noroute_report': (
+        '{0} meldet für MSG {1} keinen Weg nach {2}. Empfänger für diesen Partner gesperrt; {3}',
+        '{0} reports no route to {2} for MSG {1}. Recipient blocked for this partner; {3}',
+        '{0} meldt geen route naar {2} voor MSG {1}. Ontvanger voor deze partner geblokkeerd; {3}',
+        '{0} signale aucune route vers {2} pour MSG {1}. Destinataire bloqué pour ce partenaire ; {3}',
+        '{0} hlásí pro MSG {1} žádnou cestu do {2}. Příjemce pro tohoto partnera blokován; {3}',
+        '{0} zgłasza brak trasy do {2} dla MSG {1}. Odbiorca zablokowany dla tego partnera; {3}',
+        '{0} informa que não há rota para {2} para MSG {1}. Destinatário bloqueado para este parceiro; {3}',
+        '{0} segnala nessun percorso verso {2} per MSG {1}. Destinatario bloccato per questo partner; {3}',
+        '{0} сообщает: нет маршрута к {2} для MSG {1}. Получатель заблокирован для этого партнёра; {3}',
+        '{0} повідомляє: немає маршруту до {2} для MSG {1}. Одержувача заблоковано для цього партнера; {3}',
+        '{0} informa que no hay ruta a {2} para MSG {1}. Destinatario bloqueado para este socio; {3}'),
+    'bbs_spn_noroute_act_rerouted': (
+        'umgeleitet über {0}.',
+        'rerouted over {0}.',
+        'omgeleid via {0}.',
+        'redirigé via {0}.',
+        'přesměrováno přes {0}.',
+        'przekierowano przez {0}.',
+        'redirecionado por {0}.',
+        'reinstradato tramite {0}.',
+        'перенаправлено через {0}.',
+        'перенаправлено через {0}.',
+        'redirigido por {0}.'),
+    'bbs_spn_noroute_act_held': (
+        'die Mail ist angehalten (Hold), bitte entscheiden.',
+        'the mail is held (Hold), please decide.',
+        'de mail is vastgehouden (Hold), beslis a.u.b.',
+        'le message est retenu (Hold), veuillez décider.',
+        'zpráva je zadržena (Hold), rozhodněte prosím.',
+        'wiadomość wstrzymana (Hold), proszę zdecydować.',
+        'a mensagem está retida (Hold), decida por favor.',
+        'il messaggio è trattenuto (Hold), decidere prego.',
+        'письмо задержано (Hold), решите, пожалуйста.',
+        'лист затримано (Hold), будь ласка, вирішіть.',
+        'el mensaje está retenido (Hold), decida por favor.'),
+    'bbs_spn_noroute_act_hold_none': (
+        'Anhalten ist in dieser Version noch nicht möglich; die Mail bleibt, wie sie ist.',
+        'holding is not possible in this version yet; the mail stays as it is.',
+        'vasthouden kan in deze versie nog niet; de mail blijft zoals hij is.',
+        'la retenue n\'est pas encore possible dans cette version ; le message reste tel quel.',
+        'zadržení v této verzi ještě není možné; zpráva zůstává, jak je.',
+        'wstrzymanie nie jest jeszcze możliwe w tej wersji; wiadomość pozostaje bez zmian.',
+        'reter ainda não é possível nesta versão; a mensagem fica como está.',
+        'trattenere non è ancora possibile in questa versione; il messaggio resta com\'è.',
+        'задержка в этой версии пока невозможна; письмо остаётся как есть.',
+        'затримання в цій версії ще неможливе; лист залишається як є.',
+        'retener aún no es posible en esta versión; el mensaje queda como está.'),
+    'bbs_spn_noroute_act_hold_fail': (
+        'Anhalten ist fehlgeschlagen; die Mail bleibt, wie sie ist.',
+        'holding failed; the mail stays as it is.',
+        'vasthouden is mislukt; de mail blijft zoals hij is.',
+        'la retenue a échoué ; le message reste tel quel.',
+        'zadržení selhalo; zpráva zůstává, jak je.',
+        'wstrzymanie nie powiodło się; wiadomość pozostaje bez zmian.',
+        'reter falhou; a mensagem fica como está.',
+        'trattenere non è riuscito; il messaggio resta com\'è.',
+        'задержка не удалась; письмо остаётся как есть.',
+        'затримання не вдалося; лист залишається як є.',
+        'retener falló; el mensaje queda como está.'),
+    'bbs_spn_noroute_block_full': (
+        'Die Sperrliste dieses Partners ist voll (200): nichts Neues gesperrt.',
+        'The block list of this partner is full (200): nothing new blocked.',
+        'De blokkeerlijst van deze partner is vol (200): niets nieuws geblokkeerd.',
+        'La liste de blocage de ce partenaire est pleine (200) : rien de nouveau bloqué.',
+        'Seznam blokací tohoto partnera je plný (200): nic nového neblokováno.',
+        'Lista blokad tego partnera jest pełna (200): nic nowego nie zablokowano.',
+        'A lista de bloqueio deste parceiro está cheia (200): nada novo bloqueado.',
+        'La lista di blocco di questo partner è piena (200): nulla di nuovo bloccato.',
+        'Список блокировок этого партнёра полон (200): ничего нового не заблокировано.',
+        'Список блокувань цього партнера повний (200): нічого нового не заблоковано.',
+        'La lista de bloqueo de este socio está llena (200): nada nuevo bloqueado.'),
     'bbs_spn_bcm_twice': (
         'Die Mail ist jetzt zweimal unterwegs (der erste Weg war S+).',
         'The mail is on its way twice now (the first way was S+).',

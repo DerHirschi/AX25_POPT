@@ -1,0 +1,21 @@
+# PoPT CLI help (sd_card, pl) - lines <= 79 chars, see data/help/README.txt
+@short Ochrona kart SD: rzadszy zapis na dysk
+@see DB_MAINT
+Ustawienia › Baza danych › Karta SD. Tryb ochrony SD zapisuje na dysk rzadziej,
+aby karta SD wytrzymała dłużej. Automatycznie (domyślnie): włączony na
+Raspberry Pi lub gdy dane leżą na karcie SD albo pendrivie. Wiersz u góry
+pokazuje stan tego startu, np. "Teraz: aktywny (wykryto: mmcblk0)". Zmiany
+działają po restarcie.
+Cena: przy zaniku zasilania brakuje najwyżej wartości z ustawionych interwałów;
+baza danych pozostaje cała.
+ Zapis bazy po (600 s, 30-3600): po tylu sekundach ciszy nowe strony trafiają
+   do pliku bazy.
+ Zapis statystyki co (600 s, 60-3600): statystyka, połączenia i pogoda trafiają
+   do bazy jednym blokiem.
+ Autozapis co (240 min, 10-1440): lista MH, baza użytkowników i ustawienia,
+   tylko po zmianie.
+ Zapis pliku czasu pracy co (1800 s, 600-7200): plik czasu pracy powiadomień.
+ Trzymaj ścieżki forward BBS (3650 dni, 30-3650): zawsze: starsze poznane
+   ścieżki usuwa zadanie nocne.
+Interwały obowiązują tylko przy aktywnym trybie. Dla bardzo dużych stacji SSD
+lub SSD USB przy Pi jest lepszy niż karta SD.

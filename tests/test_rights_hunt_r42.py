@@ -103,8 +103,12 @@ class CliMidSessionTest(unittest.TestCase):
         c = self._cli(sysop=False)
         c.rights_manager.is_blocked.return_value = False
         c.rights_manager.is_cli_right.return_value = True     # security_sysop given without login
+        c.rights_manager.sys_login_sysop.return_value = False  # a user below admin with the right
         sec = CliSecurity.__new__(CliSecurity)
         sec._cliMain, sec._connection, sec._logTag = c, c._connection, 'test: '
+        with patch('cli.cli_main.cliMain.is_remote_locked', return_value=False):
+            self.assertFalse(sec._is_sec_sysop())           # E12.09: the right alone, without SYS: no SEC
+        c._BaycomAuth_srv._is_auth = True                     # SYS: the named right gives SEC
         with patch('cli.cli_main.cliMain.is_remote_locked', return_value=False):
             self.assertTrue(sec._is_sec_sysop())
         with patch('cli.cli_main.cliMain.is_remote_locked', return_value=True):

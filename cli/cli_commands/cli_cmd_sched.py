@@ -173,8 +173,9 @@ class CliCmdSched(CliModulBase):
         return 'cli:' + self._call()
 
     def _is_sys(self) -> bool:
+        """ The station sysop (SYS on the level admin, E12.08). Fail closed. """
         try:
-            return getattr(self._cliMain._BaycomAuth_srv, 'is_auth', False) is True
+            return self._cliMain.is_sysop_login is True
         except Exception:
             return False
 

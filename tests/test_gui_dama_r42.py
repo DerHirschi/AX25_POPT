@@ -19,6 +19,7 @@ from gui.dama import model as m
 from gui.dama import window as w
 from gui.gui_classes.row_menu_model import resolve
 from tests.test_gui_dama_model import Clock, master_snapshot, slave_snapshot
+from tests.display_ok import display_ok
 
 
 class TestModel(unittest.TestCase):
@@ -255,7 +256,7 @@ class TestWindow(_Base):
 SIZES = ((1280, 720), (1536, 810))
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestFit(_Base):
     """ no cut widget in any tab, 11 languages, 1280x720 and 1536x810, normal and 10 % wider fonts """
 
@@ -291,7 +292,7 @@ class TestFit(_Base):
                 tkfont.nametofont(name).configure(size=size)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestMinSize(_Base):
     """ R45 (GUI-2>AX25-9): nothing cut at the window's own minimum size, 11 languages, +10 % fonts """
 
@@ -305,7 +306,7 @@ class TestMinSize(_Base):
         rows = []
         try:
             guiCL_fit.scale_fonts(self.tk_root, 1.1)
-            for theme in ('default', 'clam', 'alt', 'classic'):
+            for theme in __import__('fit_themes').ready(style):      # TESTWACHE-174: all 6
                 style.theme_use(theme)
                 for data in ({}, ports):                    # empty state (hint text) and DAMA ports
                     for lang in range(len(LANG_IND)):
@@ -326,7 +327,7 @@ class TestMinSize(_Base):
         self.assertEqual(rows, [])
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestTreeColumnsReachable(_Base):
     """ R45 tree fit (DEV-GUI-2/berichte/TREE_FIT_R45.md): in PT/IT/RU/UA/ES the columns of the Master tab were
         up to 265 px wider than the table at 1280x720 - the right columns were cut off without a way to see them.
@@ -336,29 +337,42 @@ class TestTreeColumnsReachable(_Base):
         clock = Clock()
         ports = {0: Port('VHF', slave=slave_snapshot(clock)), 2: Port('NODE', master=master_snapshot(clock))}
         wider = []
+
+        def check(lang, width, height, forced=False):
+            win = self.make(ports)
+            win.geometry(f'{width}x{height}+0+0')
+            win.deiconify()
+            win.show_port(2)
+            win.tabs.select(win.master_tab)
+            for _ in range(3):
+                win.update()
+            for tree in (win.slave_tab.tree, win.master_tab.tree, win.event_tree):
+                self.assertTrue(str(tree.cget('xscrollcommand')), (lang, width, str(tree)))
+            tree = win.master_tab.tree
+            cols = sum(int(tree.column(c, 'width')) for c in w.MASTER_COLS)       # all shown, no #0
+            if cols > tree.winfo_width() + 4:
+                wider.append((lang, width))
+                first, last = tree.xview()
+                self.assertLess(float(last) - float(first), 1.0, (lang, width))     # there is more to the right
+                tree.xview_moveto(1.0)
+                win.update()
+                self.assertAlmostEqual(float(tree.xview()[1]), 1.0, places=3)        # ... and it can be reached
+            elif forced:
+                self.fail(f'{width} px: the master columns ({cols} px) fit the table ({tree.winfo_width()} px)')
+            win.destroy_win()
+            return cols
+
+        widest = 0
         for lang in range(len(LANG_IND)):
             self.LANG = lang
             for width, height in SIZES:
-                win = self.make(ports)
-                win.geometry(f'{width}x{height}+0+0')
-                win.deiconify()
-                win.show_port(2)
-                win.tabs.select(win.master_tab)
-                for _ in range(3):
-                    win.update()
-                for tree in (win.slave_tab.tree, win.master_tab.tree, win.event_tree):
-                    self.assertTrue(str(tree.cget('xscrollcommand')), (lang, width, str(tree)))
-                tree = win.master_tab.tree
-                cols = sum(int(tree.column(c, 'width')) for c in w.MASTER_COLS)       # all shown, no #0
-                if cols > tree.winfo_width() + 4:
-                    wider.append((lang, width))
-                    first, last = tree.xview()
-                    self.assertLess(float(last) - float(first), 1.0, (lang, width))     # there is more to the right
-                    tree.xview_moveto(1.0)
-                    win.update()
-                    self.assertAlmostEqual(float(tree.xview()[1]), 1.0, places=3)        # ... and it can be reached
-                win.destroy_win()
-        self.assertTrue(wider, 'the long languages should need the scroll at 1280x720 (else the test checks nothing)')
+                widest = max(widest, check(lang, width, height))
+        # Windows fit (KOORDINATION>GUI-2-157): with a narrower font (Selawik / Segoe UI) no language needs the side
+        # scroll at 1280x720 - the test makes its own case: a window half as wide as the columns, every language
+        for lang in range(len(LANG_IND)):
+            self.LANG = lang
+            check(lang, max(200, widest // 2), SIZES[0][1], forced=True)
+        self.assertTrue(wider)
 
 
 if __name__ == '__main__':

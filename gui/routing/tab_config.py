@@ -31,10 +31,11 @@ from gui.routing.auto_model import mode_texts, collect_auto, link_from_auto, lin
     auto_peers_for_config, is_auto_link
 from gui.routing.common import SortableTree, Tooltip, palette, param_tip, heading_tips
 from gui.routing.link_dialog import LinkDialog
+from gui.routing.neighbour_dialog import NeighbourCheckDialog
 from gui.routing import audit_model as am
 from gui.routing import param_tips as pt
 from gui.routing import share_model as sm
-from gui.routing import stab_model
+from gui.routing import reach_model, stab_model
 from gui.routing import ip_servers_model as ism
 
 # (key, string key); TNN PARMS number in the text
@@ -106,6 +107,14 @@ ARP_MODES = ('DG', 'DG', 'VC')
 EXTERNAL_CHECK = 1.0        # s: how often the visible tab compares its base with the stored config
 
 
+
+def _port_no(pid):
+    """ a stored port key as int (JSON gives str); None for anything else """
+    try:
+        return int(pid)
+    except (TypeError, ValueError):
+        return None
+
 class ConfigTab(ttk.Frame):
     parts = ('peers', 'auto')           # automatic links are listed with the configured ones
 
@@ -171,6 +180,7 @@ class ConfigTab(ttk.Frame):
         self._build_audit(audit)
         self._build_share(share)
         self._fill_all()
+        self._ports_shown = self._win.port_choices()     # PRP-136: drawn again when routing.ports answers later
 
     # ================================================================ build
     def _build_node_links(self, frame):
@@ -208,6 +218,9 @@ class ConfigTab(ttk.Frame):
         ttk.Button(bar, text=s('rt_btn_new_link'), command=self._new_link).pack(side=tk.LEFT, padx=2, pady=2)
         ttk.Button(bar, text=s('rt_btn_edit'), command=self._edit_link).pack(side=tk.LEFT, padx=2)
         ttk.Button(bar, text=s('rt_btn_delete'), command=self._del_link).pack(side=tk.LEFT, padx=2)
+        # PRP-135 (R82): reverse direction (routing.reach, P181) and quarantine / sysop PN (B15) in a dialog of their
+        # own - no free height on the pages at 1280x720 (fit test, 6 themes); beside the links it checks
+        ttk.Button(bar, text=s('rt_btn_nbcheck'), command=self._neighbour_check).pack(side=tk.RIGHT, padx=2)
         self._links = SortableTree(links, LINK_COLUMNS, height=6)
         self._links.pack(fill=tk.BOTH, expand=True)
         heading_tips(self._links, pt.LINK_COLUMN_KEYS)
@@ -348,8 +361,8 @@ class ConfigTab(ttk.Frame):
         # at 1280x720; UK with 10 % wider fonts was 9 px too high with the spacing of the groups above)
         box.grid(row=3, column=0, columnspan=2, sticky='nw', padx=4)
         self._stab_values = {}          # stability key -> StringVar
-        half = (len(stab_model.VALUES) + 1) // 2
-        for index, key in enumerate(stab_model.VALUES):
+        half = (len(stab_model.AUDIT_VALUES) + 1) // 2
+        for index, key in enumerate(stab_model.AUDIT_VALUES):
             line, col = index % half, 3 * (index // half)
             low, high = stab_model.limits(key)
             doc_key = stab_model.doc_key(key)
@@ -473,11 +486,22 @@ class ConfigTab(ttk.Frame):
         # the hint behind ⓘ, in a column that is there anyway (user 22.12.: fits 1280x720 with wider fonts)
         info_icon(box, s('rt_hint_beacon')).grid(row=2, column=2, sticky='e', pady=(6, 1))
         param_tip(pt.BEACON_PORTS, ports)
+        self._beacon_box = box
+        self._draw_beacon_ports()
+
+    def _draw_beacon_ports(self):
+        """ the beacon's port rows (row 3 on); drawn again when the ports come later (PRP-136) """
+        s, box = self._getTabStr, self._beacon_box
+        self._drop_port_widgets('beacon')
+        made = self._port_widgets.setdefault('beacon', [])
         self._beacon_ports = {}         # port_id -> BooleanVar
         self._metric_ports = {}         # port_id -> BooleanVar (METRIC beacon, TNN BEACON metric 2)
         choices = sorted(self._win.port_choices().items())
         if not choices:
-            ttk.Label(box, text=s('rt_auto_no_ports')).grid(row=3, column=0, columnspan=3, sticky='w')
+            # PRP-136: named - Tk's automatic names of the rows after a redraw stay those of a window that had the
+            # ports at once (P176 compares the widget paths)
+            made.append(ttk.Label(box, text=s('rt_auto_no_ports'), name='no_ports'))
+            made[-1].grid(row=3, column=0, columnspan=3, sticky='w')
         for index, (port_id, (name, typ)) in enumerate(choices):
             var = tk.BooleanVar(self)
             check = ttk.Checkbutton(box, text=f'{port_id}: {name} ({typ})', variable=var, command=self._mark)
@@ -485,10 +509,34 @@ class ConfigTab(ttk.Frame):
             param_tip(pt.BEACON_PORTS, check)
             self._beacon_ports[port_id] = var
             metric = tk.BooleanVar(self)
-            check = ttk.Checkbutton(box, text='METRIC', variable=metric, command=self._mark)
-            check.grid(row=3 + index, column=2, sticky='w')
-            param_tip(pt.BEACON_METRIC, check)
+            check2 = ttk.Checkbutton(box, text='METRIC', variable=metric, command=self._mark)
+            check2.grid(row=3 + index, column=2, sticky='w')
+            param_tip(pt.BEACON_METRIC, check2)
             self._metric_ports[port_id] = metric
+            made += [check, check2]
+
+    def _draw_ip_ports(self):
+        """ the IP/ARP rows of the IP page (row 1 on); drawn again when the ports come later (PRP-136) """
+        ports = self._ip_ports_box
+        self._drop_port_widgets('ip')
+        made = self._port_widgets.setdefault('ip', [])
+        self._port_vars = {}
+        for row, (port_id, (name, _typ)) in enumerate(sorted(self._win.port_choices().items())):
+            made.append(ttk.Label(ports, text=f'{port_id}: {name}'))
+            made[-1].grid(row=row + 1, column=0, sticky='w')
+            ip_var, arp_var = tk.BooleanVar(self), tk.BooleanVar(self)
+            for col, (key, var) in enumerate((('ip', ip_var), ('arp', arp_var)), start=1):
+                cb = ttk.Checkbutton(ports, variable=var, command=self._mark)
+                cb.grid(row=row + 1, column=col)
+                param_tip(pt.IP_PORT[key], cb)
+                made.append(cb)
+            self._port_vars[port_id] = (ip_var, arp_var)
+
+    def _drop_port_widgets(self, block: str):
+        if not hasattr(self, '_port_widgets'):
+            self._port_widgets = {}
+        for widget in self._port_widgets.pop(block, []):
+            widget.destroy()
 
     def _build_bridge(self, frame):
         s = self._getTabStr
@@ -603,15 +651,8 @@ class ConfigTab(ttk.Frame):
             head = ttk.Label(ports, text=text)
             head.grid(row=0, column=col)
             param_tip(pt.IP_PORT[key], head)
-        self._port_vars = {}
-        for row, (port_id, (name, typ)) in enumerate(sorted(self._win.port_choices().items())):
-            ttk.Label(ports, text=f'{port_id}: {name}').grid(row=row + 1, column=0, sticky='w')
-            ip_var, arp_var = tk.BooleanVar(self), tk.BooleanVar(self)
-            for col, (key, var) in enumerate((('ip', ip_var), ('arp', arp_var)), start=1):
-                cb = ttk.Checkbutton(ports, variable=var, command=self._mark)
-                cb.grid(row=row + 1, column=col)
-                param_tip(pt.IP_PORT[key], cb)
-            self._port_vars[port_id] = (ip_var, arp_var)
+        self._ip_ports_box = ports
+        self._draw_ip_ports()
 
 
         # R79 (measured by DEV-GUI-2 on vps): the title wraps and the list is 12 characters wide, not Tk's 20 (a link
@@ -721,12 +762,22 @@ class ConfigTab(ttk.Frame):
         row.pack(fill=tk.X, anchor='nw', padx=4)
         ports = ttk.LabelFrame(row, text=s('rt_auto_ports'), padding=6)
         ports.pack(side=tk.LEFT, anchor='n', fill=tk.Y)
+        self._auto_ports_box = ports
+        self._draw_auto_ports()
+        self._build_auto_rest(row)
+
+    def _draw_auto_ports(self):
+        """ the autorouting port rows; drawn again when the ports come later (PRP-136). The box holds only them """
+        s, ports = self._getTabStr, self._auto_ports_box
+        self._drop_port_widgets('auto')
+        for widget in ports.winfo_children():
+            widget.destroy()
         self._auto_modes = {}           # port_id -> (combobox, note label)
         self._auto_holds = {}           # port_id -> StringVar of the C-Text hold ('' = by the port)
         modes = mode_texts(s)
         choices = sorted(self._win.port_choices().items())
         if not choices:
-            ttk.Label(ports, text=s('rt_auto_no_ports')).grid(row=0, column=0, sticky='w')
+            ttk.Label(ports, text=s('rt_auto_no_ports'), name='no_ports').grid(row=0, column=0, sticky='w')  # PRP-136
         else:
             ttk.Label(ports, text=s('rt_auto_ctext_hold')).grid(row=0, column=3, columnspan=2, sticky='w')
         for index, (port_id, (name, typ)) in enumerate(choices, start=1):
@@ -746,6 +797,9 @@ class ConfigTab(ttk.Frame):
             ttk.Label(ports, text=s('rt_auto_ctext_hold_std').format(std)).grid(row=index, column=4, sticky='w')
             param_tip(pt.AUTO_HOLD, spin)
             self._auto_holds[port_id] = hold
+
+    def _build_auto_rest(self, row):
+        s = self._getTabStr
         column = ttk.Frame(row)
         column.pack(side=tk.LEFT, anchor='n', padx=8)
         limits = ttk.LabelFrame(column, text=s('rt_auto_filter'), padding=(6, 3))
@@ -829,7 +883,8 @@ class ConfigTab(ttk.Frame):
         self._stab_mode.current(self._stab_modes.index(mode))
         self._stab_trusted.set(stab_model.trusted_text(cfg))
         for key, text in stab_model.value_texts(cfg).items():
-            self._stab_values[key].set(text)
+            if key in self._stab_values:            # BOX_VALUES: not on this page, the stored value stays
+                self._stab_values[key].set(text)
         for (src, dst), var in self._bridge.items():
             var.set(cfg['bridge'][src][dst])
         beacon = normalize_beacon_cfg(cfg.get('beacon'))
@@ -963,9 +1018,12 @@ class ConfigTab(ttk.Frame):
         ip_cfg['kernel'] = dict(enabled=self._k_enabled.get(), dev=self._k_dev.get().strip() or 'popt0',
                                 ip=k_address, bits=k_bits or 32)
         ip_cfg['limits'] = {key: var.get().strip() for key, var in self._limits.items()}
-        ip_cfg['ports'] = {pid: dict(ip=ip_var.get(), arp=arp_var.get())
-                           for pid, (ip_var, arp_var) in self._port_vars.items()
-                           if not (ip_var.get() and arp_var.get())}
+        # PRP-136: a port without a row here (routing.ports not answered yet) keeps its stored IP/ARP switch
+        ports = {pid: mode for pid, mode in dict(ip_cfg.get('ports') or {}).items()
+                 if _port_no(pid) not in self._port_vars}
+        ports.update({pid: dict(ip=ip_var.get(), arp=arp_var.get())
+                      for pid, (ip_var, arp_var) in self._port_vars.items() if not (ip_var.get() and arp_var.get())})
+        ip_cfg['ports'] = ports
         ip_cfg['no_ip_links'] = [self._noip.get(i) for i in self._noip.curselection()]
         servers, nets, bad = self._collect_ip_servers()
         if not bad:                     # a bad value: the stored ones stay in the draft (the check names it)
@@ -974,7 +1032,11 @@ class ConfigTab(ttk.Frame):
         values['enabled'] = self._auto_enabled.get()
         values['unknown'] = self._auto_unknown.get()
         values.update({key: var.get() for key, var in self._auto_locks.items()})
-        values['ctext_hold'] = {pid: var.get().strip() for pid, var in self._auto_holds.items()}
+        # PRP-136: likewise the C-Text hold of a port without a row
+        holds = {pid: raw for pid, raw in dict((cfg.get('auto') or {}).get('ctext_hold') or {}).items()
+                 if _port_no(pid) not in self._auto_holds}
+        holds.update({pid: var.get().strip() for pid, var in self._auto_holds.items()})
+        values['ctext_hold'] = holds
         cfg['auto'] = collect_auto(cfg.get('auto'), {pid: max(0, box.current())
                                                      for pid, (box, _n) in self._auto_modes.items()}, values)
         cfg['axip_share'] = sm.collect(dict({key: var.get() for key, var in self._share.items()},
@@ -1031,6 +1093,44 @@ class ConfigTab(ttk.Frame):
         if stored == self._base or stored == self._external_seen:
             return False
         self._take_external(stored)
+        return True
+
+    def ports_came(self) -> bool:
+        """ PRP-136: the remote GUI over a slow line built the tab before routing.ports answered ("No ports"; a
+        refused first read keeps only the default) - the port rows of beacon, IP and autorouting are drawn again
+        once the ports are known or change, and filled from the draft (other input stays as it is). Called by the
+        window (RoutingWindow._ports_tick) until the first answer, visible or not """
+        ports = self._win.port_choices()
+        if ports == getattr(self, '_ports_shown', ports):
+            return False
+        self._ports_shown = ports
+        self._draw_beacon_ports()
+        self._draw_ip_ports()
+        self._draw_auto_ports()
+        self._loading = True
+        try:
+            cfg = self._cfg
+            beacon = normalize_beacon_cfg(cfg.get('beacon'))
+            for port_id, var in self._beacon_ports.items():
+                var.set(port_id in beacon['status_ports'])
+            for port_id, var in self._metric_ports.items():
+                var.set(port_id in beacon['metric_ports'])
+            ip_ports = (cfg.get('ip') or getNew_ip_cfg()).get('ports') or {}
+            for port_id, (ip_var, arp_var) in self._port_vars.items():
+                mode = ip_ports.get(port_id, {})
+                ip_var.set(mode.get('ip', True))
+                arp_var.set(mode.get('arp', True))
+            auto = normalize_auto_cfg(cfg.get('auto', {}))
+            for port_id, (box, _note) in self._auto_modes.items():
+                box.current(int(auto['ports'].get(port_id, 0)))
+            for port_id, var in self._auto_holds.items():
+                own = auto['ctext_hold'].get(port_id)
+                var.set('' if own is None else str(own))
+        finally:
+            self._loading = False
+        self._update_auto_ports()
+        if self._dirty:
+            self._run_check()
         return True
 
     def _take_external(self, stored: dict):
@@ -1112,6 +1212,16 @@ class ConfigTab(ttk.Frame):
                                   if (lk['call'], lk['port_id']) != (orig['call'], orig['port_id'])]
         self._cfg['links'].append(link)
         self._fill_links()
+        self._mark()
+
+    def _neighbour_check(self):
+        """ PRP-135: the dialog over the page's draft; an admin writes (stab_model.can_edit), else read only """
+        return NeighbourCheckDialog(self, self._cfg, self._win.port_choices(), self._store_neighbour_check,
+                                    editable=getattr(self, '_stab_edit', False), add_win_gc=self._win.add_win_gc)
+
+    def _store_neighbour_check(self, reach: dict, stab: dict):
+        self._cfg['reach'] = reach
+        self._cfg.setdefault('stability', {}).update(stab)
         self._mark()
 
     def _dialog(self, link, local):
@@ -1312,6 +1422,7 @@ class ConfigTab(ttk.Frame):
         """ 9.4 (R80, SECURITY>PRP-102): protects routing.stability less than stored - ask, local and remote alike
         (cancel is the default); nothing weaker: no question """
         keys = stab_model.weaker((self._base or {}).get('stability'), draft.get('stability'))
+        keys += reach_model.weaker(self._base, draft)        # PRP-135: the reach keys of the dialog
         if not keys:
             return True
         return bool(messagebox.askokcancel(self._getTabStr('rt_cfg_stab_weaker_title'),

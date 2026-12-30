@@ -12,8 +12,12 @@ from unittest import mock
 from aprs_ui_client import AprsUiClient, aprs_core, aprs_gui
 
 
+# APRS-95 (R82): realistic times - Windows raises OSError 22 on .timestamp() of a datetime of 1970
+T0 = 1767225600                         # 2026-01-01 00:00 UTC, in the past (read marks use now); T0 + seconds
+
+
 def _m(frm, to, text, ts, **kw):
-    return dict({'from': frm, 'addresse': to, 'message_text': text, 'rx_time': datetime.fromtimestamp(ts),
+    return dict({'from': frm, 'addresse': to, 'message_text': text, 'rx_time': datetime.fromtimestamp(T0 + ts),
                  'format': 'message'}, **kw)
 
 
@@ -382,14 +386,36 @@ class TestRouteSchemaWidget(unittest.TestCase):
         self.assertEqual(len(schema.find_withtag('empty')), 1)
 
     def test_theme_background(self):
+        """ b) the canvas takes the background of the active theme, again after <<ThemeChanged>> (W-T3: the expected
+        colour comes from the theme, not a Linux colour); in a dark theme the canvas is dark too """
+        from tkinter import ttk
+        import fit_themes
         from gui.routing import common
+        style = ttk.Style(self.root)
+        start = style.theme_use()
+        self.addCleanup(style.theme_use, start)
         schema = self._schema()
-        with mock.patch('gui.aprs.guiAPRS_SMS.route_schema.theme_background', return_value='#202020'), \
-                mock.patch('gui.aprs.guiAPRS_SMS.route_schema.theme_foreground', return_value='#eeeeee'):
-            schema.event_generate('<<ThemeChanged>>')
-            self.root.update()
-        self.assertEqual(schema.cget('background'), '#202020')  # b) the widget itself, again after a change
+        for theme in fit_themes.ready(style):
+            with self.subTest(theme=theme):
+                style.theme_use(theme)
+                if schema.winfo_viewable():
+                    schema.event_generate('<<ThemeChanged>>')
+                    self.root.update()
+                else:
+                    # W-T3: the Windows test VM runs in a service session without a desktop - no window is mapped
+                    # and Tk delivers no event to it at all; the mapping theme -> canvas colour is checked directly
+                    schema._theme()
+                expected = common.theme_background(schema)
+                self.assertTrue(expected)
+                self.assertEqual(self.root.winfo_rgb(schema.cget('background')), self.root.winfo_rgb(expected))
+                self.assertEqual(common.is_dark(schema), self._dark(schema.cget('background')))
+                if theme == 'awdark':
+                    self.assertTrue(self._dark(schema.cget('background')), schema.cget('background'))
         self.assertTrue(callable(common.palette))
+
+    def _dark(self, colour) -> bool:
+        red, green, blue = self.root.winfo_rgb(colour)
+        return (0.299 * red + 0.587 * green + 0.114 * blue) / 65535 < 0.5
 
     def test_labels_do_not_overlap(self):
         """ c) 12 hops and 8 copies with long names: no two names of one row overlap, none out at the left """

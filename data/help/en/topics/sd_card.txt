@@ -1,0 +1,22 @@
+# PoPT CLI help (sd_card, en) - lines <= 79 chars, see data/help/README.txt
+@short Protect SD cards: write less often to the disk
+@see DB_MAINT
+Settings › Database › SD card. The SD protection mode writes less often to the
+disk so that an SD card lasts longer. Automatic (default): on on a Raspberry Pi
+or when the data is on an SD card or USB stick. The line at the top shows the
+state of this start, e.g. "Now: active (detected: mmcblk0)". Changes take
+effect after a restart.
+Price: a power cut loses at most the values of the intervals set; the database
+stays intact.
+ Write the database back after (600 s, 30-3600): after this much quiet new
+   pages go into the database file.
+ Write statistics every (600 s, 60-3600): statistics, connections and weather
+   go into the database as one block.
+ Autosave every (240 min, 10-1440): MH list, user database and settings, only
+   when changed.
+ Write the uptime file every (1800 s, 600-7200): the uptime file of the
+   notifications.
+ Keep BBS forward paths (3650 days, 30-3650): always: the night job deletes
+   older learnt paths.
+The intervals apply only while the mode is active. For very large stations an
+SSD or USB SSD on the Pi is better than an SD card.

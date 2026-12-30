@@ -12,6 +12,7 @@ from sql_db.db_main import SQL_Database
 
 from cfg_tmpdir import TmpDataDirMixin
 from stat_fake import COL, PORTSTAT_COLUMNS
+from db_close_helper import close_sql  # noqa: E402
 
 
 def _struct(time_str, port_id=0, **values):
@@ -33,9 +34,7 @@ class _DbCase(TmpDataDirMixin, unittest.TestCase):
         self.sql.check_tables_exists('port_stat')
 
     def tearDown(self):
-        if self.sql.db:
-            self.sql.db.close()
-            self.sql.db = None
+        close_sql(self.sql)     # all connections: Windows keeps data/popt_db locked otherwise (W-T2)
         super().tearDown()
 
     def query(self, sql):

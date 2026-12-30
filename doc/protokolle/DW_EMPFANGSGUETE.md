@@ -195,6 +195,8 @@ Unable to send FX.25.  Falling back to regular AX.25.
   - a new run (PoPT restarted on the same day) keeps the stored day as `base` and adds its own: frames and counts
     add up, the median is the mean of both medians weighted by frames (the single frames are not kept);
   - kept are the last `parm_rxq_days` days (7–365, factory 90; MH setting); older days go;
+    settable from the net too (audit B33, line N172/N173); a lower value deletes days: from the net no step-up
+    (user decision 30.12.), the notice and an audit line with old→new (`net_admin.DATA_DROP_RULES['mh_cfg']`);
   - no MH entry yet: nothing is created (the MH makes entries from frames only); the value goes the next time;
   - `apply_rxq` never raises; a broken stored value starts anew, a broken part changes nothing. A part without a
     run mark (`sid`, a non-empty text) or without a valid day changes nothing either: with an empty `sid` the next

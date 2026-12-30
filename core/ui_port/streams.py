@@ -21,6 +21,8 @@ Both streams switch on with their first read: until then the core leaves the buf
 (conn.rx_tx_buf_guiData, get_monitor_data); from then on the core drains them, the old path gets nothing - a window
 moves to the stream as a whole. QSO: the connections with a channel (channel 0 stays with the QSO store). The ring
 of a channel stays after a disconnect (the window shows the end) and goes on with the next connection (new uid).
+The end of a connection ('*** Disconnected fm ...') is a SYS entry of the stream (Streams.end_line, user bug R82):
+as the bus event 'sysmsg' it overtook the lines the window had not read yet; only with the stream off it is the event.
 qso reaches the net since PRIO 108: below admin there only the channels of core/ui_port/net_chan.py; qso_new goes to
 such a client only for those (events.Subscription._channel_ok); monitor and qso.note stay local only.
 Tk-free (Python >= 3.8).
@@ -91,6 +93,7 @@ class Streams:
         self.mon = SeqRing(MON_RING_MAX)
         self._qso = {}                  # ch_id -> SeqRing
         self._told = {}                 # ('qso', ch) / ('mon', None) -> last seq announced
+        self._pump_lock = threading.Lock()   # a connection's buffer read + ring (core tasker, port threads)
 
     def qso_ring(self, ch_id: int) -> SeqRing:
         with self._lock:
@@ -132,16 +135,24 @@ class Streams:
             return 0
         now = time.time()
         for ch_id, conn in conns.items():
-            buf = getattr(conn, 'rx_tx_buf_guiData', None)
-            if not ch_id or buf is None or buf.is_empty:
-                continue
-            uid = str(getattr(conn, 'uid', '') or '')
-            gen = conn_gen(conn)
-            if _ch(getattr(conn, 'ch_index', 0)) != int(ch_id):
-                # P151 diagnosis: the table and the connection disagree (moved between the scan and now)
-                log_throttled(logger, logging.WARNING, ('qso_pump_ch', int(ch_id)),
-                              f'UI streams: channel {ch_id} holds {uid}, which says channel '
-                              f'{getattr(conn, "ch_index", "?")} - its lines go to the channel they were written on')
+            n += self._pump_conn(ch_id, conn, now)
+        return n
+
+    def _pump_conn(self, ch_id, conn, now) -> int:
+        """ the QSO buffer of one connection into the rings; read and ring under _pump_lock, so a line read by
+        the core tasker is in the ring before end_line() of the port thread adds the end of the connection """
+        buf = getattr(conn, 'rx_tx_buf_guiData', None)
+        if not ch_id or buf is None or buf.is_empty:
+            return 0
+        n = 0
+        uid = str(getattr(conn, 'uid', '') or '')
+        gen = conn_gen(conn)
+        if _ch(getattr(conn, 'ch_index', 0)) != int(ch_id):
+            # P151 diagnosis: the table and the connection disagree (moved between the scan and now)
+            log_throttled(logger, logging.WARNING, ('qso_pump_ch', int(ch_id)),
+                          f'UI streams: channel {ch_id} holds {uid}, which says channel '
+                          f'{getattr(conn, "ch_index", "?")} - its lines go to the channel they were written on')
+        with self._pump_lock:
             by_ch = {}
             for item in buf.buffer_read_all():
                 try:
@@ -165,6 +176,24 @@ class Streams:
                 self.qso_ring(target).extend(entries)
                 n += len(entries)
         return n
+
+    def end_line(self, conn, ch_id: int, text: str, uid: str, gen) -> bool:
+        """ the end of a connection ('*** Disconnected fm ...') into the QSO stream of its channel, behind all it
+        received before: its buffer first (it left the connection table already, pump_qso no longer sees it).
+        False: the stream is off, the caller tells the window by the sysmsg event as before. Never raises. """
+        if self.qso_on is not True:
+            return False
+        try:
+            ch_id = int(ch_id)
+            self._pump_conn(ch_id, conn, time.time())
+            with self._pump_lock:
+                self.qso_ring(ch_id).extend([{'dir': 'SYS', 'uid': uid, 'gen': gen, 'time': time.time(),
+                                              'text': str(text)}])
+            return True
+        except Exception as ex:     # noqa: BLE001  the end of a link never fails for its QSO line
+            log_throttled(logger, logging.WARNING, ('qso_end_line', type(ex).__name__),
+                          f'UI streams: end line of {uid} not in the QSO stream: {ex!r}')
+            return False
 
     def announce(self, events):
         """ core tasker: qso_new / mon_new for what is new since the last round """

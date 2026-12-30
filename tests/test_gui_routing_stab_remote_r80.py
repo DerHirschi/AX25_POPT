@@ -14,6 +14,7 @@ from unittest.mock import MagicMock, patch
 
 from core.routing.config import getNew_stability_cfg
 from gui.routing import stab_model as sm
+from tests.display_ok import display_ok
 
 
 def stab(**kw):
@@ -101,7 +102,7 @@ class TestCoreRule(unittest.TestCase):
             self.assertNotEqual(self.verdict(role=role, mode='active')[0], '', role)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestDialog(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

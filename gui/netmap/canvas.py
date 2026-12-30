@@ -26,6 +26,7 @@ from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.gui_classes.zoom_pan import ZOOM_MAX, ZOOM_MIN, ZOOM_STEP, ZoomPan  # noqa: F401  (ZOOM_* for callers)
 from gui.netmap import layout, styles
 from gui.routing.common import is_dark, palette, theme_background, theme_foreground
+from gui.gui_classes.guiCL_row_menu import bind_menu
 
 R_NODE = 7
 R_OWN = 10
@@ -96,7 +97,7 @@ class NetCanvas(ttk.Frame):
         self.canvas.bind('<Configure>', self._resized)
         self.view.bind()
         self.canvas.bind('<ButtonPress-1>', self._press, add='+')
-        self.canvas.bind('<Button-3>', self._menu)
+        bind_menu(self.canvas, self._menu, add=None)   # GUI-2-166 (Mac M2)
         self.canvas.bind('<Double-Button-1>', self._double, add='+')
         # the zoom bar on the canvas (place: no height taken from the picture, no scroll)
         bar = self.zoom_bar = ttk.Frame(self)

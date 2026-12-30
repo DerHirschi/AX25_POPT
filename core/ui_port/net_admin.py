@@ -48,6 +48,7 @@ REMOTE_SYSTEM = frozenset({
     # through the core while gui.remote_system is on; the step-up per op: _prp_step_up
     'prp.shell_check', 'prp.shell_set', 'prp.shell_key_new', 'prp.shell_key_set', 'prp.shell_key_remove',
     'prp.shell_brake_lift', 'prp.shell_client', 'prp.shell_client_send', 'prp.gpio_client', 'prp.gpio_client_send',
+    'prp.shell_end',                    # audit B17: ends the running console, reason 'local' (SECURITY>PRP-105)
     'ext.start', 'ext.stop', 'ext.restart', 'ext.release', 'ext.end_leftover',     # external programs
     'ext.dw_conf',                      # reads a direwolf.conf at a path of the core's computer
     'ext.timing_auto_undo',             # writes port timing keys that are remote=False (SECURITY>DIREWOLF-29)
@@ -70,7 +71,8 @@ REMOTE_SYSTEM = frozenset({
 # touch no file or program of the core's computer - name: reason (SECURITY>CORE-70 SOLL A)
 SAFE_REMOTE = {
     # R80 (prp.md D.11): the console settings and the pairs with a key - never a key (key fields masked)
-    'prp.shell_state': 'reads the console settings, never a key, starts nothing',
+    'prp.shell_state': 'reads the console settings and the running session (peer call, age, idle), never a key '
+                       'or a line, starts nothing',
     # R80 (SECURITY>KOORDINATION-783, FILETRANSFER>CORE-10): for a remote admin without switch and step-up
     'ft.paths': 'reads four folder names, no file, no content',
     # R80 (KOORDINATION>CORE-208, SECURITY>CORE-160): the pipe window reads it; starting a pipe stays in
@@ -83,6 +85,9 @@ SAFE_REMOTE = {
     # window keys of that one configured partner; no file, no program
     'bbs.reach_apply': 'takes the current call window suggestion of one forward partner over',
     'bbs.reach_decline': 'keeps the current call window suggestion of one forward partner quiet',
+    # A7 (bbs_housekeeping.md 7, SECURITY>BBS-127/129): no argument; the archive ZIP only in the fixed archive
+    # folder of the BBS, no path from the client, no program; deleting for real asks the step-up (STEP_UP_IF)
+    'bbs.hk_run_now': 'one housekeeping run of the BBS; no path or program from the client; real deletes: step-up',
     # PRIO 148 (SECURITY>FILETRANSFER-35): the FTP client window
     'ft.ftp_cwd': 'path is a folder on the FTP peer, never one of this computer; Session.cwd refuses CR, LF, NUL '
                   'and more than 500 characters',
@@ -121,6 +126,7 @@ PRP_CORE_ONLY_SUB_OPS = frozenset({'SHELL'})
 # step-up (SKIZZE §5; with gui.step_up on, default off): passwords, roles, accounts, security lists, import,
 # the openings of the rights, quitting PoPT and everything of REMOTE_SYSTEM
 STEP_UP = frozenset({
+    'bbs.hk_confirm',       # A7 (SECURITY>BBS-127): ends the dry run - the next runs delete for real
     'userdb.prp_password_set', 'userdb.sys_password_set', 'userdb.mail_pw_set', 'userdb.mail_pw_clear',
     'userdb.telnet_access_set', 'userdb.telnet_password_clear', 'userdb.sysweb_access_set',
     'userdb.sysweb_password_clear', 'userdb.mail_access_set',
@@ -205,7 +211,18 @@ def _rights_pred(name):
     return pred
 
 
+def _hk_deletes(_args) -> bool:
+    """ A7 bbs.hk_run_now (CORE>BBS-28): the step-up when the run deletes for real - the housekeeping on and its
+        dry run over, read from the stored bbs_main; fail closed: any failure asks it """
+    try:
+        from bbs.bbs_housekeeping import dry_run_over       # lazy: net_admin loads without the BBS
+        return bool(dry_run_over((_stored('bbs_main') or {}).get('bbs_hk_cfg') or {}))
+    except Exception:       # noqa: BLE001 - fail closed: step-up
+        return True
+
+
 STEP_UP_IF = {
+    'bbs.hk_run_now': _hk_deletes,                                 # A7: a run that deletes for real
     'bbs.mailsrv_set_access': lambda a: a['on'] is True,           # a mail login
     'bbs.mailsrv_set_pw': lambda a: bool(a['password']),           # a mail password set
     'chan.priv_login': lambda a: bool(a['sys_pw']),                # the Priv (SYS) password of a station stored
@@ -216,6 +233,8 @@ STEP_UP_IF = {
     'ft.answer_remember': lambda a: a['choice'] != 'never',        # 'always': onto rx_allow_calls
     'ft.remember_call': lambda a: a['allow'] is not False,         # onto rx_allow_calls
     'udbsync.get_enabled_set': lambda a: a['on'] is True,          # the UDB GET served
+    # bbs.netx_set: no step-up (user 29.12., KOORDINATION>BBS-263/266) - a warning in the masks and one audit
+    # line per sharing switch on every way instead (bbs/bbs_share_audit.py)
     'wizard.apply': lambda a: a['wizard'] in WIZARD_STEP_UP,       # access: passwords and telnet access
     'rights.level_rename': _rights_pred('level_grants_more'),      # the new level grants a right the old not
     'rights.level_clear': _rights_pred('level_clear_grants_more'),     # a fallback grants more
@@ -571,6 +590,9 @@ NOT_A_SETTER = {    # writes no config area: running state, a reload of the stor
     'ft.private_discard': 'deletes a file of a private folder',
     'ft.upload_discard': 'deletes a quarantined upload',
     'gpio.reinit': 'applies the stored pin config',
+    'guestbook.add': 'an own entry of the sysop in the CLI guestbook (data, no setting; own calls only; audit line, R82)',
+    'guestbook.delete': 'deletes entries of the CLI guestbook (data, no setting; audit line of its own, R82)',
+    'guestbook.pin': 'keeps CLI guestbook entries for good or no longer (data, at most 50; audit line, R82)',
     'mcast.del_channel': 'running MCast state',
     'mcast.del_member': 'running MCast state',
     'mcast.move_member': 'running MCast state',
@@ -616,7 +638,19 @@ NOT_A_SETTER = {    # writes no config area: running state, a reload of the stor
     'udbsync.partner_remove': 'removes a sync partner (closes)',
     'web.apply': 'restarts the web areas with the stored config - it came through cfg.set and the web rules',
 }
-SELF_CHECKED = {    # writes a setting, but nothing it can set opens the station wider (its own checks named)
+SELF_CHECKED = {    # writes a setting, but nothing it can set opens the station wider (its own checks named) - or a
+    # user decision: warning and audit instead of a step-up (named; SECURITY>BBS-137 KANN 1)
+    # B39 (SECURITY>BBS-131): the fixed route of the message center
+    'bbs.man_route_set': 'the call / BBS rule of one forward partner (routing only, no right, no address; '
+                         'bbs_cfg_check)',
+    'bbs.man_route_del': 'the call / BBS rule of one forward partner (routing only, no right, no address; '
+                         'bbs_cfg_check)',
+    # user decision 29.12. (KOORDINATION>BBS-263/266, SECURITY>BBS-136): sharing without a step-up - the mask
+    # warns, every change of a sharing switch is audited on every way (bbs/bbs_share_audit.py)
+    'bbs.netx_set': 'one NETX / WP sharing switch or timing key in its exact K1 form; netx_udb refused; no step-up '
+                    '(user 29.12.), one audit line per change (bbs_share_audit, SECURITY>BBS-136)',
+    'bbs.netx_send_now': 'one whole run of the kinds already on, to a configured PoPT partner (NETX_MIN_VER), at '
+                         'most one a UTC day per kind; mask_ips drops a run with an IP (SECURITY>BBS-133)',
     'addressbook.add_sender': 'User-DB address book flag (call checked, audited) - no right, no address',
     'addressbook.remove': 'User-DB address book flag off',
     'addressbook.save': 'User-DB address book fields (lengths checked, audited with old / new route)',
@@ -632,6 +666,8 @@ SELF_CHECKED = {    # writes a setting, but nothing it can set opens the station
     'security.fix_hint': 'security on / a key file 0600 (stricter, audited)',
     'security.own_call_known_remove': 'an exemption of the own call guard removed (stricter)',
     'stat.texts_save': 'station text files (names whitelisted, sizes limited)',
+    # B22 (KOORDINATION>USERDB-141): only ever off, never on
+    'userdb.game_invite_off': 'the game invitation of one User-DB call off (closes; call checked, audited)',
 }
 KNOWN_GAPS = {      # a setter that can open wider without a step-up - empty before the candidate (ratchet)
 }                   # R81: routing.axip_unlock -> STEP_UP (KOORDINATION>CORE-232), none left
@@ -661,15 +697,75 @@ OPEN_LOCAL_ONLY = {'mqtt_cfg': frozenset({'enabled', 'commands'}),
 PROTECT_OFF = {'bbs_main': frozenset({'axip_no_addr_strict'})}
 
 
+def _protect_walk(keys, old, new, path) -> list:
+    """ paths of keys (at any depth) that were True in old and are not True in new (PROTECT_OFF) """
+    if not keys or not isinstance(old, dict):
+        return []
+    new = new if isinstance(new, dict) else {}
+    out = []
+    for key, before in old.items():
+        if key in keys:
+            out += [f'{path}.{key}'] if before is True and new.get(key, False) is not True else []
+        else:
+            out += _protect_walk(keys, before, new.get(key), f'{path}.{key}')
+    return out
+
+
+def _bbs_main_widened(old, new, path) -> list:
+    """ bbs_main: its PROTECT_OFF switches and A7 (BBS>CORE-36, SECURITY>BBS-127 SOLL 3) the housekeeping in
+        bbs_hk_cfg deleting more (bbs_housekeeping.deletes_more; a key left out keeps the stored value) """
+    from bbs.bbs_housekeeping import deletes_more       # lazy: net_admin loads without the BBS
+    out = _protect_walk(PROTECT_OFF['bbs_main'], old, new, path)
+    old = old if isinstance(old, dict) else {}
+    if not isinstance(new, dict):
+        return out + [f'{path}.bbs_hk_cfg']
+    if 'bbs_hk_cfg' in new:
+        out += [f'{path}.bbs_hk_cfg' + ('' if k == 'bbs_hk_cfg' else f'.{k}')
+                for k in deletes_more(old.get('bbs_hk_cfg') or {}, new['bbs_hk_cfg'])]
+    return out
+
+
 def _station_info_widened(old, new, path) -> list:
     from cfg.station_info_cfg import widened        # lazy: net_admin loads without the cfg module
     return widened(old, new, path)
 
 
 # an area with its own rule what opens it wider (P159, SECURITY>KOORDINATION-716 MUSS 2, CORE>WEB-14): area ->
-# rule (old, new, path) -> the paths it widens. Such an area is never in PROTECT_OFF: protection_off calls itself
+# rule (old, new, path) -> the paths it widens. An area of both (bbs_main): its rule walks PROTECT_OFF itself;
 # with the same area for the sub-dicts, the rule runs once on the whole area.
-WIDEN_RULES = {'station_info': _station_info_widened}
+WIDEN_RULES = {'station_info': _station_info_widened, 'bbs_main': _bbs_main_widened}
+
+
+def _mh_drops(old, new, path) -> list:
+    """ mh_cfg (audit B33): parm_rxq_days lower than stored deletes the receive quality of the days beyond it.
+        Each value as the MH list reads it (rx_quality.keep_days: out of range is the factory 90); a key left out
+        keeps the stored value. -> ['<path>.parm_rxq_days:<old>-><new>'] or []; a non-dict new: [path] """
+    from core.ext_process.rx_quality import keep_days       # lazy: net_admin loads without ext_process
+    old = old if isinstance(old, dict) else {}
+    if not isinstance(new, dict):
+        return [path]
+    if 'parm_rxq_days' in new:
+        before, after = keep_days(old.get('parm_rxq_days')), keep_days(new['parm_rxq_days'])
+        if after < before:
+            return [f'{path}.parm_rxq_days:{before}->{after}']     # ASCII: Windows console, PN, export
+    return []
+
+
+# B33 (user decision 30.12.: the remote admin may do all a local one may, plus a warning and an audit line - no
+# new step-up rule): a change that deletes data. area -> rule (old, new, path) -> ['path:old->new']. Only the notice
+# (remote_protection_off) and the audit line with old->new (plain numbers, never a secret); never step_up_need
+DATA_DROP_RULES = {'mh_cfg': _mh_drops}
+
+
+def data_drops(area, old, new, path='') -> list:
+    """ DATA_DROP_RULES of area; fail closed for visibility: a rule that fails gives the path (the notice comes) """
+    rule = DATA_DROP_RULES.get(area)
+    if rule is None:
+        return []
+    try:
+        return [str(d) for d in rule(old, new, path or area)]
+    except Exception:       # noqa: BLE001 - in doubt the notice, never a step-up
+        return [path or area]
 
 
 def _widened(area, old, new, path) -> list:
@@ -686,17 +782,7 @@ def protection_off(area, old, new, path='') -> list:
         an area of WIDEN_RULES: what its rule finds opened wider """
     if area in WIDEN_RULES:
         return _widened(area, old, new, path or area)
-    keys, path = PROTECT_OFF.get(area), path or area
-    if not keys or not isinstance(old, dict):
-        return []
-    new = new if isinstance(new, dict) else {}
-    out = []
-    for key, before in old.items():
-        if key in keys:
-            out += [f'{path}.{key}'] if before is True and new.get(key, False) is not True else []
-        else:
-            out += protection_off(area, before, new.get(key), f'{path}.{key}')
-    return out
+    return _protect_walk(PROTECT_OFF.get(area), old, new, path or area)
 
 
 def opening_local_only(area, old, new) -> list:
@@ -968,7 +1054,7 @@ def _ip_widened(old, new) -> list:
 ROUTING_HARMLESS = ('version', 'params_rev', 'migrated_from', 'beacon', 'flap_damp')
 ROUTING_ANY = ('node_call', 'alias', 'cli_rights')     # any change: who the node is, which CLI rights merge
 ROUTING_RULES = ('ip', 'enabled', 'params', 'links', 'local', 'bridge', 'check', 'auto', 'axip_share', 'stability',
-                 'debug', 'route_quality')
+                 'debug', 'route_quality', 'reach')
 ROUTING_PARAMS_ANY = ('autoipr',)       # IP routes learned from the net; the other params are timing and sizes
 # PRP>CORE-11 (DEV-PRP): limits that protect - only the weaker direction counts as wider; 0 of an *_ZERO key is off
 # stability (SECURITY>CORE-172, PRP>CORE-18; core/routing/stability.py): demote_hits is the count of suspect
@@ -978,7 +1064,7 @@ ROUTING_PARAMS_ANY = ('autoipr',)       # IP routes learned from the net; the ot
 # quiet before a demotion ends - fewer release sooner), min_hop_tt (a way faster than hops x min_hop_tt is suspect -
 # smaller suspects less). A key of STABILITY_LIMITS without a direction here counts as wider on any change
 PROTECT_UP = {'params': ('l3_max_lt', 'max_nodes', 'l3_max_time'),
-              'stability': ('new_dest_max', 'jump_factor', 'demote_hits'),
+              'stability': ('new_dest_max', 'jump_factor', 'demote_hits', 'quarantine_hits'),
               'axip_share': ('anomalies',)}             # higher: weaker
 PROTECT_DOWN = {'params': ('min_quality',), 'check': ('max_block', 'backoff_max', 'probation_factor'),
                 'stability': ('hyst_pct', 'hyst_min', 'echo_hold_s', 'report_min_s', 'demote_factor',
@@ -994,6 +1080,10 @@ AUTO_HARMLESS = ('idle_min', 'ctext_hold')
 # lifted - check.blocked is its own rule); SECURITY>CORE-132 KANN: left harmless on purpose
 CHECK_HARMLESS = ('links',)
 STABILITY_MODE_RANK = {'off': 0, 'observe': 1, 'active': 2}     # lower: less protection
+# P181 (PRP-123; proposal DEV-PRP, to be agreed by DEV-Core, read by DEV-Security): routing.reach - lower mode,
+# longer proof time, a port switched off, an exempt call added and the probe on (it sends) count as wider
+REACH_MODE_RANK = {'off': 0, 'observe': 1, 'soft': 2, 'strict': 3}
+REACH_UP = ('lost_min',)                # higher: an old proof counts longer
 DEBUG_ON = ('frames',)
 DEBUG_OFF = ('anonymize',)              # off: calls in the debug log in clear (privacy)
 DEBUG_LISTS = ('categories', 'frame_calls')     # an entry added: more is logged
@@ -1122,9 +1212,44 @@ def _stability_wider(a, b) -> list:
     rank = STABILITY_MODE_RANK
     if rank.get(b.get('mode'), -1) < rank.get(a.get('mode'), -1):
         out.append('stability.mode')
+    # audit B15 quarantine: switched off, or a call taken out of the quarantine by hand, reports more again
+    if a.get('quarantine') is True and b.get('quarantine') is not True:
+        out.append('stability.quarantine')
+    if _added(b.get('quarantine_calls'), a.get('quarantine_calls')):
+        out.append('stability.quarantine_calls')
+    # B15 7.6: sysop_pn is no step-up (user 29.12., SECURITY>PRP-107: no new step-up rules, warning and audit
+    # protect); it stays in 'known' below, else the key were fail-closed wider as unknown
     out += _protect('stability', a, b)
-    known = set(PROTECT_UP['stability'] + PROTECT_DOWN['stability']) | {'trusted', 'mode'}
+    known = set(PROTECT_UP['stability'] + PROTECT_DOWN['stability']) | {'trusted', 'mode', 'quarantine',
+                                                                         'quarantine_calls', 'sysop_pn'}  # B15
     return out + _sub_rest('stability', a, b, known)
+
+
+def _reach_wider(a, b) -> list:
+    """ P181: mode / auto_mode lower, lost_min up, a port off, an exempt call added, probe on; any other key that
+    changes: wider (fail-closed). Compared as the core runs them (SECURITY>PRP-104 SOLL 1: lost_min out of range
+    becomes the default 90, longer than a small current value) - routing_widened normalizes already, this keeps
+    a direct call safe too """
+    from core.routing.config import normalize_reach_cfg
+    raw_a, raw_b = a, b
+    a, b = normalize_reach_cfg(a), normalize_reach_cfg(b)
+    out = []
+    for f in ('mode', 'auto_mode'):
+        if REACH_MODE_RANK.get(b.get(f), -1) < REACH_MODE_RANK.get(a.get(f), -1):
+            out.append(f'reach.{f}')
+    for f in REACH_UP:
+        x, y = _num(a.get(f)), _num(b.get(f))
+        if x != y and (x is None or y is None or y > x):
+            out.append(f'reach.{f}')
+    pa, pb = a.get('ports') or {}, b.get('ports') or {}
+    out += [f'reach.ports.{k}' for k in sorted(set(pb) - set(pa), key=str)]
+    if _added(a.get('exempt'), b.get('exempt')):
+        out.append('reach.exempt')
+    if b.get('probe') is True and a.get('probe') is not True:
+        out.append('reach.probe')
+    known = {'mode', 'auto_mode', 'ports', 'exempt', 'probe'} | set(REACH_UP)
+    return out + _sub_rest('reach', raw_a if isinstance(raw_a, dict) else {}, raw_b if isinstance(raw_b, dict) else {},
+                           known)
 
 
 def _debug_wider(a, b) -> list:
@@ -1157,8 +1282,10 @@ def routing_widened(old, new) -> list:
       axip_share          an allowed address added, any switch changed, anomalies up, window down
       stability           a trusted call added, the mode lower, new_dest_max / jump_factor / demote_hits up,
                           hyst_pct / hyst_min / echo_hold_s / report_min_s / demote_factor / release_quiet /
-                          min_hop_tt down (SECURITY>CORE-172)
+                          min_hop_tt down (SECURITY>CORE-172); quarantine off, a quarantine call removed,
+                          quarantine_hits up (audit B15)
       route_quality       an entry new or smaller (the preferred way, PRP>CORE-11)
+      reach               mode / auto_mode lower, lost_min up, a port off, an exempt call added, probe on (P181)
       debug               frames on, anonymize off, a category or frame call added
       beacon, flap_damp, version   harmless
       any other key       any change
@@ -1200,6 +1327,8 @@ def routing_widened(old, new) -> list:
             out += _debug_wider(xd, yd)
         elif key == 'route_quality':
             out += _route_quality_wider(xd, yd)
+        elif key == 'reach':
+            out += _reach_wider(xd, yd)
         else:                               # ROUTING_ANY and every key not known here (fail-closed)
             out.append(key)
     return out
@@ -1366,8 +1495,20 @@ GPIO_LIMIT_DEFAULT = {'remote_max_s': 3600, 'remote_pulse_ms': 5000, 'mqtt_max_s
 GPIO_ZERO_UNLIMITED = frozenset({'remote_max_s'})       # 0 = no time limit; remote_pulse_ms/mqtt_max_s 0 = closed
 GPIO_SENSORS_KEY = 'remote_sensors'     # {sensor name: True or {'remote_read': True, 'pin': n}} (R72 remote GPIO)
 GPIO_GROW_ONLY = frozenset({'taken_despite'})
+# KOORDINATION>CORE-258 B (R82): the remote GPIO page writes the name fields with every save; an entry made by the pin
+# setup has none - a name field new in the entry with its default (empty) opens nothing. A name that is not empty
+# still opens (switch). = remote_gpio.REMOTE_PIN_DEFAULTS / mqtt_gate.MQTT_PIN_DEFAULTS (a test holds it)
+GPIO_NEW_DEFAULTS = {'remote_name': '', 'mqtt_name': ''}
 GPIO_MARKS_CLOSE = frozenset({'bus', 'alt', 'busy'})    # taken_despite: a pin the remote GPIO never switches
 GPIO_MARK_OPENS = 'unknown'     # its state is not readable: the remote GPIO may use it (DEV-Direwolf, SECURITY>CORE-95)
+
+
+def _gpio_new_default(key, value) -> bool:
+    default = GPIO_NEW_DEFAULTS.get(key, _NO_DEFAULT)
+    return type(value) is type(default) and value == default
+
+
+_NO_DEFAULT = object()
 
 
 def _gpio_field_opens(key, was, now) -> bool:
@@ -1484,6 +1625,8 @@ def gpio_device_hits(old, new) -> list:
                 if key not in GPIO_CLOSE_SWITCHES:      # a remote switch left out is off; any other field left
                     hits.append(f'{pin}.{key}')         # out falls back to a default (taken_despite: CORE-93)
                 continue
+            if key not in was and _gpio_new_default(key, conf[key]):
+                continue                                # CORE-258 B: a name field new with its empty default
             if _gpio_field_opens(key, was.get(key), conf.get(key)):
                 hits.append(f'{pin}.{key}')
     return hits
@@ -1698,9 +1841,18 @@ def _endpoint_hits(area, old, value) -> list:
 def _cfg_step_up(name, args) -> str:
     """ CORE-72: a network endpoint (b) or a secret (SOLL 2) the client sets: 'switch' """
     for area, old, value in _items3(name, args):
-        if _endpoint_hits(area, old, value) or new_leaves(old, value, _cfg_secret) or protection_off(area, old, value):
+        if _endpoint_hits(area, old, value) or new_leaves(*_secret_view(area, old, value), _cfg_secret) \
+                or protection_off(area, old, value):
             return 'switch'
     return ''
+
+
+def _secret_view(area, old, value) -> tuple:
+    """ SECURITY>CORE-187: in gpio_cfg the pins are no secret (leaks.gpio_unpinned, the place rule of the redact) """
+    from core.ui_port import leaks
+    if area == leaks.GPIO_AREA:
+        return leaks.gpio_unpinned(old), leaks.gpio_unpinned(value)
+    return old, value
 
 
 def _cfg_endpoints(name, args) -> list:
@@ -1756,7 +1908,8 @@ ARG_RULES.update({name: _secret_arg_rule(name) for name in SECRET_ARGS})
 # R80 prp.md D.11 (table "Remote admin / Step-up"): the PRP console and remote GPIO ask the step-up per op, not
 # per name (REMOTE_SYSTEM alone would be 'switch' for each). None: no rule here
 PRP_KEY_COMMANDS = frozenset({'prp.shell_key_new', 'prp.shell_key_set', 'prp.shell_key_remove'})
-PRP_NO_STEP_UP = frozenset({'prp.shell_client', 'prp.shell_check', 'prp.gpio_client'})
+PRP_NO_STEP_UP = frozenset({'prp.shell_client', 'prp.shell_check', 'prp.gpio_client',
+                            'prp.shell_end'})     # SECURITY>PRP-105: ending only takes access away
 GPIO_SWITCHING = ('set', 'pulse')
 
 
@@ -2086,6 +2239,12 @@ def plan_notice(entry, args, rec):
             if offs:                                    # PROTECT_OFF: a protection switched off (R72), named too
                 kind = kind or 'remote_protection_off'
                 target = safe_text(','.join(ends + offs), 120)
+            drops = [d for area, old, value in _items3(name, dict(args or {})) for d in data_drops(area, old, value)]
+            if drops:                                   # B33: deletes data - notice and audit (old->new), no step-up
+                kind = kind or 'remote_protection_off'
+                target = safe_text(','.join(ends + offs + drops), 120)
+                return _Plan(kind, f'Remote GUI: {name} ({target}) by {account} from the network: deletes older '
+                                   f'data', drops)
         if not kind and name in CFG_WRITERS and any(
                 area == PRP_RUN_CMD_AREA and run_cmd_widened(_stored(area), value)
                 for area, value in _cfg_items(name, dict(args or {}))):

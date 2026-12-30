@@ -234,6 +234,26 @@ def merge_dualport_edit(groups: dict, dual_cfg: dict) -> dict:
     return result
 
 
+def group_of_ports(ports) -> dict:
+    """ {port id: {'name': group name, 'primary': primary port id}} of every member of an active port group,
+        read from the running ports (port.port_group); ports in no group are missing (B24: "heard on" in MH) """
+    out = {}
+    if not isinstance(ports, dict):     # no port manager (yet): no groups
+        return out
+    for port_id, port in list(ports.items()):
+        group = getattr(port, 'port_group', None)
+        if group is None:
+            continue
+        try:
+            members = list(group.members)
+            ent = {'name': str(group.cfg.get('name', '') or ''), 'primary': int(group.primary)}
+        except Exception:       # noqa: BLE001  a group in rebuild: no group shown, as before
+            continue
+        if port_id in members:
+            out[port_id] = ent
+    return out
+
+
 def remove_port_from_groups(groups: dict, port_id: int) -> dict:
     """ Port port_id deleted from the config: out of every group; a group with < 2 ports left goes,
     a group that loses its primary gets the next member able to send as primary (review R16 M2). """
@@ -254,10 +274,28 @@ def remove_port_from_groups(groups: dict, port_id: int) -> dict:
     return new
 
 
-def estimate_airtime(nbytes: int, baud: int, txd_ms: float = 0.0, tail_ms: float = 0.0) -> float:
-    """ Seconds on air for one KISS frame: TXD + bytes (+ ~flags/stuffing 10 %) + tail """
+def estimate_airtime(nbytes: int, baud: int, txd_ms: float = 0.0, tail_ms: float = 0.0, fec=None) -> float:
+    """ Seconds on air for one KISS frame: TXD + bytes (+ ~flags/stuffing 10 %) + tail; fec (R82, the port's
+        tx_fec()): the bytes Dire Wolf's FX.25 adds (core/ext_process/fec_airtime.extra_s). None, 'off' and
+        'unknown' add nothing: the value as before """
     baud = max(_int(baud, 1200), 1)
-    return (float(txd_ms) + float(tail_ms)) / 1000 + (max(int(nbytes), 0) + 4) * 8 * 1.1 / baud
+    air = (float(txd_ms) + float(tail_ms)) / 1000 + (max(int(nbytes), 0) + 4) * 8 * 1.1 / baud
+    if fec:
+        from core.ext_process.fec_airtime import extra_s     # late: ax25_ports needs no core module without FEC
+        air += extra_s(nbytes, baud, fec)
+    return air
+
+
+def port_tx_fec(port):
+    """ R82: the FEC transmit of a port for estimate_airtime (its tx_fec(): KISS ports with a managed Dire Wolf);
+        None for every other port and on any fault - the air time as before """
+    fnc = getattr(port, 'tx_fec', None)
+    if not callable(fnc):
+        return None
+    try:
+        return fnc()
+    except Exception:       # noqa: BLE001  never into the TX path
+        return None
 
 
 class PortGroup:

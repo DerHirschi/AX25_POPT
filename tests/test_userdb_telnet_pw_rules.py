@@ -7,6 +7,7 @@ import gc
 import os
 import unittest
 from types import SimpleNamespace
+from tests.display_ok import display_ok
 
 try:
     import tk_main_thread_gc  # noqa: F401
@@ -36,7 +37,7 @@ class TestRulesOfTheCore(unittest.TestCase):
 class TestDialogShowsTheCoreError(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('no display (use xvfb-run)')
         import tkinter as tk
         try:

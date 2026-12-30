@@ -9,7 +9,7 @@ from unittest import mock
 
 from cfg.dx_mode_cfg import getNew_dx_mode_cfg
 from gui.settings import dx_mode_model as dm
-from settings_fit_base import PageFitTest, all_langs
+from settings_fit_base import THEMES, PageFitTest, all_langs
 
 
 class TestModel(unittest.TestCase):
@@ -155,7 +155,7 @@ class TestFitManyPorts(PageFitTest):
 
     def test_fits(self):
         from gui.settings.guiDxModeSettings import DxModeSettings
-        self.assertFitsWiderFonts(DxModeSettings, langs=all_langs(), themes=('default', 'clam', 'alt', 'classic'))
+        self.assertFitsWiderFonts(DxModeSettings, langs=all_langs(), themes=THEMES)      # TESTWACHE-174: all 6
 
 
 if __name__ == '__main__':

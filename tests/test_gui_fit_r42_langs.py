@@ -16,6 +16,7 @@ from unittest import mock
 from cfg.constant import LANG_IND
 from cfg.popt_config import POPT_CFG
 from fit_themes import each_theme
+from tests.display_ok import display_ok
 
 FACTORS = (1.0, 1.1)
 LANGS = range(len(LANG_IND))
@@ -79,7 +80,7 @@ class TestPortSettingsAllLanguages(_Tk):
 
 
 # ---------------------------------------------------------------------- planner window
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 @each_theme      # GUI-2-101: every ttk theme, awdark/awlight where the host has them
 class TestPlannerAllLanguages(unittest.TestCase):
 

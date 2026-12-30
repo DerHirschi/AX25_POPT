@@ -10,6 +10,7 @@ from cli.cli_commands import cli_cmd_routing
 from core.routing.cli_view import show_check
 from core.routing.config import CHECK_LIMITS, getNew_check_cfg, normalize_check_cfg
 from tests.test_routing_sim import RoutingSimBase, pump
+from tests.display_ok import display_ok
 
 
 class TestConfig(unittest.TestCase):
@@ -126,7 +127,7 @@ class TestPlanner(RoutingSimBase):
         self.assertIn('Cyclic:      every 900 s (own gap)', show_check(self.chk.snapshot()))
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestGuiFit(unittest.TestCase):
     """tab Check with the new field: the upper band and the field fit at 1280x720 / 1536x810, all languages,
     also with 10 % wider fonts (DEV-GUI-2 does the acceptance)"""

@@ -13,9 +13,10 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from tests.log_assert import assert_no_logs
+from tests.display_ok import display_ok
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+@unittest.skipUnless(display_ok(), 'no display (use xvfb-run)')
 class TestPortDelete(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

@@ -116,6 +116,14 @@ class QueryCache:
     def has(self, name: str, **args) -> bool:
         return (name, args_key(args)) in self._entries
 
+    def waiting(self, out_only: bool = False, name: str = None) -> bool:
+        """ PRP-136: an entry's query is out, or (out_only False) an entry has no real answer yet (primed, or only
+        the default after a failure) - a window that reads through this cache is not yet complete. name: only the
+        entries of that query name (not its args key: the entries of one query with other arguments count together)
+        """
+        return any(entry.ticket or (not out_only and not entry.good) for entry in self._entries.values()
+                   if name is None or entry.name == name)
+
     # ------------------------------------------------------------ the event
     def invalidate(self, name: str = None, now: bool = True, **match) -> int:
         """ the entries of name (all with None) whose args contain match are invalid now; each is asked again at

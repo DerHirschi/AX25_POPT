@@ -7,9 +7,10 @@ import os
 import unittest
 
 from tests import test_converse_window_b as cwb   # the module, not the class: its tests are not run here
+from tests.display_ok import display_ok
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestSchemaFollowsRefresh(cwb.TestWindowB):
     def test_plan_follows_the_links_coming_up_without_a_page_change(self):
         win = self.open()

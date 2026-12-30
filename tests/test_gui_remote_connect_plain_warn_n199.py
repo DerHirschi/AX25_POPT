@@ -21,6 +21,7 @@ from unittest.mock import patch
 from gui.remote_connect import connect_dialog as cd
 from gui.remote_connect import connect_model as cm
 from test_gui_remote_connect_r71 import PW, FakeClient, tr
+from tests.display_ok import display_ok
 
 PUBLIC, HOME = '203.0.113.5', '10.0.0.5'
 
@@ -76,7 +77,7 @@ class _Dialog(unittest.TestCase):
 
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestPlainWarning(_Dialog):
     def test_cancel_at_the_warning(self):
         dlg = self.connect(PUBLIC)
@@ -118,7 +119,7 @@ class TestPlainWarning(_Dialog):
         self.assertEqual([c.kw for c in self.made], [{}, {}])
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestForget(_Dialog):
     """ N199 SOLL (SECURITY>GUI-2-27): a remembered target can be forgotten - the button in the dialog, and with the
         profile deleted or a connect with TLS on; the next connect without TLS warns again """

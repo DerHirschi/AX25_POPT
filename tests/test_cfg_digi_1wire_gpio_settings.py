@@ -18,6 +18,7 @@ import tk_main_thread_gc  # noqa: F401  (Tk freed in the main thread also when r
 from gui.settings import digi_model as digi
 from gui.settings import gpio_model as gpio
 from gui.settings import onewire_model as ow
+from tests.display_ok import display_ok
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SENS_A, SENS_B, SENS_C = '28-0000000000a1', '28-0000000000b2', '28-0000000000c3'
@@ -119,7 +120,7 @@ class ModelsAreTkFreeTest(unittest.TestCase):
             self.assertFalse([m for m in mods if 'tkinter' in m or m.startswith('gui')], name)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+@unittest.skipUnless(display_ok(), 'no display (use xvfb-run)')
 class TabsTest(TmpDataDirMixin, unittest.TestCase):
     def setUp(self):
         super().setUp()

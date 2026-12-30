@@ -28,7 +28,7 @@ ENTRY_FIELDS = ('call_str', 'Name', 'QTH', 'LOC', 'Distance', 'PRmail', 'Email',
                 'ZIP', 'Land', 'TYP', 'pac_len', 'max_pac', 'last_edit', 'Connects', 'Language', 'Info', 'CText',
                 'sys_pw_legacy_popt', 'sys_pw_autologin', 'sys_pw_parm', 'sys_pw_type', 'bbs_pw_type', 'AXIP',
                 'Sysop_Call', 'sys_profile_seen', 'prp_handshake_always', 'prp_cli_esc_always', 'prp_auto_login',
-                'comp_peer', 'rights', 'blocked', 'Lat', 'Lon')
+                'comp_peer', 'rights', 'blocked', 'Lat', 'Lon', 'ansi')
 # the fields the window writes: name -> (type(s), max length or None)
 _STR, _INT, _BOOL = (str,), (int,), (bool,)
 SET_FIELDS = {
@@ -40,7 +40,7 @@ SET_FIELDS = {
     'TYP': (_STR, 15), 'Sysop_Call': (_STR, CALL_MAX), 'AXIP': ((list,), 2), 'sys_profile': (_STR, 64),
     'prp_handshake_always': ((bool, type(None)), None), 'prp_cli_esc_always': ((bool, type(None)), None),
     'prp_auto_login': (_BOOL, None), 'comp_peer': (_STR, 20), 'rights': ((str, dict, type(None)), None),
-    'blocked': (_BOOL, None),
+    'blocked': (_BOOL, None), 'ansi': (_STR, 4),
     # new passwords only (the window takes a new one or 'delete'): '' clears; never answered
     'sys_pw': (_STR, SYS_PW_MAX), 'bbs_pw': (_STR, None), 'bbs_pw_type': (_STR, 10),
 }
@@ -48,6 +48,9 @@ SET_FIELDS = {
 # removed (CR/LF, ESC sequences); Info and CText keep theirs (several lines, the sysop's own texts)
 ONE_LINE_FIELDS = ('Name', 'QTH', 'LOC', 'PRmail', 'Email', 'HTTP', 'Encoding', 'ZIP', 'Land', 'TYP', 'Sysop_Call',
                    'sys_profile', 'comp_peer', 'sys_pw_type', 'bbs_pw_type')
+# KOORDINATION>USERDB-139 / CORE>USERDB-19: does the station show ANSI (ESC sequences)? auto = by the SID flag A
+# or the software it reported (the core decides; unknown values count as auto)
+ANSI_MODES = ('auto', 'yes', 'no')
 PAC_LEN_RANGE = (0, 256)        # the window's choice; 0 = the port's value (ax25Connection takes only != 0)
 MAX_PAC_RANGE = (0, 7)
 

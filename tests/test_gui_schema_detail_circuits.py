@@ -9,6 +9,7 @@ from types import SimpleNamespace as NS
 from fnc.str_fnc import get_strTab
 from gui.schema import detail_circuits as dc
 from gui.schema.detail_view import ACTIVE, WARN, spread
+from tests.display_ok import display_ok
 
 
 def cir(index, l3node, outgoing=True, state='Conn', user='MD2XYZ', local='MD1TES', busy=False):
@@ -117,7 +118,7 @@ class TestMenuAndManager(unittest.TestCase):
         self.assertEqual(calls, [(('operation', 'circuits'), {'select': '3'}), 'conv'])
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestWindow(unittest.TestCase):
     def setUp(self):
         import tkinter as tk

@@ -49,9 +49,33 @@ Not the purpose: a new routing protocol, remote control of another box, any auto
 ### 2.1 Transport: service mail
 
 - A NETX message is one **private mail (PN)**: from `NETX@<own H address>` to `NETX@<H address of the partner>`, subject `NETX <kind> <seq36>`, BID `N<seq:4><part:1><base call:6>` (12 characters at most, like the BID of the monthly report): `seq` upper case and left-padded with `0` to 4 characters, `part` the digit 1–8 (1 for a run of one part), so every part has its own BID and the forward dupe check never drops parts 2–8 (TESTWACHE B4). Example: run `1k2`, part 2 of MD2BBS → `N01K22MD2BBS`. It travels with the normal forward of both boxes, so every hop may compress it (B1/B2).
-- **Only to PoPT boxes:** a NETX mail goes only to a partner whose last forward session (either direction) showed the PoPT SID `[PoPTBOX-…$]` (`bbs_forward.md` 2.1), and only when the partner's PoPT version is at least `NETX_MIN_VER` (from the SID). A FBB box would store `NETX@` as mail for an unknown user; therefore never to a box of unknown kind. **[N1]**
+- **Only to PoPT boxes:** a NETX mail goes only to a partner whose last forward session (either direction) showed the PoPT SID `[PoPTBOX-…$]` (`bbs_forward.md` 2.1), and only when its software and version are in the list `NETX_SOFTWARE` (2.1.1). A FBB box would store `NETX@` as mail for an unknown user; therefore never to a box of unknown kind. **[N1]**
 - **Intake** (`bbs/bbs_service_mail.py`): a PN addressed to the own box with the user `NETX` is not put into a mailbox. It is handed to the reader (2.3) and then kept 7 days in a hidden service folder (for diagnosis in the BBS window), then deleted. **Only mails that came in by forward from a configured partner** count (SECURITY>PLAN-PROTOKOLL-1 MUSS 1 a); a mail to `NETX` or `WP` handed in locally (BOX `S`, SMTP, webmail, NNTP `POST`, PMS) never reaches the reader and is refused at hand-in with the answer of an unknown user. The origin box is never the own box. The service folder is invisible to users: not in `L`/`R`/`LM`, POP3, NNTP, webmail, search or the bulletin list (SOLL 5, test). The same intake handles `WP` (FBB WP updates in, PRIO 120 d/f, today `extract_wp_data` is never called) and stays open for later service users. A PN to `NETX` of a box that has NETX off is dropped with one log line a day per sender, no answer. The exact rules of the intake (where it hooks, what is kept, the PoPT mark per partner) are in 3.9.1 (S1, R79).
 - A mail through a foreign box (FBB between two PoPT boxes) is fine: the body is plain 7-bit ASCII, lines ≤ 64 characters.
+
+### 2.1.1 Other software (KOORDINATION>BBS-265)
+
+Which software speaks NETX is one fixed list in the code, `bbs/bbs_netx_software.py`:
+
+    NETX_SOFTWARE = {'POPTBOX': {'netx': (2, 127, 99),    # software name of the SID -> per feature the first
+                                 'wp': (2, 127, 101)}}    # version with its reader (wp: the joined mail, 3.2.3)
+
+- The software name and the version come from the partner's SID of its last forward session (`bbs_forward.md`
+  2.1): `[<software>-<version>-<flags>$]`, for example `[POPTBOX-2.127.99-AB1FHMRX$]` gives `POPTBOX` and
+  2.127.99. The name is compared in upper case; the version part by part as numbers (a part that is no number
+  counts 0).
+- Features: `netx` (the block reader of 2.3) and `wp` (the WP lines before the block, 3.2.3). A software without
+  `wp` gets WP and NETX in two mails; a bare version tuple in the list means `netx` only.
+- Every sender asks only `netx_capable(software, version[, feature])` (or `partner_capable(sid, call[, feature])`):
+  the NETX sender
+  (`_netx_partners`) and the state view (`netx_state`: `capable`, `sid_known`). No other place keeps a version.
+- A partner not in the list, under its version, or without a SID yet gets no NETX part, whatever `netx` says;
+  WP out (FBB `/U` lines) does not depend on it (2.1, BBS-265 1). The GUI lets a sysop switch `netx` on before the
+  first contact, with the note that it works only once the partner speaks NETX.
+- **Adding a software:** one line in `NETX_SOFTWARE`, its SID name and the first version whose reader takes
+  `POPT-NETX/1` as in 2.2, 2.3 and 3.2.1 (block, seq, parts, signature); `wp` only when its reader takes 3.2.3. Add a test in
+  `tests/test_bbs_netx_software_r82.py`. The SID is the partner's own word: a hint for what to send, never a right
+  (SECURITY>BBS-94 SOLL 2).
 
 ### 2.2 The NETX block
 
@@ -87,6 +111,7 @@ crc=0B1C7E2A
 | `gen` | time of building, `YYYY-MM-DDTHH:MMZ` |
 | `part` | `<i>/<n>`, missing for one part; at most 8 parts per run |
 | `trunc` | `1` when rows were left out because of the limits (5.1) – a reader shows "shortened" |
+| `delta` | only `routes`/`links`: the `seq` of the whole run this change update builds on (3.2.1); then the block may carry gone rows `rx.<i>=<target>` / `lx.<i>=<call>` (never without `delta`, never in another kind: `damaged`) |
 | `lines` | number of lines from `fmt` up to the line before `lines` (as POPT-STATUS) |
 | `sig` | optional HMAC (6.2), right after `lines`; over `fmt` … `lines` |
 | `crc` | last line: CRC-32 over the normalized lines from `fmt` to the line before `crc` (so `sig`, when there, is inside the CRC). Order at the end of a block: `lines`, [`sig`], `crc` (TESTWACHE B1) |
@@ -204,10 +229,167 @@ build routes + links (+ udb delta)  -> PN NETX@MD2BBS.#AB.DEU.EU   ... forward .
 
 - Per partner: switch `netx` (default off), kinds (`routes`, `links`, `udb`), interval `weekly`/`monthly` **[N2]**. Default for all kinds: off; the BBS window offers "on for all PoPT partners" with one question.
 - Only to configured forward partners that are PoPT (2.1) **[N3]**. Other PoPT boxes in the network learn the routes from the status report (2.4), not by NETX.
-- Delta: `routes`/`links` are always whole (they are small, 5.1); `udb` only since the cursor `netx_udb` of this partner (in `data/UserDB_sync.json`, next to `offered`).
-- A run that is not due is never sent; "send now" in the BBS window sends one run (not more than one per kind and partner a day).
+- Delta: `routes`/`links` are whole in the interval run (they are small, 5.1), only the change update (3.2.1) sends a delta; `udb` only since the cursor `netx_udb` of this partner (in `data/UserDB_sync.json`, next to `offered`).
+- A run that is not due is never sent, except the change update of 3.2.1; "send now" in the BBS window sends one run (not more than one per kind and partner a day).
 - Spread: the start time of each partner gets a random 0–30 minutes, so not all boxes forward at the same minute.
 - Monitoring (BBS window): per partner last sent, last received, size, parts, state of the last read (`ok`, `damaged`, `foreign`, `signature`, `stale`, `replay`, `rate`).
+- **Sender built (R82, KOORDINATION>BBS-255):** `bbs/bbs_netx_send.py`, BBS cron step `netx_send` (every 5 min).
+  - Partners: configured, `netx` and the kind on (K1 keys, 3.2.1 reader), last SID PoPT of at least
+    a software of `NETX_SOFTWARE` (2.1.1; PoPT from 2.127.99, the first version with the reader). Kinds `routes` and
+    `links`; `udb` is not sent yet (`netx_udb` stays without effect, WP out unchanged).
+  - Slot: Monday (weekly) or the first Monday of the month (monthly) 03:30 local time plus 0–30 min per partner
+    (random once, kept). A kind switched on waits for its next slot; `BBS.netx_send_now(call)` sends whole runs
+    at once, at most one a UTC day per kind.
+  - Rows: `routes_rows` from `fwdPaths`; `links_rows` from the forward partners (F, age from the last forward
+    session), the NET/ROM neighbours (N, state from the link, medium `I` for an AXIP/Telnet port only with
+    `netx_tell_ip_links`) and the digis of the own forward paths (D), each filtered by rule I. A time the source
+    does not have gives `age_d` 0; `ok_pct` stays empty.
+  - Each run takes a new own seq before the mail is built. Parts of at most 6 KiB / 200 lines, at most 8, then
+    `trunc=1` in every part. `mask_ips` over every part: a hit drops the run (WARNING).
+  - Mail: PN `NETX@<own H address>` to `NETX@<partner H address>`, subject `NETX <kind> <seq36>`, BID of 2.1,
+    into the queue of that partner only. A part not queued leaves the run due.
+  - State per partner in `netx_send.json` (0600, atomic; a broken file: fresh state, the next runs are whole).
+  - Box keys (K1): `netx_change_update` (on), `netx_change_quiet_min` (10–240, 30), `netx_tell_ip_links` (off).
+
+#### 3.2.1 Change update [Nutzer 29.12.] (KOORDINATION>BBS-245)
+
+Changed own routes reach the partner (1) in the set interval (above, a whole run) **and** (2) soon after a change
+of the own data, throttled, as a delta. FWDNEG itself stays one-time (3.1). At the partner the delta is a suggestion
+or is applied by the step of the automatic mode, within the limits of 3.6, exactly like a whole run.
+
+- **Kinds:** `routes` and `links` only. `udb` keeps its cursor delta in the interval (3.7); `ask` is never sent by
+  this rule.
+- **What counts as a change.** It is measured against the rows last sent to this partner, kept per partner and kind
+  as a snapshot next to the cursors:
+  - `routes`: a target row new or gone; `via` changed; `hops` changed (the median, an integer); `tkind` changed.
+  - `links`: a link new or gone; `state` changed (`1`/`0`/empty); `medium` changed; `ltype` changed.
+  - **Not a change:** `age_d`, `n30` and `ok_pct`, which drift every day. A row that crosses the limits of a row
+    (e.g. `n30` drops below 2, so the row goes) is a change, because the row goes.
+- **Throttle:**
+  - A change waits a quiet time of 30 min (`netx_change_quiet_min`, 10–240) without a further change, so one
+    reconfiguration gives one update.
+  - Then at most **one change update per partner and UTC day** (`netx_change_per_day`, fixed at 1). It holds one
+    run per changed kind, so at most 2 mails.
+  - A change after that waits for the next UTC day or the next interval run, whichever comes first.
+  - Before sending, the rows are compared again: a change that went back (a link down and up again) sends nothing.
+  - A whole interval run due within 24 h makes the change update wait for it; nothing is sent twice.
+- **Only the delta** (sparing 1200 Bd):
+  - The head gets `delta=<seq36>`: the `seq` of the last whole run of this kind sent to this partner.
+  - Rows are only the new and changed rows (`r.<i>` / `l.<i>`, form as above). Gone rows are `rx.<i>=<target>`
+    (routes) and `lx.<i>=<call>` (links).
+  - Limits, `trunc`, parts, signature and CRC as for a whole run.
+  - A delta bigger than half of a whole run is sent as a whole run instead, without `delta`.
+- **Reader:**
+  - A delta is applied only on top of the stored whole run with that `seq` from this sender and kind.
+  - Without that base the delta is not applied. It is shown as `delta_no_base`, and the next whole run repairs it;
+    no `ask` is sent by itself.
+  - A delta counts for the rate of 5.1 (3 runs a day per kind) like a whole run.
+  - `rx`/`lx` for a row the base does not have is ignored without an error.
+- **Switches:** It only runs with the partner's `netx` on and the kind on (3.2); there is no extra switch per partner.
+  The global switch `netx_change_update` defaults to on (user decision) and is off in the SD mode of P164 only if
+  the coordination says so (open).
+- **States (4):** the sender side gets `change_wait` (quiet time or daily cap running). Monitoring shows the last
+  change update per partner.
+- **Building blocks (R82, KOORDINATION>BBS-252)**, pure and tested, without night job, sending or GUI:
+  - `bbs/bbs_netx.py` knows `delta=` and the gone rows (`build`/`parse`, `block['gone']`);
+  - `bbs/bbs_netx_change.py` has these parts:
+    - `routes_rows`: from the `fwdPaths` rows. The via must be a configured forward partner. One row per target
+      takes the way with the most `n30`. A BBS whose best way has `n30` < 2 goes under its region `destR1–6`.
+    - `links_rows`: from candidate links, filtered by rule I (the caller passes `infra.infra_kind`). There is one
+      row per call (F before N before D), `I` only with `netx_tell_ip_links`.
+    - `snapshot`/`diff`/`plan` decide between delta and whole.
+    - `ChangeThrottle` holds the quiet time 10–240 min, 1 a UTC day and the interval run within 24 h. A change
+      that went back counts for nothing, and the state is plain data.
+  - Sending (with clock, spread and the partner switches) and the reader with the store "reported by" follow in
+    R82 (DEV-BBS, KOORDINATION>BBS-255; the reader is built, see below).
+- **Reader built (R82, KOORDINATION>BBS-255, SECURITY>KOORDINATION-839 SOLL 1/2 as a must):**
+  `bbs/bbs_netx_reader.py`, registered as the `NETX` reader of the service intake (3.9.1), so it runs in the BBS
+  cron.
+  - Partner switches (K1 keys of `bbs/bbs_cfg_compat.py`, kept and new partners off): `netx`, `netx_routes`,
+    `netx_links`, `netx_udb`, `netx_interval` (`weekly`/`monthly`). The sender must be a configured partner with
+    `netx` and the kind on, else `off`: nothing stored, no seq, no rate.
+  - Order: `parse`, the row types, origin and signature (`check`; the key from `SyncPartners`, a broken key store
+    counts as key expected), `SeqStore.take`, the store.
+  - Row types: each field typed (target `TARGET_RE`, BBS target and via as calls, numbers with a top, letters of
+    their set). A bad row or the same id twice is `damaged`; the own call is left out (5.2).
+  - SOLL 2: `rx` with `TARGET_RE`, `lx` with the call pattern and at most 9 characters; the same id in `r` and `rx`
+    (`l` and `lx`) of one block is `damaged`.
+  - Stored as kind `netx_routes`/`netx_links`, period = the seq (4 digits, zero padded), the last 4 runs.
+    Parts with the same `gen` are merged; a row in two parts is `damaged`; `complete` when all parts are there.
+  - SOLL 1: a delta is applied only when complete, on top of exactly the stored complete run `delta=` of the
+    same sender and kind, after the signature check as for a whole run. It only changes or deletes rows of that
+    run. A signed base is never changed by an unsigned delta. Without that base: `delta_no_base`, nothing
+    applied, never a part. The result is stored as a whole run of its own seq with `base` named.
+  - The counts of every result are in `netrep.list` (`netx`).
+- **Tests:**
+  - every change trigger red/green, each drift field never triggering;
+  - quiet time, daily cap, change went back, interval run in 24 h;
+  - a delta with and without its base;
+  - `rx`/`lx` unknown;
+  - delta over half → whole run;
+  - rate with deltas.
+
+#### 3.2.2 Route ask after a no-route report [Nutzer 29.12.] (KOORDINATION>BBS-247, `bbs_forward.md` 3.8.3)
+
+- When another box reports "no route" for a PN of ours, the box asks its PoPT partners with NETX on whether they
+  know a route to that target.
+- Form: kind `ask` with `want=routes` and the new head field `target=<BBS call or H region>` (the `target` value
+  pattern of `routes`).
+- At most one ask per target and UTC day in all, and at most 3 asks per partner and day.
+- The answer is a `routes` run with only the rows for that target and its regions, without `delta`. It is subject to
+  the rate of 5.1 like every run; without a row, the run has no rows.
+- An answer becomes a suggestion "T via P (reported)" in the route audit (rule B11, without the "2 reports in a row"
+  rule for this one case), never a reroute by itself.
+- An ask is sent automatically only by this rule. The sysop click of 2.2 stays as it is.
+- Tests: one ask per target and day; the answer filtered to the target; the suggestion only; an unknown target → an
+  empty run.
+
+#### 3.2.3 WP lines in the NETX mail [Nutzer 29.12.] (KOORDINATION>BBS-266, built R82)
+
+Goal: a partner that speaks NETX gets its WP `/U` lines and its NETX parts in **one** mail instead of two. Every
+other partner keeps the plain FBB WP mail of 3.8, and only when there is something to update (3.8 'Only what
+changed').
+
+- **Who:** a partner whose last SID passes `netx_capable` for the feature `wp` (2.1.1: PoPT from **2.127.101**),
+  with `netx` and at least one kind (`routes`, `links`) on, WP out on (`wp_out` `on` or `auto`) and never the kind
+  `udb` (3.7: never both). A partner below that version, with a version that cannot be read, without a SID, or NETX
+  off gets WP as today (3.8, at once) and NETX as today (2.1). **2.127.99 / 2.127.100 do not read the WP part**
+  (their reader takes only the block, 2.3; text before it is ignored without a message), so they never get it.
+- **Where the WP part sits:** part 1 of a NETX run (interval run, change update of 3.2.1 or 'send now') carries
+  the due WP lines **before** `-----BEGIN POPT-NETX-----`, as plain FBB lines exactly as 3.8 builds them
+  (`On <yymmdd> <CALL>/U @ <H> zip ...`), at most `LINES_MAX`, one per line, then one empty line. Parts 2-8 never
+  carry WP lines. The block, its `lines=`, `sig=` and `crc=` cover the block only (2.2): the WP part is unsigned,
+  exactly as a WP mail is. The 6 KiB of a part count the block only.
+- **`MAIL_MAX`:** the mail never goes over `MAIL_MAX`. The WP lines fill only the room beside the block; the rest
+  stays behind the WP cursor and goes next time. When not one line fits, WP goes alone (the wait ends at once).
+- **When (variant A):** WP lines that are due for such a partner wait for its next NETX run. The wait begins when
+  WP is due and has lines (`wait` per partner in `bbs_wp_out.json`, kept over a restart) and lasts at most one
+  `wp_out_interval` (`auto`: a day); then the lines go alone as a WP mail of 3.8. A NETX run that is dropped (6.1,
+  not queued) takes nothing: WP goes alone at the latest at the end of the wait. Without a line nothing waits.
+- **Only one side has something:** only WP -> a plain WP mail of 3.8 (`WP@`) at the end of the wait; only NETX ->
+  a NETX mail as today, part 1 bit for bit as before. **Never an empty mail**, never a NETX mail made only to carry
+  WP lines.
+- **Cursor and seq:** the WP cursor (3.8) moves only once part 1 is in the queue (`add_local_msg_to_fwd_by_id`
+  true), to the user DB's cursor after the last line sent. Part 1 not queued: the cursor stays, the lines go again
+  next time; the NETX run is handled as today (dropped, a new seq next time).
+- **Limits and safety:** `mask_ips` (6.1) checks the block as today: an IP drops the run. A WP line with an IP is
+  left out of the WP part and the cursor goes past it, so it is never sent and never tried again (one WARNING a
+  run with the number of lines, never their text); the other lines go. The WP part carries only what WP out may
+  carry (3.8: source U/M, public fields, own users).
+- **Reader:** the NETX intake hands the lines before `BEGIN` to WP in (`WpIn.read_netx_part`, rank W under the PN
+  day limit, counted `netx_part`) and the mail to the NETX reader (unchanged). WP lines are read only from a
+  configured partner's forward session, the box writing as `NETX`, and only from part 1 (no `part=` or `part=1/n`);
+  a damaged block does not stop them (they never depended on the block, the block counts `damaged`). Lines before
+  `BEGIN` that are no WP line are skipped (3.9 WP in). The partner counts for WP out `auto` (3.9.4).
+- **Counts:** the NETX sender counts `wp_joined` (part 1 with WP lines queued) and `wp_alone` (not one line fit).
+- **Built:** `bbs/bbs_netx_send.py` (`Sender.wp_part`, `join_wp`), `bbs/bbs_wp_out.py` (`wait`, `joined_lines`,
+  `interval_s`), `bbs/bbs_main.py` (`_wp_joinable`, `_netx_wp_part`, `_wp_waits`, `_read_netx_wp`),
+  `bbs/bbs_wp_in.py` (`read_netx_part`), `bbs/bbs_netx_software.py` (feature `wp`).
+- **Tests:** `tests/test_bbs_netx_wp_joined_r82.py` (one mail with both parts, two mails below 2.127.101 / other
+  software / no kind, nothing changed, `wp_out` off, `udb`, `auto`, part 1 not queued, IP in a WP line,
+  `MAIL_MAX` cut and WP alone, `LINES_MAX`, the wait and its end, a restart, the reader with its counter tests,
+  parts 2-8 ignored, a damaged block, the 2.127.99 reader as counter test of the version switch);
+  `tests/test_bbs_netx_software_r82.py` (feature `wp`). Further tests: DEV-Testwache (review TESTWACHE-179).
 
 ### 3.3 Reading the status reports (PRIO 129 a)
 
@@ -241,8 +423,8 @@ build routes + links (+ udb delta)  -> PN NETX@MD2BBS.#AB.DEU.EU   ... forward .
   and a `gen` more than 2 days ahead of the clock (as in NETX; else a '2099' report would hold its period for
   ever, SECURITY>BBS-108 SOLL 1): `refused`. Facade `core/netrep/ui_port.py`:
   `netrep.list(offset, limit)` (at most 100 stations a page, newest first, `next`), `netrep.get(call, kind,
-  period)` (the newest period without `period`), role admin, not local_only, worker thread. NETX kinds come
-  with S3/S4.
+  period)` (the newest period without `period`), role admin, not local_only, worker thread. NETX kinds
+  `netx_routes`/`netx_links` since R82 (3.2.1 reader; period = seq, 4 runs kept, JSON up to 64/32 KiB).
 
 ### 3.5 Network picture and suggestions (PRIO 129 c)
 
@@ -250,6 +432,72 @@ build routes + links (+ udb delta)  -> PN NETX@MD2BBS.#AB.DEU.EU   ... forward .
 - Route audit (`core/route_audit/rules.py`) gets rule **B11 "shorter reported way"**: partner P reports target T with `hops_P`; the own way to T goes via Q with `hops_Q > hops_P + 1`, and P is a configured, working partner → suggestion "T via P", reasons: the report (who, when), own numbers. At least 2 reports of P in a row, not older than 30 days.
 - Rule **B12 "dead way"**: a partner's report shows no stored path to a target in 30 days (no row, or `age_d` > 30) and `state=0` on its link to it, while we send that target via the partner → suggestion to check.
 - Suggestions go into `suggestions` of `fwd_route_data` as today (kind `reported`), with the reporter named.
+
+#### 3.5.1 Reported data in the whole network picture [Nutzer 29.12.] (KOORDINATION>BBS-246)
+
+Received NETX data (`routes`, `links`) and the data of POPTST status reports go into the **whole** network picture:
+the network graph (explicitly), the route audit, the NET/ROM window and the BBS window. They complete the picture of
+the network; they never replace an own observation.
+
+- **Marked:**
+  - Every reported node and edge carries "reported by `<box>`, as of `<date>`" (the `gen` of the run or the
+    `period` of the report).
+  - It has its own style/colour in the graph and is switchable (`netgraph` layer `rep`, default off).
+  - It shows "signed" or "unsigned (stated by the station)" (6.2).
+- **Never mixed:**
+  - A reported edge is a separate fact next to the own one (certainty `reported`, `NETZ_LAGEBILD.md` 3.4). It never
+    raises the certainty of an own edge, and it never goes into the own NET/ROM or forward tables (only into the
+    suggestions of 3.5 and the steps of 3.6).
+  - Where an own observation of the same edge exists, it wins in the display (the reported one only in the
+    tooltip).
+- **Expiry:**
+  - Reported nodes and edges drop out of the picture after `netrep_show_days` (1–365, default 45; the store limits
+    of 3.4 stay).
+  - A newer run of the same sender and kind replaces the older one; a delta (3.2.1) updates its base.
+- **Limits as in parse_block:**
+  - Calls, H addresses and regions only, in the value pattern of 2.2.
+  - Never an IP address or host name: the medium `I` is shown as "IP link" without an address.
+  - Rows over the limits of 5.1 never reach the picture.
+- **Jump:** from a route audit row (way, suggestion B11/B12) to the network graph with the edge selected (audit
+  96/F5). The graph owner builds it; the facade gives the edge key.
+- **Split:**
+  - DEV-BBS gives the data: the store of reported network data (`core/netrep/`, 3.4) and a read facade.
+  - DEV-Core, as owner of the network graph, builds the display in graph, route audit and NET/ROM window. DEV-GUI
+    builds the BBS window.
+  - The facade is agreed with DEV-Core before the build.
+- **Facade (agreed with DEV-Core, CORE>BBS-27; read by DEV-Security before the build):** query `netrep.graph`
+  (admin, as `netrep.list`).
+  - Arguments: `since` (epoch seconds, optional) and `page`.
+  - It answers `run`, `nodes`, `edges` and `next_page`, each answer below 256 KiB.
+  - `run`: a cheap counter of the last stored run. If it has not changed, the graph does not ask again; there is
+    no push, an event is optional.
+  - `nodes`: each with `call`, `kind` (`B`/`N`/`D`/`R` region), `by`, `asof`, `signed`.
+  - `edges`: each with these fields:
+    - `a`, `b`;
+    - `kind` (`fwd`/`netrom`);
+    - `hops` (int or None);
+    - `state` (`ok`/`bad`/`unknown`);
+    - `medium` (`R`/`I`/'');
+    - `ok_pct` (0..100 or None);
+    - `by`, `asof`, `signed`;
+    - `key` (a short stable text per edge, for the jump from the route audit).
+  - `asof` is in epoch seconds (int).
+  - For a network client, address-like values of other stations are `***` (as `netrep.*`).
+  - Expiry (`netrep_show_days`) is applied here; the graph does not filter again.
+  - It only reads; nothing writes reported data except the NETX intake and the report reader.
+- **Graph side (DEV-Core):**
+  - Its own layer `rep` (`model.LAYERS`, default off, switchable): cert `reported`, source `rep`, with `fwd` and
+    `netrom` as `kind` inside it.
+  - The own layer wins in the display for the same endpoints.
+  - DEV-Core builds its internal key (a, b, layer, kind) itself and keeps `key` on the edge.
+- **Tests:**
+  - a reported edge never changes an own edge or table;
+  - own beats reported in the display data;
+  - expiry;
+  - signed/unsigned flag;
+  - IP never in the answer;
+  - paging under 256 KiB;
+  - the jump key is stable for the same edge.
 
 ### 3.6 Automatic mode (PRIO 129 d)
 
@@ -279,6 +527,14 @@ Hard limits of stage 2 (not configurable in v1):
 ### 3.8 FBB WP lines out (2.6)
 
 `On <yymmdd> <CALL>/U @ <home H address> zip <zip|?> <name|?> <qth|?>` (FBB documentation `docwp.htm`: `/U` = given by the user). PoPT sends `/U` only for fields of source `U` (the user) or `M` (the sysop) of users whose home BBS is the own box; never `/G` or `/I` (FBB makes those itself from R: lines). Name ≤ 12, QTH ≤ 30 characters (cut), 7-bit ASCII. No locator (FBB WP has no field for it).
+
+**Only what changed** (user 29.12., KOORDINATION>BBS-264; FBB sends an update only when there is one):
+- No mail without a line: when every row of a run is dropped (cut, not 7-bit, not own), nothing is sent; only the
+  cursor moves.
+- A row only for a real change: the user DB marks a WP change (`wp_rev`) when a `U`/`M` value of a WP field
+  changes. The sysop setting the value the user gave already (`M` over `U`, same value) is none; a learned value
+  (`W`, `I`, `G`) the sysop takes over is (it was not in WP before).
+- The interval is the highest rate, not a send rate (the dialog says so).
 
 ### 3.9 Service intake and WP in/out (S1 + T1, R79; PRIO 153, user 28.12. BBS-196/197)
 
@@ -320,7 +576,7 @@ means "as before".
   `WP` → the WP reader (3.9.2). A reader runs in the BBS worker, never in the forward session or Tk thread.
   A reader error never loses the mail (it stays in the folder, one ERROR line).
 - **NETX off** (the switch comes with S2): a NETX mail is kept and not read; one INFO line a day per sender.
-- **PoPT mark per partner** (for 2.1 and `NETX_MIN_VER`): each forward session stores the SID of the partner
+- **PoPT mark per partner** (for 2.1 and `NETX_SOFTWARE`, 2.1.1): each forward session stores the SID of the partner
   (`software`, `version`, time) in `data/bbs_partner_sid.json` (mode 0600, atomic, only configured partners,
   at most 500). Both values come from the partner: only printable characters are kept, `software` cut to 16 and
   `version` to 24; the version is read leniently (a part that is no number counts 0). `is_popt(partner)` is true
@@ -332,8 +588,16 @@ means "as before".
 - **Parser** (`bbs/bbs_wp.py`, replaces the unused `extract_wp_data`): one line per entry,
   `On <yymmdd> <CALL>/<U|G|I> @ <haddr> zip <zip> <name> <qth>` (FBB `docwp.htm`), a missing `/X` is read as `/G`.
   Fields: call (call pattern, SSID dropped), `haddr` (H address pattern, ≤ 64), `zip` (`[A-Za-z0-9-]{1,10}` or
-  `?`), name (first word, ≤ 12), qth (rest, ≤ 30); `?` = unknown, an unknown field is never stored. 7-bit
-  printable only; a line over 120 characters or with any other shape is skipped (counted). Query lines (`… ?`)
+  `?`), name (first word, ≤ 12), qth (rest, ≤ 30); `?` = unknown, an unknown field is never stored. Printable
+  Latin-1 only (no C0, DEL, C1); a line over 120 characters or with any other shape is skipped (counted).
+  - **Call pattern** (KOORDINATION>BBS-290, live: nearly every line of the CB net was skipped): 2-6 signs `A-Z0-9`,
+    as everywhere in the BBS (`bbs_submit.CALL_RE`, AX.25, the user DB's `valid_call`): CB calls with three or more
+    letters before the digit, without a digit or of digits only are calls. The H address starts with such a call.
+    One pattern for WP in, WP out (3.8) and the WP server (3.11): `bbs_wp.CALL`.
+  - **Name and QTH are free text**: a sign outside ASCII no longer drops the line. A UTF-8 text (read as Latin-1:
+    `MÃ¼nchen`) is mended, then the field is spelled out in 7 bit (`München` → `Muenchen`, other signs go), as the
+    WP line and the user DB keep it. Call, H address and zip stay strict ASCII: a sign outside it skips the line.
+  - Tests: `test_bbs_wp_cb_calls_r82` (the live shapes, CB calls, UTF-8/Latin-1 names, out and server). Query lines (`… ?`)
   are recognised and counted, answered only by the WP server (T4, R80). At most 64 KiB and 1000 lines per mail.
   The date may not be more than 1 day ahead (else skipped); it is the time of the fields.
 - **Sources and ranks** (`userdb_sync.md` 5.2, applied by DEV-UserDB's merge, never written by the BBS itself):
@@ -586,7 +850,9 @@ taken as WP updates (3.9); every other line is skipped without an error.
 
 - Switch `wp_server` (global): **on** for a new installation, **off** for a taken-over config (3.23 of
   bbs_forward.md, KOORDINATION>PLAN-PROTOKOLL-69). After the update one sysop note (a PN to SYSOP and one log line):
-  "WP server available, settings BBS -> WP -> WP server".
+  "WP server available, BBS -> BBS settings -> Housekeeping -> Exchange / reroute -> Answer WP requests". The switch
+  is in the dialog "Exchange / reroute ..." of the Housekeeping tab (KOORDINATION>BBS-262 b); the PN names this path
+  in the GUI language, built from the GUI texts (a test keeps them equal).
 - Answered: a PN to `WP@<own box>` from **any sender** (N-153-3), from the forward or delivered locally. Never a
   bulletin, never a mail of the passive forward, never a mail of PoPT itself.
 - **Answer:** one PN to the sender, at most **100 lines**, also for `?`. Way: over the partner of the session that
@@ -594,7 +860,9 @@ taken as WP updates (3.9); every other line is skipped without an error.
   counts and a log line is written); a locally delivered request is delivered to the sender. Never to an address
   the mail names (Reply-To, text): no amplifier.
 - Lines in the FBB answer form `On <yymmdd> <CALL> @ <H> zip <zip> <name> <qth>`, subject `WP Reply`, the trailer
-  `[ From WP @ <own box> ]`; no hit: `***  <call> not found.`. The rules of WP out (3.8): only source
+  `[ From WP @ <own box> ]`; no hit: `***  <call> not found.`. An answer that would hold only the trailer
+  (nothing new since the sender's last `?`, a pattern without a hit) is not sent (audit reason `nothing_new`,
+  KOORDINATION>BBS-264). The rules of WP out (3.8): only source
   `U`/`M`, only public fields, never private entries, never field `A`, never the locator.
 - Which 100 lines (N-153-4): the most recently changed first; a second request of the same sender within 30 days
   gets only what changed since its last one; a pattern: its hits, most recently changed first.
@@ -614,6 +882,8 @@ public as in the status report) and `NEG NETX <kinds>` (the NETX kinds this box 
   It goes into the partner config field `loc` with source "FWDNEG" and **never** over a value the sysop set (source
   not FWDNEG). A config import takes the field over; a partner sets nothing else with it.
 - `NETX` is information only: it never switches a NETX kind on here; this box sends no more than configured.
+- PoPT names only kinds it has a reader for (audit A6, R82): today `status`; `routes`, `links` and `udb` by
+  mail follow with the NETX exchange (PRIO 127b).
 
 Tests (DEV-Testwache, sketch 4.2): parser `/U/G/I` and `... ?`, mixed mail, rank, 100 lines, the rates per sender
 and in all, the wildcard rule (1-character prefix at least), the run in parts (refine, gap, never parallel, restart
@@ -645,6 +915,7 @@ sysop value kept, other partner) and `NETX` old<->new.
 | runs read per sender | ≤ 3 a day per kind (more: `rate`, dropped) |
 | report store | 500 stations, 13 months + 26 weeks each |
 | WP out | ≤ 100 lines a mail, 1 mail a day per partner |
+| change update (3.2.1) | 1 a day per partner (one run per changed kind), quiet time 30 min |
 
 ### 5.2 Edge cases
 
@@ -681,6 +952,18 @@ Only calls, numbers and H addresses as in POPT-STATUS (§5 of its spec). Never: 
 - Facade, all admin (released by SECURITY>PLAN-PROTOKOLL-1):
   - queries `bbs.fwdneg_status`, `bbs.netx_state`, `netrep.list`, `netrep.get`: also over the remote GUI (not `local_only`), when `A` and every address field fall under `leaks.ADDR_KEY` and the answers are paged below 256 KiB; each name is registered local only first and opened for the network after the release of the name by DEV-Security (`core/ui_port/REGISTRIEREN.md` 2); `netrep.*` released by SECURITY>BBS-105 with a value check: address-like values of other stations are `***` for a network client (`core/netrep/ui_port.py`);
   - commands `bbs.netx_set`, `bbs.netx_send_now`, `bbs.route_auto_set`, `bbs.route_auto_undo`: also remotely (N172), each with an audit line; `route_auto_set` to stage 2 like the remote switches with a warning, step-up when switching on.
+  - Built in R82 (SECURITY>BBS-133, `bbs/bbs_ui_port_settings.py`), all `local_only` for now:
+    - `bbs.netx_state` is Q admin. It holds the box switches and, per partner, the NETX keys, PoPT/version, sendable, the last whole run per kind (seq, time) and the throttle. It also has the reader and sender counts (`ip_dropped`, `not_queued`, `no_seq` …). No address. The opening above is not in R82.
+    - `bbs.netx_set(call, name, value)` is C admin. It sets one key of K1 in its exact form: `1` is no `True`, and `netx_change_quiet_min` must be an int 10..240. A partner key needs a call; a box key needs call `''`. The value is saved over `apply_cfg`, the same value writes nothing, and each change is audited (`bbs_netx_set`). No step-up (user decision 29.12., KOORDINATION>BBS-263/266): `netx_udb` is refused while the kind udb is not built.
+    - **Sharing switches, one list and one audit** (SECURITY>BBS-136): `bbs/bbs_share_audit.py` `SHARING` = `netx`,
+      `netx_routes`, `netx_links`, `netx_udb` (per partner), `netx_tell_ip_links`, `wp_server` (box). Every change of
+      one, on or off, writes one security audit line `bbs sharing_set` with `key`, `partner` (`''` for a box key),
+      `old` and `new` (`on`, `off`, `-` for a partner not in the config: a new or renamed partner with `netx` on
+      counts), `by` (the account as `core/ui_port/actor` gives it, `system` outside a command) and `way`:
+      `bbs.cfg_apply` (`BBS.apply_cfg`: settings window and its dialogs, wizard, the command), `bbs.netx_set`,
+      `cfg.set`, `cfg.patch`, `cfg.set_many`, `cfg.import`. Local and from the net alike. The values are read as the
+      box reads them (K1 `new_key`: `1` is no `True`). The masks show a warning next to these switches.
+    - `bbs.netx_send_now(call)` is C admin, `SELF_CHECKED` (see 3.2).
 - Rest risk: on the forward path anyone can read a NETX mail (no encryption over radio). An unsigned block can be forged; it only ever becomes a "reported" fact and a suggestion.
 - Rest risk of unsigned partners (SECURITY>PLAN-PROTOKOLL-2): a forgery that arrives through a real partner forward can pass the origin check and use up the daily rate of that sender. Accepted, because unsigned data are only "stated" and never feed stage 2. The BBS window recommends setting the UDS1 key for every NETX partner without one (one hint line per partner).
 
@@ -690,7 +973,7 @@ Only calls, numbers and H addresses as in POPT-STATUS (§5 of its spec). Never: 
 - POPT-STATUS stays `/1`: `fr.<i>` and `period=YYYY-Www` are minor additions; old readers ignore `fr` and show the period text.
 - FWDNEG stays version 1: `NEG BADDR` is an unknown keyword for R74 (ignored).
 - UDS1: `G` becomes final, `A` is appended; old receivers ignore unknown codes (`userdb_sync.md` 2.3).
-- `NETX_MIN_VER`: set by the coordination with the merge (like `PRP_VER_USERDB_SYNC`).
+- The minimum versions in `NETX_SOFTWARE` (2.1.1): set by the coordination with the merge (like `PRP_VER_USERDB_SYNC`).
 
 ## 8. Compatibility with FBB, TNN, BPQ
 

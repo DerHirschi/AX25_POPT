@@ -55,20 +55,12 @@ STATE = dict(
 
 
 def aw_themes(style) -> list:
-    """ awdark / awlight where data/awthemes-10.4.0 exists (the copy of the smoke; the repo has none) """
-    from cfg.constant import STYLES_AWTHEMES, STYLES_AWTHEMES_PATH
-    if not os.path.isdir(STYLES_AWTHEMES_PATH):
-        return []
-    found = []
+    """ awdark / awlight where the host has the awthemes folder (fit_themes.ready, TESTWACHE-174) """
     try:
-        style.tk.call('lappend', 'auto_path', STYLES_AWTHEMES_PATH)
-        for theme in ('awdark', 'awlight'):
-            if theme in STYLES_AWTHEMES:
-                style.tk.call('package', 'require', theme)
-                found.append(theme)
-    except tk.TclError:
-        pass                                # an incomplete theme folder: the standard themes only
-    return found
+        import fit_themes
+    except ImportError:
+        from tests import fit_themes
+    return [t for t in fit_themes.ready(style) if t in fit_themes.AWTHEMES]
 
 
 class ViewTest(unittest.TestCase):
@@ -488,7 +480,7 @@ class TabTest(unittest.TestCase):
         fit.scale_fonts(self.tk, 1.1)
         style = ttk.Style(self.tk)
         self.feed()
-        themes = [t for t in ('default', 'clam', 'alt', 'classic') if t in style.theme_names()]
+        themes = list(__import__('fit_themes').ready(style))
         themes += aw_themes(style)
         for theme in themes:
             with self.subTest(theme=theme):

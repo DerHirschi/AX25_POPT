@@ -7,10 +7,11 @@ nic nepoznají. Nic není šifrováno, ale heslo nikdy nejde do éteru
 (challenge response).
 Pro PRP admin potřebuje volající stanice na cílové stanici:
 - je tam zapnuto "Dálkový přístup v zásadě povolen", úroveň práv admin,
-- heslo (nejméně 8 znaků): databáze uživatelů cílové stanice, základní
+- heslo (nejméně 10 znaků): databáze uživatelů cílové stanice, základní
   značka volající stanice, záložka "Vzdálená práva", rámec "Hesla", pole
   "PRP" (odděleně od hesla SYS, uloženo jen jako hash; bez GUI:
   PoPT.py --set-password <call> --for prp).
+  Starší hesla s 8 nebo 9 znaky platí dál; nastavte je znovu.
 Na své straně se PoPT přihlašuje heslem PRP v záznamu cílové stanice.
 Její "Sys-Heslo" už pro to neplatí: bez hesla PRP žádné přihlášení
 (upozornění v logu, --for prp).
@@ -47,3 +48,17 @@ Zrušit jen zde: "Zrušit blokace" (nebo počkat, až čas uplyne).
 (pak přijde varování). Jen na požádání, může se zapsat do auth.log.
 Heslo: PRP heslo protistanice by mělo mít alespoň 10 znaků. Je-li kratší
 nebo délka neznámá, konzole se přesto otevře, s varováním v okně a v logu.
+@sub HANDSHAKE
+PRP handshake sdělí protistanici, že zde běží PoPT (identifikace a stavy).
+Sám od sebe ho PoPT posílá jen na značce sysopa, a jen když je zapnuto
+„Odeslat PRP handshake (jen stanice sysopa)“ (Nastavení > PRP, výchozí
+vypnuto) nebo když to žádá záznam protistanice v databázi uživatelů
+(záložka „Možnosti PRP“, ano/ne/globálně; záznam má přednost).
+Node, BBS, converse, MCAST a stanice bez CLI ho samy nikdy neposílají, ani
+s „ano“ v databázi uživatelů. Nikdy na forwardovém ani průchozím spojení.
+Ručně to jde vždy: správa PRP, „Start handshake“.
+Na příchozí handshake se odpoví, pokud je vzdálený přístup povolen a
+stanice není blokována; jinak je odmítnut.
+Pravidlo podle typu stanice je pevné, nastavení pro typ neexistuje. Od
+PRIO 171 node a BBS vlastní handshake neposílají; uložená nastavení se
+nemění.

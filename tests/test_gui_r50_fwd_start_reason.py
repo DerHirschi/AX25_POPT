@@ -13,6 +13,7 @@ from fnc.str_fnc import get_strTab
 from gui.bbs_gui import guiBBS_fwd_start as fs
 from gui.guiMain import ui_access
 from bbs_facade_world import FacadeWorld
+from tests.display_ok import display_ok
 
 RESULTS = {'MD2BBS': (True, BBS.FWD_START_OK), 'MD4BBS': (True, BBS.FWD_START_OK),
            'MD3BBS': (False, BBS.FWD_START_RUNNING), 'MD5BBS': (False, BBS.FWD_START_CONNECTED)}
@@ -43,7 +44,7 @@ class TestText(unittest.TestCase):
                 self.assertTrue(text and text != key, (key, lang))
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestWindows(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

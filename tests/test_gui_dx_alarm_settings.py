@@ -65,6 +65,7 @@ class TestMHSettings(unittest.TestCase):
                                _alarm_distance_var=_Var('50'), _alarm_seenSince_var=_Var('1'))
         fake._show_port_hint = lambda: MHWin._show_port_hint(fake)
         fake._apply_alarm_cfg = lambda cfg: MHWin._apply_alarm_cfg(fake, cfg)
+        fake._alarm_loaded = lambda: MHWin._alarm_loaded(fake)     # GUI-2-155: an MHList without facade - loaded
         fake._get_vars = lambda: fake.reloaded.append(True)
         fake.reloaded = []
         return fake, mh

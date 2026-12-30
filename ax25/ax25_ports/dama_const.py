@@ -12,9 +12,14 @@ DAMA_SLAVE_DEFAULTS = dict(
     dama_window_s=60.0,         # ... within this time
     dama_lost_s=120.0,          # criterion 4
     dama_back_s=300.0,          # hysteresis back to a more preferred master
+    dama_max_km=0,              # criterion 3 (P181 / PRIO 46): a master at most this far away, 0 = no limit
+    dama_unknown_ok=True,       # ... a master whose distance is unknown (no locator) passes
 )
 DAMA_SLAVE_RANGES = dict(dama_min_frames=(1, 100), dama_window_s=(5.0, 3600.0), dama_lost_s=(10.0, 3600.0),
                          dama_back_s=(0.0, 86400.0))
+# P181 / PRIO 46 criterion 3: not in DAMA_SLAVE_RANGES yet - that table is the port settings' (schema, protocol
+# page); the keys come there with the GUI fields (KOORDINATION decides), until then hand edits of the port config
+DAMA_SLAVE_MAX_KM_RANGE = (0, 20000)
 
 DAMA_MASTER_DEFAULTS = dict(
     dama_tout_s=1.0,            # TNN DAMA-Tout 100 = 1 s (0-10 s)

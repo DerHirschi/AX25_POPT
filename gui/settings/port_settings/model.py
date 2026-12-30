@@ -27,6 +27,7 @@ from gui.settings.port_settings import link_model
 from gui.settings.port_settings import axip_block_model
 from gui.settings.port_settings import protocol_model
 from cfg.port_kind import PORT_KIND_KEY, PORT_KINDS, KIND_AUTO, kind_of_type, normalize_port_kind
+from core.ui_port.leaks import REDACTED      # F1 (R82): the mark of a value masked for a network client
 from cfg.schema.port_stat import ENTRIES as PORT_KIND_ENTRIES, GROUPS as PORT_KIND_GROUPS
 from cfg.schema.ax25 import ENTRIES as AX25_ENTRIES       # pure since R60 (test_schema_prefix_pure)
 from cfg.schema.lookup import find_in
@@ -90,6 +91,9 @@ PARAM_LABELS = {
 }
 
 PACLEN_RANGE = (30, 256)
+# C4 (CORE>GUI-55, cfg/schema/ax25.py): highest PacLen a new link takes from the learnt peer; 0 = by port kind
+PACLEN_AUTO_KEY = 'parm_PacLen_auto_max'
+PACLEN_AUTO_RANGE = (0, 256)
 TCP_PORT_RANGE = (1, 65535)
 
 
@@ -214,6 +218,7 @@ def form_from_cfg(cfg: dict, platform: str = 'linux', station_keys=(), station_l
         t3=str(cfg.get('parm_T3', 180)),
         n2=str(cfg.get('parm_N2', 20)),
         paclen=str(cfg.get('parm_PacLen', 160)),
+        paclen_auto_max=str(cfg.get(PACLEN_AUTO_KEY, 0)),
         maxframe=str(cfg.get('parm_MaxFrame', 3)),
         maxframe_auto=bool(cfg.get('parm_MaxFrameAuto', True)),
         dtr=bool(cfg.get('parm_serial_dtr', True)),
@@ -257,6 +262,12 @@ def t1_texts(field: str, lang: int) -> dict:
     entry = find_in(AX25_ENTRIES, 'port_cfgs.0.' + T1_KEYS[field])     # cfg/schema/lookup.py (R60 plan 2)
     return dict(label=_schema_text(entry['label'], lang), help=_schema_text(entry['help'], lang),
                 unit=entry.get('unit') or '')
+
+
+def paclen_auto_texts(lang: int) -> dict:
+    """ C4: label and help of parm_PacLen_auto_max from the config schema, DE for index 0, else EN """
+    entry = find_in(AX25_ENTRIES, 'port_cfgs.0.' + PACLEN_AUTO_KEY)
+    return dict(label=_schema_text(entry['label'], lang), help=_schema_text(entry['help'], lang))
 
 
 def t1_min_default() -> int:
@@ -457,6 +468,13 @@ def collect(cfg: dict, form: dict, port_cfg_of=None, station_keys=()):
         errors.append(('paclen', 'tn_err_range', PACLEN_RANGE))
     else:
         new['parm_PacLen'] = paclen
+    auto_max = _int(form.get('paclen_auto_max', cfg.get(PACLEN_AUTO_KEY, 0)))
+    if auto_max is None:
+        errors.append(('paclen_auto_max', 'tn_err_number', ()))
+    elif not PACLEN_AUTO_RANGE[0] <= auto_max <= PACLEN_AUTO_RANGE[1]:
+        errors.append(('paclen_auto_max', 'tn_err_range', PACLEN_AUTO_RANGE))
+    else:
+        new[PACLEN_AUTO_KEY] = auto_max
     new['parm_MaxFrameAuto'] = bool(form.get('maxframe_auto'))
     new['parm_serial_dtr'] = bool(form.get('dtr'))
     new['parm_serial_rts'] = bool(form.get('rts'))
@@ -500,10 +518,16 @@ def collect(cfg: dict, form: dict, port_cfg_of=None, station_keys=()):
                 new[key] = defaults.get(key, new.get(key))
     if kind == 'telnet':
         telnet_cfg, telnet_errors = telnet_collect(form.get('telnet', {}))
+        telnet_cfg = telnet_keep_masked(telnet_cfg, cfg.get('parm_telnet', {}))
+        if telnet_cfg['station'] == REDACTED:          # F1: the station's own value, masked - not empty
+            telnet_errors = [e for e in telnet_errors if e[0] != 'station']
         errors += telnet_errors
         new['parm_telnet'] = telnet_cfg
         new.update(FIXED_PORT_PARAMS)
-        new['parm_StationCalls'] = [telnet_cfg['station']] if telnet_cfg['station'] else []
+        if telnet_cfg['station'] == REDACTED:          # F1: masked - the station's calls stay as they came
+            new['parm_StationCalls'] = list(cfg.get('parm_StationCalls', []) or [])
+        else:
+            new['parm_StationCalls'] = [telnet_cfg['station']] if telnet_cfg['station'] else []
     if agw_model.shows(choice):
         agw_model.apply_to_cfg(new, form.get('agw', {}), errors)
     device_model.apply_to_cfg(new, cfg, form.get('device', device_model.form_of(cfg)), errors, choice)
@@ -571,6 +595,28 @@ def telnet_form(parm_telnet) -> dict:
     form['guest_all'] = cfg['guest_link_ports'] == 'all'
     form['guest_ports'] = [] if cfg['guest_link_ports'] == 'all' else list(cfg['guest_link_ports'])
     return form
+
+
+def telnet_keep_masked(telnet_cfg: dict, stored) -> dict:
+    """ KOORDINATION F1 (R82): the remote GUI gets parm_telnet masked by the core (leaks.redact_result: the whole
+        dict '***' - key 'parm_telnet' names an address - or single values '***'). telnet_form shows the defaults
+        there; a value the user left as shown goes back as the mark, so cfg.set from the net keeps the station's
+        value (cfg_port._keep_redacted, per key; a mark without a value there: refused, nothing written) - never
+        the defaults over the station's settings. A value the user changed is taken. Local: unchanged """
+    if stored == REDACTED:
+        masked = set(telnet_cfg)
+    elif isinstance(stored, dict):
+        masked = {key for key, value in stored.items() if value == REDACTED}
+    else:
+        return telnet_cfg
+    if not masked:
+        return telnet_cfg
+    shown, _errors = telnet_collect(telnet_form(stored))
+    out = dict(telnet_cfg)
+    for key in masked & set(out):
+        if out[key] == shown.get(key):
+            out[key] = REDACTED
+    return out
 
 
 def telnet_collect(form: dict):

@@ -1,6 +1,6 @@
 """
 All 11 wizards end to end, headless (KOORDINATION, acceptance 22.12.): fresh config -> config -> running core
--> restart, with counter checks. The phases run in tests/wizard_e2e_run.py, each in its own process, in one
+-> restart, with counter checks. The phases run in tests/tools/wizard_e2e_run.py, each in its own process, in one
 temp folder that looks like an installation (program files linked, an own empty data/).
 
     A  first start wizard
@@ -23,7 +23,7 @@ import tempfile
 import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-HELPER = os.path.join(REPO, 'tests', 'wizard_e2e_run.py')
+HELPER = os.path.join(REPO, 'tests', 'tools', 'wizard_e2e_run.py')
 
 
 def _install(tmp):

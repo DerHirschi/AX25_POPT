@@ -11,6 +11,7 @@ from unittest import mock
 
 from gui.schema import model as m
 from gui.schema.model import NBSP
+from tests.display_ok import display_ok
 
 BASE = {'active': 1, 'queued': 2, 'held': 0, 'last_error': None}
 
@@ -52,7 +53,7 @@ class TestModel(unittest.TestCase):
         self.assertIsNotNone(b.rates.get('bbs'))
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestFits(unittest.TestCase):
     def test_bbs_box_not_cut(self):
         from cfg.constant import LANG_IND

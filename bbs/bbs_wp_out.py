@@ -8,11 +8,18 @@ at most LINES_MAX a mail, at most one mail a day per partner; never a private en
 locator (the user DB's wp_rows decides which rows; this module only formats and cuts). A PoPT partner with the NETX
 kind udb on gets no WP lines. No line: no mail. The cursor moves when the mail is queued.
 
-State: <bbs data>/bbs_wp_out.json {call: {cursor, last, rx}} (mode 0600, atomic, only configured partners).
+A partner that reads the joined mail (3.2.3, variant A) gets its due lines in part 1 of its next NETX run; they
+wait at most one interval from the moment they became due ('wait', kept over a restart), then they go alone.
+
+State: <bbs data>/bbs_wp_out.json {call: {cursor, last, rx, wait}} (mode 0600, atomic, only configured partners).
     WpOut(folder).due(call, pcfg, now, netx_udb=False) -> bool
     WpOut.note_rx(call, now)                        a WP PN of this partner came in (for auto)
     WpOut.lines(rows) -> [str]                      the /U lines (3.8)
-    WpOut.sent(call, cursor, now)                   the mail is queued
+    WpOut.sent(call, cursor, now)                   the mail is queued (also ends the wait)
+    WpOut.wait_since(call, now) -> float            3.2.3: since when due lines wait for a NETX run (set once)
+    WpOut.waited_out(call, pcfg, now) -> bool       ... the wait is over: the lines go alone
+    WpOut.end_wait(call) / go_alone(call)           nothing waits any more / the next WP step sends alone
+    joined_lines(rows) -> [(line, rows_used)]       the lines of the joined part and how many rows each covers
 """
 import datetime
 import json
@@ -22,6 +29,7 @@ import threading
 import time
 
 from bbs.bbs_cfg_compat import new_key
+from bbs.bbs_wp import CALL as _WP_CALL, ascii7     # one call pattern for WP in and out (KOORDINATION>BBS-290)
 from cfg.logger_config import BBS_LOG
 
 FILE_NAME = 'bbs_wp_out.json'
@@ -36,22 +44,14 @@ ZIP_MAX = 10
 DAY_S = 86400
 INTERVAL_S = {'daily': DAY_S, 'weekly': 7 * DAY_S}
 SUBJECT = 'WP Update'
-_CALL_RE = re.compile(r'^[A-Z0-9]{1,2}[0-9][A-Z0-9]{0,4}\Z')
-_HADDR_RE = re.compile(r'^[A-Z0-9]{1,2}[0-9][A-Z0-9]{0,4}(?:\.#?[A-Z0-9-]{1,8}){0,6}\Z')
+_CALL_RE = re.compile(r'^' + _WP_CALL + r'\Z')
+_HADDR_RE = re.compile(r'^' + _WP_CALL + r'(?:\.#?[A-Z0-9-]{1,8}){0,6}\Z')
 _ZIP_RE = re.compile(r'^[A-Za-z0-9-]{1,10}\Z')
-_ASCII = {'ä': 'ae', 'ö': 'oe', 'ü': 'ue', 'Ä': 'Ae', 'Ö': 'Oe', 'Ü': 'Ue', 'ß': 'ss', 'é': 'e', 'è': 'e',
-          'à': 'a', 'ç': 'c', 'ñ': 'n', 'ø': 'o', 'å': 'a', 'Æ': 'Ae', 'æ': 'ae'}
 
 
 def _call(value) -> str:
     call = str(value or '').strip().upper().split('-')[0]
     return call if _CALL_RE.match(call) else ''
-
-
-def ascii7(text) -> str:
-    """ 7-bit printable ASCII: common letters spelled out, anything else dropped, no '?' (that means unknown) """
-    out = ''.join(_ASCII.get(ch, ch) for ch in str(text or ''))
-    return ' '.join(''.join(ch for ch in out if ' ' <= ch <= '~' and ch != '?').split())
 
 
 def wp_line(row: dict) -> str:
@@ -96,7 +96,7 @@ class WpOut:
             return
         for call, entry in list(data.items())[:PARTNERS_MAX]:
             if _call(call) == call and isinstance(entry, dict):
-                self._data[call] = {k: entry[k] for k in ('cursor', 'last', 'rx')
+                self._data[call] = {k: entry[k] for k in ('cursor', 'last', 'rx', 'wait')
                                     if isinstance(entry.get(k), (int, float)) and not isinstance(entry.get(k), bool)}
 
     def _save(self):
@@ -150,7 +150,52 @@ class WpOut:
                 return
             entry['cursor'] = cursor
             entry['last'] = float(self._clock() if now is None else now)
+            entry.pop('wait', None)
             self._save()
+
+    def move_cursor(self, call, cursor):
+        """ rows without a line were looked at: only the cursor moves, nothing waits for them """
+        call = _call(call)
+        with self._lock:
+            entry = self._entry(call, create=True)
+            if entry is None:
+                return
+            entry['cursor'] = cursor
+            entry.pop('wait', None)
+            self._save()
+
+    # ------------------------------------------------------------------ 3.2.3 waiting for a NETX run
+    def wait_since(self, call, now=None) -> float:
+        call = _call(call)
+        now = float(self._clock() if now is None else now)
+        with self._lock:
+            entry = self._entry(call, create=True)
+            if entry is None:
+                return now - 10 * INTERVAL_S['weekly']         # no room in the file: never wait
+            if 'wait' not in entry:
+                entry['wait'] = now
+                self._save()
+            return float(entry['wait'])
+
+    def waited_out(self, call, pcfg: dict, now=None) -> bool:
+        now = float(self._clock() if now is None else now)
+        return now - self.wait_since(call, now) >= interval_s(pcfg)
+
+    def end_wait(self, call):
+        call = _call(call)
+        with self._lock:
+            entry = self._data.get(call)
+            if entry and entry.pop('wait', None) is not None:
+                self._save()
+
+    def go_alone(self, call):
+        """ not one line fits beside the block (MAIL_MAX): the next WP step sends them alone """
+        call = _call(call)
+        with self._lock:
+            entry = self._entry(call, create=True)
+            if entry is not None:
+                entry['wait'] = 0.0
+                self._save()
 
     # ------------------------------------------------------------------ decisions
     def due(self, call, pcfg: dict, now=None, netx_udb: bool = False) -> bool:
@@ -173,11 +218,25 @@ class WpOut:
     @staticmethod
     def lines(rows) -> list:
         """ the /U lines of the rows (oldest change first, as the user DB gives them), at most LINES_MAX """
-        out = []
-        for row in rows or ():
-            line = wp_line(row) if isinstance(row, dict) else ''
-            if line:
-                out.append(line)
-            if len(out) >= LINES_MAX:
-                break
-        return out
+        return [line for line, _used in joined_lines(rows)]
+
+
+def interval_s(pcfg: dict) -> int:
+    """ the highest WP rate of the partner: its interval (on), a day (auto) """
+    if new_key(pcfg or {}, 'wp_out') == 'auto':
+        return DAY_S
+    return INTERVAL_S[new_key(pcfg or {}, 'wp_out_interval')]
+
+
+def joined_lines(rows) -> list:
+    """ [(line, rows_used)]: the /U lines (oldest change first), at most LINES_MAX, each with the number of rows
+        looked at up to it (the user DB's cursor of a part of the lines: wp_rows(cursor, rows_used)) """
+    out = []
+    for used, row in enumerate(rows or (), 1):
+        line = wp_line(row) if isinstance(row, dict) else ''
+        if line:
+            out.append((line, used))
+        if len(out) >= LINES_MAX:
+            break
+    return out
+

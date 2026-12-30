@@ -354,6 +354,8 @@ CLI_DEF_CMD_BOX = ['QUIT',
                    'L',
                    'S',
                    'COMP',
+                   'SHOUT',     # guestbook like the node (KOORDINATION>BBS-274)
+                   'GUEST',
                    ]
 
 CLI_DEF_CMD_MCAST = ['QUIT',

@@ -17,6 +17,7 @@ import warnings
 from datetime import datetime
 from tkinter import ttk
 
+from matplotlib import rcParams
 from matplotlib.figure import Figure, SubplotParams
 from matplotlib.ticker import MaxNLocator
 from matplotlib.widgets import SpanSelector
@@ -37,6 +38,11 @@ BAND_MAX_LINES = 2          # by_entity: min..max band only while at most this m
 MARKS_WITH_LINES = 12       # more event marks in one chart: triangles only
 METRIC_STYLES = ('-', ':', '-.')   # by_entity with several metrics: colour = entity, line style = metric
 LEGEND_NCOL = 4             # legend columns of a time chart at most (fewer when wider than the axes)
+# GUI-2-150 (user 29.12., availability chart): a legend inside the plot covered the lines at 100 % - the normal case
+# of an availability. Time and bar charts put it in the head now, between the title and the plot ('above').
+LEGEND_ABOVE = 'above'
+LEGEND_GAP_PX = 3           # between the plot's upper edge and the legend, and between legend and title
+LEGEND_MAX_SHARE = 0.45     # a legend higher than this share of the figure goes back into the plot ('best')
 SERIES_COLORS = ('static', 'up', 'wait', 'down', 'own', 'hidden', 'probation', 'off')
 
 
@@ -98,6 +104,8 @@ class ChartPanel(ttk.Frame, _Themed):
         self._view_key = None               # chart layout of the last draw: zoom is kept while it is the same
         self._tick_labels = None            # time chart: (axes, x positions, labels) for _place_ticks
         self._legends = {}                  # axes -> (loc, ncol, most) of its legend (_fit_legend)
+        self._top0 = None                   # GUI-2-150: the plot's top fraction after the layout (_room_above)
+        self._title_pad0 = 6.0              # the title's pad without a head legend (points)
         self.canvas.mpl_connect('resize_event', self._resized)
         self.canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
         self.result = None
@@ -281,6 +289,8 @@ class ChartPanel(ttk.Frame, _Themed):
         self._tick_labels = None
         self.fig.clear()
         self._legends = {}
+        self._top0 = None
+        self._title_pad0 = float(rcParams['axes.titlepad'])
         self._reset_margins()
         ax = self.fig.add_subplot(111)
         self._style(ax)
@@ -307,6 +317,7 @@ class ChartPanel(ttk.Frame, _Themed):
                 self.fig.tight_layout()
         except (ValueError, RuntimeError):
             self._reset_margins()                   # too small: the default layout, not the last one
+        self._top0 = self.fig.subplotpars.top       # GUI-2-150: the head legend's room is taken from here
         self._fit_legend()
         if self._tick_labels:
             self._place_ticks()                     # the labels for the width after the layout
@@ -323,9 +334,14 @@ class ChartPanel(ttk.Frame, _Themed):
         self.fig.subplots_adjust(left=d.left, right=d.right, bottom=d.bottom, top=d.top)
 
     def _legend(self, ax, loc, ncol, most=None):
-        """ legend inside the axes; not part of tight_layout (a legend wider than the axes squeezed the axes
-        to a strip and pushed the title out of the figure) """
-        legend = ax.legend(fontsize=7, loc=loc, ncol=ncol, framealpha=0.5)
+        """ legend of the axes; not part of tight_layout (a legend wider than the axes squeezed the axes
+        to a strip and pushed the title out of the figure). loc LEGEND_ABOVE: over the plot area, under the
+        title (GUI-2-150, _fit_legend makes room) """
+        if loc == LEGEND_ABOVE:
+            legend = ax.legend(fontsize=7, loc='lower left', bbox_to_anchor=(0.0, 1.0), ncol=ncol,
+                               framealpha=0.5, borderaxespad=0.0)
+        else:
+            legend = ax.legend(fontsize=7, loc=loc, ncol=ncol, framealpha=0.5)
         legend.get_frame().set_facecolor(self.bg)
         for text in legend.get_texts():
             text.set_color(self.fg)
@@ -350,8 +366,28 @@ class ChartPanel(ttk.Frame, _Themed):
                 while ncol > 1 and legend.get_window_extent(renderer).width > width:
                     ncol -= 1
                     legend = self._legend(ax, loc, ncol, most)
+                if loc == LEGEND_ABOVE:
+                    self._room_above(ax, legend, renderer)
             except (AttributeError, ValueError, RuntimeError):
                 continue                            # no renderer yet: the next draw fits it
+
+    def _room_above(self, ax, legend, renderer):
+        """ GUI-2-150: the plot's top comes down by the legend's height, the title goes up by it - the legend sits
+        between them and covers no data. From the margins of the layout (_top0), so a resize never adds up. A
+        legend too high for the figure goes back into the plot (loc 'best': where it covers least). """
+        fig_h = self.fig.get_figheight() * self.fig.dpi
+        height = legend.get_window_extent(renderer).height + 2 * LEGEND_GAP_PX
+        top0 = self._top0 if self._top0 is not None else self.fig.subplotpars.top
+        if fig_h <= 0 or height > fig_h * LEGEND_MAX_SHARE or top0 - height / fig_h <= self.fig.subplotpars.bottom:
+            _loc, ncol, most = self._legends[ax]
+            self.fig.subplots_adjust(top=top0)
+            self._legend(ax, 'best', ncol, most)
+            self._legends.pop(ax, None)             # stays inside until the next draw
+            return
+        self.fig.subplots_adjust(top=top0 - height / fig_h)
+        legend.set_bbox_to_anchor((0.0, 1.0 + LEGEND_GAP_PX / max(1.0, ax.get_window_extent(renderer).height)))
+        pad = self._title_pad0 + height * 72.0 / self.fig.dpi
+        ax.set_title(ax.get_title(), pad=pad, color=self.fg, fontsize=9)
 
     def _draw_type(self, ax, result, ptype):
         if result is None:
@@ -518,6 +554,7 @@ class ChartPanel(ttk.Frame, _Themed):
             self._draw_events(ax)
             if self.marks:                  # triangles sit on the upper edge: title a bit higher
                 ax.set_title(ax.get_title(), pad=11, color=self.fg, fontsize=9)
+                self._title_pad0 = 11.0
         self._tick_labels = (ax, list(xs), fmt.bucket_labels(self._buckets, result.resolution))
         ax.set_xlim(-0.5, n - 0.5)
         self._place_ticks()
@@ -526,7 +563,7 @@ class ChartPanel(ttk.Frame, _Themed):
         if suffix:
             ax.set_ylabel(suffix, color=self.fg, fontsize=8)
         if legend and ax.get_legend_handles_labels()[0]:
-            self._legend(ax, 'upper left', LEGEND_NCOL)
+            self._legend(ax, LEGEND_ABOVE, LEGEND_NCOL)
         if self._on_zoom and n > 2:
             self._selector = SpanSelector(ax, self._zoomed, 'horizontal', useblit=False, minspan=1.0,
                                           props={'alpha': 0.2, 'facecolor': self.colors[0]})
@@ -632,7 +669,7 @@ class ChartPanel(ttk.Frame, _Themed):
         ax.set_xticks(range(len(cols)))
         ax.set_xticklabels([c.get('cli_label') or self._tr(c.get('title_key', '')) for c in cols], fontsize=7)
         if len(rows) > 1:
-            self._legend(ax, 'upper right', 1)
+            self._legend(ax, LEGEND_ABOVE, LEGEND_NCOL)       # GUI-2-150: bars up to the top, as lines
 
     # ---------------------------------------------------------------- pie
     @staticmethod

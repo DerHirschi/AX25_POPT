@@ -14,6 +14,7 @@ from cfg.db_cfg import getNew_db_cfg, getNew_db_maint_cfg
 from cfg.string_tab_db import STR_TABLE_DB
 from gui.settings import db_model as dm
 from settings_fit_base import PageFitTest, all_langs
+from tests.display_ok import display_ok
 
 PW = ' geheim x7 '          # invented; a password keeps its spaces
 BACKUP_DIR = os.path.abspath(os.path.join(os.sep, 'srv', 'popt-backup'))
@@ -147,7 +148,7 @@ class TestPageListed(unittest.TestCase):
 
 class GuiCase(unittest.TestCase):
     def setUp(self):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             self.skipTest('no display (use xvfb-run)')
         try:
             self.tk = tk.Tk()

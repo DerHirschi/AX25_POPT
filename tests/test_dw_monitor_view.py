@@ -9,6 +9,7 @@ from cfg.string_tab_direwolf import STR_TABLE_DIREWOLF
 from core.ext_process import manager as m
 from core.ext_process.manager import ExtProcessInstance, ExtProcessSpec
 from gui.guiMain import dw_monitor_model as dm
+from tests.display_ok import display_ok
 
 # monitor columns of the main window at 1280x720 and 1536x810 (DEV-GUI test_gui_pane.MONITOR_ROOMS)
 MONITOR_ROOMS = ((780, 330), (1000, 380), (600, 330))
@@ -61,7 +62,7 @@ class TestStrings(unittest.TestCase):
 class _TkCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('no display (use xvfb-run)')
         import tkinter as tk
         try:

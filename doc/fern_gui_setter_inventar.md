@@ -76,6 +76,9 @@ Laufzustand, Neuladen der gespeicherten Konfig, eigene Daten (Mails, Dateien). F
 | `ft.private_discard` | deletes a file of a private folder |
 | `ft.upload_discard` | deletes a quarantined upload |
 | `gpio.reinit` | applies the stored pin config |
+| `guestbook.add` | an own entry of the sysop in the CLI guestbook (data, no setting; own calls only; audit line, R82) |
+| `guestbook.delete` | deletes entries of the CLI guestbook (data, no setting; audit line of its own, R82) |
+| `guestbook.pin` | keeps CLI guestbook entries for good or no longer (data, at most 50; audit line, R82) |
 | `mcast.del_channel` | running MCast state |
 | `mcast.del_member` | running MCast state |
 | `mcast.move_member` | running MCast state |
@@ -121,7 +124,7 @@ Laufzustand, Neuladen der gespeicherten Konfig, eigene Daten (Mails, Dateien). F
 | `udbsync.partner_remove` | removes a sync partner (closes) |
 | `web.apply` | restarts the web areas with the stored config - it came through cfg.set and the web rules |
 
-## Schreibt, öffnet aber nichts (`SELF_CHECKED`, 15)
+## Schreibt, öffnet aber nichts (`SELF_CHECKED`, 19)
 
 Die eigene Prüfung steht im Grund. Ferne Prüfung: die des Commands; Audit: ja; Step-up: nein.
 
@@ -132,6 +135,10 @@ Die eigene Prüfung steht im Grund. Ferne Prüfung: die des Commands; Audit: ja;
 | `addressbook.save` | User-DB address book fields (lengths checked, audited with old / new route) |
 | `automation.rules_delete` | removes a rule (fingerprint, built-in rules refused, audited) - closes |
 | `automation.rules_switch_off` | a rule off (built-in refused, audited) - closes |
+| `bbs.man_route_del` | the call / BBS rule of one forward partner (routing only, no right, no address; bbs_cfg_check) |
+| `bbs.man_route_set` | the call / BBS rule of one forward partner (routing only, no right, no address; bbs_cfg_check) |
+| `bbs.netx_set` | one NETX / WP sharing switch or timing key in its exact K1 form; netx_udb refused; no step-up (user 29.12.), one audit line per change (bbs_share_audit, SECURITY>BBS-136) |
+| `bbs.netx_send_now` | one whole run of the kinds already on, to a configured PoPT partner (NETX_MIN_VER), at most one a UTC day per kind; mask_ips drops a run with an IP |
 | `bbs.reach_apply` | the call window of a forward partner from the current suggestion (timing only) |
 | `dx.set_cfg` | dx_mode_cfg: display and alarm settings (normalized, clamped) - no endpoint, no right |
 | `mh.set_alarm_cfg` | MH alarm settings (range checked) - no endpoint, no right |
@@ -142,6 +149,7 @@ Die eigene Prüfung steht im Grund. Ferne Prüfung: die des Commands; Audit: ja;
 | `security.fix_hint` | security on / a key file 0600 (stricter, audited) |
 | `security.own_call_known_remove` | an exemption of the own call guard removed (stricter) |
 | `stat.texts_save` | station text files (names whitelisted, sizes limited) |
+| `userdb.game_invite_off` | the game invitation of one User-DB call off (closes; call checked, audited) |
 
 ## Bekannte Lücken (Sperrklinke, vor dem Kandidaten leer) (`KNOWN_GAPS`, 0)
 

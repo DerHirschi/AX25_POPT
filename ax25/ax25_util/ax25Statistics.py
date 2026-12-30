@@ -31,6 +31,7 @@ from datetime import datetime, timedelta
 from cfg.log_helpers import Throttle, log_throttled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from core.stat_batch import holding as stat_batch_holding
 from sql_db.db_conn_hist import conn_hist_to_row
 from classes.CLbuffers import LockedDict
 from ax25.ax25_util.ax25MHList import MHList, MyHeard, get_dx_tx_alarm_his_pack  # noqa: F401 (re-export)
@@ -238,7 +239,7 @@ class MH(MHList):
             port_stat.tick()                # run time heartbeat due? (one time compare, the writer does the rest)
         self.dx_alarm_timeout_task()
         t1 = clock()
-        if not self.conn_hist_in_worker:
+        if not self.conn_hist_in_worker and not stat_batch_holding():   # PRIO 164 S3: else the StatBatch writes
             self.conn_hist_task()
         t2 = clock()
         n, t3 = 0, None
@@ -349,6 +350,7 @@ class MH(MHList):
         self._conn_hist_oldest_id = None        # ID of the oldest entry loaded at start (paging)
         self._conn_hist_pending   = []          # new entries not yet in the database
         self._conn_hist_flush     = []          # entries being written right now
+        self._conn_hist_updates   = []          # PRIO 118b: (entry, image_typ) to set in the database
         self._conn_hist_unstorable = []         # entries the database cannot take: kept in popt_cfg.popt
         self._conn_hist_reset     = False       # reset asked: delete the table in the tasker
         self._conn_hist_fails     = 0           # failed writes in a row
@@ -442,6 +444,25 @@ class MH(MHList):
                              f"to the database, history kept in popt_cfg.popt again")
                 self._conn_hist_to_pickle_mode()
 
+    def conn_hist_set_image(self, ent: dict, image_typ: str) -> bool:
+        """ PRIO 118b (R82): a new icon type for an entry already in the history (an auto link claimed as a node
+        interlink after its CONN entry). Memory at once - the same dict is in the list and in what waits for the
+        database, so an entry not yet written goes in with it; one already written (or being written) gets an
+        UPDATE in the tasker. GUI tables reload (gen). False: nothing to change. Any thread. """
+        lock = getattr(self, '_conn_hist_lock', None)
+        if lock is None or not isinstance(ent, dict) or ent.get('image_typ') == image_typ:
+            return False
+        with lock:
+            ent['image_typ'] = image_typ
+            self._conn_hist_gen += 1                    # the GUI tables (local and remote) read again
+            if self._conn_hist_db is not None:
+                updates = getattr(self, '_conn_hist_updates', None)
+                if updates is None:
+                    updates = self._conn_hist_updates = []
+                updates.append((ent, image_typ))
+                del updates[:-CONN_HIST_PENDING_MAX]
+        return True
+
     def _conn_hist_to_pickle_mode(self):
         """ (lock held) No database any more: memory takes every entry not yet written, as before V2. """
         known = {_conn_key(e) for e in self._conn_hist}
@@ -524,7 +545,9 @@ class MH(MHList):
             todo, self._conn_hist_pending = self._conn_hist_pending, []
             self._conn_hist_flush = todo
             single = self._conn_hist_fails >= CONN_HIST_SINGLE_AFTER
+            updates, self._conn_hist_updates = getattr(self, '_conn_hist_updates', []), []
         if not reset and not todo:
+            self._conn_hist_apply_updates(sql_db, updates)
             return
         todo, unstorable = _split_storable(todo)
         if unstorable:
@@ -571,6 +594,7 @@ class MH(MHList):
                     logger.error("MH: Conn-History: database gone, history kept in popt_cfg.popt again")
                     self._conn_hist_to_pickle_mode()
                     return
+        self._conn_hist_apply_updates(sql_db, updates)  # after the inserts: a row written just now is there
         if bad:
             logger.error(f"MH: Conn-History: {len(bad)} entries refused by the database, kept in "
                          f"popt_cfg.popt: {error!r}")
@@ -578,6 +602,17 @@ class MH(MHList):
             log_throttled(logger, logging.ERROR, 'mh_conn_hist_db',
                           f"MH: Conn-History: {len(todo)} entries not written to the database "
                           f"(try {self._conn_hist_fails}): {error!r}")
+
+    @staticmethod
+    def _conn_hist_apply_updates(sql_db, updates: list):
+        """ PRIO 118b: the icon types changed in memory, in the database (a row not there: 0 rows, no error).
+        A failure costs only the icon of the stored row (memory has it): logged, not tried again """
+        for ent, image_typ in updates:
+            try:
+                sql_db.conn_hist_set_image_typ(ent, image_typ)
+            except Exception as ex:     # noqa: BLE001  any SQL error: only the stored icon stays old
+                log_throttled(logger, logging.ERROR, 'mh_conn_hist_image',
+                              f"MH: Conn-History: icon of an entry not updated in the database: {ex!r}")
 
     @staticmethod
     def _conn_hist_write_single(sql_db, todo: list) -> tuple:

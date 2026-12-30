@@ -9,6 +9,7 @@ from tkinter import ttk
 from unittest import mock
 
 from gui.gui_classes.guiCL_tables import PagedTree
+from tests.display_ok import display_ok
 
 
 def rows(n, mark='', start=0):
@@ -16,7 +17,7 @@ def rows(n, mark='', start=0):
             for i in range(start, start + n)]
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class InPlace(unittest.TestCase):
     def setUp(self):
         try:
@@ -110,7 +111,7 @@ class GraphLater(unittest.TestCase):
 
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class GraphInSteps(unittest.TestCase):
     """ R76 (KOORDINATION>USERDB-91): the first draw of the path graph in short Tk steps - its data asked
         without waiting, the picture made in a worker, shown by blit; the Tk canvas does not draw meanwhile """

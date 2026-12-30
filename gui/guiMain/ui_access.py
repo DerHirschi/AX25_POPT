@@ -272,6 +272,16 @@ def has_query(name: str) -> bool:
     return name in QUERIES
 
 
+def login_offers(name: str):
+    """ GUI-297: True/False when this GUI has the query list of a remote login (NetClient.query_names), None
+    without one (local: the window decides as before - the area modules of a local core may load later) """
+    client = _MAIN_CLIENT[0] if _MAIN_CLIENT else None
+    names = getattr(client, 'query_names', None)
+    if isinstance(names, (frozenset, set)):
+        return name in names
+    return None
+
+
 JOB_WAITERS_MAX = 64          # results waited for at once; an older one is dropped (its job_done got lost)
 
 

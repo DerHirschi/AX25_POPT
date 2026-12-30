@@ -586,8 +586,10 @@ class AdminConfigModule(PRPAdminModuleBase):
             return self._error(error)
         if top_key == 'port_cfgs':
             return self._set_ports(key, current, section, guard)
+        before = copy.deepcopy(current)       # SECURITY>PRP-110: the audit names the changed keys
         cfg_apply.write_section(POPT_CFG, top_key, section)
         POPT_CFG.save_MAIN_CFG_to_file()
+        self._audit_set(top_key, key, before, section)
         apply, note = cfg_apply.apply_section(self._core(), top_key, POPT_CFG)
         logger.info(f"AdminConfig: SET {key} stored, apply: {apply}{(' (' + note + ')') if note else ''}")
         resp = {"status": "ok", "apply": apply}
@@ -632,6 +634,7 @@ class AdminConfigModule(PRPAdminModuleBase):
             apply, note = cfg_apply.APPLY_LIVE, f"port(s) {', '.join(map(str, restart))} restart now"
         else:
             apply, note = cfg_apply.APPLY_LIVE, ''
+        self._audit_set('port_cfgs', key, before, section)
         logger.info(f"AdminConfig: SET {key} stored, ports {applied}"
                     f"{', rollback ' + entry['id'] if entry else ''}")
         resp = {'status': 'ok', 'apply': apply}
@@ -688,6 +691,15 @@ class AdminConfigModule(PRPAdminModuleBase):
         if isinstance(host, (tuple, list)) and host and host[0]:
             return f' via {mask_host(host[0])}'
         return ''
+
+    def _audit_set(self, area: str, key: str, before, after):
+        """ SECURITY>PRP-110 (user line: one audit line per change on every way): a SET over PRP writes the same
+        line as cfg.set of the remote GUI (cfg_port._audit_area: service cfg, area_set, the area, its changed
+        keys, the path; never a value; never raises), by 'prp:<the sysop's call>' """
+        from core.ui_port.actor import running
+        from core.ui_port.cfg_port import _audit_area
+        with running(f'prp:{self._stat_text_sender()}'):
+            _audit_area(area, before, after, paths=[key] if key != area else None, way='prp.set')
 
     def _stat_text_sender(self) -> str:
         return str(getattr(self._prp_admin_root, 'remote_key', '') or '?')
@@ -815,7 +827,22 @@ class AdminConfigModule(PRPAdminModuleBase):
                 log_throttled(logger, logging.WARNING, ('prp_admin_reset', key),
                               f"PRP Admin: reset {key} failed: {ex!r}")
                 return json.dumps({"status": "error", "reason": f"reset fehlgeschlagen: {ex}"}).encode('utf-8')
+            self._audit_reset(key)
             return json.dumps({"status": "ok", "reset": key, "dropped": dropped}).encode('utf-8')
         POPT_CFG._config[key] = POPT_CFG.get_default_CFG_by_key(key)
         POPT_CFG.save_MAIN_CFG_to_file()
+        self._audit_reset(key)
         return json.dumps({"status": "ok", "reset": key}).encode('utf-8')
+
+    def _audit_reset(self, key: str):
+        """ SECURITY>KOORDINATION-873 (audit without gaps): a RESET of a runtime record over PRP gives one audit
+        line like a SET - service cfg, action reset, the key, way prp.reset, by 'prp:<the sysop's call>'; never a
+        value. Only after the reset went through (a refusal or a failure returns before). Never raises """
+        try:
+            from cfg.log_helpers import safe_text
+            from core.security import get_security
+            get_security().audit('cfg', 'reset', by=f'prp:{self._stat_text_sender()}'[:40],
+                                 key=safe_text(key, 40), way='prp.reset')
+        except Exception as ex:     # noqa: BLE001  the record is reset; a lost audit line is logged, never raised
+            log_throttled(logger, logging.WARNING, ('prp_admin_reset_audit', key), f"PRP Admin: reset {key}: "
+                          f"audit line lost ({ex!r})")

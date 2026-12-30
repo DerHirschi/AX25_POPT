@@ -183,8 +183,12 @@ class BBSRoutingSettings(SettingsTab):
         # the hint ('empty = all' / 'empty = nothing blocked') depends on the column only: once under its head,
         # not under every list (R40 fit: the PN group was up to 31 px too high at 1280x720, RU/UA)
         for n, field in enumerate(rows[0][1:]):
-            ttk.Label(frame, text=self._get(rm.LIST_HINT[field]), foreground=hint_fg(frame), wraplength=HINT_WRAP,
-                      justify='left').grid(row=r, column=n + 1, sticky='nw')
+            hint = rm.LIST_HINT[field]
+            label = ttk.Label(frame, text=self._get(hint), foreground=hint_fg(frame), wraplength=HINT_WRAP,
+                              justify='left')
+            label.grid(row=r, column=n + 1, sticky='nw')
+            if hint in rm.LIST_TIP:                 # BBS-267 1: the condition of 'empty = all *'
+                self._tips.append(attach_texts(label, self._get(rm.LIST_TIP[hint])))
         r += 1
         for row_key, *fields in rows:
             label = ttk.Label(frame, text=self._label(row_key), wraplength=ROW_WRAP, justify='left')
@@ -482,6 +486,16 @@ class BBSRoutingSettings(SettingsTab):
         if self._call not in calls:
             self._call = ''             # its form went above; _select must not store the shown one again
         self._fill_list()
+
+    def reach_taken_over(self, call: str):
+        """ PRIO 158 (GUI-300): the call window of call came from the core (the settings window had no unsaved
+            input) - its 'unchanged' state and, if shown, the form follow """
+        now = self._routing_now()
+        if call in now:
+            self._base[call] = now[call]
+        self._forms.pop(call, None)
+        if call == self._call:
+            self._load(call)
 
     # ------------------------------------------------------------------ form
     def form_now(self) -> dict:

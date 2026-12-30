@@ -12,6 +12,7 @@ from unittest.mock import patch
 import schedule.beacon_ui_port  # noqa: F401  (registers beacon.reinit)
 from gui.settings import core_link
 from gui_fake_client import CoreRowsClient
+from tests.display_ok import display_ok
 
 
 def ports_manager(*port_ids, virtual=()):
@@ -185,7 +186,7 @@ class StationDeleteTest(unittest.TestCase):
         self.assertEqual(([t.own_tab for t in win._tab_list], self.deleted), (['t0'], []))
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+@unittest.skipUnless(display_ok(), 'no display (use xvfb-run)')
 class LinkholderTest(unittest.TestCase):
     """ R56: the link holder window reads the channel's state row and sets it with chan.linkholder """
     def setUp(self):

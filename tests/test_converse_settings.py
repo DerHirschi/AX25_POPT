@@ -14,6 +14,7 @@ from cfg.string_tab import STR_TABLE
 from cfg.string_tab_converse import STR_TABLE_CONVERSE
 from cfg_tmpdir import TmpDataDirMixin
 from gui.settings import converse_model as M
+from tests.display_ok import display_ok
 
 PORT_IDS = [0, 2]
 
@@ -237,7 +238,7 @@ class FakeConverse:
         return dict(self.server)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+@unittest.skipUnless(display_ok(), 'no display (use xvfb-run)')
 class TabTest(TmpDataDirMixin, unittest.TestCase):
     def setUp(self):
         super().setUp()

@@ -24,6 +24,7 @@ from gui.routing.full_routes import KEEP_S, FullRoutes
 from gui.routing.tab_network import NetworkTab
 from test_gui_net_client_r71 import ADMIN, PW, Base, wait_for
 from test_gui_routing_big_snap_p131 import PARTS, SimpleCore, Tab, big_engine, routing_window
+from tests.display_ok import display_ok
 
 
 def size(value) -> int:
@@ -195,7 +196,7 @@ class TestRemoteAdmin(RemoteWorld):
         self.assertNotIn('routes_cut', got['nodes'][0])
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestRemoteNetworkTab(RemoteWorld):
     """ the real network tab of a remote admin: list, count line, link choice, and the detail with all 10 ways """
 

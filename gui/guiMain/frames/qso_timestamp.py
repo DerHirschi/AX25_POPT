@@ -38,13 +38,25 @@ class Stamper:
         return out
 
     def apply_segments(self, ch_index: int, segments: list, now=None) -> list:
-        """ ANSI segments [(text, style)]: the stamp takes the style of the segment it starts """
+        """ ANSI segments [(text, style)]: the stamp is a segment of its own without style (R82 user screenshot:
+            a colour without reset goes on in the next line, the stamp before it stays plain) """
         stamp_text = now_text(now)
         at_start = self._at_start.get(ch_index, True)
         out = []
         for seg, style in segments:
-            seg, at_start = stamp(seg, at_start, stamp_text)
-            out.append((seg, style))
+            part = []
+            for ch in seg:
+                if at_start and ch not in '\r\n':
+                    if part:
+                        out.append((''.join(part), style))
+                        part = []
+                    out.append((stamp_text, None))
+                    at_start = False
+                part.append(ch)
+                if ch in '\r\n':
+                    at_start = True
+            if part:
+                out.append((''.join(part), style))
         self._at_start[ch_index] = at_start
         return out
 

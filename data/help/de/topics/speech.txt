@@ -1,0 +1,20 @@
+# PoPT CLI help (speech, de) - lines <= 79 chars, see data/help/README.txt
+@short Sprachausgabe: wo man sie einschaltet und die Stimme wählt
+Seitenframe › ⚙ Einstellungen › Global, Gruppe "Ton · Pause": der Schalter
+"Vorlesen" schaltet die Sprachausgabe ein (braucht "Ton"). Je Kanal:
+Seitenframe › Kanal › "Sprachausgabe".
+Der kleine Pfeil am Schalter öffnet das Menü: Lokale Stimme (ab Werk, nichts
+verlässt den Rechner), Google-Stimme (online) (sendet die Texte an Google) und
+"Stimme …".
+"Stimme …" → Einstellungen › Allgemein › Sprachausgabe.
+"Stimme …" zeigt die installierten Stimmen des Rechners: Linux espeak-ng/espeak
+mit Varianten (z. B. m3, f2) oder spd-say, macOS say, Windows SAPI. Dazu das
+Tempo (50-200 %, 100 = normal), "Probe" spricht einen Beispielsatz ohne zu
+speichern, "Werk" setzt den Systemstandard zurück: die Sprache folgt dann der
+Oberfläche.
+Fern-GUI: Stimmen, Tempo und "Probe" gehören zum Kern-Rechner. Ein Fern-admin
+liest und setzt sie wie am Rechner selbst (Audit-Eintrag); die Probe klingt am
+Kern-Rechner.
+Töne und Ansagen (Klingel, Mail, Kanalansage) klingen in der Fern-GUI am
+eigenen Rechner, nach dessen eigenen Ton- und Spracheinstellungen.
+Keine Stimme gefunden: unter Linux espeak-ng installieren.

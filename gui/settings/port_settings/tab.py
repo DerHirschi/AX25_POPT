@@ -29,6 +29,7 @@ from gui.settings.port_settings import model, mesh_model, direwolf_model, agw_mo
 from gui.settings.port_settings import link_model
 from gui.settings.port_settings import axip_block_model
 from gui.gui_classes.guiCL_tooltip import Tooltip
+from gui.gui_classes.guiCL_scroll_notebook import ScrollNotebook
 from gui.gui_classes import guiCL_wheel
 from gui.gui_classes.guiCL_bind import trace_owned
 from gui.gui_classes.guiCL_flow import FlowColumns
@@ -80,6 +81,22 @@ def _platform() -> str:
 
 EXPERT_LABEL_WRAP = 220     # px: labels of the expert groups wrap here, so three groups fit side by side
 EXPERT_RIGHT = 8            # px right of a widget in the expert groups (16 elsewhere)
+# R82 Mac F11 (KOORDINATION>GUI-2-171): characters of a number field in the expert groups (7 elsewhere) - on aqua
+# at +10 % the three columns needed 940 px of the 936 the tab has (1280x720), two were 151 px too high; the values
+# there have at most 6 characters (86400, 3600.5: protocol_model.range_of)
+EXPERT_ENTRY_WIDTH = 6
+def short_label(text: str) -> str:
+    """ 'Baud (for timers):' -> 'Baud:' (the bracket part goes to a tooltip); the label's own ':' / ' :' stays """
+    head, sep, _rest = str(text).partition(' (')
+    if not sep or not head.strip():
+        return text
+    return head.rstrip() + (' :' if str(text).rstrip().endswith(' :') else ':')
+
+
+AX25_FIELD_RIGHT = 10       # px right of a field of the AX.25 group (R82 GUI-2-169: was 16, RU awdark 24 px too wide)
+DW_HINT_WRAP = 520          # px: the Dire Wolf pin hint (one line) has at least this; a wider group gives more
+DW_HINT_MARGIN = 40         # px of the AX.25 group's width the hint leaves free (padding, border)
+AX25_ROW_PADY = 1           # px above / below each row of the AX.25 group (GUI-2-152 A1: 2 made it 10 px too high)
 TN_WRAP = 360             # px: hints on the Telnet pages wrap here (two columns at 1280x720, themes +10 %, GUI-2>TELNET-1)
 TN_LABEL_WRAP = 300       # px: labels of the Telnet limits wrap here (RU; less: too high in clam)
 # room the protocol box takes around its expert groups (padding and border of the LabelFrame)
@@ -89,6 +106,21 @@ _PROTO_PAD = 30
 
 # gap audit r53: (row, column) of the RNR courtesy fields in their expert group (protocol_model.EXPERT_RNR order)
 RNR_GRID = ((0, 0), (1, 0), (1, 2), (2, 0), (2, 2), (3, 0), (3, 2))
+
+def _text_chars(texts, font='TkTextFont') -> int:
+    """ KOORDINATION>GUI-2-171 (Mac F11): the width in characters a combobox needs for its longest text, measured
+        in its font - len() counts every letter as wide as '0' (the unit of width=) and made 'Port: statistics' of
+        TELNET 10 px too wide on aqua at +10 %; one character of room for the field's own padding """
+    import math
+    import tkinter.font as tkfont
+    texts = [str(text) for text in texts] or ['']
+    try:
+        named = tkfont.nametofont(font)
+        unit = named.measure('0') or 1
+        return max(1, math.ceil(max(named.measure(text) for text in texts) / unit) + 1)
+    except (tk.TclError, RuntimeError):     # no Tk root yet: the count of letters as before
+        return max(len(text) for text in texts)
+
 
 class PortSetTab:
     def __init__(self, main_stt_win, new_settings, tabclt: ttk.Notebook, port_id: int, source=None):
@@ -159,12 +191,18 @@ class PortSetTab:
         head = ttk.Frame(self.tab)
         head.grid(row=0, column=0, sticky='we', pady=(0, 6))
         head.columnconfigure(4, weight=1)
-        ttk.Label(head, text=self._get('port_cfg_port_name')).grid(row=0, column=0, sticky='w')
+        # short label, the long one as tooltip: the state on the right had too little room (RU 40 px at +10 %,
+        # KOORDINATION>DIREWOLF-65)
+        name_label = ttk.Label(head, text=self._get('port_name_short'))
+        name_label.grid(row=0, column=0, sticky='w')
+        Tooltip(name_label, self._get('port_cfg_port_name').rstrip(' :'))
         self._name_var = tk.StringVar(self.tab, value=self._form['name'])
         ttk.Entry(head, textvariable=self._name_var, width=6).grid(row=0, column=1, sticky='w', padx=(6, 18))
         ttk.Label(head, text=self._get('pset_type')).grid(row=0, column=2, sticky='w')
         self._type_var = tk.StringVar(self.tab, value=self._form['choice'])
-        type_box = ttk.Combobox(head, textvariable=self._type_var, values=self._choices, state='readonly', width=26)
+        # as wide as the longest type (was 26 characters: ~90 px the state on the right needs, KOORDINATION>DIREWOLF-65)
+        type_box = ttk.Combobox(head, textvariable=self._type_var, values=self._choices, state='readonly',
+                                width=max([len(str(c)) for c in self._choices] + [10]) + 2)
         type_box.grid(row=0, column=3, sticky='w', padx=(6, 18))
         type_box.bind('<<ComboboxSelected>>', self._on_type_change)
         # the state takes the room that is left and is cut with … (full text as tooltip): with wider fonts
@@ -245,14 +283,17 @@ class PortSetTab:
         # EAX.25 / DAMA, stations, monitor, Direwolf; each fits at 1280x720 / 1536x810 without a scroll frame
         self._body.columnconfigure(0, weight=1)
         self._body.rowconfigure(0, weight=1)
-        self._inner_nb = ttk.Notebook(self._body)
+        # GUI-2-154: a tab row wider than the page (Direwolf with expert, RU / +10 %) pages with arrows instead of
+        # being cut (ScrollNotebook, a ttk.Notebook otherwise)
+        self._inner_nb = ScrollNotebook(self._body)
         self._inner_nb.grid(row=0, column=0, sticky='nsew')
         self._inner_pages = {}
 
-        def page(key):
+        def page(key, title=None):
+            """ title: text key of a shorter tab text than the group's (key stays the page's name) """
             frame = ttk.Frame(self._inner_nb, padding=(4, 6))
             frame.columnconfigure(0, weight=1)
-            self._inner_nb.add(frame, text=self._get(key))
+            self._inner_nb.add(frame, text=self._get(title or key))
             self._inner_pages[key] = frame
             return frame
 
@@ -294,7 +335,7 @@ class PortSetTab:
             main = page('t2e_grp_protocol')
             # the expert groups on an inner tab of their own, shown while 'expert values' is on (reserve for
             # wider fonts, KOORDINATION 22.12.: with them on the EAX.25 tab it was 36 px too high at +10 %)
-            self._proto_page = page('ptab_expert')
+            self._proto_page = page('ptab_expert', 'port_tab_expert')       # short tab text (DIREWOLF-66)
             self._build_protocol(main, self._proto_page).grid(row=0, column=0, sticky='nwe')
             self._proto_page.bind('<Configure>', lambda e: self._reflow(e.width), add='+')
             self._show_proto_expert()
@@ -310,8 +351,10 @@ class PortSetTab:
             from gui.settings.port_settings.direwolf_views import DirewolfView
             # program on one inner tab, state and log on the next (both together were ~85 px too high)
             prog = page('ptab_direwolf')
-            gen = page('dw_grp_gen')            # only in the mode 'PoPT writes the conf'
-            status = page('dw_grp_status')
+            # short tab texts: with the expert tab the 9 tabs were up to 88 px wider than the page (RU,
+            # KOORDINATION>DIREWOLF-66); the groups on them keep the long titles
+            gen = page('dw_grp_gen', 'dw_tab_gen')          # only in the mode 'PoPT writes the conf'
+            status = page('dw_grp_status', 'dw_tab_status')
             status.rowconfigure(2, weight=1)
 
             def show_gen(on, nb=self._inner_nb):
@@ -645,6 +688,9 @@ class PortSetTab:
     # ------------------------------------------------------------------ AX.25 parameters
     def _build_ax25(self, parent, groups=()):
         frame = ttk.LabelFrame(parent, text=self._get('pset_grp_ax25'), padding=(10, 4))
+        # GUI-2-152 A1: the rows 1 px apart (pady 1, was 2) - with a PTT pin the page was 10 px too high at 1200x660
+        # (clam, DE, +10 %; R81 list: classic 36, clam 10, awthemes 6)
+        pady = AX25_ROW_PADY
         # user 22.12.: the long help texts as ⓘ tooltips (same string keys)
         # both ⓘ of row 1 in one cell of column 4: the PTT GPIO block below them uses the same column (1200 px wide
         # window: a column of its own made the AX.25 page 9 px too wide, KOORDINATION>DIREWOLF-43)
@@ -657,16 +703,23 @@ class PortSetTab:
 
         def entry(name, row, col, width):
             widget = ttk.Entry(frame, textvariable=self._var(name, tk.StringVar, self._form[name]), width=width)
-            widget.grid(row=row, column=col, sticky='w', padx=(6, 16), pady=2)
+            widget.grid(row=row, column=col, sticky='w', padx=(6, AX25_FIELD_RIGHT), pady=pady)
             return widget
 
         label('pset_txd', 1, 0)
         entry('txd', 1, 1, 7)
-        label('pset_baud_timer', 1, 2)
+        # R82 (GUI-2-169, vps awdark ES 48 px too wide at 1200 px): 'Baud (for timers):' set the width of column 2;
+        # the part in brackets is the tooltip of label and field now (short_label)
+        full = self._label('pset_baud_timer')
+        baud_label = ttk.Label(frame, text=short_label(full))
+        baud_label.grid(row=1, column=2, sticky='w')
         baud_text, baud_editable = model.baud_value(self._kind(), self.port_setting)
         if not baud_editable:
             self._form['baud'] = baud_text
         baud = entry('baud', 1, 3, 9)
+        if short_label(full) != full:
+            Tooltip(baud_label, full)
+            Tooltip(baud, full)
         if not baud_editable:
             baud.configure(state='disabled')
         info_icon(icons, self._get('port_cfg_psd_txd')).pack(side=tk.LEFT)
@@ -678,7 +731,7 @@ class PortSetTab:
             texts = model.t1_texts(field, lang)
             ttk.Label(frame, text=f"{texts['label']}:").grid(row=row, column=col, sticky='w')
             cell = ttk.Frame(frame)
-            cell.grid(row=row, column=col + 1, sticky='w', padx=(6, 16), pady=2)
+            cell.grid(row=row, column=col + 1, sticky='w', padx=(6, AX25_FIELD_RIGHT), pady=pady)
             width = 4 if field == 't1_jitter' else 7
             ttk.Entry(cell, textvariable=self._var(field, tk.StringVar, self._form[field]), width=width
                       ).pack(side=tk.LEFT)
@@ -689,7 +742,8 @@ class PortSetTab:
         t1_field('t1_max', 2, 2)
         t1_field('t1_jitter', 3, 0)
         # gap audit R71: rule 7, T1 held on a foreign carrier (port switch, protocol form, tooltip: Dire Wolf DCD)
-        self._proto_widget(frame, 't1_hold_dcd', 3, 2, right=0)
+        hold = self._proto_widget(frame, 't1_hold_dcd', 3, 2, right=0)
+        hold.grid_configure(columnspan=3)       # R82: column 4 is free in row 3 - it no longer widens columns 2/3
         label('pset_t2', 4, 0)
         self._t2_entry = entry('t2', 4, 1, 7)
         ttk.Checkbutton(frame, text=self._get('pset_t2_auto'),
@@ -701,12 +755,23 @@ class PortSetTab:
         label('pset_n2', 5, 2)
         entry('n2', 5, 3, 5)
         label('pset_paclen', 6, 0)
-        entry('paclen', 6, 1, 7)
-        ttk.Label(frame, text=self._get('port_cfg_pac_len')).grid(row=6, column=2, columnspan=2, sticky='w')
+        # C4 (CORE>GUI-55): beside PacLen its automatic upper bound; the range text of PacLen in an ⓘ
+        cell = ttk.Frame(frame)
+        cell.grid(row=6, column=1, sticky='w', padx=(6, AX25_FIELD_RIGHT), pady=2)
+        ttk.Entry(cell, textvariable=self._var('paclen', tk.StringVar, self._form['paclen']), width=7
+                  ).pack(side=tk.LEFT)
+        info_icon(cell, self._get('port_cfg_pac_len')).pack(side=tk.LEFT, padx=(4, 0))
+        texts = model.paclen_auto_texts(lang)
+        ttk.Label(frame, text=f"{texts['label']}:").grid(row=6, column=2, sticky='w')
+        cell = self._paclen_auto_cell = ttk.Frame(frame)
+        cell.grid(row=6, column=3, sticky='w', padx=(6, AX25_FIELD_RIGHT), pady=2)
+        ttk.Entry(cell, textvariable=self._var('paclen_auto_max', tk.StringVar, self._form['paclen_auto_max']),
+                  width=4).pack(side=tk.LEFT)
+        info_icon(cell, texts['help']).pack(side=tk.LEFT, padx=(4, 0))
         label('pset_maxframe', 7, 0)
         ttk.Combobox(frame, textvariable=self._var('maxframe', tk.StringVar, self._form['maxframe']),
                      values=[str(x) for x in range(1, 8)], state='readonly', width=4
-                     ).grid(row=7, column=1, sticky='w', padx=(6, 16), pady=2)
+                     ).grid(row=7, column=1, sticky='w', padx=(6, AX25_FIELD_RIGHT), pady=pady)
         ttk.Checkbutton(frame, text=self._get('pset_maxframe_auto'),
                         variable=self._var('maxframe_auto', tk.BooleanVar, self._form['maxframe_auto'])
                         ).grid(row=7, column=2, columnspan=2, sticky='w')
@@ -730,8 +795,14 @@ class PortSetTab:
         self._proto_widget(box2, 'dcd_debounce', 0, 2, right=8)
         self._proto_widget(box2, 'dcd_hold', 0, 4, right=0)
         # Dire Wolf's pins, also of an own direwolf.conf (ext.dw_gpio_pins, slow): unknown is a hint, never 'free'
-        self._dw_hint = ttk.Label(box2, wraplength=520, justify='left')
+        # GUI-2-152 A1: one line, cut with … to the group's width; the whole sentence (with the core's reason) is
+        # its tooltip - two lines at 520 px made the AX.25 page 24-36 px too high at 1200x660 (classic, +10 %)
+        self._dw_hint = ttk.Label(box2, justify='left')
         self._dw_hint.grid(row=1, column=0, columnspan=6, sticky='w')
+        self._dw_hint_full = ''
+        self._dw_hint_room = DW_HINT_WRAP
+        self._dw_hint_tip = Tooltip(self._dw_hint, '')
+        frame.bind('<Configure>', lambda e: self._fit_dw_hint(int(e.width) - DW_HINT_MARGIN), add='+')
         self._build_ptt(frame)
         self._dw_report = None
         self._ask_dw_report()
@@ -778,7 +849,7 @@ class PortSetTab:
         if not more:
             return
         self._sync_protocol()
-        on = protocol_model.ptt_gpio_on(self._protocol_form())
+        on = protocol_model.ptt_gpio_on(self._protocol_form(), self.port_setting)     # F1: a masked pin
         for widget in more:
             if on:
                 widget.grid()
@@ -798,12 +869,31 @@ class PortSetTab:
             self._dw_report = core_link.NO_CORE     # not sent: no client / collector (a refusal comes in done)
         self._show_dw_hint()
 
+    def _fit_dw_hint(self, room=None):
+        """ the hint in one line: cut with … to room px (the group's width), the whole text in the tooltip """
+        label = getattr(self, '_dw_hint', None)
+        if label is None:
+            return
+        if room is not None:
+            self._dw_hint_room = max(DW_HINT_WRAP, room)
+        full = getattr(self, '_dw_hint_full', '')
+        try:
+            elide(label, full, self._dw_hint_room)
+            self._dw_hint_tip.set_text(full)
+        except tk.TclError:
+            pass
+
     def _show_dw_hint(self):
         label = getattr(self, '_dw_hint', None)
         if label is None:
             return
         tag, key, args = protocol_model.dw_report_hint(self._dw_report)
         show_state(label, tag, self._get(key).format(*args) if key else '')
+        try:
+            self._dw_hint_full = str(label.cget('text'))      # symbol + sentence, as show_state set it
+        except tk.TclError:
+            return
+        self._fit_dw_hint()
 
     def _dcd_state(self):
         box = getattr(self, '_dcd_box', None)
@@ -827,7 +917,7 @@ class PortSetTab:
             form['expert_open'] = protocol_model.expert_changed(self.port_setting)
         return form
 
-    def _proto_widget(self, parent, field, row, col, stacked=False, pady=2, wrap=0, right=16):
+    def _proto_widget(self, parent, field, row, col, stacked=False, pady=2, wrap=0, right=16, entry_width=7):
         """ label + widget of one protocol field at (row, col); tooltip from the schema help.
             stacked: a choice under its label (row + 1), so the group stays narrow; pady: space above and below;
             wrap: the label wraps at this many px (0: never); right: space right of the widget """
@@ -847,7 +937,7 @@ class PortSetTab:
                 widget = ttk.Combobox(parent, textvariable=var, values=names, state='readonly', width=20)
                 widget.bind('<<ComboboxSelected>>', self._on_protocol)
             else:
-                width = 24 if typ == 'list' else 7
+                width = 24 if typ == 'list' else entry_width
                 widget = ttk.Entry(parent, width=width,
                                    textvariable=self._var(f'p_{field}', tk.StringVar, form[field]))
                 widget.bind('<KeyRelease>', self.set_need_reinit)
@@ -900,7 +990,8 @@ class PortSetTab:
                 # R51: 8 px right instead of 16 - with DejaVu (vps) RU was 6 px short of three columns in
                 # clam/classic (two were 93 px too high); a narrower label wrap cost Noto a line instead
                 self._proto_widgets[field] = self._proto_widget(sub, field, row, 0, stacked=stacked, pady=1,
-                                                                wrap=EXPERT_LABEL_WRAP, right=EXPERT_RIGHT)
+                                                                wrap=EXPERT_LABEL_WRAP, right=EXPERT_RIGHT,
+                                                                entry_width=EXPERT_ENTRY_WIDTH)
                 row += 2 if stacked and protocol_model.type_of(field) == 'choice' else 1
         self._proto_flow.reflow(10 ** 6)     # all side by side until the first _reflow() knows the width
         self._show_proto_expert()
@@ -1028,7 +1119,7 @@ class PortSetTab:
         var = self._var('port_kind', tk.StringVar, shown[self._form.get('port_kind', 'auto')])
         texts_shown = [text for _value, text in self._port_kind_choices]
         ttk.Combobox(frame, textvariable=var, state='readonly', values=texts_shown,
-                     width=max(len(text) for text in texts_shown)).grid(row=0, column=1, sticky='w')
+                     width=_text_chars(texts_shown)).grid(row=0, column=1, sticky='w')
         # the explanation behind ⓘ: as a grey line it cut the stations tab of TELNET by 17 px at +10 % (22.12.)
         info_icon(frame, texts['help']).grid(row=0, column=2, sticky='w', padx=(6, 0))
         return frame
@@ -1311,7 +1402,7 @@ class PortSetTab:
         form['name'] = self._name_var.get()
         form['choice'] = self._type_var.get()
         for name in ('param1', 'param2', 'txd', 'baud', 't1_min', 't1_max', 't1_jitter', 't2', 't3', 'n2', 'paclen',
-                     'maxframe'):
+                     'paclen_auto_max', 'maxframe'):
             if name in self._vars:
                 form[name] = self._vars[name].get()
         for name in ('t2_auto', 'maxframe_auto', 'dtr', 'rts', 'xonxoff', 'mcast'):
@@ -1480,7 +1571,7 @@ class PortSetTab:
                                                           port_cfg=dict(self.port_setting, **new_cfg))
             except direwolf_model.InstanceRefused as ex:
                 # R77: the config refused the instance (audio check): shown at the field, nothing saved
-                self.errors = [('dw_g_adevice', 'dw_err_text', (str(ex),))]
+                self.errors = [direwolf_model.dmsg.check_msg(str(ex))]
                 self._show_errors()
                 return False
         self.port_setting.update(new_cfg)
@@ -1552,6 +1643,10 @@ class PortSetTab:
                 label = model.PARAM_LABELS.get(self._kind(), ('', ''))[1]
             elif field in model.T1_KEYS:
                 lines.append(f"{model.t1_texts(field, self._src.language())['label']}: {self._get(error).format(*args)}")
+                continue
+            elif field == 'paclen_auto_max':        # C4: label from the config schema
+                lines.append(f"{model.paclen_auto_texts(self._src.language())['label']}: "
+                             f"{self._get(error).format(*args)}")
                 continue
             else:
                 label = FIELD_LABELS.get(field, field)

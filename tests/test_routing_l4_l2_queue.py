@@ -50,6 +50,10 @@ class _SlowLink:
 
 class TestSlowLink(RoutingSimBase):
     def _circuit(self, **params):
+        # the link drains nothing for minutes, our L3RTT frame waits too: the L3RTT reset at 180 s would end the
+        # circuit before the L4 wait these tests measure (K8: the reset acts at once; before it was only queued
+        # for the core task, which the simulation does not run). These tests are about the L4 side only.
+        self.a.links.reset = lambda peer, why='': None
         self.advance(15)                                    # routes learnt
         for eng in (self.a, self.b, self.c):
             eng.params.update(params)

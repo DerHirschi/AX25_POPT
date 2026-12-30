@@ -17,6 +17,7 @@ from unittest import mock
 
 from gui.gui_classes import call_menu as cm
 from gui.gui_classes.row_menu_model import resolve, object_lines
+from tests.display_ok import display_ok
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, '..')
@@ -220,7 +221,7 @@ class TestInventory(unittest.TestCase):
             self.assertTrue(set(actions) <= set(cm.ACTIONS))
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestStatisticsTable(unittest.TestCase):
     def setUp(self):
         import tkinter as tk

@@ -11,6 +11,7 @@ from unittest.mock import MagicMock, patch
 
 from core.routing.ip.ip_config import normalize_ip_cfg
 from gui.routing import ip_servers_model as ism
+from tests.display_ok import display_ok
 
 PORTS = {0: dict(parm_PortTyp='KISSTCP', parm_PortName='VHF'), 3: dict(parm_PortTyp='TELNET', parm_PortName='TN'),
          5: dict(parm_PortTyp='telnet', parm_PortName='')}
@@ -65,7 +66,7 @@ class TestModel(unittest.TestCase):
         self.assertTrue(all('{keys}' in t for t in STR_TABLE_ROUTING['rt_ip_servers_invalid']))
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestSection(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -146,7 +147,7 @@ class TestSection(unittest.TestCase):
 
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestFitWithTelnetPorts(unittest.TestCase):
     """ the routing fit test has no TELNET port: here three (seven servers; from TELNET_DENSE_FROM the telnet ports
     in a row of their own, four a row, 'Tel <id>' - KOORDINATION (d)), all languages, 1280x720 / 1536x810, normal

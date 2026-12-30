@@ -291,10 +291,13 @@ class TestTkFreeAndNoCoreImport(unittest.TestCase):
             tree = ast.parse(fh.read())
         mods = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
         mods |= {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
-        # sound.sound_const holds constants only (IMPORT_PURE); the rest of sound.* is the core's player
-        self.assertFalse({m for m in mods if m.split('.')[0] in ('tkinter', 'sound') and m != 'sound.sound_const'},
-                         mods)
+        # sound.sound_const holds constants only (IMPORT_PURE); the rest of sound.* is the core's player. R82
+        # (KOORDINATION decision A): the remote GUI's own player sound.popt_sound, lazily in local_player() only
+        allowed = {'sound.sound_const', 'sound.popt_sound'}
+        self.assertFalse({m for m in mods if m.split('.')[0] in ('tkinter', 'sound') and m not in allowed}, mods)
         self.assertIn('sound.sound_const', mods)
+        top = {n.module for n in tree.body if isinstance(n, ast.ImportFrom)}
+        self.assertNotIn('sound.popt_sound', top)               # never at import: lazily, in the remote GUI only
 
     def test_no_log_on_a_quiet_read(self):
         FakeFacade({'sound_on': True}).patch(self)

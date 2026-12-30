@@ -194,6 +194,8 @@ class TxConfirm:
         self.enabled = True
         self.stats = dict(ptt=0, none=0, foreign=0, busy=0, late=0, stray=0)
         self.timing = TimingLog(self.channel)       # P99 (2): transmissions, carriers, stations (timing_advice)
+        self._sig = {'ptt': None, 'dcd': None}      # P182 status: (on, since monotonic, changes); None = no line yet
+        self.on_sig = None      # P182 A: fn(kind 'ptt'|'dcd'|'gone', on, t) per change, the TX lock (tx_confirm_port)
 
     def reset(self):
         """ port restart: start again, switched on, nothing pending (the caller dropped its frames) """
@@ -206,6 +208,7 @@ class TxConfirm:
             self._dcd_start = None
             self._expired.clear()
             self.enabled = True
+            self._sig = {'ptt': None, 'dcd': None}
 
     def instance_gone(self):
         """ the instance stopped or crashed (state listener): its last 'DCD n = 1' or 'PTT n = 1' has no end any
@@ -216,6 +219,8 @@ class TxConfirm:
             self._dcd_since = None
             self._dcd_start = None
             self._ptt_on = False
+            self._sig = {'ptt': None, 'dcd': None}      # the state of a dead process is not known
+            self._tell('gone', None, self._clock())     # P182 A: its Dire Wolf cannot transmit (fail open)
 
     def expect(self, frame_id, frame_bytes: bytes, airtime_s: float = 0.0, modulo: int = 8) -> bool:
         """ the port wrote this frame to Dire Wolf. False = no confirmation will come (tracker off,
@@ -249,6 +254,8 @@ class TxConfirm:
         with self._lock:
             if not self.enabled:
                 return
+            if parsed[0] in ('dcd', 'ptt'):
+                self._note_sig(parsed[0], bool(parsed[2]), t)
             if parsed[0] == 'dcd':
                 self._hold(t)
                 self.timing.note_dcd(parsed[2], t)
@@ -385,6 +392,37 @@ class TxConfirm:
                 return None
             busy = max(0.0, now - start)
             return busy if busy <= MAX_HOLD_S else None
+
+    def _note_sig(self, kind: str, on: bool, t: float):
+        """ P182: the level Dire Wolf reports for PTT / DCD (also a stray PTT line: the status shows what Dire Wolf
+            says, the matching of frames above stays strict); lock held """
+        old = self._sig.get(kind)
+        if old is None:
+            self._sig[kind] = (on, t, 0)
+        elif old[0] != on:
+            self._sig[kind] = (on, t, old[2] + 1)
+        else:
+            return
+        self._tell(kind, on, t)
+
+    def _tell(self, kind: str, on, t: float):
+        """ P182 A: the TX lock hears the change (its own lock only, never this tracker's: no lock order) """
+        fn = self.on_sig
+        if fn is None:
+            return
+        try:
+            fn(kind, on, t)
+        except Exception as ex:     # noqa: BLE001  a broken listener never stops the tracker
+            logger.debug(f"TX confirmation {self.name}: TX lock source: {ex!r}")
+
+    def signals(self, now: Optional[float] = None) -> dict:
+        """ P182 status: {'ptt'|'dcd': (on, seconds since the last change, changes) or None (no line of Dire Wolf
+            since the start of the instance or of the port, or tracker off)}. No I/O """
+        now = self._clock() if now is None else now
+        with self._lock:
+            if not self.enabled:
+                return {'ptt': None, 'dcd': None}
+            return {k: (None if v is None else (v[0], max(0.0, now - v[1]), v[2])) for k, v in self._sig.items()}
 
     def waiting_ids(self) -> list:
         """ frame_ids written and not yet on the air, oldest first (tracker off: []) """

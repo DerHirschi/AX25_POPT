@@ -4,6 +4,14 @@ the GUI reads and switches the sound only through the S2 facade - the snapshot s
 sound.set, sound.cue and sound.speak (DEV-Core). Before, the main window, its alarm mixin, the tasker, the side
 frame and Set > GL used the live singleton sound.popt_sound.SOUND. The core plays the sound and the speech, as
 before (KOORDINATION 25.12.: playing on the GUI's machine is S4, the queries stay the same).
+
+R82 (KOORDINATION, decision A on GUI-2-308): the remote GUI (a network client of the core) plays the cues and the
+speech on its own computer with its own settings - sound.cue / sound.speak are never sent to the core from there
+(an admin's would sound at the core's computer, an operator's are refused and audited). local_player() loads the
+player of sound.popt_sound (Player + LocalSpeech, the switches and the voice from this computer's gui_main_parm)
+lazily, only in the remote GUI; sound_on / speech_on / speaking follow it there. state() and set_flags stay the
+core's (the switches the GUI shows and sets are the core's). Without an audio device it stays silent (the player
+logs once, throttled). The GUI on the core's computer is unchanged.
 Tk-free. Never raises into the caller: the tasker asks every round.
 """
 import logging
@@ -29,12 +37,13 @@ FLAGS = ('sound_on', 'speech_on', 'engine')
 STATE_OFF = {'sound_on': False, 'speech_on': False, 'player_ok': False, 'speech_ok': False, 'gtts_ok': False,
              'engine': ENGINE_LOCAL}
 
+_LOCAL = {'player': None, 'failed': False}     # the remote GUI's own player (local_player), loaded once
 _SPEECH = '_sound_speech'               # owner attribute: the text sent to sound.speak and the ones waiting
 QUEUE_MAX = 32                          # texts waiting at most (a burst of channel switches); more are dropped
 
 __all__ = ['ENGINE_LOCAL', 'ENGINE_GTTS', 'ENGINES', 'CUE_BELL', 'CUE_RX_BEEP', 'CUE_APRS_MAIL', 'CUE_BBS_MAIL',
            'CUES', 'FLAGS', 'STATE_OFF', 'state', 'engine', 'sound_on', 'speech_on', 'set_flags', 'cue', 'speak',
-           'speaking']
+           'speaking', 'remote', 'local_player']
 
 
 def _plain_state(snap) -> dict:
@@ -75,12 +84,47 @@ def engine(owner, fallback: str = ENGINE_LOCAL) -> str:
     return _plain_state(snap)['engine']
 
 
+def remote(owner) -> bool:
+    """ the GUI is a network client of the core (its config mirror is remote, PRIO 172); any error: this computer """
+    try:
+        from gui.guiMain.ui_access import mirror_of
+        return getattr(mirror_of(owner), 'remote', False) is True
+    except Exception:           # noqa: BLE001  no main window / mirror (tests, start-up)
+        return False
+
+
+def local_player():
+    """ the player of this computer for the remote GUI (sound.popt_sound.SOUND: Player + LocalSpeech, switches and
+        voice from this computer's gui_main_parm); None if it cannot be loaded (logged once). R82 decision A:
+        test_ui_port_arch_s2 allows this one runtime_import (the sound belongs to the GUI's computer, S4) """
+    if _LOCAL['player'] is None and not _LOCAL['failed']:
+        try:
+            from sound.popt_sound import SOUND
+            _LOCAL['player'] = SOUND
+        except Exception as ex:     # noqa: BLE001  no audio libraries: silent
+            _LOCAL['failed'] = True
+            logger.warning(f"GUI: no local sound for the remote GUI: {ex!r}")
+    return _LOCAL['player']
+
+
+def _local_flags():
+    player = local_player()
+    if player is None:
+        return False, False
+    return bool(getattr(player, 'master_sound_on', False)), bool(getattr(player, 'master_sprech_on', False))
+
+
 def sound_on(owner) -> bool:
+    if remote(owner):
+        return _local_flags()[0]        # R82 A: heard here, by this computer's switch
     return state(owner)['sound_on']
 
 
 def speech_on(owner) -> bool:
     """ speech is heard only with the sound on (as SOUND.master_sprech_on and master_sound_on before) """
+    if remote(owner):
+        snd, sprech = _local_flags()
+        return snd and sprech
     got = state(owner)
     return got['sound_on'] and got['speech_on']
 
@@ -120,12 +164,56 @@ def cue(owner, name: str) -> bool:
     """ sound.cue(name): one of CUES, played by the core when its sound is on; fire and forget """
     if name not in CUES:
         raise ValueError(f'sound.cue: unknown cue {name!r}')
+    if remote(owner):
+        return _local_cue(name)
     if not results_ready(owner):
         return False        # start-up (R65 F2): no result subscription yet
     try:
         return bool(core_call_result(owner, 'sound.cue', _ignore, name=name))
     except Exception as ex:
         log_throttled(logger, logging.WARNING, ('gui_sound_cue', name), f"GUI: sound cue {name} not sent: {ex!r}")
+        return False
+
+
+_LOCAL_CUES = {CUE_BELL: 'bell_sound', CUE_RX_BEEP: 'rx_beep_sound', CUE_APRS_MAIL: 'new_aprs_mail_sound',
+               CUE_BBS_MAIL: 'new_bbs_mail_sound'}
+
+
+def _local_cue(name: str) -> bool:
+    """ R82 A: the remote GUI plays the cue here (its own sound switch decides), never at the core """
+    player = local_player()
+    if player is None:
+        return False
+    try:
+        return bool(getattr(player, _LOCAL_CUES[name])())
+    except Exception as ex:     # noqa: BLE001
+        log_throttled(logger, logging.WARNING, ('gui_local_cue', name), f"GUI: local cue {name} failed: {ex!r}")
+        return False
+
+
+def _local_speak(text: str, wait: bool, done) -> bool:
+    """ R82 A: the remote GUI speaks here; done(queued) at once (the player queues it, as SOUND.sprech before) """
+    player = local_player()
+    queued = False
+    if player is not None:
+        try:
+            queued = bool(player.sprech(text, wait))
+        except Exception as ex:     # noqa: BLE001
+            log_throttled(logger, logging.WARNING, ('gui_local_speak', type(ex).__name__),
+                          f"GUI: local speech failed: {ex!r}")
+    if done is not None:
+        done(queued)
+    return queued
+
+
+def _local_speaking() -> bool:
+    player = local_player()
+    if player is None:
+        return False
+    try:
+        busy = getattr(player, '_speech_busy', None)
+        return bool(getattr(player, '_speech_q', None)) or bool(callable(busy) and busy())
+    except Exception:           # noqa: BLE001
         return False
 
 
@@ -149,6 +237,8 @@ def speak(owner, text: str, wait: bool = True, done=None) -> bool:
         again (the tasker asks every round). True when sent or waiting; False when not taken (done is not called
         then): no result subscription yet (start-up, R65 F2), already there, the queue full or not sent """
     text = str(text)
+    if remote(owner):
+        return _local_speak(text, bool(wait), done)
     if not results_ready(owner):
         return False                    # start-up: no result subscription yet - nothing to say, nothing logged
     sp = _speech(owner)
@@ -192,5 +282,7 @@ def _next(owner, sp):
 
 def speaking(owner) -> bool:
     """ a text sent to sound.speak is not answered yet or waits (the speech buffer of a channel waits for it) """
+    if remote(owner):
+        return _local_speaking()
     sp = getattr(owner, _SPEECH, None)
     return sp is not None and (sp.busy is not None or bool(sp.queue))

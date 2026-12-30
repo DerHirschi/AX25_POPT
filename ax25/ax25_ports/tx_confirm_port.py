@@ -37,6 +37,7 @@ TX_CONFIRM_OFF = 'off'
 TX_CONFIRM_PTT = 'ptt'
 TX_CONFIRM_GPIO = 'gpio'        # R79 S2
 TX_CONFIRM_MAX_MAP = 512        # frame_id -> link entries kept at most (the tracker holds 256 at most)
+TX_FEC_TTL_S = 30.0             # R82: the FEC transmit of the port's Dire Wolf is read again after this
 
 
 class TxConfirmPortMixin:
@@ -46,6 +47,33 @@ class TxConfirmPortMixin:
     _txc_detach = None
     _txc_ids = None
     _txc_map = None
+    _txc_fec = None         # R82: (FEC transmit, monotonic time it was read) of tx_fec()
+
+    # ------------------------------------------------------------------ FEC air time (R82)
+    def tx_fec(self):
+        """ Dire Wolf's FEC transmit for the port's air time (core/ext_process/fec_airtime.port_fec: FX25_16/32/64,
+            OFF, UNKNOWN, None). Read at most every TX_FEC_TTL_S (the own conf from the file, gen and the extra
+            arguments from the config); in between the kept value, so the link's air time costs no I/O. A read that
+            fails gives None (no correction, as before R82) for the same TTL; never an exception to the caller.
+            The first call after the TTL reads in the caller's thread (the link's): one small file at most every
+            TX_FEC_TTL_S, read_conf_plain refuses links, FIFOs and anything over CONF_MAX_BYTES (DEV-Core KANN 1) """
+        now = time.monotonic()
+        got = self._txc_fec
+        if got is not None and now - got[1] < TX_FEC_TTL_S:
+            return got[0]
+        value = None
+        try:
+            from cfg.popt_config import POPT_CFG
+            from core.ext_process import dw_version, fec_airtime
+            from core.ext_process.ext_ui_port import read_conf_plain
+            value = fec_airtime.port_fec(getattr(self, '_port_cfg', None) or {},
+                                         POPT_CFG.get_ext_process_cfg() or [],
+                                         lambda path: read_conf_plain(path)[0], dw_version.of)
+        except Exception as ex:     # noqa: BLE001  config being saved, a broken entry: no correction this TTL
+            logger.debug(f"Port {getattr(self, 'port_id', '?')}: FEC transmit not read: {ex!r}")
+            value = None
+        self._txc_fec = (value, now)
+        return value
 
     # ------------------------------------------------------------------ set up
     def _txc_wanted(self) -> str:
@@ -97,11 +125,28 @@ class TxConfirmPortMixin:
             self._txc_map = {}
             self._txc_detach = attach(manager, name, tracker)
             self._txc = tracker
+            self._txc_lock_source(tracker)
         except Exception as ex:
             logger.warning(f"Port {self.port_id}: TX confirmation not started: {ex!r}")
             self._txc = None
             return
         logger.info(f"Port {self.port_id}: TX confirmation on (PTT lines of instance '{name}')")
+
+    def _txc_lock_source(self, tracker):
+        """ P182 A: Dire Wolf's PTT / DCD lines of this port are a source of the TX lock between ports
+            (tx_lock.note: nothing without a rule) """
+        from core.ext_process import tx_lock
+        port_id = self.port_id
+
+        def heard(kind, on, t):
+            lock = tx_lock.ACTIVE
+            if lock is None:
+                return
+            if kind == 'gone':
+                lock.gone(port_id)          # the instance stopped: nothing locks through this port
+            else:
+                lock.note(port_id, 'tx' if kind == 'ptt' else 'rx', on, t)
+        tracker.on_sig = heard
 
     def _txc_start_gpio(self):
         """ R79 S2: the tracker reads the port's PTT input (edge_service); refused or no input: no confirmation """
@@ -194,7 +239,13 @@ class TxConfirmPortMixin:
             True:  written, no '[kL]' line yet - still at the TNC
             False: on the air, end not yet confirmed
             None:  not known - confirmed, 'none', never expected, tracker off, no tracker, no id, error
-            Only True holds T1; False and None mean today's behaviour. """
+            Only True holds T1; False and None mean today's behaviour.
+            P182 A: a frame the TX lock between ports holds back (not written yet): True while held, False once
+            dropped (ax25Port.txlock_pending) """
+        held = getattr(self, 'txlock_pending', None)
+        held = held(frame_id) if callable(held) else None
+        if held is not None:
+            return held
         tracker = self._txc
         if tracker is None or frame_id is None:
             return None

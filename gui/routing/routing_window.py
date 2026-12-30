@@ -31,6 +31,7 @@ from core.ui_port.plain import thaw
 from fnc.str_fnc import get_strTab
 from gui.guiToplevelBase import set_popt_icon
 from core.routing.debug_const import DEBUG_LIMITS, DEBUG_SWITCHES
+from gui.guiMain.ask_again import AskAgain
 from gui.guiMain.ui_access import (core_call_result, core_queries_forget, core_query, core_query_async,
                                    core_query_cancel, core_query_then)
 from gui.routing.admin_runner import AdminRunner
@@ -58,6 +59,7 @@ DATA_INTERVAL = 0.5         # s: check for a new published snapshot
 KEPT_SNAPS = 16             # PRIO 167: part sets kept for a tab switch (the newest snapshot of each; ~one per tab)
 TRACE_INTERVAL = 0.5        # s: collect the frame trace (monitor)
 HEALTH_RETRY_S = (2.0, 30.0)  # s: routing.health unknown (NETMAP-LEER): asked again after 2 s, doubling to 30 s
+BUSY_MAX_S = 12.0           # PRP-136: busy() without a query out at most this long after the opening
 
 
 class RoutingWindow:
@@ -66,6 +68,7 @@ class RoutingWindow:
         self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         self._gui_root = gui_root
         self._ports_cache = None        # PRIO 98: QueryCache of routing.ports (port_choices), made on first read
+        self._opened_at = time.monotonic()     # PRP-136: busy() ends BUSY_MAX_S after this at the latest
         self._present = None            # PRIO 98 (R68): routing.health over query_async, see _ask_health
         self._health_ticket = 0
         self._health_again_at = 0.0     # NETMAP-LEER (R73): unknown (timeout, refusal, no connection) - asked again
@@ -81,6 +84,7 @@ class RoutingWindow:
         self._window.geometry(f'{width}x{height}+{main_win.winfo_x()}+{main_win.winfo_y()}')
         self._window.minsize(900, 480)
         self._window.protocol('WM_DELETE_WINDOW', self.close)
+        self._window.busy = self.busy   # PRP-136: the comparison asks the Toplevel (gui_compare/drive._settle)
         # PRIO 98 (DEV-GUI): the Toplevel destroyed by another way (a helper that destroys raw Toplevels, the main
         # window going): close() as well - else toplevel_manager kept a dead window and the next open lifted it
         self._window.bind('<Destroy>', self._destroyed, add='+')
@@ -182,6 +186,24 @@ class RoutingWindow:
         cache.prime('routing.debug_status', None)
         st = cache.get('routing.debug_status', None)
         return st if isinstance(st, Mapping) else None      # the cache's object: the same until a new answer
+
+    def busy(self) -> bool:
+        """ PRP-136 (P176, GUI-300): the first answers are not all there yet - routing.health, the first snapshot,
+        what the window's query cache was asked (routing.ports, the debug state) - or one of their queries is out.
+        The comparison (gui_compare/drive) takes the window only after that: over a slow remote round two equal
+        takes of a still empty window counted as settled. A query out: busy until its answer (or its deadline,
+        which also calls back) - routing.health stood 11.7 s behind large results on a slow line. Waiting without
+        a query out (refused, not sent): at most BUSY_MAX_S after the opening. """
+        if getattr(self, '_quit', False):
+            return False
+        cache = getattr(self, '_ports_cache', None)
+        if self._health_ticket or self._snap_ticket or (cache is not None and cache.waiting(out_only=True)):
+            return True
+        if time.monotonic() - getattr(self, '_opened_at', 0.0) > BUSY_MAX_S:
+            return False
+        if self._present is None or (self._present and self.snap is None):
+            return True
+        return cache is not None and cache.waiting()    # routing.ports, routing.debug_status, ... not yet answered
 
     def debug_status_renew(self):
         """ R80: after an own routing.debug_set the state is asked again without waiting """
@@ -306,6 +328,7 @@ class RoutingWindow:
             tab = self.visible_tab()
             if hasattr(tab, 'tasker'):
                 ret = tab.tasker() or ret           # e.g. MapView tile loading
+            ret = self._ports_tick(now) or ret
             if self._present is None:
                 self._health_again(now)
             if not self._present:                   # None: routing.health not yet answered (or unknown)
@@ -338,6 +361,36 @@ class RoutingWindow:
         except Exception as ex:
             logger.exception(f'Routing window: {ex}')
         return ret
+
+    def _ports_tick(self, now: float) -> bool:
+        """ PRP-136: a refused first read of routing.ports (remote GUI, slow line) is asked again by the cache only
+        when someone reads. Until its first real answer the window reads it itself, waiting 2, 4, 8, 16, then 30 s
+        between reads (AskAgain - never a query in the tasker's 0.5 s beat on a radio link), and once answered
+        never more. Right after each read the config tabs, visible or not, draw their port rows if the ports came
+        (they find the fresh value in the cache; a hidden tab's tasker does not run) """
+        cache = getattr(self, '_ports_cache', None)
+        if getattr(self, '_ports_settled', False) or cache is None or not cache.has('routing.ports'):
+            return False                # answered and drawn (or never read): nothing more, no query
+        self._ports_now = now
+        again = getattr(self, '_ports_again', None)
+        if again is None:
+            again = self._ports_again = AskAgain(clock=lambda: self._ports_now)     # the tasker's clock
+        if not cache.waiting(name='routing.ports'):
+            self._ports_settled = True  # the answer came (checked every beat: no query)
+        elif not again.due():
+            return False
+        else:
+            self.port_choices()         # over the line only by the cache's rules (no answer yet: asked again)
+            if cache.waiting(name='routing.ports'):
+                again.failed()          # no answer (yet): the next read after the wait
+            else:
+                self._ports_settled = True
+        drawn = False
+        for tab in list(getattr(self, '_tabs', {}).values()):
+            came = getattr(tab, 'ports_came', None)
+            if callable(came):
+                drawn = bool(came()) or drawn
+        return drawn
 
     def _say_failed(self, error):
         """ P131: a failed routing.snapshot in the status line (and on a tab that shows it, e.g. the count line of

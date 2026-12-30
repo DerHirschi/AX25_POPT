@@ -16,6 +16,21 @@ from gui.wizard.fonts import heading
 from gui.wizard.icons import ACCENT, draw_icon
 
 WIN_W, WIN_H = 1140, 640
+
+
+def _fit_tick(box, room: int):
+    """ a module name wider than its column (ttk.Checkbutton has no wraplength) breaks into two lines, at ' / '
+        else at the last space before the middle (KOORDINATION>GUI-305: RU/ES 'auto' at +10 % in awdark/awlight) """
+    text = str(box.cget('text'))
+    if '\n' in text or box.winfo_reqwidth() <= room:
+        return
+    if ' / ' in text:
+        head, tail = text.split(' / ', 1)
+        box.configure(text=f'{head} /\n{tail}')
+        return
+    cut = text.rfind(' ', 0, len(text) // 2 + 1)
+    if cut > 0:
+        box.configure(text=f'{text[:cut]}\n{text[cut + 1:]}')
 PROFILE_PIC = 32
 MODULE_PIC = 22
 MODULE_COLS = 4
@@ -156,9 +171,11 @@ class ModulesWindow:
                                   command=lambda m=mid, v=var: self.tick(m, v.get()))
             if mandatory:
                 box.state(['disabled'])
+            room = (WIN_W - 60) // MODULE_COLS - MODULE_PIC - 26
+            _fit_tick(box, room)
             box.grid(row=0, column=1, sticky='w')
             label = ttk.Label(cell, text=self._t(text_key + '_help'), foreground=self._muted(),
-                              wraplength=(WIN_W - 60) // MODULE_COLS - MODULE_PIC - 26, justify='left')
+                              wraplength=room, justify='left')
             label.grid(row=1, column=1, sticky='w')
             self.help_labels[mid] = label
             self.tick_vars[mid] = var

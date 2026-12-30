@@ -20,6 +20,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from gui_compare import iface  # noqa: E402
 from gui_compare.run import run_pair  # noqa: E402
+from tests.display_ok import display_ok
 
 ALLOWED_DIFF = {
 }
@@ -76,7 +77,7 @@ class TestCompare(unittest.TestCase):
         self.assertIsNone(iface.args_of({'args': {'zz_unknown': '<required>'}}))
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class IfaceCase:
     """ one half of the catalog per module (every second name), so a block stays well below 5 min """
     PART = '1-2'

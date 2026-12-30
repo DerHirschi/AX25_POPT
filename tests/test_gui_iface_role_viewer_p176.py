@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gui_compare.roles import RoleCase  # noqa: E402
 
 
-class TestRoleViewer(RoleCase, unittest.TestCase):
+class _TestRoleViewer(RoleCase):
     ROLE = 'viewer'
     KNOWN = {     # PRIO 176 findings 29.12. (KOORDINATION>TESTWACHE-134/135): each is open until fixed or MASKED
         'aprs.node_position': 'local_only, not offered to this role over the network',
@@ -32,6 +32,15 @@ class TestRoleViewer(RoleCase, unittest.TestCase):
         'stats.providers': 'local_only, not offered to this role over the network',
         'userdb.state': 'local_only, not offered to this role over the network',
     }
+
+
+# suite_split rule (blocks <= 5 min): the whole catalog took ~430 s on ws (TESTWACHE-200) - two blocks
+class TestRoleViewerPart1(_TestRoleViewer, unittest.TestCase):
+    PART = '1-2'
+
+
+class TestRoleViewerPart2(_TestRoleViewer, unittest.TestCase):
+    PART = '2-2'
 
 
 if __name__ == '__main__':

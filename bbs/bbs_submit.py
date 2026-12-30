@@ -16,6 +16,7 @@ import re
 
 from bbs.bbs_constant import CNTRL_Z, CR, LF
 from bbs.bbs_service_mail import is_service_address
+from bbs.bbs_subject import CTRL as _CTRL     # one set for new and reply subjects (SECURITY>BBS-148)
 from fnc.ax25_fnc import validate_ax25Call
 
 SUBJECT_MAX = 79
@@ -23,7 +24,6 @@ ADDRESS_MAX = 40                # SECURITY>BBS-10 MUSS-2: the whole hierarchical
 # strict ASCII on top of validate_ax25Call (that one lets non-ASCII capitals through and raises on 'A-1-2')
 CALL_RE = re.compile(r'[A-Z0-9]{2,6}(-(1[0-5]|[0-9]))?')
 ADDRESS_RE = re.compile(r'[A-Z0-9.#-]{1,%d}' % ADDRESS_MAX)
-_CTRL = {i for i in range(32)} | {0x7F}
 WEB_MAX_BYTES = 32768           # WEB>BBS-6 b): the web passes this, the prompt None (no limit, as before)
 
 ROUTE_LOCAL, ROUTE_FWD = 'local', 'fwd'
@@ -249,6 +249,14 @@ def cut_at_end(body: bytes) -> bytes:
     return out
 
 
+def subject_has_ctrl(subject) -> bool:
+    """ SECURITY>BBS-10 MUSS-1: a control character in the subject (a Ctrl-Z ends the mail early in the forward).
+        The prompt (KOORDINATION>BBS-282) and the web refuse the same characters. """
+    if isinstance(subject, (bytes, bytearray)):
+        return any(b in _CTRL for b in bytes(subject))
+    return any(ord(c) in _CTRL for c in str(subject or ''))
+
+
 def check_text(subject, body, max_bytes=None, normalize=False) -> tuple:
     """ -> (subject str, body bytes, text_key or '', args). normalize (web): line ends LF/CRLF -> CR, an end
         mark ('/EX' line, Ctrl-Z) or another control character is refused. The prompt keeps its text as typed and
@@ -257,8 +265,9 @@ def check_text(subject, body, max_bytes=None, normalize=False) -> tuple:
     if isinstance(subject, (bytes, bytearray)):
         subject = bytes(subject).decode('utf-8', 'ignore')
     subject = str(subject or '')
-    if normalize and any(ord(c) in _CTRL for c in subject):
-        # SECURITY>BBS-10 MUSS-1: a Ctrl-Z in the subject ends the mail early in the forward (web: refused)
+    if subject_has_ctrl(subject):
+        # SECURITY>BBS-10 MUSS-1: a Ctrl-Z in the subject ends the mail early in the forward - refused on every way
+        # (KOORDINATION>BBS-282: the prompt asks again at the title; this is the last gate)
         return '', b'', 'bbs_err_subject_ctrl', ()
     subject = ''.join(' ' if ord(c) in _CTRL else c for c in subject)[:SUBJECT_MAX]
     if not subject:

@@ -1,8 +1,9 @@
 """ KOORDINATION>GUI-121 A2 (user 22.12.): the port tabs say 'number · name' (name at most 8 characters) instead of
 'Port n'; the tooltip and the port choice 'number · name · type'. A new port shows at once, a deleted one goes, a
 changed name is on the tab after saving. No tab is ever cut off: when the tabs do not fit the row (a node with 20
-ports), the row goes and a port choice stands between New and Delete. Fit with 2, 8 and 20 ports, 4 themes, 1.0 and
-+10 %, 1280x720 and 1536x810 rooms. Calls/IPs invented, ports 10093+n. """
+ports) arrows page through it (GUI-2-151, user 29.12.: ScrollNotebook, the active port always shown; before: a port
+choice instead of the row). Fit with 2, 8, 12 (long names) and 20 ports, every theme (awthemes on the test hosts),
+1.0 and +10 %, 1280x720 and 1536x810 rooms. Calls/IPs invented, ports 10093+n. """
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import os
 import unittest
@@ -11,6 +12,7 @@ from unittest import mock
 
 from gui.settings import guiPortSettings as gps
 from gui.settings.guiPortSettings import port_full_text, port_tab_text
+from tests.display_ok import display_ok
 
 CFG = {'parm_PortName': 'Relais Nordost 2m', 'parm_PortTyp': 'KISSTCP'}
 
@@ -56,10 +58,10 @@ class TestRetitle(unittest.TestCase):
         self.assertEqual(win._full_text, {'t1': '1 · West · KISSSER'})
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestRowOrChoice(unittest.TestCase):
     """ the real window with n ports (KISSTCP, invented names), each theme, 1.0 / +10 % """
-    THEMES = ('default', 'clam', 'alt', 'classic')
+    NAME = 'Relais Nord %d'
     ROOMS = ((1280 - 216, 720 - 110), (1536 - 216, 810 - 110))       # settings window minus its column
 
     @classmethod
@@ -70,6 +72,9 @@ class TestRowOrChoice(unittest.TestCase):
         except tk.TclError:
             raise unittest.SkipTest('Tk not available')
         cls.root.withdraw()
+        from tkinter import ttk
+        import fit_themes
+        cls.THEMES = fit_themes.ready(ttk.Style(cls.root))
 
     @classmethod
     def tearDownClass(cls):
@@ -82,7 +87,7 @@ class TestRowOrChoice(unittest.TestCase):
         cfgs = {}
         for i in range(n):
             cfg = port_cfg(i, 'KISSTCP', ('192.0.2.%d' % (i + 1), 10093 + i))
-            cfg['parm_PortName'] = 'Relais Nord %d' % i
+            cfg['parm_PortName'] = self.NAME % i
             cfgs[i] = cfg
         patcher = mock.patch.dict(POPT_CFG._config, {'stat_cfgs': {}, 'port_cfgs': cfgs})
         patcher.start()
@@ -115,23 +120,21 @@ class TestRowOrChoice(unittest.TestCase):
                 for f, size in sizes.items():
                     tkfont.nametofont(f).configure(size=size)
                 guiCL_fit.scale_fonts(self.root, factor)
-                for theme in self.THEMES:
+                for theme in __import__('fit_themes').ready(style):      # TESTWACHE-174: all 6
                     style.theme_use(theme)
                     for width, height in self.ROOMS:
                         top, win = self.window(n, width, height)
                         mode = win.ports_shown_as()
                         shown.add(mode)
                         nb = win._tabControl
-                        if mode == 'tabs':
-                            # nothing cut: the row of these texts fits the notebook
-                            if win._probe.winfo_reqwidth() > nb.winfo_width():
-                                bad.append((factor, theme, width, 'tabs cut', win._probe.winfo_reqwidth(),
-                                            nb.winfo_width()))
-                        else:
-                            if not win._pick.winfo_ismapped() and top.winfo_ismapped():
-                                bad.append((factor, theme, width, 'no choice shown'))
-                            if len(win._pick.cget('values')) != n:
-                                bad.append((factor, theme, width, 'choice lines', win._pick.cget('values')))
+                        # nothing cut: the row as shown fits (guiCL_fit.tab_cuts, also in overflow below); with
+                        # arrows the selected port is in the row and every port is reachable
+                        bad += [(factor, theme, width, 'tabs cut', c) for c in guiCL_fit.tab_cuts(top)]
+                        if mode == 'arrows':
+                            if str(nb.select()) not in nb.shown_tabs():
+                                bad.append((factor, theme, width, 'selected not shown'))
+                            if len(nb.tabs()) != n:
+                                bad.append((factor, theme, width, 'tabs', len(nb.tabs())))
                         bad += [(factor, theme, width, r) for r in guiCL_fit.overflow(top)
                                 if '.!portsettab' not in str(r[0]) and 'notebook.!frame' not in str(r[0])]
                         top.destroy()
@@ -150,30 +153,44 @@ class TestRowOrChoice(unittest.TestCase):
         shown, bad = self.check(8)
         self.assertEqual(bad, [])
 
-    def test_twenty_ports_choice(self):
+    def test_twenty_ports_arrows(self):
         shown, bad = self.check(20)
         self.assertEqual(bad, [])
-        self.assertEqual(shown, {'choice'})
+        self.assertEqual(shown, {'arrows'})
 
-    def test_choice_selects_the_port_new_and_delete_show_at_once(self):
+    def test_twelve_long_names_ru_fr(self):
+        """ GUI-2-151: 12 ports with long names (cut to TAB_NAME_MAX on the tab), RU and FR texts """
+        from cfg.popt_config import POPT_CFG
+        for lang, name in ((8, 'Ретранслятор север %d'), (3, 'Relais très long nord %d')):
+            with self.subTest(lang=lang), mock.patch.object(POPT_CFG, 'get_guiCFG_language', return_value=lang), \
+                    mock.patch.object(self, 'NAME', name):
+                shown, bad = self.check(12)
+                self.assertEqual(bad, [])
+
+    def test_arrows_select_the_port_new_and_delete_show_at_once(self):
         top, win = self.window(20, *self.ROOMS[0])
         self.addCleanup(top.destroy)
         nb = win._tabControl
-        win._pick.current(7)
-        win._picked()
+        self.assertEqual(win.ports_shown_as(), 'arrows')
+        for _ in range(7):
+            nb._next.invoke()
+        top.update()
         self.assertEqual(nb.index('current'), 7)
-        self.assertTrue(win._pick_var.get().startswith('7 · Relais Nord 7 · KISSTCP'))
-        nb.select(nb.tabs()[3])
+        self.assertIn(str(nb.select()), nb.shown_tabs())
+        nb.select(nb.tabs()[19])
         top.update()
-        self.assertTrue(win._pick_var.get().startswith('3 · '))
+        self.assertIn(str(nb.tabs()[19]), nb.shown_tabs())
         win._new_port_btn_cmd()
-        top.update()
-        self.assertEqual(len(win._pick.cget('values')), 21)
-        self.assertTrue(win._pick_var.get().startswith('20'))
+        for _ in range(3):
+            top.update()
+        self.assertEqual(len(nb.tabs()), 21)
+        self.assertEqual(nb.index('current'), 20)
+        self.assertIn(str(nb.select()), nb.shown_tabs())        # the new port is shown at once
         with mock.patch.object(gps, 'AskMsg', return_value=True):
             win._del_port_btn_cmd()                    # the new one: never saved, only its tab goes
         top.update()
-        self.assertEqual(len(win._pick.cget('values')), 20)
+        self.assertEqual(len(nb.tabs()), 20)
+        self.assertIn(str(nb.select()), nb.shown_tabs())
 
     def test_tooltip_text_of_a_tab(self):
         top, win = self.window(2, *self.ROOMS[0])

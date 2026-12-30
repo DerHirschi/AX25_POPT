@@ -99,6 +99,17 @@ def station_call() -> str:
     return calls[0] if calls else ''
 
 
+def uptime_beat_s() -> float:
+    """ PRIO 164 S4 (M6): the uptime journal's beat - the SD mode's notify_beat_s (1800 s from the factory) while it
+        is active, else BEAT_S (cfg/sd_mode.effective) """
+    from core.notify.uptime import BEAT_S
+    try:
+        from cfg import sd_mode
+        return float(sd_mode.effective('notify_beat_s'))
+    except Exception:       # noqa: BLE001 - today's beat
+        return BEAT_S
+
+
 def create_notify(popt_cfg, popt_core=None, security=None):
     """ Hub for the running PoPT (core/popt_core.py); start() separately """
     from core.notify.hub import NotifyHub
@@ -120,7 +131,7 @@ def create_notify(popt_cfg, popt_core=None, security=None):
     if popt_core is not None:                                   # monthly report (PRIO 54), off by default
         from core.notify import status_report
         from core.notify.uptime import UptimeJournal
-        journal = UptimeJournal()
+        journal = UptimeJournal(beat_s=uptime_beat_s())
         hub.add_job(journal)
         hub.restart_down_s = journal.unclean_outage()               # R42 H1: start message after a crash
         job = status_report.StatusReportJob(popt_cfg.get_notify_cfg, popt_core,

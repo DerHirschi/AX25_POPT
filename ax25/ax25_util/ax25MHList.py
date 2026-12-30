@@ -11,6 +11,7 @@
                          (list(...)) because the tasker may add entries meanwhile.
 """
 import copy
+import hashlib
 import os
 import pickle
 import shutil
@@ -69,6 +70,23 @@ ALARM_KEYS = (('parm_new_call_alarm', 'new', False), ('parm_lastseen_alarm', 'ba
               ('parm_alarm_per_call_h', 'per_call_h', 6), ('parm_alarm_flood_h', 'flood_h', 20))
 ALARM_BOOL = ('parm_new_call_alarm', 'parm_distance_direct_only', 'parm_rare_alarm', 'parm_unknown_alarm')
 ALARM_LISTS = ('alarm_white', 'alarm_black')
+# 'unknown' (doc/specs/station_alarm.txt 2: "an entry without any data and never connected"): the user DB fields
+# that count as data. The MH creates an entry for every heard station, so "no entry" alone would never alarm
+# (Handbuch R81, KOORDINATION>CORE-238)
+USERDB_DATA_FIELDS = ('Name', 'QTH', 'LOC', 'Land', 'ZIP', 'PRmail', 'Email', 'HTTP', 'Info', 'Sysop_Call', 'TYP',
+                      'Alias', 'Software')
+
+
+def userdb_blank(entry) -> bool:
+    """ the station alarm's 'unknown': no user DB entry, or one without any data and never connected """
+    if entry is None:
+        return True
+    try:
+        if int(getattr(entry, 'Connects', 0) or 0) or getattr(entry, 'last_conn', None):
+            return False
+        return not any(str(getattr(entry, name, '') or '').strip() for name in USERDB_DATA_FIELDS)
+    except (TypeError, ValueError):
+        return False        # an odd entry is no alarm reason
 # reasons as stored in the alarm history (CLI/GUI read 'new', 'lastseen', 'dist' since R9)
 REASON_STORED = {'back': 'lastseen', 'dx': 'dist'}
 ALARM_STATE_SUFFIX = '.alarm'       # day masks of the station alarm, next to the MH file
@@ -245,6 +263,7 @@ class MHList:
     # defaults (immutable) for the alarm state; __init__/_load_fm_cfg set the real values
     parm_alarm_auto_reset_min = 10
     parm_distance_direct_only = True
+    parm_dx_alarm_on = True         # PRIO 170: the DX alarm of the station (off: no trigger, no DX mode start)
     _session_start = 0.0
     _downtime_sec = 0.0
     station_alarm = None            # core.station_alarm.StationAlarm (created in _load_fm_cfg or on first use)
@@ -256,6 +275,8 @@ class MHList:
     _mh_trim_next = 0.0
     _mh_lim = (MH_MAX_ENTRIES, MH_MAX_ROUTES_PER_CALL, MH_MAX_TO_CALLS_PER_CALL)
     _mh_backup_due = 0.0        # 0.0: no backup needed (made, or no old file), else monotonic() of the next try
+    _mh_saved_digest = None     # PRIO 164 S4: sha256 of the bytes this run last wrote to the MH file
+    _alarm_saved_digest = None  # PRIO 164 S8: ... to the station alarm days file (mh.popt.alarm)
 
     def __init__(self, popt_handler):
         self._port_handler                  = popt_handler
@@ -423,8 +444,15 @@ class MHList:
             tmp_mh = copy.deepcopy(self._MH_db)
         for k in list(tmp_mh.keys()):
             tmp_mh[k] = cleanup_obj_dict(tmp_mh[k])
-        # atomic: a failing dump no longer truncates the MH file
-        write_file_atomic(CFG_mh_data_file, lambda outp: pickle.dump(tmp_mh, outp, pickle.HIGHEST_PROTOCOL))
+        raw = pickle.dumps(tmp_mh, pickle.HIGHEST_PROTOCOL)
+        digest = hashlib.sha256(raw).digest()
+        if digest == self._mh_saved_digest and os.path.isfile(CFG_mh_data_file):
+            # PRIO 164 S4 (M4): nothing changed since the last save - the same bytes are in the file
+            logger.info('MH: unchanged, not written')
+        else:
+            # atomic: a failing dump no longer truncates the MH file
+            write_file_atomic(CFG_mh_data_file, lambda outp: outp.write(raw))
+            self._mh_saved_digest = digest
         with self._lock:
             self._station_alarm().trim()
             state_ok = True
@@ -451,6 +479,7 @@ class MHList:
         self.parm_alarm_auto_reset_min = int(mh_cfg.get('parm_alarm_auto_reset_min', 10) or 0)
         self.parm_distance_direct_only = bool(mh_cfg.get('parm_distance_direct_only', True))
         self.alarm_notes = []               # one-time notes for the GUI/log (update of the alarm settings)
+        self.parm_dx_alarm_on = self._dx_alarm_on_fm_cfg(mh_cfg)
         if not mh_cfg.get('alarm_v2'):
             # R41 (user decision Q9): 'back again' (formerly 'last seen') goes to 30 days once
             if self.parm_lastseen_alarm and int(self.parm_lastseen_alarm) < LASTSEEN_V2:
@@ -518,7 +547,13 @@ class MHList:
         state = self._station_alarm().to_state()
         if getattr(self, 'heard_days_since', None):
             state['heard_days_since'] = int(self.heard_days_since)     # statistics H2, ignored by StationAlarm
-        write_file_atomic(self._alarm_state_file(), lambda outp: pickle.dump(state, outp, pickle.HIGHEST_PROTOCOL))
+        raw = pickle.dumps(state, pickle.HIGHEST_PROTOCOL)
+        digest = hashlib.sha256(raw).digest()
+        path = self._alarm_state_file()
+        if digest == self._alarm_saved_digest and os.path.isfile(path):
+            return                  # PRIO 164 S8: unchanged since the last save - no rewrite at every autosave
+        write_file_atomic(path, lambda outp: outp.write(raw))
+        self._alarm_saved_digest = digest
 
     # Alarm settings for GUI/CLI (checked, effective at once, saved at once)
     def get_alarm_cfg(self) -> dict:
@@ -529,6 +564,7 @@ class MHList:
             'parm_alarm_ports': sorted(int(p) for p in self.parm_alarm_ports),
             'parm_alarm_auto_reset_min': int(self.parm_alarm_auto_reset_min),
             'parm_distance_direct_only': bool(self.parm_distance_direct_only),
+            'parm_dx_alarm_on': bool(self.parm_dx_alarm_on),
         }
         for key, _att, default in ALARM_KEYS:
             if key not in cfg:
@@ -553,7 +589,7 @@ class MHList:
                     if not low <= val <= top:
                         return False
                     new[key] = val
-            for key in ALARM_BOOL:
+            for key in ALARM_BOOL + ('parm_dx_alarm_on',):
                 if key in cfg:
                     new[key] = bool(cfg[key])
             for key in ALARM_LISTS:
@@ -574,13 +610,31 @@ class MHList:
         self.parm_alarm_ports = list(new['parm_alarm_ports'])        # new list: readers keep a consistent one
         self.parm_alarm_auto_reset_min = new['parm_alarm_auto_reset_min']
         self.parm_distance_direct_only = new['parm_distance_direct_only']
+        switched_off = bool(self.parm_dx_alarm_on) and not new['parm_dx_alarm_on']
+        self.parm_dx_alarm_on = new['parm_dx_alarm_on']
         for key, _att, _default in ALARM_KEYS:
             setattr(self, key, list(new[key]) if key in ALARM_LISTS else new[key])
         self._station_alarm()                                          # new settings, clears the list cache
         mh_cfg = POPT_CFG.get_CFG_MH()
         mh_cfg.update(new)
         POPT_CFG.set_CFG_MH(mh_cfg)
+        if switched_off and self.dx_alarm_trigger:
+            self.acknowledge_dx_alarm()     # PRIO 170: off ends a running alarm (symbol, GPIO, DX mode tail)
         return True
+
+    @staticmethod
+    def _dx_alarm_on_fm_cfg(mh_cfg) -> bool:
+        """ PRIO 170: the switch of the core; a config from before it: the local GUI's DX alarm switch once
+            (gui_main_parm.gui_cfg_dx_alarm, on from the factory) - the next autosave stores it in mh_cfg """
+        if 'parm_dx_alarm_on' in mh_cfg:
+            return bool(mh_cfg['parm_dx_alarm_on'])
+        try:
+            gui = POPT_CFG.load_guiPARM_main() or {}
+            on = bool(gui.get('gui_cfg_dx_alarm', True))
+        except Exception:   # noqa: BLE001 - no GUI part in the config: the factory value
+            on = True
+        logger.info(f'MH: DX alarm switch taken over from the GUI settings: {"on" if on else "off"}')
+        return on
 
     def _save_to_cfg(self):
         mh_cfg = POPT_CFG.get_CFG_MH()
@@ -670,9 +724,11 @@ class MHList:
         self.station_alarm.set_downtime(getattr(self, '_session_start', 0.0), self._downtime_sec)
         return self.station_alarm
 
-    def _station_alarm_decide(self, call_str, source, port_id, rx_time, distance, direct, is_new, siblings):
+    def _station_alarm_decide(self, call_str, source, port_id, rx_time, distance, direct, is_new, siblings,
+                              unknown=False):
         """ station alarm for one MH frame (core/station_alarm.py). siblings: (last_seen, distance) of the
-        station's SSIDs on this port before this frame. Returns a Decision or None. """
+        station's SSIDs on this port before this frame; unknown: userdb_blank of its entry. Returns a Decision or
+        None. """
         sa = self._station_alarm()
         base = base_call(call_str)
         known = bool(siblings) or self._known_anywhere(base, skip_port=port_id)     # this port: siblings
@@ -682,7 +738,7 @@ class MHList:
             ports_on = self.parm_alarm_ports
             return sa.decide(call_str, source, port_id, rx_time.timestamp(), km=km, direct=direct, known=known,
                              dist_known_before=any((d or 0) > 0 for _, d in siblings),
-                             port_on=port_id in ports_on,
+                             port_on=port_id in ports_on, unknown=bool(unknown),
                              last_seen=prev_seen.timestamp() if prev_seen is not None else None)
         except Exception:                           # the receive path must go on; logged with the trace
             logger.exception('MH: station alarm decision failed')
@@ -697,6 +753,7 @@ class MHList:
             base = base_call(call)
             dec = self._station_alarm().decide(call, source, port_id, ts, km=km, direct=direct,
                                             known=self._known_anywhere(base),
+                                            unknown=userdb_blank(USER_DB.get_entry(call, add_new=False)),
                                             port_on=port_id in self.parm_alarm_ports)
         if dec is None:
             return False
@@ -736,8 +793,19 @@ class MHList:
         off, APRS-RF) """
         port_id = ent.port_id
         if force or port_id in self.parm_alarm_ports:
-            was_on = bool(self.dx_alarm_trigger)
             now = time.time()
+            event = station_alarm_event(
+                call=ent.own_call, reason=REASON_EVENT.get(reason, reason), port=port_id,
+                source='ax25' if typ == 'MHEARD' else str(typ).lower(), km=ent.distance, locator=ent.locator,
+                path=list(ent.route or []), days=unseen_days, pattern=pattern, ts=now)
+            if not self.parm_dx_alarm_on:
+                # PRIO 170: switched off - kept in the history (the MH window lists it) and the station alarm
+                # event (notify has its own categories; the DX mode asks parm_dx_alarm_on), but no trigger:
+                # no symbol, GPIO, tracer, DX mode start
+                self._add_dx_alarm_hist(ent=ent, reason=reason, unseen_days=unseen_days, pattern=pattern, typ=typ)
+                self._emit_station_alarm(event)
+                return
+            was_on = bool(self.dx_alarm_trigger)
             self.dx_alarm_trigger   = True
             self.last_dx_alarm      = now
             # marked calls: no duplicates, newest last, bounded
@@ -746,10 +814,7 @@ class MHList:
             self._dx_alarm_hist.append(ent.own_call)
             del self._dx_alarm_hist[:-DX_HIST_MAX]
             self._add_dx_alarm_hist(ent=ent, reason=reason, unseen_days=unseen_days, pattern=pattern, typ=typ)
-            self._emit_station_alarm(station_alarm_event(
-                call=ent.own_call, reason=REASON_EVENT.get(reason, reason), port=port_id,
-                source='ax25' if typ == 'MHEARD' else str(typ).lower(), km=ent.distance, locator=ent.locator,
-                path=list(ent.route or []), days=unseen_days, pattern=pattern, ts=now))
+            self._emit_station_alarm(event)
             # flood brake: always when the alarm was off, else at most every DX_NOTIFY_MIN_SEC
             if not was_on or now - getattr(self, '_dx_notified', 0.0) >= DX_NOTIFY_MIN_SEC:
                 self._dx_notified = now
@@ -884,7 +949,7 @@ class MHList:
         # station alarm (R41 S2, one reason per frame, per base call over all ports and sources)
         direct = bool(digi) or not ent.route
         dec = self._station_alarm_decide(call_str, 'ax25', port_id, rx_time, ent.distance, direct, is_new,
-                                         siblings)
+                                         siblings, unknown=userdb_blank(db_ent))
         if dec is not None:
             self._set_dx_alarm(ent=ent, reason=REASON_STORED.get(dec.reason, dec.reason), unseen_days=dec.days,
                                force=dec.reason == 'list', pattern=dec.pattern)

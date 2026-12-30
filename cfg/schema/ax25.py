@@ -10,9 +10,10 @@ multicast (DEV-Multicast) and the dict settings station_tx / dist_km of a group 
 from ax25.ax25_l2.kiss_const import SMACK_MODES
 from ax25.ax25_ports.kernel_const import KERNEL_OUTGOING_MODES     # no fcntl: Windows (AX25-49)
 from ax25.ax25_l3.eax_config import EAX_LIMITS, EAX_MODES
-from ax25.ax25_ports.dama_const import DAMA_MASTER_RANGES, DAMA_SLAVE_MODES, DAMA_SLAVE_RANGES
+from ax25.ax25_ports.dama_const import DAMA_MASTER_RANGES, DAMA_SLAVE_MAX_KM_RANGE, DAMA_SLAVE_MODES, DAMA_SLAVE_RANGES
 from ax25.ax25_ports.port_group_const import DISTANCE_FALLBACK_MODES, GROUP_LIMITS, PORTGROUP_TX_MODES
 from ax25.ax25_ports.port_limits import PORT_LIMITS, RX_WAIT_BYPASS_MODES
+from ax25.ax25_ports.serial_const import SERIAL_BYTESIZES, SERIAL_PARITIES, SERIAL_STOPBITS
 from cfg.constant import MAX_PORTS
 from cfg.schema import P
 
@@ -108,6 +109,11 @@ ENTRIES = [
     # == link (L2)
     _port_int('parm_PacLen', 'ax25.l2', ('Paketlänge (N1)', 'Packet length (N1)'),
               ('Höchstzahl Datenbytes je I-Frame.', 'Maximum data bytes per I frame.'), 'B'),
+    _port_int('parm_PacLen_auto_max', 'ax25.l2', ('Auto-PacLen bis', 'Auto PacLen up to'),
+              ('Höchstwert, auf den eine neue Verbindung ihre PacLen nach der gelernten Gegenstation hebt (Schalter '
+               '"PacLen der Gegenstation übernehmen"). 0 = nach Portart: Funk 236, IP 256.',
+               'Highest value a new link raises its PacLen to from the learnt peer (switch "Take over the peer\'s '
+               'PacLen"). 0 = by port kind: radio 236, IP 256.'), 'B'),
     _port_int('parm_MaxFrame', 'ax25.l2', ('MaxFrame (k)', 'MaxFrame (k)'),
               ('Unbestätigte I-Frames je Verbindung. Über 7 nur mit EAX.25 (Modulo 128) wirksam.',
                'Unacknowledged I frames per link. Above 7 only with EAX.25 (modulo 128).'), ''),
@@ -392,6 +398,28 @@ ENTRIES = [
                 'Off by default: on Linux and Windows PoPT does not set DTR, RTS and XON/XOFF, the driver '
                 'default applies (as before). On: the DTR, RTS and XON/XOFF values are set when the port opens. '
                 'On macOS they are always set.')),
+    # B25 (R82, P39 G2): line format and flow control; factory 8 N 1 without RTS/CTS as before
+    P(_PORT + 'parm_serial_bytesize', 'ax25.serial', ('Datenbits', 'Data bits'),
+      ('Ab Werk 8. Nur ändern, wenn der TNC ein anderes Format verlangt.',
+       'Default 8. Change only if the TNC needs another format.'),
+      'choice', choices=tuple((n, (str(n), str(n))) for n in SERIAL_BYTESIZES), restart=True,
+      protect='access_port', owner=_OWNER),
+    P(_PORT + 'parm_serial_parity', 'ax25.serial', ('Parität', 'Parity'),
+      ('Ab Werk N (keine).', 'Default N (none).'),
+      'choice', choices=tuple((p, (p, p)) for p in SERIAL_PARITIES), restart=True, protect='access_port',
+      owner=_OWNER),
+    P(_PORT + 'parm_serial_stopbits', 'ax25.serial', ('Stoppbits', 'Stop bits'),
+      ('Ab Werk 1.', 'Default 1.'),
+      'choice', choices=tuple((b, (b, b)) for b in SERIAL_STOPBITS), restart=True, protect='access_port',
+      owner=_OWNER),
+    _port_bool('parm_serial_rtscts', 'ax25.serial', ('RTS/CTS', 'RTS/CTS'),
+               ('Hardware-Flusskontrolle. Ab Werk aus (wie bisher).',
+                'Hardware flow control. Off by default (as before).')),
+    _port_int('parm_serial_write_timeout', 'ax25.serial', ('Schreib-Timeout', 'Write timeout'),
+              ('So lange darf ein Schreiben zum TNC hängen, dann gilt das Gerät als weg. 0 (ab Werk): aus der '
+               'Baudrate berechnet, mindestens 3 s.',
+               'How long a write to the TNC may block before the device counts as lost. 0 (default): computed '
+               'from the baud rate, at least 3 s.'), 's'),
     # == AXIP
     # parm_axip_fail gone (R43 gap audit, KOORDINATION>AX25-60): no code ever read it; reachability is parm_axip_watch
     _port_bool('parm_axip_watch', 'ax25.axip', ('AXIP-Erreichbarkeit prüfen', 'Check AXIP reachability'),
@@ -472,6 +500,19 @@ ENTRIES = [
                'KISS TCP, AGWPE TCP and Dire Wolf only: how long PoPT waits for the TCP connection to the server. '
                'Default 3 s (fixed 0.2 s up to R78). More for a slow server or a VPN link. Takes effect when the '
                'port opens next.'), 's'),
+    _port_int('parm_tcp_send_timeout', 'ax25.device', ('Sende-Timeout', 'Send timeout'),
+              ('Nur KISS-TCP: so lange darf ein Senden zum Server hängen, dann gilt die Verbindung als weg. '
+               'Ab Werk 200 ms (wie bisher).',
+               'KISS TCP only: how long a send to the server may block before the link counts as lost. '
+               'Default 200 ms (as before).'), 'ms'),
+    _port_int('parm_kiss_banner_wait', 'ax25.device', ('Warten auf TNC-Meldung', 'Wait for the TNC banner'),
+              ('Nur KISS seriell: so lange wartet PoPT nach dem Öffnen auf die Meldung des TNC. Ab Werk 1000 ms.',
+               'KISS serial only: how long PoPT waits for the TNC banner after the open. Default 1000 ms.'), 'ms'),
+    _port_int('parm_kiss_close_wait', 'ax25.device', ('Warten beim Schließen', 'Wait at close'),
+              ('Nur KISS seriell: Wartezeit um den KISS-Endebefehl beim Schließen (halb davor, halb danach). '
+               'Ab Werk 2000 ms.',
+               'KISS serial only: wait around the KISS end command at close (half before, half after). '
+               'Default 2000 ms.'), 'ms'),
     # == AX.25 kernel port (G5, ax25/ax25_ports/ax25Port_AX25Kernel.py)
     P(_PORT + 'parm_kernel_outgoing', 'ax25.device', ('Fremde Sendungen (Kernel)', 'Foreign frames (kernel)'),
       ('Nur AX.25-Kernel-Port: was andere Programme auf dem Interface senden (z. B. beacon). Monitor (ab Werk): '
@@ -581,6 +622,17 @@ ENTRIES = [
               ('Nach dieser Zeit wechselt PoPT zurück zu einem weiter vorn eingetragenen Master. Ab Werk 300 s.',
                'After this time PoPT goes back to a master listed further up. Default 300 s.'),
               's', DAMA_SLAVE_RANGES['dama_back_s']),
+    _port_num('parm_dama_max_km', 'ax25.dama_slave', ('Master höchstens entfernt', 'Master at most away'),
+              ('Ein Master gilt nur bis zu dieser Entfernung (eigener Locator zum Locator des Masters aus der '
+               'Benutzerdatenbank). 0 = keine Grenze (ab Werk).',
+               'A master counts only up to this distance (own locator to the master\'s locator from the user '
+               'database). 0 = no limit (default).'),
+              'km', DAMA_SLAVE_MAX_KM_RANGE),
+    _port_bool('parm_dama_unknown_ok', 'ax25.dama_slave', ('Master ohne Locator', 'Master without locator'),
+               ('An (ab Werk): ein Master ohne bekannte Entfernung gilt. Aus: nur mit Locator und innerhalb der '
+                'Entfernung.',
+                'On (default): a master with an unknown distance counts. Off: only with a locator and within the '
+                'distance.')),
     # == DAMA master (ax25/ax25_ports/dama_master.py, PLAN_PROTOKOLL P11)
     _port_bool('parm_dama_master', 'ax25.dama_master', ('DAMA-Master', 'DAMA master'),
                ('Ab Werk aus. An: PoPT steuert als Master, wann die Stationen auf diesem Kanal senden dürfen. Nur '

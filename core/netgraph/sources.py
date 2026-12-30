@@ -9,11 +9,14 @@ import time
 from datetime import datetime
 
 from cfg.logger_config import logger
-from core.netgraph.model import Graph, norm_call, norm_name
+from core.netgraph.model import REP_KINDS, REP_STATES, Graph, norm_call, norm_name
 from core.netgraph.nr_route import NrSources
 
 ROUTING_LOCK_S = 0.5            # db.lock: at most this long, else the NET/ROM part is left out ('busy')
 POS_MAX = 1500                  # user DB lookups per graph
+REP_PAGES_MAX = 20              # NETX 3.5.1: pages of netrep graph data per build (each well below 256 KiB)
+REP_KEY_MAX = 40                # the facade's edge key: a short text
+REP_NODE_TYP = {'B': 'bbs', 'N': 'node', 'D': 'digi'}      # 'R' (a region) is no station
 
 
 def _ts(value) -> float:
@@ -276,6 +279,75 @@ def add_live(graph: Graph, rows: list, since_s: float, now: float):
         graph.add_edge(a, b, 'live', cert, 'live', last=last, first=first, n=n, port=port, kind=kind)
 
 
+# ---- NETX 3.5.1: what other boxes reported (layer 'rep') --------------------------------------------------------
+def rep_rows(core=None) -> dict:
+    """ the reported network data of DEV-BBS's store, read through its graph(since, page) - the shape of the facade
+        netrep.graph: {run, nodes, edges, next_page}; expiry (netrep_show_days) is the store's, nothing filtered
+        again. No store or no reader yet: nothing (the layer stays empty) """
+    out = {'nodes': [], 'edges': []}
+    try:
+        from core.netrep.store import get_store
+        reader = getattr(get_store(), 'graph', None)
+    except Exception as ex:     # noqa: BLE001  no store: no reported layer
+        logger.debug(f'net graph: reported data not read: {ex!r}')
+        return out
+    if not callable(reader):
+        return out
+    page = 0
+    for _ in range(REP_PAGES_MAX):
+        try:
+            ans = reader(since=None, page=page)
+        except Exception as ex:     # noqa: BLE001  the pages so far count
+            logger.warning(f'net graph: reported data page {page} not read: {ex!r}')
+            break
+        if not isinstance(ans, dict):
+            break
+        out['nodes'] += [n for n in ans.get('nodes') or () if isinstance(n, dict)]
+        out['edges'] += [e for e in ans.get('edges') or () if isinstance(e, dict)]
+        nxt = ans.get('next_page')
+        if type(nxt) is not int or nxt <= page:
+            break
+        page = nxt
+    return out
+
+
+def _int_or_none(value, low: int, high: int):
+    return value if type(value) is int and low <= value <= high else None
+
+
+def rep_info(row: dict) -> dict:
+    """ one reported edge through an ALLOW LIST (Security SHOULD 1): calls, a fixed state, R/I, numbers - never an
+        address (the medium I shows as 'IP link' without one) """
+    key = str(row.get('key') or '')
+    return {'by': norm_call(row.get('by')), 'asof': row.get('asof') if type(row.get('asof')) is int else 0,
+            'signed': row.get('signed') is True,
+            'state': row.get('state') if row.get('state') in REP_STATES else 'unknown',
+            'medium': row.get('medium') if row.get('medium') in ('R', 'I') else '',
+            'ok_pct': _int_or_none(row.get('ok_pct'), 0, 100), 'hops': _int_or_none(row.get('hops'), 0, 255),
+            'key': key if len(key) <= REP_KEY_MAX and key.isprintable() else ''}
+
+
+def add_reported(graph: Graph, data: dict):
+    """ the layer 'rep': its edges as facts of their own (Graph.add_reported); a reported node only as a NEW
+        station - it never changes the kind, alias or time of a station an own source knows """
+    for node in data.get('nodes') or ():
+        call = norm_call(node.get('call'))
+        typ = REP_NODE_TYP.get(node.get('kind'))
+        if call and typ and graph.station(call) is None:
+            asof = node.get('asof')
+            graph.add_station(call, 'rep', typ=typ, last=asof if type(asof) is int else 0)
+    for row in data.get('edges') or ():
+        a, b = norm_call(row.get('a')), norm_call(row.get('b'))
+        if not a or not b or row.get('kind') not in REP_KINDS:
+            graph.refused += 1
+            continue
+        info = rep_info(row)
+        for call in (a, b):
+            if graph.station(call) is None:
+                graph.add_station(call, 'rep', last=info['asof'])
+        graph.add_reported(a, b, row['kind'], info)
+
+
 def build_graph(core, since_s: float, layers, now: float = None, rc=None) -> tuple:
     """ (Graph, own anchor, own calls, routing copy or None) """
     now = time.time() if now is None else now
@@ -293,6 +365,8 @@ def build_graph(core, since_s: float, layers, now: float = None, rc=None) -> tup
         add_heard_nodes(g, rc, own, since_s, now)
         if 'netrom' in layers:
             add_netrom(g, rc, own, now)
+    if 'rep' in layers:
+        add_reported(g, rep_rows(core))     # last: own sources made their stations first (never mixed)
     add_positions(g)
     return g, own, own_set, rc
 

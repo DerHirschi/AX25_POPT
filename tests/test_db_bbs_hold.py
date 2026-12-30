@@ -149,6 +149,58 @@ class HoldCases:
         self.assertIsNone(self.db.bbs_hold_get(evil))
         self.assertEqual(self.db.bbs_hold_counts(), (0, 0, 0, None))
 
+    # ---------------------------------------------------------------- A7 3.8.3 b: bbs_hold_by_bid
+    def test_hold_by_bid_from_open_states(self):
+        for i, flag in enumerate(('$', 'S+')):
+            bid = f'B0000{i}MD1BBS'
+            mail(self.db, bid, flag=flag, reason='')
+            self.assertEqual(self.db.bbs_hold_by_bid(bid, 'NO_ROUTE', 'md1abc', now=T0), 'ok')
+            self.assertEqual(flags(self.db)[bid], 'H')
+            got = self.db.bbs_hold_get(bid)
+            self.assertEqual((got[9], got[-1]), ('NO_ROUTE', 'H'))
+            ts, lbid, msgid, action, reason, by_call, via = self.db.bbs_hold_log_list(1)[0]
+            self.assertEqual((ts, lbid, msgid, action, reason, by_call, via),
+                             (T0, bid, got[0], 'hold', 'NO_ROUTE', 'MD1ABC', ''))
+        # counter test: a held mail is released the usual way
+        self.assertEqual(self.db.bbs_hold_apply(['B00000MD1BBS'], 'release', 'MD1ABC', 'GUI'), ['B00000MD1BBS'])
+
+    def test_hold_by_bid_other_states_unchanged(self):
+        for i, flag in enumerate(('F', 'S=', 'SW', 'S-', 'DL', 'X', 'H')):
+            bid = f'C0000{i}MD1BBS'
+            mail(self.db, bid, flag=flag, reason='SIZE')
+            before = len(self.db.bbs_hold_log_list(HOLD_LIST_MAX))
+            self.assertEqual(self.db.bbs_hold_by_bid(bid, 'NO_ROUTE', 'MD1ABC'), flag)
+            self.assertEqual(flags(self.db)[bid], flag)
+            self.assertEqual(len(self.db.bbs_hold_log_list(HOLD_LIST_MAX)), before)
+
+    def test_hold_by_bid_twice(self):
+        mail(self.db, 'D00001MD1BBS', flag='$', reason='')
+        self.assertEqual(self.db.bbs_hold_by_bid('D00001MD1BBS', 'NO_ROUTE', 'MD1ABC'), 'ok')
+        self.assertEqual(self.db.bbs_hold_by_bid('D00001MD1BBS', 'OTHER', 'MD1ABC'), 'H')
+        self.assertEqual([r[3] for r in self.db.bbs_hold_log_list()], ['hold'])
+        self.assertEqual(self.db.bbs_hold_get('D00001MD1BBS')[9], 'NO_ROUTE')      # first reason kept
+
+    def test_hold_by_bid_unknown(self):
+        self.assertIsNone(self.db.bbs_hold_by_bid('NOPE00MD1BBS', 'NO_ROUTE', 'MD1ABC'))
+        self.assertIsNone(self.db.bbs_hold_by_bid('', 'NO_ROUTE', 'MD1ABC'))
+        self.assertEqual(self.db.bbs_hold_log_list(), [])
+
+    def test_hold_by_bid_rolls_back(self):
+        mail(self.db, 'E00001MD1BBS', flag='$', reason='')
+        orig = self.db._hold_log
+
+        def boom(*a):
+            raise RuntimeError('log broken')
+        self.db._hold_log = boom
+        try:
+            with self.assertRaises(RuntimeError):
+                self.db.bbs_hold_by_bid('E00001MD1BBS', 'NO_ROUTE', 'MD1ABC')
+        finally:
+            self.db._hold_log = orig
+        self.assertEqual(flags(self.db)['E00001MD1BBS'], '$')
+        self.assertIsNone(self.db.bbs_hold_get('E00001MD1BBS'))
+        self.assertEqual(self.db.bbs_hold_by_bid('E00001MD1BBS', 'NO_ROUTE', 'MD1ABC'), 'ok')    # works after it
+
 
 class TestHoldSQLite(HoldCases, unittest.TestCase):
 
@@ -210,6 +262,7 @@ class TestHoldDbOff(unittest.TestCase):
         self.assertIsNone(db.bbs_hold_counts())
         self.assertIsNone(db.bbs_hold_get('A00001MD1BBS'))
         self.assertEqual(db.bbs_hold_apply(['A00001MD1BBS'], 'release', 'MD1ABC', 'GUI'), [])
+        self.assertIsNone(db.bbs_hold_by_bid('A00001MD1BBS', 'NO_ROUTE', 'MD1ABC'))
         self.assertEqual(db.bbs_hold_log_list(), [])
         self.assertIsNone(db.bbs_hold_log_prune(90))
         self.assertFalse(mail(db, 'A00001MD1BBS'))
@@ -224,6 +277,7 @@ class TestHoldMySQL(unittest.TestCase):
         db._hold_ready = True
         self.assertEqual(db.bbs_hold_apply(['A00001MD1BBS'], 'release', 'MD1ABC', 'GUI'), [])
         db.bbs_hold_get('A00001MD1BBS')
+        self.assertIsNone(db.bbs_hold_by_bid('A00001MD1BBS', 'NO_ROUTE', 'MD1ABC'))
         db.bbs_hold_list(5)
         db.bbs_hold_log_prune(90, now=T0)
         for query, data in fake.queries:

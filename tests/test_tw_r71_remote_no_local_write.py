@@ -15,6 +15,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from tests.display_ok import display_ok
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ALLOWED = ('remote_gui.json',)
@@ -124,7 +125,7 @@ def allowed(rel):
     return name in ALLOWED or (name.startswith('popt-remote') and name.endswith('.log'))
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY') or shutil.which('xvfb-run'), 'needs a display (Tk window)')
+@unittest.skipUnless(display_ok() or shutil.which('xvfb-run'), 'needs a display (Tk window) or xvfb-run')
 class RemoteWritesNothingLocal(unittest.TestCase):
     HOLD = 6
 
@@ -150,7 +151,7 @@ class RemoteWritesNothingLocal(unittest.TestCase):
         with open(wrap, 'w') as fh:
             fh.write(WRAP.format(root=ROOT, hold=self.HOLD))
         cmd = [sys.executable, wrap]
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             cmd = ['xvfb-run', '-a'] + cmd
         return subprocess.run(cmd, cwd=self.work, env=self.env, capture_output=True, text=True, timeout=180)
 

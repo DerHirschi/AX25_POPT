@@ -15,6 +15,7 @@ from gui.remote_connect import connect_dialog as cd
 from gui.remote_connect import connect_model as cm
 from gui.remote_connect.remote_link import RemoteLink
 from gui.remote_connect.session import RemoteSession
+from tests.display_ok import display_ok
 
 PW = 'Zx9-test-only-q7'
 FP = 'ab' * 32
@@ -282,7 +283,7 @@ class TestSession(unittest.TestCase):
         self.assertEqual(self.session.state, 'lost')
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestDialog(unittest.TestCase):
     def setUp(self):
         try:
@@ -493,10 +494,10 @@ class TestLink(unittest.TestCase):
 
     def test_lost_marks_and_click_asks_password(self):
         self.assertEqual(self.bar.shown[-1], ('⇄ MD2ABC operator', False))
-        self.assertEqual(self.win.titles[-1], 'PoPT – MD2ABC (operator) @ 192.0.2.5:10094')
+        self.assertEqual(self.win.titles[-1], 'MD2ABC (operator) @ 192.0.2.5:10094 – PoPT')       # GUI-294
         self.client.emit(state='lost', why='remote_off')
         self.assertEqual(self.bar.shown[-1], ('⚠ disconnected - read only', True))
-        self.assertEqual(self.win.titles[-1], 'PoPT – MD2ABC (operator) @ 192.0.2.5:10094 – disconnected - read only')
+        self.assertEqual(self.win.titles[-1], 'MD2ABC (operator) @ 192.0.2.5:10094 – disconnected - read only – PoPT')
         with patch('gui.remote_connect.remote_link.connect_dialog.open_dialog') as opened:
             self.bar.click()
         kw = opened.call_args[1]
@@ -504,7 +505,7 @@ class TestLink(unittest.TestCase):
         self.assertEqual(kw['why'], 'remote_off')
         kw['on_connected'](self.client, {'role': 'admin'}, None)
         self.assertEqual(self.bar.shown[-1], ('⇄ MD2ABC admin', False))
-        self.assertEqual(self.win.titles[-1], 'PoPT – MD2ABC (admin) @ 192.0.2.5:10094')
+        self.assertEqual(self.win.titles[-1], 'MD2ABC (admin) @ 192.0.2.5:10094 – PoPT')
 
     def test_click_while_connected_opens_a_second_window(self):
         # R72 hunt: without on_new the dialog here logged in and the window closed that login again unseen

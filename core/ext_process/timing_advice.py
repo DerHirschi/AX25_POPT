@@ -24,6 +24,7 @@ import threading
 from collections import deque
 from typing import Dict, List, Optional
 
+from core.ext_process import fec_airtime
 from core.ext_process.ext_const import DW_HEAD_TIME
 
 BURSTS_MAX = 2000           # transmissions kept per port
@@ -73,6 +74,7 @@ ROWS = (
     ('t1_min', 't1_min', 'parm_T1_min'),
     ('t2', None, 'parm_T2'),
     ('maxframe', 'maxframe', 'parm_MaxFrame'),
+    ('fec', None, None),            # R82: Dire Wolf's FEC transmit in the air time (a hint only, nothing to set)
 )
 ROW_FIELD = {key: field for key, field, _cfg in ROWS}
 ROW_CFG = {key: cfg for key, _field, cfg in ROWS}
@@ -103,11 +105,14 @@ def _int(value, default=0):
         return default
 
 
-def airtime_s(nbytes: int, baud: int, nframes: int = 1) -> float:
-    """ seconds the frames of one transmission take on the air at baud (FCS, flags, stuffing estimated) """
+def airtime_s(nbytes: int, baud: int, nframes: int = 1, fec=None) -> float:
+    """ seconds the frames of one transmission take on the air at baud (FCS, flags, stuffing estimated); fec
+        (fec_airtime.port_fec): Dire Wolf's FX.25 on top, per frame - the frames of a burst taken as equally long """
     baud = max(1, _int(baud, 1200))
-    bits = (max(0, int(nbytes)) + FCS_FLAG_BYTES * max(1, int(nframes))) * 8 * STUFFING
-    return bits / float(baud)
+    frames = max(1, int(nframes))
+    bits = (max(0, int(nbytes)) + FCS_FLAG_BYTES * frames) * 8 * STUFFING
+    extra = frames * fec_airtime.extra_s(max(0, int(nbytes)) // frames, baud, fec) if fec else 0.0
+    return bits / float(baud) + extra
 
 
 class TimingLog:
@@ -188,13 +193,13 @@ def _off_by(a, b, rel=0.2, absolute=0):
     return abs(a - b) > max(absolute, rel * abs(b))
 
 
-def _advise_overhead(cfg, snap) -> List[dict]:
+def _advise_overhead(cfg, snap, fec=None) -> List[dict]:
     baud = _int(cfg.get('parm_baud'), 1200)
     txd = _int(cfg.get('parm_TXD'), 400)
     k_txd, k_tail = _int(cfg.get('parm_kiss_TXD'), 30), _int(cfg.get('parm_kiss_Tail'), 15)
     over = []
     for _t, _wait, dur, nbytes, nframes in snap['bursts']:
-        o = dur - airtime_s(nbytes, baud, nframes)
+        o = dur - airtime_s(nbytes, baud, nframes, fec)      # R82: Dire Wolf's FX.25 bytes are no TXDELAY
         if 0.0 <= o <= OVERHEAD_MAX_S:
             over.append(o)
     basis = _basis(over, snap['span_s'], 1000.0)
@@ -245,7 +250,7 @@ def _advise_channel(cfg, snap) -> List[dict]:
     return rows
 
 
-def _advise_links(cfg, links, span_s) -> List[dict]:
+def _advise_links(cfg, links, span_s, fec=None) -> List[dict]:
     t1_min = _int(cfg.get('parm_T1_min'), 3000)
     t1_max = _int(cfg.get('parm_T1_max'), 30000)
     t2 = _int(cfg.get('parm_T2'), 2888)
@@ -300,7 +305,7 @@ def _advise_links(cfg, links, span_s) -> List[dict]:
     else:
         rows.append(_row('t2', t2, STATE_OK, 'adv_why_ok', basis=r_basis, auto=t2_auto))
     baud = _int(cfg.get('parm_baud'), 1200)
-    burst = airtime_s(mf * (paclen + 20), baud, mf)
+    burst = airtime_s(mf * (paclen + 20), baud, mf, fec)
     m_basis = {'n': i_sent, 'span_s': int(span_s), 'median': None, 'p95': None,
                'share': round(repeats / i_sent, 2) if i_sent else None, 'burst_s': round(burst, 1)}
     if i_sent < MIN_I_SENT:
@@ -336,13 +341,47 @@ def auto_value(row: dict):
     return row.get('auto_proposed') if 'auto_proposed' in row else row.get('proposed')
 
 
-def advise(port_cfg: dict, snap: Optional[dict], links=None) -> List[dict]:
+def _fec_label(fec) -> str:
+    if isinstance(fec, tuple):
+        return f'FX.25 {fec[1]}'
+    return {fec_airtime.OFF: 'off', fec_airtime.UNKNOWN: '?'}.get(fec, '-')
+
+
+def _advise_fec(cfg, snap, fec) -> List[dict]:
+    """ R82: does Dire Wolf send what the air time assumes? With FX.25 set, the overhead left after the FX.25 air
+        time must lie nearer to TXDELAY + TXTAIL than the one left after the plain air time - else Dire Wolf sends
+        no FX.25 (Dire Wolf 1.6 ignores FX25TX in the conf without a word: measured on ws2). UNKNOWN (FX25TX 1,
+        IL2P, other values): no correction, a hint """
+    label = _fec_label(fec)
+    if fec == fec_airtime.UNKNOWN:
+        return [_row('fec', label, STATE_HINT, 'adv_why_fec_unknown')]
+    if not isinstance(fec, tuple):
+        return [_row('fec', label, STATE_OK, 'adv_why_fec_none')]
+    baud = _int(cfg.get('parm_baud'), 1200)
+    expect = (_int(cfg.get('parm_kiss_TXD'), 30) + _int(cfg.get('parm_kiss_Tail'), 15)) / 100.0
+    with_fec, plain = [], []
+    for _t, _wait, dur, nbytes, nframes in snap['bursts']:
+        o_fec, o_plain = dur - airtime_s(nbytes, baud, nframes, fec), dur - airtime_s(nbytes, baud, nframes)
+        if -OVERHEAD_MAX_S <= o_fec <= OVERHEAD_MAX_S and 0.0 <= o_plain <= OVERHEAD_MAX_S:
+            with_fec.append(o_fec)
+            plain.append(o_plain)
+    basis = _basis(with_fec, snap['span_s'], 1000.0)
+    if len(with_fec) < MIN_BURSTS:
+        return [_row('fec', label, STATE_NO_DATA, 'adv_why_few_tx', basis=basis)]
+    if abs(_median(plain) - expect) < abs(_median(with_fec) - expect):
+        return [_row('fec', label, STATE_HINT, 'adv_why_fec_missing', basis=basis)]
+    return [_row('fec', label, STATE_OK, 'adv_why_fec_ok', basis=basis)]
+
+
+def advise(port_cfg: dict, snap: Optional[dict], links=None, fec=None) -> List[dict]:
     """ the rows for one port in the order of ROWS. snap: TimingLog.snapshot() or None (no TX confirmation:
-        every row of the transmissions has no data); links: port.link_timing_stats() or None """
+        every row of the transmissions has no data); links: port.link_timing_stats() or None; fec: the port's
+        FEC transmit (fec_airtime.port_fec, R82; None: no Dire Wolf of PoPT - the air time as before) """
     cfg = port_cfg if isinstance(port_cfg, dict) else {}
     if snap is None:
         snap = {'bursts': [], 'carriers': [], 'active': 0, 'span_s': 0.0}
-    rows = _advise_overhead(cfg, snap) + _advise_channel(cfg, snap) + _advise_links(cfg, links, snap['span_s'])
+    rows = (_advise_overhead(cfg, snap, fec) + _advise_channel(cfg, snap)
+            + _advise_links(cfg, links, snap['span_s'], fec) + _advise_fec(cfg, snap, fec))
     if not snap['bursts'] and not snap['carriers']:
         for row in rows[:4]:
             if row['state'] == STATE_NO_DATA:
@@ -381,5 +420,12 @@ def collect(port_cfg: dict, live_port, now: float) -> dict:
         except Exception:       # DEV-Core's part: only the link rows have no data
             got = None
         links = list(got)[:LINKS_MAX] if isinstance(got, (list, tuple)) else None
-    rows = advise(dict(port_cfg) if isinstance(port_cfg, dict) else {}, snap, links)
+    fec = None
+    tx_fec = getattr(live_port, 'tx_fec', None)
+    if callable(tx_fec):
+        try:
+            fec = tx_fec()
+        except Exception:       # the port's part: the air time as without FEC
+            fec = None
+    rows = advise(dict(port_cfg) if isinstance(port_cfg, dict) else {}, snap, links, fec)
     return {'rows': rows, 'txc': snap is not None, 'links': links is not None}

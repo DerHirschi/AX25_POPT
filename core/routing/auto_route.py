@@ -33,6 +33,7 @@ from core.routing.constants import INP, THENET, NETROM, FLEXNET
 from core.routing.debug_log import get as get_debug_log
 from core.routing.routing_db import Peer
 from ax25.ax25_netrom.codec import norm_call
+from ax25.reach_proof import default_locate, distance_km  # noqa: F401 (distance_km: callers and tests)
 
 DLOG = get_debug_log('link')
 
@@ -45,25 +46,7 @@ RECHECK_MAX_AGE = 600       # s: a refused incoming link is decided again after 
 INFO = 'AutoRoute'
 
 
-def _default_locate(call: str):
-    """(own_locator, station_locator) or ('', '') - UserDB and station settings of PoPT."""
-    try:
-        from cfg.popt_config import POPT_CFG
-        from UserDB.UserDBmain import USER_DB
-        return POPT_CFG.get_guiCFG_locator(), USER_DB.get_locator(call)
-    except Exception:
-        return '', ''
-
-
-def distance_km(own_loc: str, loc: str):
-    """km between two locators, None when one of them is missing or invalid."""
-    if not own_loc or not loc:
-        return None
-    try:
-        from fnc.loc_fnc import locator_distance
-        return float(locator_distance(own_loc, loc))
-    except Exception:
-        return None
+_default_locate = default_locate        # P181 / PRIO 46: one distance rule with the DAMA slave (ax25/reach_proof)
 
 
 class AutoRoute:
@@ -179,6 +162,9 @@ class AutoRoute:
         peer.auto_since = time.time()
         peer.auto_down_since = time.time()
         self.apply_locks(peer)
+        reach = getattr(self.e, 'reach', None)
+        if reach is not None:
+            reach.prime((peer,))                # P181: a checked new link starts unproven (fail-closed)
         self.peers[key] = peer
         self.refused.pop(key, None)
         self.waiting.pop(key, None)

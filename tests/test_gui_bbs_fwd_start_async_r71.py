@@ -22,6 +22,7 @@ from types import SimpleNamespace as NS
 from unittest import mock
 
 from gui.bbs_gui import guiBBS_fwd_start as fs
+from tests.display_ok import display_ok
 
 UA = 'gui.bbs_gui.guiBBS_fwd_start.ui_access'
 ROWS = ({'call': 'MD2BBS', 'connect': True}, {'call': 'MD3BBS', 'connect': False}, {'call': ''})
@@ -192,7 +193,7 @@ class TestFwdQueueClicks(unittest.TestCase):
         soon.assert_not_called()
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestDialog(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

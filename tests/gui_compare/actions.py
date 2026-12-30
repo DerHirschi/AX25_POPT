@@ -161,4 +161,160 @@ def _kind(text: str) -> str:
     return 'other'
 
 
-ACTIONS = {'sec_state': sec_state, 'sec_unban': sec_unban, 'sec_whitelist': sec_whitelist}
+PORT_T3 = 177          # KOORDINATION>CORE-257: the new T3 of port 0 the remote admin saves (the seed has 180)
+PORT_SHOWN = ('parm_dcd_gpio_pin', 'parm_ptt_gpio_pin', 'parm_axip_i_dupe_s', 'parm_axip_block_after',
+              'parm_axip_block_for', 'parm_axip_block_answer_s')
+
+
+def port_state(gui, finish):
+    """ station side: what the core stored for port 0 - T3 and both GPIO pins """
+    from cfg.popt_config import POPT_CFG
+    cfg = POPT_CFG.get_port_CFG_fm_id(0) or {}
+    finish({'t3': cfg.get('parm_T3'), 'shown': {k: cfg.get(k) for k in PORT_SHOWN}})
+
+
+def port_t3(gui, finish):
+    """ remote side (KOORDINATION>CORE-257, TESTBBS F1): settings window, page 'port', port 0 - what its form got
+    for the GPIO pins, T3 typed in, Save as the button does it; data: the shown pins, the tab's errors """
+    from gui.wizard.core_link import open_settings_page
+    win = open_settings_page(gui, 'all_sett', 'port')
+    page = win.page('port') if win is not None else None
+    if page is None:
+        finish({'error': 'no port page'})
+        return
+
+    def loaded():
+        tab = page.show_port(0)
+        return tab if tab is not None and 't3' in getattr(tab, '_vars', {}) else None
+
+    def act(tab):
+        shown = {k: tab.port_setting.get(k) for k in PORT_SHOWN}
+        tab._vars['t3'].set(str(PORT_T3))
+        error_tab = win._save_cfg()
+        gui.main_win.after(3000, lambda: finish({'shown': shown, 'error_tab': error_tab,
+                                                 'errors': [list(map(str, e[:2])) for e in (tab.errors or [])]}))
+
+    def give_up(why):
+        finish({'error': f'port 0 not shown: {why}'})
+    _wait(gui, loaded, act, give_up)
+
+
+F4_T3 = 190            # KOORDINATION>GUI-2-173 (TESTBBS F4): the first save (seed 180); the second changes only N2
+F4_N2 = 17
+
+
+def port_f4_state(gui, finish):
+    """ station side: T3 and N2 of port 0 as the core stored them """
+    from cfg.popt_config import POPT_CFG
+    cfg = POPT_CFG.get_port_CFG_fm_id(0) or {}
+    finish({'t3': cfg.get('parm_T3'), 'n2': cfg.get('parm_N2')})
+
+
+def _f4_save(gui, finish, field, value, shown_field, shown_value):
+    """ remote side: settings window, page 'port', port 0 - field set, Save as the button does it; then waits until
+        the page was drawn again (after the core's answer) and gives what the redrawn page shows for shown_field """
+    from gui.wizard.core_link import open_settings_page
+    win = open_settings_page(gui, 'all_sett', 'port')
+    page = win.page('port') if win is not None else None
+    if page is None:
+        finish({'error': 'no port page'})
+        return
+
+    def tab_now():
+        now = win.page('port')              # the window builds its pages again after saving: ask it each time
+        tab = now.show_port(0) if now is not None else None
+        return tab if tab is not None and field in getattr(tab, '_vars', {}) else None
+
+    def act(tab):
+        before = {'t3': tab._vars['t3'].get(), 'n2': tab._vars['n2'].get()}
+        tab._vars[field].set(str(value))
+        win._save_cfg()
+        t0 = time.monotonic()
+
+        def redrawn():
+            new = tab_now()
+            if new is None or new is tab:
+                return None             # not drawn again yet (the window redraws after the core's answer)
+            return new
+        _wait(gui, redrawn, lambda new: finish({'before': before, 'shown': new._vars[shown_field].get(),
+                                                'want': str(shown_value),
+                                                'after_s': round(time.monotonic() - t0, 1)}),
+              lambda why: finish({'before': before, 'error': f'not redrawn: {why}'}))
+    _wait(gui, tab_now, act, lambda why: finish({'error': f'port 0 not shown: {why}'}))
+
+
+def port_f4_t3(gui, finish):
+    _f4_save(gui, finish, 't3', F4_T3, 't3', F4_T3)
+
+
+def port_f4_n2(gui, finish):
+    _f4_save(gui, finish, 'n2', F4_N2, 't3', F4_T3)
+
+
+GPIO_MAX_NEW = 30      # CORE-257 / SECURITY>CORE-187: remote_max_s of pin_17 lowered (closing: open from the net)
+
+
+def gpio_state(gui, finish):
+    """ station side: what the core stored for pin_17 """
+    from cfg.popt_config import POPT_CFG
+    conf = (POPT_CFG.get_gpio_cfg() or {}).get('pin_17')
+    finish({'entry': conf if isinstance(conf, dict) else repr(conf)})
+
+
+def gpio_max(gui, finish):
+    """ remote side: settings window, page 'GPIO' - the pins its remote frame got from the mirror; pin 17 chosen,
+    remote_max_s lowered, Save as the button does it """
+    from gui.wizard.core_link import open_settings_page
+    win = open_settings_page(gui, 'all_sett', 'GPIO')
+    page = win.page('GPIO') if win is not None else None
+    if page is None:
+        finish({'error': 'no GPIO page'})
+        return
+
+    def loaded():
+        frame = getattr(page, 'remote_frame', None)
+        return frame if frame is not None and getattr(frame, '_pins', None) else None
+
+    def act(frame):
+        pins = [list(p) for p in frame._pins]
+        frame.select_bcm(17)
+        frame._vars['remote_max_s'].set(str(GPIO_MAX_NEW))
+        changed = frame.has_changes()
+        error_tab = win._save_cfg()
+        gui.main_win.after(3000, lambda: finish({'pins': pins, 'error_tab': error_tab, 'changed': changed,
+                                                 'errors': [str(e)[:120] for e in (frame.errors or [])]}))
+
+    def give_up(why):
+        frame = getattr(page, 'remote_frame', None)
+        finish({'error': f'no pin shown: {why}', 'mirror': repr(getattr(frame, '_gpio_cfg', None))[:300]})
+    _wait(gui, loaded, act, give_up)
+
+
+GPIO_NAME = 'Relais 1'  # CORE-258 B counter-check: a name set from the net without the switch is refused
+
+
+def gpio_name(gui, finish):
+    """ remote side: as gpio_max, but a remote name typed in for pin 17 (opens: needs the switch) """
+    from gui.wizard.core_link import open_settings_page
+    win = open_settings_page(gui, 'all_sett', 'GPIO')
+    page = win.page('GPIO') if win is not None else None
+    if page is None:
+        finish({'error': 'no GPIO page'})
+        return
+
+    def loaded():
+        frame = getattr(page, 'remote_frame', None)
+        return frame if frame is not None and getattr(frame, '_pins', None) else None
+
+    def act(frame):
+        frame.select_bcm(17)
+        frame._vars['remote_name'].set(GPIO_NAME)
+        error_tab = win._save_cfg()
+        gui.main_win.after(3000, lambda: finish({'error_tab': error_tab}))
+    _wait(gui, loaded, act, lambda why: finish({'error': f'no pin shown: {why}'}))
+
+
+ACTIONS = {'sec_state': sec_state, 'sec_unban': sec_unban, 'sec_whitelist': sec_whitelist,
+           'port_state': port_state, 'port_t3': port_t3, 'gpio_state': gpio_state, 'gpio_max': gpio_max,
+           'gpio_name': gpio_name, 'port_f4_state': port_f4_state, 'port_f4_t3': port_f4_t3,
+           'port_f4_n2': port_f4_n2}

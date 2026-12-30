@@ -15,6 +15,7 @@ import threading
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
+from core.stat_batch import holding as stat_batch_holding
 
 INTERVAL_S = 1.0
 
@@ -55,6 +56,8 @@ class ConnHistWorker:
     def _run(self):
         try:
             while not self._stop.wait(self._interval):
+                if stat_batch_holding():
+                    continue            # PRIO 164 S3: the StatBatch writes the history at its flush
                 try:
                     self._mh.conn_hist_task()
                 except Exception as ex:

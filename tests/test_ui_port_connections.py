@@ -97,7 +97,7 @@ class TestConnections(unittest.TestCase):
     def test_fields(self):
         row = rows(core_with([conn(1, cli_type='NODE', noty_bell=True)]))[0]
         self.assertEqual(row, {'key': '1', 'ch': 1, 'to_call': 'MD2ABC', 'my_call': 'MD1XYZ', 'port_id': 1,
-                               'typ': 'NODE', 'link': False, 'digi': False, 'bell': True,
+                               'typ': 'NODE', 'link': False, 'router': False, 'digi': False, 'bell': True,
                                'conn_start': START.timestamp()})
 
     def test_typ_digi_pipe_link(self):

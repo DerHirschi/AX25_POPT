@@ -17,6 +17,7 @@ from core.statistics.hub import StatisticsHub
 from gui.plots.statistic.audit_export_dlg import clean_cfg, load_cfg
 from core_cfg_world import CoreCfgWorld
 from stats_facade_fake import stats_facade
+from tests.display_ok import display_ok
 
 
 KEY = 'stat_audit_export'
@@ -65,7 +66,7 @@ class TestHubRestart(unittest.TestCase):
         self.assertFalse(hub.audit_export_running())
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestWindowButton(unittest.TestCase):
 
     def setUp(self):

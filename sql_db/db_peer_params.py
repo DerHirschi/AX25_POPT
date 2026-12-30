@@ -147,6 +147,8 @@ class PeerParamsDBMixin:
                         "AND table_name = %s AND column_name = %s;", (_TABLE, 'modulo'))
         if not ret or 'unsigned' in str(ret[0][0]).lower():
             return []                       # no table yet (created with the new type) or done
+        if not self._before_migration(f'{_TABLE}.modulo'):
+            return []                       # no backup: unchanged, tried again at the next start
         self._run(f"ALTER TABLE {_TABLE} MODIFY `modulo` TINYINT UNSIGNED NULL;", commit=True)
         return [f'{_TABLE}.modulo']
 
@@ -274,6 +276,20 @@ class PeerParamsDBMixin:
             ret = self._run(f"SELECT COUNT(*) FROM {_TABLE} WHERE `last_seen` < %s;", (cutoff,))
             self._run(f"DELETE FROM {_TABLE} WHERE `last_seen` < %s;", (cutoff,), commit=True)
         return int(ret[0][0] or 0) if ret else 0
+
+    def peer_params_paclen_rows(self, limit: int = PEER_PARAMS_MAX, min_links: int = 2) -> list:
+        """ C4 (KOORDINATION>CORE-237): the start fill of the store's PacLen cache - (callsign, port_id, paclen_min,
+            links, last_seen) of rows with a paclen_min seen on at least min_links links, newest first, at most
+            limit (long read: own connection on SQLite). [] without the table, None if the DB is off. """
+        if self.db is None:
+            return None
+        if not self._peer_exists():
+            return []
+        limit = max(1, min(int(limit), 50000))
+        rows = self._read(f"SELECT `callsign`, `port_id`, `paclen_min`, `links`, `last_seen` FROM {_TABLE} "
+                          f"WHERE `paclen_min` IS NOT NULL AND `links` >= {int(min_links)} "
+                          f"ORDER BY `last_seen` DESC LIMIT {limit};")
+        return None if rows is None else [tuple(r) for r in rows]
 
     def peer_params_count(self) -> int:
         """ Number of rows; 0 if the table was never created, None if the DB is off. """

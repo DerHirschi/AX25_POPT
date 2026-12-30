@@ -31,6 +31,7 @@ class FTSettings(SettingsTab):
         self._choice = {}           # key -> {text: value}
         self._tips = {}             # key -> Tooltip of a switch (R74 H6)
         self._hint = None
+        self._row = None              # the row frame of a switch with a switch beside it (fm.SAME_ROW)
 
         nb = ttk.Notebook(self)
         nb.pack(fill='both', expand=True, padx=10, pady=(6, 4))      # GUI-2-101: 6 above (awdark: 7 px too tall)
@@ -64,8 +65,18 @@ class FTSettings(SettingsTab):
         if typ == 'bool':
             var = tk.BooleanVar(self, value=value)
             command = (lambda k=key: self._warn_on(k)) if key in fm.WARN_ON else self._update_hint
-            box = ttk.Checkbutton(frame, text=label, variable=var, command=command)
-            box.grid(row=row, column=0, columnspan=3, sticky='w', pady=ROW_PAD)
+            if key in fm.SAME_ROW and self._row is not None:     # beside the switch before it (R82 A4)
+                box = ttk.Checkbutton(self._row, text=label, variable=var, command=command)
+                box.pack(side='left', padx=(16, 0))
+                row -= 1
+            elif key in fm.SAME_ROW.values():   # a row of its own over all columns: its switches widen no column
+                self._row = ttk.Frame(frame)
+                self._row.grid(row=row, column=0, columnspan=3, sticky='w', pady=ROW_PAD)
+                box = ttk.Checkbutton(self._row, text=label, variable=var, command=command)
+                box.pack(side='left')
+            else:
+                box = ttk.Checkbutton(frame, text=label, variable=var, command=command)
+                box.grid(row=row, column=0, columnspan=3, sticky='w', pady=ROW_PAD)
             tip = get_strTab('ft_tip_' + key, self._lang, warning=False)
             if tip != 'ft_tip_' + key:          # R74 H6: a switch with a tooltip text has its tooltip
                 self._tips[key] = Tooltip(box, tip)
@@ -84,10 +95,20 @@ class FTSettings(SettingsTab):
             Tooltip(entry, self._get('ft_tip_' + extra))
             self._vars[extra] = ports
             return row + 1
+        var = tk.StringVar(self, value=value)
+        if typ == 'int' and key in fm.FULL_ROW:     # one row frame over all columns (R82 A4)
+            line = ttk.Frame(frame)
+            line.grid(row=row, column=0, columnspan=3, sticky='w', pady=ROW_PAD)
+            ttk.Label(line, text=label + ':').pack(side='left')
+            low, high = RANGES[key]
+            ttk.Spinbox(line, textvariable=var, from_=low, to=high, width=9).pack(side='left', padx=(6, 0))
+            unit = self._get(extra) if extra else ''
+            ttk.Label(line, text=f"{unit}  ({low}–{high})".strip()).pack(side='left', padx=(4, 0))
+            self._vars[key] = var
+            return row + 1
         ttk.Label(frame, text=label + ':').grid(row=row, column=0, sticky='w', pady=ROW_PAD)
         cell = ttk.Frame(frame)
         cell.grid(row=row, column=1, columnspan=2, sticky='we', pady=ROW_PAD, padx=(6, 0))
-        var = tk.StringVar(self, value=value)
         if typ == 'choice':
             texts = {fm.choice_text(key, v, self._lang): v for v in extra}
             self._choice[key] = texts
@@ -100,16 +121,16 @@ class FTSettings(SettingsTab):
             unit = self._get(extra) if extra else ''
             ttk.Label(cell, text=f"{unit}  ({low}–{high})".strip()).pack(side='left', padx=(4, 0))
         else:
-            ttk.Entry(cell, textvariable=var, width=40).pack(side='left', fill='x', expand=True)
+            width = 40
+            if key == 'rx_deny_calls':        # Mac fit R82 A4: the hint of both call lists beside it, not a row;
+                ttk.Label(cell, text=self._get('ft_hint_calls')).pack(side='right', padx=(6, 0))
+                width = 12                    # asks less, still fills the cell (PL/ES 9 px too wide at +10 %, Mac ES 12)
+            ttk.Entry(cell, textvariable=var, width=width).pack(side='left', fill='x', expand=True)
             if typ == 'path':
                 ttk.Button(cell, text='…', width=2, command=lambda k=key: self._browse(k)).pack(side='left',
                                                                                             padx=(4, 0))
         self._vars[key] = var
-        row += 1
-        if key == 'rx_deny_calls':            # after both call lists
-            ttk.Label(frame, text=self._get('ft_hint_calls')).grid(row=row, column=1, sticky='w', padx=(6, 0))
-            row += 1
-        return row
+        return row + 1
 
     # ------------------------------------------------------------------ events
     def _browse(self, key):

@@ -503,7 +503,7 @@ STR_TABLE_USERDB = {
         'Domyślnie wyłączone. Zapis od razu uruchamia lub zatrzymuje zbieranie, bez restartu. Bez bazy danych nic nie jest zbierane.',
         'Desligado por omissão. Gravar inicia ou pára a recolha de imediato, sem reiniciar. Sem base de dados nada é recolhido.',
         'Spento di fabbrica. Il salvataggio avvia o ferma subito la raccolta, senza riavvio. Senza database non si raccoglie nulla.',
-        'По умолчанию выключено. Сохранение сразу запускает или останавливает сбор, без перезапуска. Без базы данных ничего не собирается.',
+        'Изначально выключено. Сохранение сразу запускает или останавливает сбор, без перезапуска. Без БД ничего не собирается.',
         'Типово вимкнено. Збереження одразу запускає або зупиняє збір, без перезапуску. Без бази даних нічого не збирається.',
         'Desactivado de fábrica. Guardar inicia o detiene la recogida al momento, sin reiniciar. Sin base de datos no se recoge nada.',
     ),
@@ -650,6 +650,17 @@ STR_TABLE_USERDB = {
         'nocnego.', 'As alterações valem a partir da próxima tarefa noturna.', 'Le modifiche valgono dal prossimo '
         'lavoro notturno.', 'Изменения действуют со следующего ночного задания.', 'Зміни діють з наступного '
         'нічного завдання.', 'Los cambios se aplican a partir de la próxima tarea nocturna.'),
+    'ni_udb_wx_label': (    # gui/settings/net_inventory_model.py (B18)
+        'User-DB: reine WX-Einträge', 'User DB: pure WX entries', 'User-DB: alleen-WX', 'User-DB : WX seuls',
+        'User-DB: čisté WX', 'User-DB: same WX', 'User-DB: só WX', 'User-DB: solo WX', 'User-DB: только WX',
+        'User-DB: лише WX', 'User-DB: solo WX'),
+    'ni_udb_wx_help': (    # gui/settings/net_inventory_model.py (B18); short: one line in the tab
+        'WX-Einträge ohne eigene Daten; 0 = nie, mind. 30.', 'WX entries without own data; 0 = never, min. 30.',
+        'WX zonder eigen gegevens; 0 = nooit, min. 30.', 'Entrées WX sans données ; 0 = jamais, min. 30.',
+        'WX bez vlastních dat; 0 = nikdy, min. 30.', 'WX bez własnych danych; 0 = nigdy, min. 30.',
+        'WX sem dados próprios; 0 = nunca, mín. 30.', 'WX senza dati propri; 0 = mai, min. 30.',
+        'WX без своих данных; 0 = никогда, мин. 30.', 'WX без власних даних; 0 = ніколи, мін. 30.',
+        'WX sin datos propios; 0 = nunca, mín. 30.'),
     'ni_err_range': (    # gui/settings/net_inventory_model.py
         '{}: nur {} bis {}', '{}: only {} to {}', '{}: alleen {} tot {}', '{} : seulement de {} à {}',
         '{}: jen {} až {}', '{}: tylko od {} do {}', '{}: apenas de {} a {}', '{}: solo da {} a {}',
@@ -1991,6 +2002,41 @@ STR_TABLE_USERDB = {
         'Відкрити',
         'Abrir',
     ),
+    # B22 (P79): game invitations in the user DB window
+    'udb_game_invite': (    # short: in the heading row
+        'Spiele: {}', 'Games: {}', 'Spellen: {}', 'Jeux : {}', 'Hry: {}', 'Gry: {}', 'Jogos: {}', 'Giochi: {}',
+        'Игры: {}', 'Ігри: {}', 'Juegos: {}'),
+    'udb_game_lvl_online': (
+        'wenn online', 'when online', 'als online', 'si en ligne', 'když online', 'gdy online', 'quando online',
+        'se online', 'когда онлайн', 'коли онлайн', 'si en línea'),
+    'udb_game_lvl_pn': (
+        'auch per PN', 'also by PM', 'ook per PB', 'aussi par MP', 'i přes PZ', 'także przez PW', 'também por MP',
+        'anche per MP', 'и через ЛС', 'і через ПП', 'también por MP'),
+    'udb_game_reset': (
+        'Zurücksetzen', 'Reset', 'Herstellen', 'Réinitialiser', 'Obnovit', 'Resetuj', 'Repor', 'Reimposta',
+        'Сбросить', 'Скинути', 'Restablecer'),
+    'udb_game_reset_q': (
+        'Spiel-Einladungen für {} ausschalten? Nur der Nutzer kann sie wieder einschalten (GAME OPTIN).',
+        'Turn game invitations for {} off? Only the user can turn them on again (GAME OPTIN).',
+        'Spieluitnodigingen voor {} uitzetten? Alleen de gebruiker kan ze weer aanzetten (GAME OPTIN).',
+        'Désactiver les invitations de jeu pour {} ? Seul l\'usager peut les réactiver (GAME OPTIN).',
+        'Vypnout herní pozvánky pro {}? Znovu je zapne jen uživatel (GAME OPTIN).',
+        'Wyłączyć zaproszenia do gier dla {}? Tylko użytkownik może je włączyć (GAME OPTIN).',
+        'Desligar convites de jogo para {}? Só o utilizador os pode voltar a ligar (GAME OPTIN).',
+        'Disattivare gli inviti ai giochi per {}? Solo l\'utente può riattivarli (GAME OPTIN).',
+        'Выключить приглашения в игры для {}? Включить их снова может только пользователь (GAME OPTIN).',
+        'Вимкнути запрошення до ігор для {}? Увімкнути їх знову може лише користувач (GAME OPTIN).',
+        'Desactivar las invitaciones a juegos para {}? Solo el usuario puede activarlas (GAME OPTIN).'),
+    'udb_game_reset_failed': (
+        'Nicht zurückgesetzt: {}', 'Not reset: {}', 'Niet hersteld: {}', 'Non réinitialisé : {}',
+        'Neobnoveno: {}', 'Nie zresetowano: {}', 'Não reposto: {}', 'Non reimpostato: {}', 'Не сброшено: {}',
+        'Не скинуто: {}', 'No restablecido: {}'),
+    # USERDB-139: does the station show ANSI (auto = by its software / SID)
+    'udb_ansi_auto': (
+        'automatisch', 'automatic', 'automatisch', 'automatique', 'automaticky', 'automatycznie', 'automático',
+        'automatico', 'автоматически', 'автоматично', 'automático'),
+    'udb_ansi_yes': ('ja', 'yes', 'ja', 'oui', 'ano', 'tak', 'sim', 'sì', 'да', 'так', 'sí'),
+    'udb_ansi_no': ('nein', 'no', 'nee', 'non', 'ne', 'nie', 'não', 'no', 'нет', 'ні', 'no'),
     'udb_heard_reported': (
         'Von Sync-Partner gehört: {}',
         'Heard by a sync partner: {}',

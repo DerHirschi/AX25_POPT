@@ -38,6 +38,7 @@ import time
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
+from core.stat_batch import holding as stat_batch_holding
 
 RECORD_VER = 1
 PARAMS = ('t1', 'resp', 't3', 'n2')
@@ -73,6 +74,18 @@ def enabled() -> bool:
         return bool((POPT_CFG.get_db_maint_cfg() or {}).get('peer_params', True))
     except Exception as ex:     # noqa: a broken setting must not stop a link
         logger.debug(f'peer_params switch: {ex!r}')
+        return True
+
+
+def paclen_auto_on() -> bool:
+    """ C4 (KOORDINATION>CORE-237): switch db_maint_cfg.peer_paclen_auto (default on), only with peer_params on.
+        Read at link start, never per frame. Unreadable -> on (like enabled()) """
+    try:
+        from cfg.popt_config import POPT_CFG
+        cfg = POPT_CFG.get_db_maint_cfg() or {}
+        return bool(cfg.get('peer_params', True)) and bool(cfg.get('peer_paclen_auto', True))
+    except Exception as ex:     # noqa: a broken setting must not stop a link
+        logger.debug(f'peer_paclen_auto switch: {ex!r}')
         return True
 
 
@@ -382,6 +395,8 @@ class PeerParamsWriter:
     def round(self) -> int:
         """ one round: the whole outbox, in portions of DRAIN_MAX; stops early when asked to """
         n = 0
+        if stat_batch_holding():
+            return 0                # PRIO 164 S3: the StatBatch writes the outbox at its flush (batch_drain)
         while pending() and not self._stop.is_set():
             store = self._get_store() if callable(self._get_store) else None
             done = drain(store)
@@ -418,6 +433,19 @@ class PeerParamsWriter:
         left = pending()
         if left and self._flush_s:
             logger.warning(f'peer_params: {left} records not written at exit (database slow)')
+
+
+def batch_drain(get_store, budget_s: float = 1.0, clock=time.monotonic) -> int:
+    """ PRIO 164 S3: the StatBatch's source (inside its one transaction): the outbox in portions of DRAIN_MAX,
+        at most budget_s (the DB lock is held meanwhile; the rest waits for the next flush) """
+    n, end = 0, clock() + budget_s
+    while pending() and clock() < end:
+        store = get_store() if callable(get_store) else None
+        done = drain(store, clock=clock)
+        n += done
+        if not done:
+            break
+    return n
 
 
 _WRITER = [None]

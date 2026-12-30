@@ -59,7 +59,7 @@ class TestGeneralFits(TabTest):
     def test_inner_tabs(self):
         _top, tab = self.rebuild(*ROOMS[0])
         self.assertEqual(list(tab._inner_pages), ['gtab_location', 'cfg_gen_display', 'gtab_save',
-                                                  'cfg_gen_guestbook', 'cfg_gen_logs'])
+                                                  'cfg_gen_guestbook', 'cfg_gen_logs', 'gen_tab_speech'])   # PRIO 193
 
     def test_hints_are_info_icons(self):
         from gui.gui_classes.guiCL_info import INFO

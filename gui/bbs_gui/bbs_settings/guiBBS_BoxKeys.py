@@ -1,0 +1,99 @@
+"""
+The dialog 'Exchange / reroute ...' of the BBS settings (KOORDINATION>BBS-262 b): the box keys of
+bbs/bbs_cfg_compat.NEW_KEYS that had no place in the GUI, in three groups - WP server, reroute (automatic reroute,
+no-route reroute and block days), NETX for all partners (change update, quiet time, IP links). Opened by a button of
+a tab (no new tab, the main frame never scrolls); the help of each field is its tooltip.
+
+wp_server and netx_tell_ip_links share data of the station: a warning line under each (every change is audited,
+bbs_share_audit - no step-up, user 29.12.). OK writes into the config of the settings window (the window saves it
+over bbs.cfg_apply); K1: only a change is written. A number out of range keeps the window open with the error
+line. Cancel / Escape drops the change. Model: box_keys_model (pure).
+"""
+import tkinter as tk
+from tkinter import ttk
+
+from bbs.bbs_share_const import SHARING      # constants only (KOORDINATION>BBS-278, runtime_import)
+from gui.bbs_gui.bbs_settings import box_keys_model as bm
+from gui.bbs_gui.bbs_settings import k1_form
+from gui.gui_classes.text_colors import hint_fg
+from gui.gui_classes.guiCL_tooltip import attach_texts
+
+WRAP = 420
+
+
+class BBSBoxKeysDialog(tk.Toplevel):
+    def __init__(self, tab, cfg: dict, tr, on_close=None):
+        """ tab: the opening tab; cfg: the window's config copy (written by OK); tr: text getter """
+        tk.Toplevel.__init__(self, tab)
+        self._cfg = cfg if isinstance(cfg, dict) else {}
+        self._tr = tr
+        self._on_close = on_close
+        self._tips = []
+        self.title(tr('bbs_bk_title'))
+        self.transient(tab.winfo_toplevel())
+        self.protocol('WM_DELETE_WINDOW', self.close)
+        self._vars = {}
+        self._widgets = {}
+        self._note = tk.StringVar(self, value='')
+        self._build(bm.form_from_cfg(self._cfg))
+        self.bind('<Escape>', lambda _e: self.close())
+
+    def _build(self, form):
+        page = ttk.Frame(self, padding=8)
+        page.pack(fill=tk.BOTH, expand=True)
+        page.columnconfigure(0, weight=1)
+        for row, (group_key, keys) in enumerate(bm.GROUPS):
+            group = ttk.LabelFrame(page, text=self._tr(group_key), padding=6)
+            group.grid(row=row, column=0, sticky='we', pady=(0 if row == 0 else 6, 0))
+            group.columnconfigure(0, weight=1)
+            for line, key in enumerate(keys):
+                self._field(group, key, form[key], 2 * line)
+                if key in SHARING:              # the warning of the sharing switches (KOORDINATION>BBS-263)
+                    ttk.Label(group, text=self._tr('bbs_share_warn'), foreground=hint_fg(group),
+                              wraplength=WRAP - 20, justify=tk.LEFT) \
+                        .grid(row=2 * line + 1, column=0, columnspan=2, sticky='w', padx=(20, 0))
+        ttk.Label(page, textvariable=self._note, wraplength=WRAP, justify=tk.LEFT) \
+            .grid(row=len(bm.GROUPS), column=0, sticky='w', pady=(6, 0))
+        btns = ttk.Frame(page)
+        btns.grid(row=len(bm.GROUPS) + 1, column=0, sticky='e', pady=(8, 0))
+        ttk.Button(btns, text=self._tr('OK'), command=self.ok).pack(side=tk.LEFT)
+        ttk.Button(btns, text=self._tr('cancel'), command=self.close).pack(side=tk.LEFT, padx=(8, 0))
+
+    def _field(self, group, key, value, line):
+        if k1_form.is_number(key):
+            low, high = k1_form.bounds(key)
+            var = tk.StringVar(self, value=str(value))
+            label = ttk.Label(group, text=self._tr(bm.label_key(key)) + ':', wraplength=WRAP - 90, justify=tk.LEFT)
+            label.grid(row=line, column=0, sticky='w', pady=2)
+            widget = ttk.Spinbox(group, from_=low, to=high, increment=1, width=5, textvariable=var)
+            widget.grid(row=line, column=1, sticky='e', padx=(6, 0), pady=2)
+            self._tips.append(attach_texts(label, self._tr(bm.tip_key(key))))
+        else:
+            var = tk.BooleanVar(self, value=value is True)
+            widget = ttk.Checkbutton(group, text=self._tr(bm.label_key(key)), variable=var)
+            widget.grid(row=line, column=0, columnspan=2, sticky='w', pady=2)
+        self._tips.append(attach_texts(widget, self._tr(bm.tip_key(key))))
+        self._vars[key] = var
+        self._widgets[key] = widget
+
+    def form_now(self) -> dict:
+        return bm.form_from_widgets({key: (bool(var.get()) if isinstance(var, tk.BooleanVar) else var.get())
+                                     for key, var in self._vars.items()})
+
+    def ok(self) -> bool:
+        form = self.form_now()
+        errors = bm.check_form(form)
+        if errors:
+            key, text_key, value = errors[0]
+            low, high = k1_form.bounds(key)
+            self._note.set(f'{self._tr(bm.label_key(key))}: {self._tr(text_key)} ({value or "-"}; {low}-{high})')
+            self._widgets[key].focus_set()
+            return False
+        bm.apply_form(self._cfg, form)
+        self.close()
+        return True
+
+    def close(self):
+        if callable(self._on_close):
+            self._on_close()
+        self.destroy()

@@ -28,9 +28,12 @@ from sql_db.db_statistic import SCHEMA_TABLES, stat_tables
 from db_fixtures import lock_is_free
 from test_db_characterization import FWD_MSG, WX
 from test_db_bbs_bid import BidCases
+from test_db_bbs_hk import HkCases
 from test_db_net_inventory import NetCases
 from test_db_bbs_net import BbsNetCases
 from test_db_guestbook import GuestbookCases
+from test_db_guestbook_pin import PinCases
+from test_db_fwdpaths_lastpn import LastPnCases
 from test_db_conn_hist import RouteStatsCases, T0, entry
 from test_db_bbs_fwd_move import FwdMoveCases
 from test_db_bbs_reroute import RerouteCases
@@ -182,9 +185,19 @@ class TestSizeLive(SizeCases, LiveCase):
         self.assertGreater(res['mail'], 0)
 
 
+class TestFwdPathsLastPnLive(LastPnCases, LiveCase):
+    """ PRIO 185 G fwdPaths.lastPN (GREATEST/COALESCE, pn_since) on a real server. """
+    groups = ('bbs',)
+
+
 class TestFwdMoveLive(FwdMoveCases, LiveCase):
     """ 58d stage 2 bbs_fwd_q_move on a real server. """
     groups = ('bbs',)
+
+
+class TestHkLive(HkCases, LiveCase):
+    """ A7 housekeeping (pms_in_hk, X, purge) on a real server. """
+    groups = ('bbs', 'bbs_bid')
 
 
 class TestRerouteLive(RerouteCases, LiveCase):
@@ -352,7 +365,7 @@ class TestOtherTablesLive(LiveCase):
 
 
 
-class TestGuestbookLive(GuestbookCases, LiveCase):
+class TestGuestbookLive(GuestbookCases, PinCases, LiveCase):
     """ CLI>DB-1: guestbook on a real server (table created at the first use). """
     groups = ()
 

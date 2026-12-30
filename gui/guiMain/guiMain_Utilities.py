@@ -580,6 +580,9 @@ class GuiUtilities:
         self._main_win.bind('<Control-a>',      lambda event: self._select_all())
         # GUI-92: the other fields select their own text (guiCL_text_menu); the input keeps its own select-all
         self._inp_txt.bind('<Control-a>',       lambda event: (self._select_all(), 'break')[1])
+        # KOORDINATION>GUI-307: Ctrl-Z sends 0x1A (end of a mail text); Control, also on macOS (not Cmd-Z)
+        for seq in ('<Control-z>', '<Control-Z>'):
+            self._inp_txt.bind(seq, lambda event: self._root_cl.send_ctrl_z())
         self._main_win.bind('<Control-plus>',   lambda event: self._increase_textsize())
         self._main_win.bind('<Control-minus>',  lambda event: self._decrease_textsize())
         # self.main_win.bind('<Control-Right>', lambda event: self._text_win_bigger())

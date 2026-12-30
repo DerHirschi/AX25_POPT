@@ -372,6 +372,23 @@ _APRS = {
     'aprs_set_err_number': ('Ungültige Zahl im Reiter „{}“. Dieser Reiter wurde nicht gespeichert.',
                             'Invalid number in the tab "{}". This tab was not saved.',
                             'Ongeldig getal in tabblad "{}". Dit tabblad is niet opgeslagen.'),
+    # user 29.12. (PRIO 199): the APRS server page is locked until the APRS-IS uplink
+    'aprs_srv_locked_tip': ('Folgt mit dem APRS-IS-Uplink.', 'Follows with the APRS-IS uplink.',
+                            'Volgt met de APRS-IS-uplink.'),
+    # B3 (audit N8/10): beacon limits of the settings window
+    'aprs_be_lim_title': ('Bakengrenzen', 'Beacon limits', 'Bakengrenzen'),
+    'aprs_be_lim_new': ('Neue Bake {}: an die Grenzen angepasst (Abstand mindestens 10 min, höchstens WIDE2-2).',
+                        'New beacon {}: brought into the limits (at least 10 min apart, at most WIDE2-2).',
+                        'Nieuw baken {}: binnen de grenzen gebracht (minstens 10 min tussentijd, hoogstens WIDE2-2).'),
+    'aprs_be_lim_off': ('Neue Bake {}: VIA fragt mehr als 2 Sprünge an. Gespeichert, aber ausgeschaltet.',
+                        'New beacon {}: VIA asks for more than 2 hops. Saved, but switched off.',
+                        'Nieuw baken {}: VIA vraagt meer dan 2 hops. Opgeslagen, maar uitgeschakeld.'),
+    'aprs_be_lim_old': ('Bake {}: öfter als alle 10 min oder weiter als WIDE2-2. Unverändert gespeichert, '
+                        'bitte prüfen: das belastet das APRS-Netz.',
+                        'Beacon {}: more often than every 10 min or wider than WIDE2-2. Saved unchanged, please '
+                        'check: this loads the APRS network.',
+                        'Baken {}: vaker dan elke 10 min of verder dan WIDE2-2. Ongewijzigd opgeslagen, controleer '
+                        'dit: het belast het APRS-netwerk.'),
     # R69 L1/L2 (live report): when the beacon of the settings tab goes out first
     'aprs_be_first_in': ('Erste Bake etwa {} min nach dem Speichern, dann alle {} min.',
                          'First beacon about {} min after saving, then every {} min.',
@@ -558,6 +575,50 @@ _APRS = {
 # FR, CZ, PL, PT, IT, RU, UA, ESP of the message window (DEV-GUI GUI>APRS-20, 22.12.); keys without
 # an entry here get EN
 _APRS_8 = {
+    'aprs_srv_locked_tip': ('Suivra avec la liaison montante APRS-IS.', 'Přijde s uplinkem APRS-IS.',
+                            'Pojawi się wraz z uplinkiem APRS-IS.', 'Virá com o uplink APRS-IS.',
+                            'Arriverà con l’uplink APRS-IS.', 'Появится вместе с аплинком APRS-IS.',
+                            'З’явиться разом з аплінком APRS-IS.', 'Llegará con el enlace ascendente APRS-IS.'),
+    'aprs_be_lim_title': ('Limites de balise', 'Limity majáku', 'Limity latarni', 'Limites do beacon',
+                          'Limiti del beacon', 'Ограничения маяка', 'Обмеження маяка', 'Límites de baliza'),
+    'aprs_be_lim_new': (
+        'Nouvelle balise {} : ramenée dans les limites (au moins 10 min d’écart, au plus WIDE2-2).',
+        'Nový maják {}: upraven do limitů (odstup nejméně 10 min, nejvýše WIDE2-2).',
+        'Nowa latarnia {}: dopasowana do limitów (odstęp co najmniej 10 min, najwyżej WIDE2-2).',
+        'Novo beacon {}: ajustado aos limites (intervalo de pelo menos 10 min, no máximo WIDE2-2).',
+        'Nuovo beacon {}: riportato nei limiti (intervallo di almeno 10 min, al massimo WIDE2-2).',
+        'Новый маяк {}: приведён к ограничениям (интервал не меньше 10 мин, не дальше WIDE2-2).',
+        'Новий маяк {}: приведено до обмежень (інтервал не менше 10 хв, не далі WIDE2-2).',
+        'Nueva baliza {}: ajustada a los límites (intervalo de al menos 10 min, como mucho WIDE2-2).',
+    ),
+    'aprs_be_lim_off': (
+        'Nouvelle balise {} : VIA demande plus de 2 sauts. Enregistrée, mais désactivée.',
+        'Nový maják {}: VIA žádá víc než 2 skoky. Uložen, ale vypnut.',
+        'Nowa latarnia {}: VIA żąda więcej niż 2 skoków. Zapisana, ale wyłączona.',
+        'Novo beacon {}: o VIA pede mais de 2 saltos. Guardado, mas desligado.',
+        'Nuovo beacon {}: VIA chiede più di 2 salti. Salvato, ma spento.',
+        'Новый маяк {}: VIA требует больше 2 переходов. Сохранён, но выключен.',
+        'Новий маяк {}: VIA вимагає понад 2 переходи. Збережено, але вимкнено.',
+        'Nueva baliza {}: VIA pide más de 2 saltos. Guardada, pero apagada.',
+    ),
+    'aprs_be_lim_old': (
+        'Balise {} : plus souvent que toutes les 10 min ou plus large que WIDE2-2. Enregistrée sans changement, '
+        'à vérifier : cela charge le réseau APRS.',
+        'Maják {}: častěji než každých 10 min nebo šířeji než WIDE2-2. Uložen beze změny, prosím zkontrolujte: '
+        'zatěžuje to síť APRS.',
+        'Latarnia {}: częściej niż co 10 min lub szerzej niż WIDE2-2. Zapisana bez zmian, proszę sprawdzić: '
+        'to obciąża sieć APRS.',
+        'Beacon {}: mais vezes do que a cada 10 min ou mais largo que WIDE2-2. Guardado sem alteração, verifique: '
+        'isto sobrecarrega a rede APRS.',
+        'Beacon {}: più spesso di ogni 10 min o più largo di WIDE2-2. Salvato invariato, controllare: '
+        'carica la rete APRS.',
+        'Маяк {}: чаще раза в 10 мин или дальше WIDE2-2. Сохранён без изменений, проверьте: это нагружает '
+        'сеть APRS.',
+        'Маяк {}: частіше ніж раз на 10 хв або далі WIDE2-2. Збережено без змін, перевірте: це навантажує '
+        'мережу APRS.',
+        'Baliza {}: más a menudo que cada 10 min o más ancha que WIDE2-2. Guardada sin cambios, compruébelo: '
+        'esto carga la red APRS.',
+    ),
     'aprs_be_first_in': (
         'Première balise environ {} min après l’enregistrement, puis toutes les {} min.',
         'První maják asi {} min po uložení, pak každých {} min.',

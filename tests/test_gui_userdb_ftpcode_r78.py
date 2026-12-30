@@ -9,11 +9,12 @@ from tkinter import ttk
 from unittest import mock
 
 from cfg_tmpdir import TmpDataDirMixin  # noqa: F401 - data dir of the test run
+from tests.display_ok import display_ok
 
 SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP'       # RFC-style example text, no real secret
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class FtpCodeRowTest(unittest.TestCase):
     def setUp(self):
         try:

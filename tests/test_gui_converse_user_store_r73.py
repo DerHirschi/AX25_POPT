@@ -23,6 +23,7 @@ from gui.converse_win import user_store as us
 from gui.guiMain.guiMain_ToplevelManager import ToplevelManager
 from gui.guiMain.ui_events_tk import TkUiCollector
 from test_ui_port_s2_facade import fake_core
+from tests.display_ok import display_ok
 
 try:
     from tests.test_gui_settings_nav import _Window
@@ -284,7 +285,7 @@ class TestModel(unittest.TestCase):
             self.assertEqual(len({r.count('{}') for r in row}), 1, key)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestFits(_World):
     def test_fits_1280x720_every_language(self):
         from cfg.constant import LANG_IND

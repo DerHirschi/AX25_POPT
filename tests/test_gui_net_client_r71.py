@@ -184,7 +184,7 @@ class TestEarlyJobDone(unittest.TestCase):
     def client(self, job_id):
         c = NetClient(LOCAL, 10093, tls=False)
         self.addCleanup(c.close)
-        c._ctl_request = lambda gen, way, body, sent_matters=False: (c._take_event(
+        c._ctl_request = lambda gen, way, body, sent_matters=False, **_kw: (c._take_event(
             'job_done', {'id': job_id, 'name': body['name'], 'ok': True, 'error': '', 'result': 5}) or
             (200, {'ok': True, 'job_id': job_id}))
         return c

@@ -2,9 +2,15 @@
 @short Gästebuch: die neuesten Einträge
 @syntax GUEST [n]
 @syntax GUEST DEL <Nr>
+@syntax GUEST PIN <Nr>
+@syntax GUEST UNPIN <Nr>
 @see SHOUT
 Zeigt die neuesten n Einträge des Gästebuchs (ab Werk 10, höchstens 50),
 den neuesten zuerst, mit Nummer, Datum, Rufzeichen und Text. Das Gästebuch
-ist ab Werk aus; der Sysop schaltet es ein.
+ist ab Werk aus; der Sysop schaltet es ein. Knoten und Mailbox zeigen
+dasselbe Gästebuch; in der Mailbox ab GU (G bleibt GAME).
 @sysop
 GUEST DEL <Nr> löscht einen Eintrag (nur nach dem Sysop-Login SYS).
+GUEST PIN <Nr> behält einen Eintrag dauerhaft (in der Liste mit * nach der
+Nummer, höchstens 50, zählt nicht auf die gespeicherten Einträge);
+GUEST UNPIN <Nr> gibt ihn wieder frei. Beides nur nach SYS, mit Audit.

@@ -21,6 +21,7 @@ A slow query or a command answers in its job_done (Tk thread). A short query thr
 query_async (Wartestelle #8, R68: the window no longer waits a round for each of them while it opens), at once
 the old way without it. Tk-free.
 """
+import time
 from types import SimpleNamespace
 
 from cfg.logger_config import logger
@@ -95,6 +96,7 @@ class BbsLink:
         self._on_ready = None           # fn(what): see the module text
         self._closed = False
         self._listening = None          # the cache this link listens to
+        self._open = []                 # BBS-271: the Requests of request() / query_then() not answered yet
 
     @property
     def on_ready(self):
@@ -281,13 +283,28 @@ class BbsLink:
             req.finish(False, SLOW_HERE)
             return req
         self._ask(name, req, **args)
-        return req
+        return self._track(req)
 
     def query_then(self, name: str, **args) -> Request:
         """ a query, slow ones asynchronously (core_query_try, job_done.result): the Request ends with its answer """
         req = Request()
         self._ask(name, req, **args)
+        return self._track(req)
+
+    OPEN_MAX_S = 30.0                   # BBS-271: a Request not finished after this long no longer counts as out
+
+    def _track(self, req: Request) -> Request:
+        if req.poll() is None:
+            self._open.append((time.monotonic(), req))
         return req
+
+    def waiting(self) -> bool:
+        """ KOORDINATION>BBS-271 (PRIO 176, pattern of PRP-136): a question of the window is out - its answer or its
+            deadline (both finish the Request) ends it. The kept partner states are not counted: they are renewed
+            every refresh and show the last answer meanwhile """
+        now = time.monotonic()
+        self._open = [(t, req) for t, req in self._open if req.poll() is None and now - t <= self.OPEN_MAX_S]
+        return bool(self._open) and not self._closed
 
     def send(self, name: str, **args):
         """ a command without waiting for it in the window; a failure goes to the log """

@@ -11,7 +11,7 @@ Schema:
         params    = {...},      # TNN-like parameters, see constants.DEFAULT_PARAMS
         links     = [ {call, alias, typ, port_id, digis, hidden, enabled, axip_ip, axip_port, info,
                        constatus, no_export_via, no_transit_with, export_self_only, transit_self_only,
-                       rx_gate, rx_timeout_min} ],
+                       rx_gate, rx_timeout_min, bcast_nodes} ],
         local     = [ {call, alias, typ, hidden, enabled} ],   # own PoPT stations as local links
         auto      = {ports: {port_id: mode 0..4}, max_km, unknown, max_links, idle_min, ctext_hold: {port_id: s}}  # TNN L4AUTO
         debug     = {categories, frames, frame_calls, log_mb, log_files, anonymize}  # debug_log.py
@@ -68,6 +68,7 @@ def getNew_routing_cfg() -> dict:
         axip_share=getNew_axip_share_cfg(),
         flap_damp=getNew_flap_damp_cfg(),
         stability=getNew_stability_cfg(),
+        reach=getNew_reach_cfg(),
     )
 
 
@@ -104,15 +105,32 @@ STABILITY_LIMITS = dict(new_dest_max=(200, 10, 5000), min_hop_tt=(2, 1, 50), jum
                         # stage C (§6) and D (§7), only with mode 'active'
                         hyst_pct=(20, 0, 100), hyst_min=(10, 0, 1000), echo_hold_s=(60, 0, 300),
                         report_min_s=(60, 0, 3600), demote_factor=(2, 1, 16), demote_hits=(20, 1, 10000),
-                        release_quiet=(60, 1, 1440))
+                        release_quiet=(60, 1, 1440),
+                        quarantine_hits=(40, 1, 10000))     # audit B15 (7.5), only with the switch quarantine
 STABILITY_TRUSTED_MAX = 100
+# audit B15 / sketch M5 stage 3 (user F2: offered, off by default): quarantine. quarantine on: a neighbour whose suspect
+# counts in one clock hour reach quarantine_hits goes into quarantine (mode 'active' only, never trusted / L / L+ /
+# internal); quarantine_calls: by hand (any mode but 'off'). quarantine_hits is in STABILITY_LIMITS.
 
 
 def getNew_stability_cfg() -> dict:
     cfg = {key: value[0] for key, value in STABILITY_LIMITS.items()}
     cfg['mode'] = 'observe'
     cfg['trusted'] = []
+    cfg['quarantine'] = False
+    cfg['quarantine_calls'] = []
+    cfg['sysop_pn'] = False             # audit B15 (7.6, sketch F5): a PN to the own sysop, off by default
     return cfg
+
+
+def _stab_calls(value) -> list:
+    """ calls of a stability list: upper case, each once, at most STABILITY_TRUSTED_MAX; anything else dropped """
+    calls = []
+    if isinstance(value, (list, tuple)):
+        for call in value:
+            if isinstance(call, str) and 0 < len(call.strip()) <= 9 and call.strip().upper() not in calls:
+                calls.append(call.strip().upper())
+    return calls[:STABILITY_TRUSTED_MAX]
 
 
 def normalize_stability_cfg(stab) -> dict:
@@ -125,13 +143,66 @@ def normalize_stability_cfg(stab) -> dict:
         value = stab.get(key, default)
         value = value if type(value) is int else default      # no bool, float or text: default
         result[key] = value if low <= value <= high else default
-    trusted = stab.get('trusted', [])
-    if isinstance(trusted, (list, tuple)):
-        calls = []
-        for call in trusted:
-            if isinstance(call, str) and 0 < len(call.strip()) <= 9 and call.strip().upper() not in calls:
-                calls.append(call.strip().upper())
-        result['trusted'] = calls[:STABILITY_TRUSTED_MAX]
+    result['trusted'] = _stab_calls(stab.get('trusted', []))
+    result['quarantine'] = stab.get('quarantine') is True             # anything but True: off (default)
+    result['sysop_pn'] = stab.get('sysop_pn') is True
+    result['quarantine_calls'] = _stab_calls(stab.get('quarantine_calls', []))
+    return result
+
+
+# ---- reach proof of N- links and autorouting neighbours (P181 (N21/27, PRP-122/123), ax25/reach_proof.py) ----------
+# A neighbour over N- (THENET) UI broadcasts and an autorouting neighbour count only once they proved that they hear
+# US (their NODES name us, or an L2 frame of theirs answers us). mode: configured N- links, auto_mode: autorouting.
+#   off      as before (heard = counts)
+#   observe  shown and logged, no effect
+#   soft     usable here only when no proven way exists, never reported on to other neighbours
+#   strict   quality 0 (like a disturbed link)
+# lost_min: a proof runs out after that many minutes (a NODES broadcast comes every 30 min).
+# ports: {port_id: False} = no reach check on that port (missing: checked). exempt: calls that never answer.
+# probe: a short L2 probe (SABM, DISC on UA) of an unproven N- link, at most once per lost_min; off by default.
+REACH_MODES = ('off', 'observe', 'soft', 'strict')
+REACH_AUTO_MODES = ('observe', 'soft', 'strict')
+REACH_DEFAULTS = dict(mode='observe', auto_mode='observe', probe=False)   # factory values: by the corpus (PRP-123)
+REACH_LIMITS = dict(lost_min=(90, 5, 1440))
+REACH_EXEMPT_MAX = 100
+
+
+def getNew_reach_cfg() -> dict:
+    cfg = dict(REACH_DEFAULTS)
+    cfg.update({key: value[0] for key, value in REACH_LIMITS.items()})
+    cfg['ports'] = {}
+    cfg['exempt'] = []
+    return cfg
+
+
+def normalize_reach_cfg(reach) -> dict:
+    """ unknown keys dropped, out of range -> default, never an exception """
+    reach = reach if isinstance(reach, dict) else {}
+    result = getNew_reach_cfg()
+    mode = reach.get('mode')
+    result['mode'] = mode if isinstance(mode, str) and mode in REACH_MODES else REACH_DEFAULTS['mode']
+    mode = reach.get('auto_mode')
+    result['auto_mode'] = mode if isinstance(mode, str) and mode in REACH_AUTO_MODES else REACH_DEFAULTS['auto_mode']
+    probe = reach.get('probe', REACH_DEFAULTS['probe'])
+    result['probe'] = probe if isinstance(probe, bool) else REACH_DEFAULTS['probe']
+    for key, (default, low, high) in REACH_LIMITS.items():
+        value = reach.get(key, default)
+        value = value if type(value) is int else default
+        result[key] = value if low <= value <= high else default
+    ports = reach.get('ports', {})
+    for port_id, on in (ports.items() if isinstance(ports, dict) else ()):
+        try:
+            port_id = int(port_id)
+        except (TypeError, ValueError):
+            continue
+        if on is False and 0 <= port_id <= 255:
+            result['ports'][port_id] = False
+    exempt = reach.get('exempt', [])
+    calls = []
+    for call in exempt if isinstance(exempt, (list, tuple)) else ():
+        if isinstance(call, str) and 0 < len(call.strip()) <= 9 and call.strip().upper() not in calls:
+            calls.append(call.strip().upper())
+    result['exempt'] = calls[:REACH_EXEMPT_MAX]
     return result
 
 
@@ -345,7 +416,11 @@ def normalize_check_cfg(check) -> dict:
 def getNew_link_cfg() -> dict:
     return dict(call='', alias='', typ='N', port_id=0, digis=[], hidden=False, enabled=True,
                 axip_ip='', axip_port=0, info='', constatus=True, no_export_via=[], no_transit_with=[],
-                export_self_only=False, transit_self_only=False, rx_gate='', rx_timeout_min=RX_TIMEOUT_DEFAULT)
+                export_self_only=False, transit_self_only=False, rx_gate='', rx_timeout_min=RX_TIMEOUT_DEFAULT,
+                bcast_nodes=False)
+
+
+BCAST_NODES_TYPES = ('N-', 'N')      # K1: link types whose switch 'broadcast to NODES' counts
 
 
 def _norm_call(value) -> str:
@@ -408,6 +483,9 @@ def normalize_link(entry: dict) -> dict | None:
     low, high = RX_TIMEOUT_RANGE
     link['rx_timeout_min'] = max(low, min(high, _int(entry.get('rx_timeout_min', RX_TIMEOUT_DEFAULT),
                                                      RX_TIMEOUT_DEFAULT)))
+    # K1 (interop R82, Linux netromd): NODES broadcasts to this N- / N neighbour go to 'NODES' instead of its
+    # call; factory False = unchanged. Other types keep False (no NODES UI to them)
+    link['bcast_nodes'] = bool(entry.get('bcast_nodes', False)) and link['typ'] in BCAST_NODES_TYPES
     return link
 
 
@@ -526,6 +604,7 @@ def normalize_routing_cfg(routing) -> dict:
     result['axip_share'] = normalize_axip_share_cfg(routing.get('axip_share', {}))
     result['flap_damp'] = normalize_flap_damp_cfg(routing.get('flap_damp', {}))
     result['stability'] = normalize_stability_cfg(routing.get('stability', {}))
+    result['reach'] = normalize_reach_cfg(routing.get('reach', {}))
     return result
 
 

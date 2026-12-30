@@ -1,7 +1,9 @@
 # PoPT CLI-Hilfe (db_maint, de) - Zeilen <= 79, siehe data/help/README.txt
 @short Datenbank-Pflege: nächtliche Sicherung, Prüfung, Aufbewahrung
-@see STAT
-Der Nachtjob pflegt die Datenbank (Einstellungen › Datenbank › Nachtjob),
+@see STAT, SD_CARD
+Der Nachtjob pflegt die Datenbank (Einstellungen › System › Datenbank,
+Reiter „Nachtjob“; die Fristen und die Gegenstation-Parameter im Reiter
+„Aufbewahren“),
 Werkswert in Klammern. Er liest die Werte jede Nacht neu.
  Uhrzeit (03:30): Zeit des Nachtjobs, HH:MM.
  Nächtliche Sicherung (aus): sichert die Datenbank jede Nacht.
@@ -19,7 +21,13 @@ Werkswert in Klammern. Er liest die Werte jede Nacht neu.
  Gegenstation-Parameter messen (ein): PoPT schätzt aus dem mitgehörten
    Verkehr je Gegenstation die AX.25-Parameter (T1, T3, N2, MaxFrame,
    Paclen) und merkt sie sich; gesendet wird dafür nichts. Aus: Es wird
-   nichts mehr gemessen, Gemerktes bleibt und lässt sich in der
-   Stationsinfo löschen.
+   nichts mehr gemessen, Gemerktes bleibt. Die Werte zeigt die User-DB
+   (Reiter „Stationen“); der Nachtjob löscht Einträge, die 365 Tage nicht
+   gehört wurden.
+ PacLen der Gegenstation übernehmen (ein, nur mit dem Messen): Eine neue
+   direkte Verbindung ohne XID hebt ihre PacLen auf das größte I-Feld, das
+   die Gegenstation auf mehreren Verbindungen gesendet hat, höchstens bis
+   „Auto-PacLen bis“ des Ports (0 = Funk 236, IP 256). Nur anheben, nie
+   senken; feste PacLen, XID und DX-Modus gehen vor.
  Gegenstation-Parameter höchstens (Einträge) (5000, 100-50000): ist die
    Tabelle voll, fällt die am längsten nicht gehörte Station heraus.

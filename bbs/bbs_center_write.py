@@ -326,7 +326,7 @@ class BbsCenterWrite:
         if self._too_many(keys):
             return self._too_many(keys)
         bbs = self._bbs()
-        bids = []
+        bids, expired = [], []
         for key in keys:
             if not isinstance(key, tuple) or len(key) != 2:
                 continue
@@ -334,12 +334,16 @@ class BbsCenterWrite:
             if tag != 'IN':
                 return False, 'own mails cannot be restored'
             data = bbs.get_trash_msg_fm_BID(mid, tag='IN') or {}
-            if data.get('bid'):
+            if _text(data.get('flag')) == 'X':          # A7: expired by the housekeeping, back to its flag before
+                expired.append(mid)
+            elif data.get('bid'):
                 bids.append(_text(data.get('bid')))
-        if not bids:
+        if not bids and not expired:
             return False, 'no mail'
-        from bbs.bbs_trash import ACT_UNTRASH, VIA_GUI
-        done = bbs.get_mail_trash().apply(bids, ACT_UNTRASH, self._by(), VIA_GUI)
+        done = list(bbs.housekeeping_restore(expired, self._by())) if expired else []
+        if bids:
+            from bbs.bbs_trash import ACT_UNTRASH, VIA_GUI
+            done += list(bbs.get_mail_trash().apply(bids, ACT_UNTRASH, self._by(), VIA_GUI) or [])
         return (True, '') if done else (False, 'nothing restored (not put there by the trash)')
 
     # ------------------------------------------------------------------ hold / queue / forward

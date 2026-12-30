@@ -9,8 +9,13 @@ certainty; the merge rules of §3.5. Pure, Tk-free, no lock (it works on copies 
 """
 import re
 
-LAYERS = ('ax25', 'onward', 'live', 'netrom')
+LAYERS = ('ax25', 'onward', 'live', 'netrom', 'rep')
 DEFAULT_LAYERS = ('ax25', 'onward', 'live')         # NET/ROM: its own layer, off by default (§3.2)
+# NETX 3.5.1 (bbs_netx.md, user 29.12.): what other boxes REPORTED (NETX routes/links, POPTST), its own layer -
+# off by default, never in a route search, never merged with an own edge (own wins in the display), admin only
+OWN_LAYERS = ('ax25', 'onward', 'live', 'netrom')
+REP_KINDS = ('fwd', 'netrom')
+REP_STATES = ('ok', 'bad', 'unknown')
 CERTS = ('uncertain', 'reported', 'proven')
 CERT_RANK = {c: i for i, c in enumerate(CERTS)}
 TYPS = ('own', 'digi', 'node', 'bbs', 'user', 'unknown')
@@ -69,7 +74,7 @@ class Station:
 
 class Edge:
     __slots__ = ('a', 'b', 'layer', 'cert', 'sources', 'first', 'last', 'n', 'port', 'quality', 'rtt_ms', 'dir',
-                 'kind')
+                 'kind', 'rep')
 
     def __init__(self, a, b, layer, kind=''):
         self.a, self.b, self.layer, self.kind = a, b, layer, kind
@@ -81,6 +86,7 @@ class Edge:
         self.quality = None
         self.rtt_ms = None
         self.dir = 'ab'
+        self.rep = None             # layer 'rep': {by, asof, signed, state, medium, ok_pct, hops, key} (NETX 3.5.1)
 
     def other(self, call: str) -> str:
         return self.b if call == self.a else self.a
@@ -167,6 +173,23 @@ class Graph:
             e.rtt_ms = int(rtt_ms) if e.rtt_ms is None else min(e.rtt_ms, int(rtt_ms))
         return e
 
+    def add_reported(self, a, b, kind: str, info: dict):
+        """ NETX 3.5.1: one reported edge in the layer 'rep' (certainty reported, source rep) - a fact of its own
+            next to any own edge of the pair, never merged into it; the same pair and kind again: the newer asof
+            wins. info: {by, asof, signed, state, medium, ok_pct, hops, key} as netrep.graph gives it """
+        if kind not in REP_KINDS:
+            self.refused += 1
+            return None
+        old = self.edge(a, b, 'rep', kind)
+        asof = float(info.get('asof') or 0)
+        if old is not None and old.rep is not None and float(old.rep.get('asof') or 0) >= asof:
+            return old
+        e = self.add_edge(a, b, 'rep', 'reported', 'rep', last=asof, kind=kind)
+        if e is not None:
+            e.n = 1
+            e.rep = dict(info)
+        return e
+
     def neighbours(self, call, layers=None, kinds=None):
         """ [(other call, Edge)] of a station; layers / kinds: a filter """
         out = []
@@ -196,6 +219,10 @@ class Graph:
         """ the lists of net.graph (§7): the surroundings of the own station first, then by age (newest first);
         truncated says how many are missing """
         edges = [e for e in self.edges.values() if e.layer in layers]
+        shown = {(e.a, e.b) for e in edges if e.layer != 'rep'}
+        # NETX 3.5.1: an own edge of the same pair wins in the display, the reported one only in its details
+        reported = [e for e in edges if e.layer == 'rep']
+        edges = [e for e in edges if e.layer != 'rep' or (e.a, e.b) not in shown]
         own = {norm_name(c) for c in own} - {''}
         near = set(own)
         for e in edges:
@@ -207,8 +234,21 @@ class Graph:
         keep_st = used[:max(0, int(limit_nodes))]
         kept = set(keep_st)
         out_e = [e for e in edges if e.a in kept and e.b in kept][:max(0, int(limit_edges))]
-        return {
+        ans = {
             'stations': [self.stations[c].row() for c in keep_st],
             'edges': [e.row() for e in out_e],
             'truncated': {'stations': len(used) - len(keep_st), 'edges': len(edges) - len(out_e)},
         }
+        if 'rep' in layers:
+            # the details of the reported edges whose ends are in the answer: [a, b, kind, by, asof, signed, state,
+            # medium, ok_pct, hops, key, shown] - shown False: an own edge of the pair is drawn instead (tooltip)
+            ans['reported'] = [rep_row(e, (e.a, e.b) not in shown) for e in reported
+                               if e.a in kept and e.b in kept][:max(0, int(limit_edges))]
+        return ans
+
+
+def rep_row(e, shown: bool) -> list:
+    r = e.rep or {}
+    return [e.a, e.b, e.kind, str(r.get('by') or ''), int(r.get('asof') or 0), r.get('signed') is True,
+            str(r.get('state') or 'unknown'), str(r.get('medium') or ''), r.get('ok_pct'), r.get('hops'),
+            str(r.get('key') or ''), bool(shown)]

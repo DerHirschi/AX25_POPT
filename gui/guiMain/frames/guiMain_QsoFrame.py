@@ -1,4 +1,5 @@
 import logging
+import time
 import weakref
 from types import SimpleNamespace
 import tkinter as tk
@@ -14,12 +15,14 @@ from cfg.popt_config import POPT_CFG
 from fnc.gui_fnc import set_new_tags, set_all_tags, limit_ch_vars_output
 from gui.gui_classes.guiCL_autoscroll import AutoScroll
 from gui.gui_classes.autoscroll_model import count_lines
-from gui.gui_classes.ansi_model import AnsiDecoder, style_tag, parse_style_tag, tag_options, wrap_segments
+from gui.gui_classes.ansi_model import (AnsiDecoder, parse_style_tag, tag_options, wrap_segments, TagBudget, TAG_SEP,
+                                        BOLD, ITALIC)
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab, conv_time_DE_str, zeilenumbruch_lines, find_eol_in_str
 from gui.boxmail.hook import feed as boxmail_feed
 from gui.guiMain.frames import text_font
 from gui.guiMain.frames.qso_timestamp import Stamper
-from gui.guiMain.ui_access import channel_snap, channel_state, mirror_of, snapshot
+from gui.guiMain.frames import qso_colours
+from gui.guiMain.ui_access import channel_snap, channel_state, core_query, mirror_of, snapshot
 
 
 
@@ -71,10 +74,11 @@ class QsoFrame(ttk.Frame):
         #self._channel_index = gui_root_cl.channel_index
         # ================================
         self._all_tag_calls = []
-        self._ansi_dec      = {}        # G8: ch_index -> (weakref(conn), AnsiDecoder)
+        self._ansi_dec      = {}        # G8: ch_index (RX) / ('tx', ch_index) (R82 TX echo) -> (weakref(conn), AnsiDecoder)
         self._conn_views    = {}        # S2: ch_index -> ConnView of the connection whose lines came last
         self._ansi_tags     = set()     # combined ANSI tags configured in the QSO window
-        self._bold_font     = None
+        self._ansi_fonts    = {}        # GUI-2-161: (bold, italic) -> font of the QSO text in that variant
+        self._ansi_budget   = TagBudget(live=self._live_ansi_tags)    # GUI-2-161: the tags stay bounded
         self.stamper        = Stamper()     # time stamps per channel (sketch 22.12.)
         # ================================
         self._getTabStr     = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
@@ -116,21 +120,21 @@ class QsoFrame(ttk.Frame):
             self._scroller.on_yview(first, last)
         self._qso_txt.config(yscrollcommand=yscroll)
 
+    def _station_colours(self) -> dict:
+        """ GUI-315: {call: (tx, rx, bg)} - the config's stations (admin, local), else the core's QSO colours
+        (stat.qso_colors: every role of the remote GUI) """
+        self._colours_asked = time.monotonic()
+        return qso_colours.stations(mirror_of(self._gui_root).get_stat_CFGs(),
+                                    lambda: core_query(self._gui_root, qso_colours.QUERY))
+
     def set_tags(self):
         self._all_tag_calls = []
-        all_stat_cfg = mirror_of(self._gui_root).get_stat_CFGs()
-        if all_stat_cfg:
+        colours = self._station_colours()
+        if colours:
             self._qso_txt.configure(state="normal")
-        #guiCFG = POPT_CFG.load_guiPARM_main()
         # ==========================
         # QSO Call/Station Tags
-        for call in list(all_stat_cfg.keys()):
-            stat_cfg = all_stat_cfg[call]
-            tx_fg = stat_cfg.get('stat_parm_qso_col_text_tx', DEF_STAT_QSO_TX_COL)
-            tx_bg = stat_cfg.get('stat_parm_qso_col_bg', DEF_STAT_QSO_BG_COL)
-
-            rx_fg = stat_cfg.get('stat_parm_qso_col_text_rx', DEF_STAT_QSO_RX_COL)
-
+        for call, (tx_fg, rx_fg, tx_bg) in colours.items():
             tx_tag = 'TX-' + str(call)
             rx_tag = 'RX-' + str(call)
             self._all_tag_calls.append(str(call))
@@ -188,13 +192,44 @@ class QsoFrame(ttk.Frame):
 
     # ================================
     # G8 ANSI colours (only in the QSO window, per channel, default off)
-    def _get_bold_font(self):
+    def _get_ansi_font(self, bold: bool, italic: bool):
+        """ the QSO text font (family of the window, its size) in a bold / italic variant (GUI-2-161) """
         size = self._gui_root.text_size
-        if self._bold_font is None:
-            self._bold_font = tkfont.Font(family=text_font.resolve(self._qso_txt), size=size, weight='bold')
-        elif self._bold_font.cget('size') != size:
-            self._bold_font.configure(size=size)
-        return self._bold_font
+        font = self._ansi_fonts.get((bold, italic))
+        if font is None:
+            font = tkfont.Font(family=text_font.resolve(self._qso_txt), size=size,
+                               weight='bold' if bold else 'normal', slant='italic' if italic else 'roman')
+            self._ansi_fonts[(bold, italic)] = font
+        elif font.cget('size') != size:
+            font.configure(size=size)
+        return font
+
+    def font_changed(self):
+        """ the text font of the GUI settings changed: the ANSI font variants in the new family (guiMain) """
+        self._ansi_fonts = {}
+        self._ansi_tags = set()                 # all configured again, with the new fonts
+        self._config_ansi_tags()
+
+    def _live_ansi_tags(self) -> set:
+        """ the combined ANSI tags still in use: in the window (with text) and in the buffers of the channels.
+            Tags of the window without text are deleted (TagBudget asks when a pool is full) """
+        live = set()
+        try:
+            for tag in self._qso_txt.tag_names():
+                if TAG_SEP not in tag:
+                    continue
+                if self._qso_txt.tag_ranges(tag):
+                    live.add(tag)
+                else:
+                    self._qso_txt.tag_delete(tag)
+                    self._ansi_tags.discard(tag)
+        except tk.TclError:
+            pass
+        chans = getattr(getattr(self._gui_root, 'guiChannels', None), 'channel_vars', None)
+        for ch_var in (dict(chans).values() if isinstance(chans, dict) else ()):
+            live.update(tag for tag, _n in (getattr(ch_var, 'new_tags', None) or ()) if TAG_SEP in str(tag))
+            live.update(tag for tag in (getattr(ch_var, 'output_win_tags', None) or {}) if TAG_SEP in str(tag))
+        return live
 
     def _config_ansi_tags(self):
         """Configure combined ANSI tags not yet known (new style, restored or buffered channel text)."""
@@ -208,8 +243,9 @@ class QsoFrame(ttk.Frame):
             base_fg = self._qso_txt.tag_cget(base, 'foreground') or DEF_QSO_SYSMSG_FG
             base_bg = self._qso_txt.tag_cget(base, 'background') or DEF_QSO_SYSMSG_BG
             opts = tag_options(style, base_fg, base_bg)
-            if style[2]:
-                opts['font'] = self._get_bold_font()
+            flags = int(style[2])
+            if flags & (BOLD | ITALIC):
+                opts['font'] = self._get_ansi_font(bool(flags & BOLD), bool(flags & ITALIC))
             self._qso_txt.tag_config(tag, **opts)
             self._ansi_tags.add(tag)
             new = True
@@ -217,22 +253,34 @@ class QsoFrame(ttk.Frame):
             self._qso_txt.tag_raise(tk.SEL)
 
     def reset_ansi(self, ch_index: int):
-        """Forget colour state and unfinished sequences of a channel (ANSI switched off, disconnect)."""
+        """Forget colour state and unfinished sequences of a channel (ANSI switched off, disconnect), RX and TX."""
         self._ansi_dec.pop(ch_index, None)
+        self._ansi_dec.pop(('tx', ch_index), None)
 
-    def _ansi_segments(self, conn, ch_var, text: str):
-        """[(text, style)] for RX text; plain text with one segment when ANSI is off for the channel."""
+    def _ansi_segments(self, conn, ch_var, text: str, tx: bool = False):
+        """[(text, style)] for RX text - or the own TX echo (tx, R82 user screenshot): the same decoder, a state of
+        its own (an open colour in sending never colours the reception, and the other way); the one channel switch
+        ansi_opt for both. Plain text with one segment when ANSI is off for the channel."""
+        key = ('tx', conn.ch_index) if tx else conn.ch_index
+        bound, uid = str(getattr(ch_var, 'ansi_uid', '') or ''), str(getattr(conn, 'uid', '') or '')
+        if bound and uid and bound != uid:              # R82 (CORE>GUI-2-14): another connection - starts off
+            ch_var.ansi_opt, ch_var.ansi_uid = False, ''
+            if getattr(self._gui_root, 'channel_index', None) == conn.ch_index:
+                for side in (getattr(self._gui_root, 'tabbed_sideFrame', None),
+                             getattr(self._gui_root, 'tabbed_sideFrame2', None)):
+                    if hasattr(side, 'show_channel_checks'):
+                        side.show_channel_checks()
         if not getattr(ch_var, 'ansi_opt', False):
-            self._ansi_dec.pop(conn.ch_index, None)
+            self._ansi_dec.pop(key, None)
             return [(tk_filter_bad_chars(text), None)]
-        conn_ref, dec = self._ansi_dec.get(conn.ch_index, (None, None))
+        conn_ref, dec = self._ansi_dec.get(key, (None, None))
         if dec is None or conn_ref() is not conn:               # new connection: fresh colour state
             dec = AnsiDecoder()
             try:
                 conn_ref = weakref.ref(conn)
             except TypeError:                                   # object without weak references (tests)
                 conn_ref = (lambda c: (lambda: c))(conn)
-            self._ansi_dec[conn.ch_index] = (conn_ref, dec)
+            self._ansi_dec[key] = (conn_ref, dec)
         segments = []
         for seg, style in dec.feed(text.replace('\r\n', '\n')):
             seg = tk_filter_bad_chars(seg)
@@ -302,7 +350,7 @@ class QsoFrame(ttk.Frame):
         ch_var.output_win = ''
         ch_var.output_win_tags = {}
         ch_var.t2speech_buf = ''
-        self._ansi_dec.pop(ch_id, None)
+        self.reset_ansi(ch_id)
         if self._gui_root.channel_index == ch_id:
             self._qso_txt.configure(state='normal')
             self._qso_txt.delete('1.0', tk.END)
@@ -329,12 +377,15 @@ class QsoFrame(ttk.Frame):
             txt_enc = str(conn.user_db_ent.Encoding)
         my_call_str = str(conn.my_call_str)
         my_call = str(conn.my_call)
-        inp = data.decode(txt_enc, 'ignore')
-        inp = tk_filter_bad_chars(inp)
-
         Ch_var = self._gui_root.get_ch_var(ch_index=conn.ch_index)
+        # R82 (user screenshot): the own echo through the ANSI decoder too, with its own state (also does
+        # tk_filter_bad_chars); the stamp stays without colour (apply_segments)
+        # GUI-307 (e585c6f2f): 0x1A, the end of a mail text, visible as ^Z - before the decoder (no ESC in it)
+        inp = data.decode(txt_enc, 'ignore')
+        segments = self._ansi_segments(conn, Ch_var, inp.replace('\x1a', '^Z'), tx=True)
         if getattr(Ch_var, 'timestamp_opt', False):
-            inp = self.stamper.apply(conn.ch_index, inp)
+            segments = self.stamper.apply_segments(conn.ch_index, segments)
+        inp = ''.join(seg for seg, _style in segments)
         # Ch_var.output_win += inp
         tag_name_tx = 'TX-' + self._tag_call(conn, Ch_var, my_call_str, my_call)
         #print("TX " + tag_name_tx)
@@ -343,14 +394,21 @@ class QsoFrame(ttk.Frame):
             # Max wide
             eol = find_eol_in_str(inp, default='\n')
             inp = zeilenumbruch_lines(inp, PARAM_MAX_MON_WIDTH, eol)
+            if any(style is not None for _seg, style in segments):     # plain text (also stamped): one insert
+                segments = wrap_segments(segments, inp, eol)
+            else:
+                segments = [(inp, None)]
             was_at_end = self._scroller.at_end()
             self._qso_txt.configure(state="normal")
 
-            ind = self._qso_txt.index('end-1c')
-            self._qso_txt.insert('end', inp)
-            ind2 = self._qso_txt.index('end-1c')
-            if tag_name_tx:
-                self._qso_txt.tag_add(tag_name_tx, ind, ind2)
+            for seg, style in segments:
+                ind = self._qso_txt.index('end-1c')
+                self._qso_txt.insert('end', seg)
+                ind2 = self._qso_txt.index('end-1c')
+                if tag_name_tx:
+                    self._qso_txt.tag_add(self._ansi_budget.tag(tag_name_tx, style), ind, ind2)
+            if any(style is not None for _seg, style in segments):
+                self._config_ansi_tags()
 
             # ==== Line Limit
             self._qso_line_limit()
@@ -363,9 +421,10 @@ class QsoFrame(ttk.Frame):
         else:
             Ch_var.output_win += inp
             if tag_name_tx:
-                Ch_var.new_tags.append(
-                    (tag_name_tx, len(inp))
-                )
+                for seg, style in segments:
+                    Ch_var.new_tags.append(
+                        (self._ansi_budget.tag(tag_name_tx, style), len(seg))
+                    )
             limit_ch_vars_output(Ch_var, PARAM_MAX_QSO_LEN)
 
     def _tag_call(self, conn, ch_var, my_call_str: str, my_call: str) -> str:
@@ -388,12 +447,15 @@ class QsoFrame(ttk.Frame):
         return call
 
     def _stations_changed(self) -> bool:
-        """ GUI-285: the stations of the config differ from those the tags were built for """
+        """ GUI-285: the stations of the config differ from those the tags were built for. GUI-315: without
+        stations in the config (an operator's / viewer's remote GUI) the core is asked again, ASK_AGAIN_S at most """
         try:
             keys = mirror_of(self._gui_root).get_stat_CFG_keys()
         except (KeyError, ValueError, AttributeError) as e:   # no mirror / not readable: the tags stay
             logger.debug(f"QSO: station list not readable ({e})")
             return False
+        if not keys:
+            return time.monotonic() - getattr(self, '_colours_asked', 0.0) >= qso_colours.ASK_AGAIN_S
         return {str(k) for k in keys} != set(self._all_tag_calls)
 
     def _update_qso_rx(self, conn, data):
@@ -422,7 +484,7 @@ class QsoFrame(ttk.Frame):
             # Max wide
             eol = find_eol_in_str(out, default='\n')
             out = zeilenumbruch_lines(out, PARAM_MAX_MON_WIDTH, eol)
-            if len(segments) > 1 or (segments and segments[0][1] is not None):
+            if any(style is not None for _seg, style in segments):     # plain text (also stamped): one insert
                 segments = wrap_segments(segments, out, eol)
             else:
                 segments = [(out, None)]
@@ -436,7 +498,7 @@ class QsoFrame(ttk.Frame):
                 self._qso_txt.insert('end', seg)
                 ind2 = self._qso_txt.index('end-1c')
                 if tag_name_rx:
-                    self._qso_txt.tag_add(style_tag(tag_name_rx, style), ind, ind2)
+                    self._qso_txt.tag_add(self._ansi_budget.tag(tag_name_rx, style), ind, ind2)
             if any(style is not None for _seg, style in segments):
                 self._config_ansi_tags()
 
@@ -463,7 +525,7 @@ class QsoFrame(ttk.Frame):
             if tag_name_rx:
                 for seg, style in segments:
                     Ch_var.new_tags.append(
-                        (style_tag(tag_name_rx, style), len(seg))
+                        (self._ansi_budget.tag(tag_name_rx, style), len(seg))
                     )
             limit_ch_vars_output(Ch_var, PARAM_MAX_QSO_LEN)
         Ch_var.rx_beep_tr = True

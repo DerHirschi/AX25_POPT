@@ -16,7 +16,8 @@ def dialog(parent, _owner):
     from fnc.str_fnc import get_strTab
     from gui.settings.prp_shell_section import PRPShellSection
     state = dict(FakeProxy().st, on=True, calls=['MD1ABC-2', 'MD3QWE-7'], pairs=[[OWN, 'MD1ABC-2']],
-                 warnings=[['prp_sh_warn_root', ''], ['prp_sh_warn_sudo', '']], brake=[['MD1ABC', 600]])
+                 warnings=[['prp_sh_warn_root', ''], ['prp_sh_warn_sudo', '']], brake=[['MD1ABC', 600]],
+                 session={'owner': 'MD1ABC-15', 'age_s': 86399, 'idle_s': 3599})     # B17: the longest line
     return PRPShellSection(parent, lambda key: get_strTab(key, POPT_CFG.get_guiCFG_language()), own_calls=[OWN],
                            proxy=FakeProxy(state), ask=lambda _t, _x: True)
 

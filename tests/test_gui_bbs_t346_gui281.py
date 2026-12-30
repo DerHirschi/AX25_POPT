@@ -15,6 +15,7 @@ from unittest import mock
 from fnc.str_fnc import get_strTab
 from gui.bbs_gui import bbs_t346_model as t346
 from gui.msgcenter import way_model as wy
+from tests.display_ok import display_ok
 
 BID = '123_MD2BOX'
 
@@ -171,7 +172,7 @@ class TestQueueWindowNotes(unittest.TestCase):
         self.assertEqual(win._tree_data[0][0][8], 'F')
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb)')
 class TestDialogs(unittest.TestCase):
     def setUp(self):
         self.root = tk.Tk()

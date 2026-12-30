@@ -52,6 +52,37 @@ def _web_status(core):
     return service.status() if service is not None else None
 
 
+QSO_COLORS_MAX = 64        # GUI-315: at most this many stations in stat.qso_colors
+_QSO_COLOR_FIELDS = (('tx', 'stat_parm_qso_col_text_tx'), ('rx', 'stat_parm_qso_col_text_rx'),
+                     ('bg', 'stat_parm_qso_col_bg'))
+
+
+def _qso_color(value, default: str) -> str:
+    """ a colour of the station config as '#rrggbb' (also '#rgb'); anything else: the factory colour """
+    import re
+    text = value if isinstance(value, str) else ''
+    return text.lower() if re.fullmatch(r'#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})', text) else default
+
+
+@query('stat.qso_colors', role='viewer', local_only=False)
+def _stat_qso_colors(core):
+    """ GUI-315 (user bug: no QSO colours in the remote GUI below admin - cfg.get is admin): the QSO window
+    colours of the own stations, {call: {'tx', 'rx', 'bg'}} - nothing else of the station config (no password,
+    CLI, ports, texts). The call through safe_text, each colour checked ('#rrggbb', else the factory colour),
+    at most QSO_COLORS_MAX stations. Cheap: config only, no job """
+    from cfg.constant import DEF_STAT_QSO_BG_COL, DEF_STAT_QSO_RX_COL, DEF_STAT_QSO_TX_COL
+    from cfg.log_helpers import safe_text
+    from cfg.popt_config import POPT_CFG
+    defaults = {'tx': DEF_STAT_QSO_TX_COL, 'rx': DEF_STAT_QSO_RX_COL, 'bg': DEF_STAT_QSO_BG_COL}
+    out = {}
+    for call, cfg in sorted((POPT_CFG.get_stat_CFGs() or {}).items())[:QSO_COLORS_MAX]:
+        if not isinstance(call, str) or not call.strip() or not isinstance(cfg, dict):
+            continue
+        out[safe_text(call.strip().upper(), 10)] = {
+            key: _qso_color(cfg.get(field), defaults[key]) for key, field in _QSO_COLOR_FIELDS}
+    return out
+
+
 RGUI_STATUS_MAX = 16       # GUI-287: at most this many login rows (the listener allows a few: max_gui)
 
 
@@ -101,6 +132,14 @@ def _rgui_logins() -> tuple:
         from cfg.logger_config import logger
         logger.debug(f'rgui.status: listener not read ({type(ex).__name__})')
         return [], False
+
+
+@query('sd.status', role='admin', local_only=True)
+def _sd_status(core):
+    """ PRIO 164 S2: the SD protection mode of this start - {'mode': 'auto'|'on'|'off', 'active': bool, 'reason'}
+    (reason e.g. 'auto: Raspberry Pi', 'auto: mmcblk0', 'on', 'off'), for the settings line and the status """
+    from cfg import sd_mode
+    return sd_mode.state()
 
 
 @command('dx.set_cfg', role='admin', local_only=True, args={'changes': dict})

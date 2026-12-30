@@ -13,6 +13,7 @@ from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.bbs_gui import guiBBS_fwd_start as fs
 from bbs_facade_world import FacadeWorld
+from tests.display_ok import display_ok
 
 
 def s_de(key):
@@ -52,7 +53,7 @@ class TestStartWatch(unittest.TestCase):
         self.assertEqual(got, [None])
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestWindows(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

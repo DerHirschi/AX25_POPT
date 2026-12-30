@@ -3,7 +3,7 @@ import re
 import threading
 import time
 
-from bbs.bbs_cfg_check import dead_conn_minutes
+from bbs.bbs_cfg_check import state_timeout_minutes
 from bbs.bbs_constant import FWD_RESP_REJ, FWD_RESP_LATER, FWD_RESP_OK, FWD_RESP_ERR, FWD_ERR_OFFSET, \
     FWD_ERR, FWD_REJ, FWD_HLD, FWD_LATER, FWD_N_OK, FWD_OK, CR, MSG_H_FROM, MSG_H_TO, STAMP, MSG_HEADER_ALL, \
     FWD_RESP_HLD, FWD_RESP_N_OK, EOT, SOH, LF, STX
@@ -13,7 +13,7 @@ from bbs.bbs_rx_error_store import save_rx_error
 from bbs.bbs_service_mail import service_kind
 from bbs.bbs_sysop_text import spn
 from bbs.bbs_fnc import parse_forward_header, parse_fwd_paths, parse_path_line, decode_bin_mail, generate_sid, \
-    split_fwd_message, prefer_head_value, fs_answer, parse_fs_line
+    split_fwd_message, prefer_head_value, fs_answer, parse_fs_line, is_stamp
 from bbs import bbs_fwd_pw
 from bbs import bbs_fwd_w0rli as w0rli
 from cli.cliStationIdent import get_station_id_obj
@@ -198,7 +198,7 @@ def parse_rx_mail(headers: dict, msg: bytes, log_tag: str):
             BBS_LOG.debug(logTag + f"Empty Stamp-Line: {raw_stamps}")
             raw_stamps = raw_stamps[1:]
             continue
-        if not stamp_line.startswith(STAMP):
+        if not is_stamp(stamp_line):
             BBS_LOG.debug(logTag + f"No Flag found in Stamp-Line: {stamp_line}")
             tr = False
             for msg_h in MSG_HEADER_ALL:
@@ -324,7 +324,11 @@ def parse_rx_mail(headers: dict, msg: bytes, log_tag: str):
     if not sender_bbs:
         # KOORDINATION>BBS-106: no From: line and no R: line - the BBS of the proposal's BID, never empty
         sender_bbs = headers[bid]['sender_bbs']
-    receiver_bbs = proposal_bbs(receiver_bbs, headers[bid]['recipient_bbs'], logTag)
+    if headers[bid].get('swapped'):
+        # PRIO 185: a SWAP rule rewrote the proposal - its address counts, not the To: line of the old one
+        receiver_call, receiver_bbs = headers[bid]['receiver'], headers[bid]['recipient_bbs']
+    else:
+        receiver_bbs = proposal_bbs(receiver_bbs, headers[bid]['recipient_bbs'], logTag)
 
     headers[bid]['sender_bbs']    = sender_bbs
     headers[bid]['recipient_bbs'] = receiver_bbs
@@ -371,7 +375,8 @@ def proposal_bbs(head_bbs: str, prop_bbs: str, log_tag: str = '') -> str:
         return prop
     if head.startswith(prop + '.'):
         return head
-    BBS_LOG.warning(log_tag + f"To: @BBS {head} != proposal {prop}, using the proposal")
+    # K2 (KOORDINATION>BBS-284): the specified way (3.4), a partner's head - INFO, not WARNING (38 x in the corpus)
+    BBS_LOG.info(log_tag + f"To: @BBS {head} != proposal {prop}, using the proposal")
     return prop
 
 
@@ -807,7 +812,8 @@ class BBSConnection:
             self.end_conn()
             return
         # 0 used to switch the timeout off: a silent partner holding the link blocked the port for good
-        timeout_var = dead_conn_minutes(self._fwd_cfg.get('t_o_dead_conn', 5)) * 60
+        # C9 (KOORDINATION>BBS-244): the minutes of this state group (t_o_state), else t_o_dead_conn
+        timeout_var = state_timeout_minutes(self._fwd_cfg, self._state) * 60
         self._note_tx_progress()
         if time.time() > timeout_var + self._conn_to_timer:
             text = f"Connection Timeout for {self._dest_bbs_call} after {timeout_var // 60} min: {self._timeout_reason()}"
@@ -1640,6 +1646,10 @@ class BBSConnection:
             held), '-' (have it), '=' (another session receives it) or 'R'. """
         bid  = str(msg.get('bid_mid', ''))
         hold = False
+        # PRIO 185 SWAP: before the reject table, so that reject / hold see the new address (plan BBS B)
+        swap = getattr(self._bbs, 'swap_msg', None)
+        if callable(swap):
+            swap(msg)
         # REJ_Tab
         res_rej_tab = self._bbs.check_reject_tab(msg)
         if res_rej_tab:

@@ -51,11 +51,22 @@ MAX_MINUTE_KEYS = 500       # (ip, service, kind, port) archive records per minu
 MAX_QUEUE = 50000           # reported events waiting for the worker; more are dropped (counted)
 MAX_WINDOWS = 10000         # (rule, ip) sliding windows kept (LRU)
 HOURS_KEPT = 48             # hour statistics kept in memory (older ones: archive)
+def notice_flush_s() -> float:
+    """ P164 S3c: the write interval of notices.json - cfg.sd_mode.effective('stat_flush_s'); any error: 60 s """
+    try:
+        from cfg.sd_mode import effective
+        value = float(effective('stat_flush_s'))
+        return value if value > 0 else NOTICE_FLUSH_FALLBACK_S
+    except Exception:       # noqa: BLE001 - the normal interval rather than none
+        return NOTICE_FLUSH_FALLBACK_S
+
+
 SAVE_DELAY = 2.0            # debounce of bans.json / call_bans.json
 SNAPSHOT_EVENTS = 300
 SNAPSHOT_AUDIT = 100
 SNAPSHOT_NOTICES = 200
 NOTICE_PRUNE_SEC = 3600
+NOTICE_FLUSH_FALLBACK_S = 60.0  # P164 S3c: notices.json at most this often if cfg.sd_mode cannot be read (NORMAL)
 OWN_CALL_FILE = 'own_call.json'   # O1b: counters of the own call measuring week
 # L29 (gap audit r42 part 2): a stored file that failed at the start -> its notice (Security Center 'to do')
 LOAD_FILES = (('bans.json', 'sec_ntc_load_bans'), ('call_bans.json', 'sec_ntc_load_calls'),
@@ -163,6 +174,7 @@ class SecurityEngine:
         self.own_calls = OwnCallGuard(clock, self._cfg['own_call_guard'])      # O1: own calls, measuring only
         self.own_calls.apply_cfg(self._cfg['own_call_guard'], self._cfg['enabled'])
         self._notice_pruned = 0.0
+        self._notices_saved = None      # P164 S3c: clock of the last notices.json write (None: not yet)
         self._checks = {}                        # name -> fnc() -> [hint]: checks of other areas (C3)
         self._lock_providers = {}                # service -> (rows_fnc, unlock_fnc): login locks of other areas
         self._checked = None                     # time of the last setup check
@@ -1061,11 +1073,14 @@ class SecurityEngine:
         if now - self._notice_pruned >= NOTICE_PRUNE_SEC:
             self._notice_pruned = now
             self.notices.prune()
-        if self.notices.dirty or force:
+        if (self.notices.dirty or force) and self._notices_due(now, force):
             try:
                 make_private_dir(self.store.path)
+                gen = self.notices.generation
                 write_json_atomic(os.path.join(self.store.path, 'notices.json'), self.notices.to_dict())
-                self.notices.dirty = False
+                self._notices_saved = now
+                if self.notices.generation == gen:      # an add() meanwhile stays dirty for the next write
+                    self.notices.dirty = self.notices.urgent = False
             except OSError as ex:
                 self.errors += 1
                 log_throttled(logger, logging.ERROR, ('sec_save', 'notices'),
@@ -1095,6 +1110,13 @@ class SecurityEngine:
                 log_throttled(logger, logging.ERROR, ('sec_save', 'call_bans'),
                               f'Security: saving call_bans.json failed: {ex}')
             self._last_save = now
+
+    def _notices_due(self, now: float, force: bool) -> bool:
+        """ P164 S3c (M9): notices.json at most every effective('stat_flush_s'), at once when urgent (a new warn or
+        alarm notice) or forced (stop); the first write of a run at once """
+        if force or self.notices.urgent or self._notices_saved is None:
+            return True
+        return now - self._notices_saved >= notice_flush_s()
 
     def _load(self):
         secure_dir(self.store.path)                 # B-0481: files written before with the umask

@@ -1,0 +1,19 @@
+# PoPT CLI help (speech, en) - lines <= 79 chars, see data/help/README.txt
+@short Speech output: where to switch it on and choose the voice
+Side frame › ⚙ Settings › Global, group "Sound · pause": the switch "Read
+aloud" turns the speech output on (needs "Sound"). Per channel: side frame ›
+Channel › "Speech output".
+The small arrow at the switch opens its menu: Local voice (default, nothing
+leaves the computer), Google voice (online) (sends the texts to Google) and
+"Voice …".
+"Voice …" → Settings › General › Speech output.
+"Voice …" shows the voices installed on the computer: Linux espeak-ng/espeak
+with variants (e.g. m3, f2) or spd-say, macOS say, Windows SAPI. Also the tempo
+(50-200 %, 100 = normal); "Test" speaks a sample sentence without saving,
+"Default" goes back to the system default: the language then follows the GUI.
+Remote GUI: voices, tempo and "Test" belong to the core's computer. A remote
+admin reads and sets them as at the computer itself (audit entry); the test
+sounds at the core's computer.
+In the remote GUI, sounds and announcements (bell, mail, channel announcement)
+play on your own computer, by its own sound and speech settings.
+No voice found: on Linux install espeak-ng.

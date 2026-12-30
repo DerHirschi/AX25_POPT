@@ -212,16 +212,44 @@ class Drive:
         return win, part, new
 
     def _settle(self, key, page, got, before, t0, last, stable):
+        """ one take; a failure in it (the window destroyed mid-case: win.title() on a dead window, KOORDINATION>
+            TESTWACHE-182) is this case's own error - noted, the case written, the steps go on (before: the exception
+            in the after callback stopped the chain, the other side hung and all later cases failed) """
+        try:
+            self._settle_take(key, page, got, before, t0, last, stable)
+        except Exception as ex:                        # noqa: BLE001 - goes into the result
+            self.note('errors', f'settle: {ex!r}\n{traceback.format_exc()[-1200:]}')
+            self._write(key, {'rows': [], 'found': False, 'title': '', 'settle_error': repr(ex)})
+            try:
+                new = [w for w in _toplevels(self.root) if str(w) not in before]
+            except tk.TclError:
+                new = []
+            for w in new:
+                _close(w)
+            self.root.after(300, lambda: [w.destroy() for w in new if _alive(w)])
+            self.current = '_between'
+            self.root.after(300, self._next)
+
+    def _settle_take(self, key, page, got, before, t0, last, stable):
         win, part, new = self._target(page, got, before)
+        if win is not None and not _alive(win):        # destroyed during the case: nothing to take, not a crash
+            gone = 'window destroyed during the case'
+            if gone not in self.notes.get(key, {}).get('errors', []):
+                self.note('errors', gone)
+            win, part = None, None
+        new = [w for w in new if _alive(w)]
         try:
             rows = snap.snapshot(part) if part is not None else []
         except tk.TclError as ex:
             rows = [['.', 'error', repr(ex)]]
         age = time.monotonic() - t0
         stable = stable + 1 if rows == last else 0
+        busy = getattr(win, 'busy', None)
+        if callable(busy) and busy():   # GUI-300: a dialog still waiting for its answer (remote: a later round)
+            stable = 0
         if (age >= SETTLE_MIN_S and stable >= STABLE - 1) or age >= SETTLE_MAX_S:
             self._write(key, {'rows': rows, 'settle_s': round(age, 1), 'found': part is not None,
-                              'title': win.title() if win is not None else ''})
+                              'title': win.title() if win is not None and _alive(win) else ''})
             for w in new or ([win] if win is not None else []):
                 _close(w)
             self.root.after(300, lambda ws=list(new or ([win] if win is not None else [])): [

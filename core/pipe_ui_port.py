@@ -4,6 +4,10 @@ S2 facade of the pipe tool (core/ui_port/REGISTRIEREN.md; Fern-GUI S2, CONFIG>KO
     query   pipe.cfgs()            -> {key: cfg}: the stored pipes (PipeManager.list_cfgs; tuples as lists)
     query   pipe.of(ch_id)         -> {ch_id, my_call, port_id, pipe}: the connection of a channel for a new pipe on
                                       it (pipe: one is attached); None without a connection
+    query   pipe.status(key='')    -> [row]: the state of every pipe (pipe.md 4; audit B27) - admin, also for a
+                                      network admin (N172): fields of an allow list; target and last_error
+                                      masked for a network client as the Direwolf log lines
+                                      (ext_ui_port.mask_line / _remote_view)
     command pipe.remove(key)       config away and the running pipe(s) of the key closed
     command pipe.detach(ch_id)     the pipe of a connection away, the link stays and gets its CLI back
     command pipe.save(cfg, old_key)   PipeManager.save: checked, stored, a UI pipe (re)started (admin, slow)
@@ -64,6 +68,68 @@ def _cfgs(core):
     """ the stored pipe configs {key: cfg} (copies; pipe_be_address and pipe_parm_cmd_pf as lists) """
     manager = getattr(core, 'pipe_manager', None)
     return _lists(manager.list_cfgs()) if manager is not None else {}
+
+
+# pipe.md 4: the fields of a status row a client gets (allow list); free texts: masked for a network client
+STATUS_FIELDS = ('key', 'port', 'own_call', 'dest', 'kind', 'backend', 'target', 'state', 'rx_bytes', 'tx_bytes',
+                 'waiting', 'dropped', 'client', 'last_error', 'since', 'conn_uid', 'ports', 'rx_frames',
+                 'tx_frames', 'dropped_frames', 'rnr', 'rx_pending')
+STATUS_TEXTS = ('target', 'last_error')
+STATUS_ROWS_MAX = 200
+STATUS_KEY_MAX = 40          # SECURITY>CORE-177 KANN 1: a pipe key '<port>-<call>', no probing by long names
+TEXT_MAX = 200
+
+
+def _plain(value):
+    if isinstance(value, bool) or value is None or isinstance(value, (int, float)):
+        return value
+    if isinstance(value, (list, tuple)):
+        return [v for v in value if isinstance(v, int) and not isinstance(v, bool)][:256]     # ports
+    return str(value)[:TEXT_MAX]
+
+
+def status_row(row: dict, remote: bool, plain: bool) -> dict:
+    """ one PipeManager.status row for a client: the allow list, plain types; remote: target and last_error
+        through mask_line (secrets always '***', addresses unless plain) """
+    from core.ext_process.ext_ui_port import mask_line
+    out = {k: _plain(row[k]) for k in STATUS_FIELDS if k in row}
+    if remote:
+        for key in STATUS_TEXTS:
+            if isinstance(out.get(key), str):
+                out[key] = mask_line(out[key], plain)
+    return out
+
+
+@query('pipe.status', role='admin', args={'key': (str, '')}, with_client=True)
+def _status(core, client, key=''):
+    """ every pipe's state (pipe.md 4), or the row of key ([] when unknown); local client: as status() gives it,
+        network client: target and last_error masked (fail closed: an unknown client is remote) """
+    if len(key) > STATUS_KEY_MAX:
+        raise ValueError(f'key: at most {STATUS_KEY_MAX} characters')
+    from core.ext_process.ext_ui_port import _remote_view
+    remote, plain = _remote_view(core, client)
+    return status_rows(core, remote, plain, key=key)
+
+
+def status_rows(core, remote: bool = True, plain: bool = False, fields=None, key: str = '') -> list:
+    """ the rows of pipe.status without the client registry - also for DEV-PRP's read path (SYS_INFO pipe_list,
+        B27: over the air always remote, never plain). fields: only these of STATUS_FIELDS; key: that pipe only.
+        Read from the pipe manager, never from POPT_CFG; at most STATUS_ROWS_MAX rows """
+    status = getattr(getattr(core, 'pipe_manager', None), 'status', None)
+    if not callable(status):
+        return []                   # no pipe manager (yet), or one without status(): nothing to show
+    if key:
+        row = status(key)
+        rows = [row] if row else []
+    else:
+        rows = list(status() or ())[:STATUS_ROWS_MAX]
+    keep = None if fields is None else set(fields) & set(STATUS_FIELDS)
+    out = []
+    for row in rows:
+        if isinstance(row, dict):
+            row = status_row(row, remote, plain)
+            out.append(row if keep is None else {k: v for k, v in row.items() if k in keep})
+    return out
 
 
 @query('pipe.of', role='admin', local_only=True, args={'ch_id': int})

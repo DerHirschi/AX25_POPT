@@ -14,6 +14,7 @@ from unittest import mock
 
 from bbs_settings_link import open_settings_main
 from settings_fit_base import THEMES, all_langs, filled_config
+from tests.display_ok import display_ok
 
 
 class _MailMgr:
@@ -45,7 +46,7 @@ def _fill_mail(win):
 class TestBbsWindowFits(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('no display (use xvfb-run)')
         try:
             cls.root = tk.Tk()

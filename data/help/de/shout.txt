@@ -2,8 +2,10 @@
 @short Gästebuch: Eintrag schreiben
 @syntax SHOUT <Text>
 @see GUEST
-Schreibt einen Eintrag ins Gästebuch dieses Knotens (höchstens 140 Zeichen,
-eine Zeile). Rufzeichen und Uhrzeit kommen aus der Verbindung.
+Schreibt einen Eintrag ins Gästebuch dieser Station (höchstens 140 Zeichen,
+eine Zeile). Rufzeichen und Uhrzeit kommen aus der Verbindung. Knoten und
+Mailbox haben ein gemeinsames Gästebuch; in der Mailbox ab SHO. Im C-Text
+zeigt $shout die neuesten 3 Einträge.
 Je Rufzeichen gilt eine Grenze, ab Werk 1 Eintrag in 10 Minuten und 5 am
 Tag. Telnet-Gäste können nur lesen. Der Sysop schaltet das Gästebuch ein
 (ab Werk aus).

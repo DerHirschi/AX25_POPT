@@ -34,6 +34,13 @@ ENTRIES = [
        'Ab Werk 30.',
        'Station alarm when a station has not been heard for this many days and is back, 0 = off. Default 30.'),
       'int', range=(0, 3650), unit='d', remote=True, owner=_OWNER),
+    # PRIO 170 (DEV-Core): the switch of the whole station, formerly only the GUI's gui_cfg_dx_alarm
+    P('mh_cfg.parm_dx_alarm_on', 'mh', ('DX-Alarm', 'DX alarm'),
+      ('Schaltet den DX-Alarm der Station: Alarmsymbol, Ton, GPIO, Auto-Tracer und den Start des DX-Modus. '
+       'Aus: Alarme stehen weiter in der Liste und gehen an die Benachrichtigung. Ab Werk an.',
+       'Switches the station\'s DX alarm: alarm symbol, sound, GPIO, auto tracer and the start of the DX mode. '
+       'Off: alarms are still listed and go to the notification. On from the factory.'),
+      'bool', remote=True, owner='DEV-Core'),
     P('mh_cfg.parm_alarm_ports', 'mh', ('Alarm-Ports', 'Alarm ports'),
       ('Ports, auf denen der Stations-Alarm gilt.', 'Ports the station alarm applies to.'),
       'list', item_type='port_id', remote=True, owner=_OWNER),
@@ -52,11 +59,12 @@ ENTRIES = [
       ('Gespeicherte Ziele je Eintrag, die am längsten nicht gesehenen gehen zuerst.',
        'Stored destinations per entry, those seen longest ago go first.'),
       'int', range=(5, 1000), owner=_OWNER),
-    # PRIO 162 (DEV-Core, range = core/ext_process/rx_quality.RXQ_DAYS_RANGE). Not remote: a low value drops days.
+    # PRIO 162 (DEV-Core, range = core/ext_process/rx_quality.RXQ_DAYS_RANGE). Remote (audit B33, N172/N173): a
+    # lower value drops days - from the net a step-up and a notice (net_admin._mh_widened), not a refusal.
     P('mh_cfg.parm_rxq_days', 'mh', ('MH: Tage Empfangsgüte', 'MH: days of receive quality'),
       ('Tage, die die Empfangsgüte von Dire-Wolf-Stationen im MH-Eintrag bleibt (Tageswerte). Ab Werk 90.',
        'Days the receive quality of Dire Wolf stations stays with the MH entry (day values). Default 90.'),
-      'int', range=(7, 365), unit='d', owner='DEV-Core'),
+      'int', range=(7, 365), unit='d', remote=True, owner='DEV-Core'),
     # read and written by ax25MHList get/set_alarm_cfg (values DEV-Statistik, STATISTIK>CONFIG-6)
     P('mh_cfg.parm_alarm_auto_reset_min', 'mh', ('Alarm automatisch zurücksetzen', 'Reset alarm automatically'),
       ('Minuten, nach denen der Stations-Alarm von selbst zurückgesetzt wird, 0 = erst beim Zurücksetzen von Hand.',

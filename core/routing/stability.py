@@ -15,6 +15,7 @@ Only node calls, aliases and port numbers are kept - no user call, no address, n
 Tk-free, standard library only (Python >= 3.8).
 """
 import logging
+import re
 import threading
 import time
 
@@ -33,6 +34,10 @@ NBR_MAX = 2000                  # neighbours with counters kept (more: the oldes
 ERR_KEYS_MAX = 5000             # (neighbour, destination, rule) keys of the ERROR line per hour
 FLIPS_TOP = 50                  # hour record: destinations with the most changes of the best way
 ALIAS_BAD = set(':') | {chr(c) for c in range(32)} | {chr(127)}
+QUARANTINE_FACTOR = HORIZON     # audit B15 (M5 stage 3): a way over it counts only without another way (HORIZON-1)
+PN_WAIT_MAX = 50                # B15 7.6: sysop PNs waiting for the routing minute task
+PN_DAY_S = 86400                # at most one PN per neighbour call in this time (sketch F5)
+PN_CALL = re.compile(r'[A-Z0-9](?:[A-Z0-9-]{0,7}[A-Z0-9])?')     # CORE>PRP-22: only [A-Z0-9-], at most 9
 
 
 def hour_of(now: float = None) -> int:
@@ -102,6 +107,10 @@ class Stability:
         self._impr = {}             # (call, port_id, destination) -> time of the last improvement taken (6.3)
         self._demoted = {}          # (call, port_id) -> last time its suspect counts reached demote_hits (7.1)
         self._dem_h = set()         # (call, port_id) demoted at some time in the current clock hour (9.3)
+        self._quar = {}             # (call, port_id) -> last time its suspect counts reached quarantine_hits (B15)
+        self._quar_warned = set()   # (call, port_id) with the WARNING of the current clock hour (CORE>PRP-20 KANN)
+        self._pn_wait = []          # B15 7.6: sysop PN events for take_pn (the routing minute task)
+        self._pn_day = {}           # neighbour call -> time of its last PN event (in memory: a restart starts anew)
 
     # ---- settings ----------------------------------------------------------------------------------------------
     def configure(self, cfg):
@@ -112,6 +121,10 @@ class Stability:
             self.cfg = new
             if new['mode'] != old:
                 self._cd_clear()    # 'active' starts fresh; observe keeps only the counters of 6.2
+            elif not new['quarantine'] and self._quar:
+                self._quar.clear()  # B15: the switch off ends every automatic quarantine at once
+            if not new['sysop_pn']:
+                self._pn_wait = []  # B15 7.6: switched off - nothing waiting goes out any more
             first = not self._configured
             self._configured = True
             pending, self._change_by = self._change_by, None
@@ -150,6 +163,7 @@ class Stability:
                 self.last_hour = self._record()
             self._hour, self._counts, self._flips = hour, {}, {}
             self._dem_h = set(getattr(self, '_demoted', {}))      # still demoted: this hour counts too
+            self._quar_warned = set()
             # pairs with refusals not yet reported stay for their next line ("N more"); the rest is dropped
             self._err = {k: v for k, v in self._err.items() if v[1]}
         return hour
@@ -166,7 +180,9 @@ class Stability:
                     row = self._counts[k] = {}
                 row[key] = row.get(key, 0) + n
                 if key in SUSPECT_KEYS and self.active:
-                    self._check_demote(peer, k, sum(row.get(x, 0) for x in SUSPECT_KEYS))
+                    hits = sum(row.get(x, 0) for x in SUSPECT_KEYS)
+                    self._check_demote(peer, k, hits)
+                    self._check_quarantine(peer, k, hits)
         except Exception as ex:     # principle 4: a count is lost, never a frame
             log_throttled(logger, logging.WARNING, ('stab_count', key), f'Routing stability: count {key} lost: {ex!r}')
 
@@ -201,9 +217,11 @@ class Stability:
         with self._lock:
             self._roll()
             nbr = self._record()['nbr']
+            hand = set(self.cfg['quarantine_calls'])
             for key, row in nbr.items():
                 c, _sep, p = key.rpartition('|')
                 row['demoted'] = (c, int(p)) in self._demoted
+                row['quarantined'] = (c, int(p)) in self._quar or c in hand
             return {'mode': self.cfg['mode'], 'nbr': nbr, 'held': len(self._hold), 'demoted': len(self._demoted)}
 
     def record_for(self, hour: int) -> dict:
@@ -493,13 +511,18 @@ class Stability:
             return True
 
     # ==== stage D: neighbour factor (§7) ========================================================================
+    @staticmethod
+    def _never(peer) -> bool:
+        """ 7.1: internal and local links (L / L+) are never demoted nor put into quarantine automatically """
+        typs = {getattr(peer, 'typ', None), getattr(peer, 'soll_typ', None)}
+        return bool(getattr(peer, 'internal', False) or LOCAL in typs or set(MEASURED_LOCAL) & typs)
+
     def _check_demote(self, peer, k, hits: int):
         """ under _lock """
         cfg = self.cfg
         if hits < cfg['demote_hits'] or cfg['demote_factor'] <= 1 or k[0] in cfg['trusted']:
             return
-        if getattr(peer, 'internal', False) or LOCAL in (getattr(peer, 'typ', None), getattr(peer, 'soll_typ', None)) \
-                or set(MEASURED_LOCAL) & {getattr(peer, 'typ', None), getattr(peer, 'soll_typ', None)}:
+        if self._never(peer):
             return
         if k not in self._demoted:
             if len(self._demoted) >= NBR_MAX:
@@ -507,10 +530,86 @@ class Stability:
             self._dem_h.add(k)
             logger.warning(f'Routing stability: neighbour {k[0]} (port {k[1]}) demoted: {hits} suspect reports '
                            f'this hour, its ways count {cfg["demote_factor"]} times worse')
+            self._note_pn(k, 'demoted', hits, cfg['demote_hits'])
         self._demoted[k] = self._clock()
 
+    def _check_quarantine(self, peer, k, hits: int):
+        """ under _lock; B15 (sketch M5 stage 3): only with the switch quarantine (off by default), mode active """
+        cfg = self.cfg
+        if not cfg['quarantine'] or hits < cfg['quarantine_hits'] or k[0] in cfg['trusted'] or self._never(peer):
+            return
+        if k not in self._quar:
+            if len(self._quar) >= NBR_MAX:
+                return
+            self._note_pn(k, 'quarantine', hits, cfg['quarantine_hits'])
+            if k not in self._quar_warned:      # CORE>PRP-20 KANN: once per neighbour and clock hour
+                self._quar_warned.add(k)
+                logger.warning(f'Routing stability: neighbour {k[0]} (port {k[1]}) in quarantine: {hits} suspect '
+                               f'reports this hour, its ways count only without another way and are never '
+                               f'reported on')
+        self._quar[k] = self._clock()
+
+    @staticmethod
+    def pn_call(call) -> str:
+        """ CORE>PRP-22: the neighbour call (from the net) as it may go into a PN; '' = not a valid call """
+        call = str(call or '').strip().upper()
+        return call if PN_CALL.fullmatch(call) else ''
+
+    def _note_pn(self, k, cause: str, hits: int, threshold: int):
+        """ under _lock; B15 7.6: one sysop PN event per neighbour call and PN_DAY_S (switch sysop_pn, off) """
+        if not self.cfg['sysop_pn']:
+            return
+        call = self.pn_call(k[0])
+        if not call:
+            log_throttled(logger, logging.INFO, 'stab_pn_call', 'Routing stability: no sysop PN, not a valid call')
+            return
+        for event in self._pn_wait:
+            if event['call'] == call:       # still waiting: one PN, the stronger state named
+                if cause == 'quarantine':
+                    event.update(cause=cause, hits=hits, threshold=threshold, port=k[1])
+                return
+        now = self._clock()
+        last = self._pn_day.get(call)
+        if last is not None and now - last < PN_DAY_S:
+            return
+        if len(self._pn_wait) >= PN_WAIT_MAX:
+            log_throttled(logger, logging.WARNING, 'stab_pn_full', 'Routing stability: sysop PN dropped, too many')
+            return
+        self._pn_day[call] = now
+        self._pn_wait.append(dict(call=call, port=k[1], cause=cause, hits=hits, threshold=threshold,
+                                  quiet=self.cfg['release_quiet']))
+
+    def take_pn(self) -> list:
+        """ B15 7.6: the waiting sysop PN events (the routing minute task sends them), the day list pruned """
+        with self._lock:
+            out, self._pn_wait = self._pn_wait, []
+            now = self._clock()
+            self._pn_day = {c: t for c, t in self._pn_day.items() if now - t < PN_DAY_S}
+            return out
+
+    def quarantined(self, peer) -> bool:
+        """ B15: by hand (quarantine_calls, any mode but 'off'; never an internal link) or automatic (the switch
+        quarantine, mode active); an error: not in quarantine (principle 4: counting never acts) """
+        try:
+            if not self.on or getattr(peer, 'internal', False):
+                return False
+            k = self._key(peer)
+            if k[0] in self.cfg['quarantine_calls']:
+                return True
+            return self.active and self.cfg['quarantine'] and k in self._quar
+        except Exception:           # noqa: BLE001  stability: counting never acts, send checks fail closed
+            return False
+
+    def mark(self, peers):
+        """ B15: peer.stab_quarantine for the export filter (routing_db.export_blocked, flexnet_l3); at the start
+        (load_config) and once a minute, so a new automatic quarantine acts on the export within a minute """
+        for peer in peers:
+            peer.stab_quarantine = self.quarantined(peer)
+
     def factor(self, peer) -> int:
-        """ 7.1: the factor of ways over peer in the choice (1 = none) """
+        """ 7.1: the factor of ways over peer in the choice (1 = none); B15 quarantine: QUARANTINE_FACTOR """
+        if self.quarantined(peer):
+            return QUARANTINE_FACTOR
         if not self.active or not self._demoted:
             return 1
         try:
@@ -528,6 +627,11 @@ class Stability:
                     if now - t >= quiet:
                         del self._demoted[k]
                         logger.info(f'Routing stability: neighbour {k[0]} (port {k[1]}) released after '
+                                    f'{self.cfg["release_quiet"]} quiet minutes')
+                for k, t in list(self._quar.items()):
+                    if now - t >= quiet:     # B15: back one stage only - demoted until its own release
+                        del self._quar[k]
+                        logger.info(f'Routing stability: neighbour {k[0]} (port {k[1]}) out of quarantine after '
                                     f'{self.cfg["release_quiet"]} quiet minutes')
                 for call, hold in list(self._hold.items()):
                     if now - hold['t'] >= self.cfg['echo_hold_s']:

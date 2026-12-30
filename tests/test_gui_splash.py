@@ -7,6 +7,7 @@ import unittest
 
 from core.shutdown_steps import ShutdownCoordinator, ShutdownStep
 from gui.splash_model import SplashState, ReinitWatch, MAX_LINES
+from tests.display_ok import display_ok
 
 
 class Clock:
@@ -126,7 +127,7 @@ class TestReinitWatch(unittest.TestCase):
         self.assertEqual(exit_state.snapshot()['version'], 0)            # exit state saw nothing
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+@unittest.skipUnless(display_ok(), 'no display (use xvfb-run)')
 class TestSplashWindows(unittest.TestCase):
     def setUp(self):
         from gui import guiSplash
@@ -290,7 +291,7 @@ class TestSplashNeverStopsClosing(unittest.TestCase):
             ctl.add_line('x')
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+@unittest.skipUnless(display_ok(), 'no display (use xvfb-run)')
 class TestSplashErrorsWithDisplay(unittest.TestCase):
     def test_reinit_watch_survives_an_error(self):
         from gui import guiSplash

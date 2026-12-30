@@ -4,11 +4,13 @@ import select
 import threading
 import time
 from types import SimpleNamespace
+from typing import Optional
 from collections import deque
 
 from ax25.ax25_ports.ax25Port_Classes import (RxBuf, DEVICE_RUNNING, DEVICE_RECONNECTING, DEVICE_FAILED,
                                              DEVICE_CLOSED)
 from ax25.ax25_ports.ax25Port_MultiCH_TNC import MultiChannelTNC
+from ax25.ax25_ports import port_events
 
 from ax25.ax25_l3.ax25Digi import AX25DigiConnection, tx_port_rule, digi_ssids
 from ax25.ax25_l3.ax25Connection import AX25Conn
@@ -23,13 +25,15 @@ from fnc.ax25_fnc import reverse_uid, is_digipeated_pre_digi
 from ax25.ax25Error import AX25EncodingERROR, AX25DecodingERROR, AX25DeviceERROR, AX25DeviceFAIL, log_device_fail
 from ax25.ax25_ports.port_limits import RX_WAIT_BYPASS_MODES, KISS_DEFAULTS
 from core.security import get_security
+from core.ext_process import tx_lock
 from ax25.ax25_ports.dama_master import DamaMasterPortMixin
 from ax25.ax25_ports.dama_slave import DamaSlavePortMixin
 from ax25.ax25_ports import port_reconfig
-from ax25.ax25_ports.port_group import (PortGroup, estimate_airtime, RX_NEW, RX_COPY, GROUP_CHANGE_LOCK,
+from ax25.ax25_ports.port_group import (PortGroup, estimate_airtime, port_tx_fec, RX_NEW, RX_COPY, GROUP_CHANGE_LOCK,
                                         HAND_BACK_CHECK_S)
 
 GROUP_RX_QUEUE_MAX = 2000   # frames from other members waiting for the primary's thread
+TXLOCK_HOLD_MAX = 200       # P182 A: frames the TX lock holds back per port at most (the oldest goes first)
 UI_GATEWAY_DUPE_S = 30.0       # UI gateway (PRIO 9 L3 (2)): the same frame to the same port once in this time
 UI_GATEWAY_DUPE_MAX = 512
 _ui_gateway_seen = {}
@@ -125,6 +129,11 @@ def wait_readable(sock, timeout: float = RX_POLL_S) -> bool:
 MON_PORT_KEYS = ('parm_PortNr', 'parm_PortName', 'parm_PortTyp', 'parm_axip_Multicast')
 
 class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
+    # P182 A (core/ext_process/tx_lock): frames the TX lock between ports holds back, None until the first one -
+    # without a rule the TX path reads only tx_lock.ACTIVE and this name (no lock, no queue; DIREWOLF>CORE-17)
+    _txlock_hold = None
+    _txlock_ids = None              # ('txlock', n) of the held frames (frame.tx_frame_id): is_frame_pending
+    _txlock_seq = None
     supports_reconnect = False      # X3b: the driver can reopen its device after a loss (_device_reopen)
 
     def __init__(self, port_id: int, popt_handler):
@@ -327,6 +336,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         self._loop_is_running = False
         # a closing member leaves its port group; the others stay one group (review R16 M1)
         self._group_member_lost()
+        self._txlock_drop('port closed', gone=True)     # P182 A: no lock survives a dead port
         # self.disco_all_conns()
         # if self._port_cfg.get('parm_axip_Multicast', False):
         if self._mcast_server:
@@ -352,10 +362,99 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         if self._tx_dualPort_handler(frame):
             """ Dual Port """
             return
-        if self.multi_ch_tnc.multi_ch_tx(frame):
-            """ TNC Multi Channel/ Multi Port TNC - Slave Port """
+        if self._txlock_hold or not self._radio_out(frame):
+            """ P182 A: the TX lock holds it back (or frames wait before it: order kept) """
+            self._txlock_keep(frame)
+
+    def _radio_out(self, frame) -> bool:
+        """ The one way of a frame to this port's radio channel (tx() after the port group, _group_tx_now):
+            a multi channel slave through its master's tx_out on its tnc_channel, else the own tx_out.
+            P182 A: the TX lock between ports is asked here first; False = held back, nothing sent (the caller
+            keeps the frame). Without a rule (factory) nothing is asked """
+        if not self._txlock_claim(frame):
+            return False
+        self._radio_send(frame)
+        return True
+
+    def _radio_send(self, frame):
+        if self.is_multi_ch_slave():
+            """ TNC Multi Channel/ Multi Port TNC - Slave Port: through the master on this port's channel """
+            master = self.multi_ch_tnc.multi_ch_master_port
+            if hasattr(master, 'tx_out'):
+                master.tx_out(frame, self.tnc_channel)
+            else:
+                logger.error(self._logTag + f"Master Port (TNC-Ch: {self.tnc_channel}) not available")
             return
         self.tx_out(frame, self.tnc_channel)
+
+    # ------------------------------------------------------------------ P182 A: TX lock between ports
+    def _txlock_claim(self, frame) -> bool:
+        lock = tx_lock.ACTIVE
+        if lock is None:
+            return True
+        try:
+            airtime = float(self._group_airtime(frame))
+        except Exception:       # noqa: BLE001  no estimate: the claim covers GUARD_S, the PTT-off ends it
+            airtime = 0.0
+        return lock.claim(self.port_id, airtime)
+
+    def _txlock_keep(self, frame):
+        """ any thread: the frame waits in this port's hold (order kept, at most TXLOCK_HOLD_MAX: the oldest
+            goes); frame.tx_frame_id marks it held for is_frame_pending (T1 waits, R41 rule 6) """
+        with self._group_guard():
+            if self._txlock_hold is None:
+                self._txlock_hold, self._txlock_ids, self._txlock_seq = deque(), set(), 0
+            hold = self._txlock_hold
+            if len(hold) >= TXLOCK_HOLD_MAX:
+                self._txlock_ids.discard(getattr(hold.popleft(), 'tx_frame_id', None))
+                log_throttled(logger, logging.WARNING, ('txlock_hold_full', self.port_id),
+                              f"Port {self.port_id}: TX lock holds {TXLOCK_HOLD_MAX} frames, the oldest dropped")
+            self._txlock_seq += 1
+            mark = ('txlock', self._txlock_seq)
+            setattr(frame, 'tx_frame_id', mark)
+            self._txlock_ids.add(mark)
+            hold.append(frame)
+
+    def _txlock_drain(self):
+        """ port loop: send held frames while the lock lets this port transmit. The device write runs under
+            _group_guard (as _group_drain_hold): a device that blocks in its write also blocks the group paths
+            of other threads to this port (CORE>DIREWOLF-16 KANN 1) """
+        with self._group_guard():
+            hold = self._txlock_hold
+            while hold:
+                frame = hold[0]
+                if not self._txlock_claim(frame):
+                    return
+                hold.popleft()
+                self._txlock_ids.discard(getattr(frame, 'tx_frame_id', None))
+                setattr(frame, 'tx_frame_id', None)      # the write gives it its own id (TX confirmation)
+                self._radio_send(frame)
+
+    def _txlock_drop(self, why: str, gone: bool = False):
+        """ close / device restart: held frames dropped (L2 repeats after T1; is_frame_pending False for them)
+            and the port's claims released (gone: the port stopped, nothing locks through it) """
+        lock = tx_lock.ACTIVE
+        if lock is not None and gone:
+            lock.gone(self.port_id)
+        elif lock is not None:
+            lock.release(self.port_id)
+        hold = self._txlock_hold
+        if not hold:
+            return
+        with self._group_guard():
+            n = len(hold)
+            hold.clear()
+            self._txlock_ids.clear()
+        if n:
+            logger.info(f"Port {self.port_id}: {why}, {n} frames held by the TX lock dropped")
+
+    def txlock_pending(self, frame_id) -> Optional[bool]:
+        """ is_frame_pending for a frame the TX lock holds: True while held, False once dropped; None: not
+            such a frame """
+        if not (isinstance(frame_id, tuple) and frame_id[:1] == ('txlock',)):
+            return None
+        ids = self._txlock_ids
+        return bool(ids) and frame_id in ids
 
     def tx_out(self, frame, tnc_channel=0):
         if self.device_state == DEVICE_RECONNECTING:
@@ -2040,20 +2139,16 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
     def _group_airtime(self, frame) -> float:
         cfg = self._port_cfg
         return estimate_airtime(len(getattr(frame, 'data_bytes', b'') or b''), cfg.get('parm_baud', 1200),
-                                txd_ms=cfg.get('parm_kiss_TXD', 30) * 10, tail_ms=cfg.get('parm_kiss_Tail', 15) * 10)
+                                txd_ms=cfg.get('parm_kiss_TXD', 30) * 10, tail_ms=cfg.get('parm_kiss_Tail', 15) * 10,
+                                fec=port_tx_fec(self))
 
     def _group_tx_now(self, frame) -> bool:
         """ Member: ask the group for the channel and send. False: the lock holds it back """
         group = self.port_group
         if group is None or not group.tx_claim(self.port_id, bytes(frame.data_bytes), self._group_airtime(frame)):
             return False
-        if self.is_multi_ch_slave():
-            if hasattr(self.multi_ch_tnc.multi_ch_master_port, 'tx_out'):
-                self.multi_ch_tnc.multi_ch_master_port.tx_out(frame, self.tnc_channel)
-            else:
-                logger.error(self._logTag + "Multi Channel: Master Port not available")
-            return True
-        self.tx_out(frame, self.tnc_channel)
+        if self._txlock_hold or not self._radio_out(frame):
+            self._txlock_keep(frame)            # P182 A: group first, then the TX lock between ports
         return True
 
     def _group_drain_hold(self):
@@ -2076,8 +2171,13 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             """ G4: the device asks to wait (AGWPE flow control: too many frames outstanding at the server).
                 The frames stay in the L2 buffers instead of piling up unbounded at the server """
             return False
+        if self._txlock_hold:
+            """ P182 A: frames the TX lock between ports held back go first (they passed the port group) """
+            self._txlock_drain()
+            if self._txlock_hold:
+                return True
         if self._group_hold:
-            """ Port group: frames held back by the TX lock go first """
+            """ Port group hold: frames the group's TX lock held back go first """
             self._group_drain_hold()
             if self._group_hold:
                 return True
@@ -2176,7 +2276,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         mode = self._rx_wait_bypass
         if mode == 'off' or getattr(self, '_dama', None) is not None or getattr(self, '_dama_m', None) is not None:
             return False
-        if getattr(self, '_group_hold', None) or not self._device_tx_ready():
+        if getattr(self, '_group_hold', None) or self._txlock_hold or not self._device_tx_ready():
             return False
         for conn in list(self.connections.values()):
             frames = self._bypass_frames(conn, mode)
@@ -2942,11 +3042,12 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
 
     def _rx_gate_heard(self, ax25frame_conf, primary_port_id):
         """ PRIO 112 3.5: a heard frame may open the next measurement of an L+ / L- link (only a time stamp in the
-            routing engine); never slows or breaks the receive path """
+            routing engine); P181: an answer of an N- or autorouting link to us is its reach proof. Never slows or
+            breaks the receive path: nothing to do without such links """
         try:
             get_engine = getattr(self._popt_handler, 'get_routing_engine', None)
             engine = get_engine() if get_engine else None
-            if engine is None or not engine.rx_gate_index:
+            if engine is None or not (engine.rx_gate_index or getattr(getattr(engine, 'reach', None), 'index', None)):
                 return
             port_ids = (int(self.port_id),) if primary_port_id in (-1, None, self.port_id) \
                 else (int(self.port_id), int(primary_port_id))
@@ -2971,6 +3072,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             # always: the port is closed and reports its end, never a silent death (D1)
             lost = getattr(self, '_device_lost', False) and not self._close_requested()
             self._device_state = DEVICE_FAILED if lost else ''
+            if lost:
+                port_events.record(self.port_id, port_events.PORT_FAILED, getattr(self, 'device_error', ''))
             logger.info(f"Port {self.port_id}: Loop End")
             try:
                 self.close()
@@ -3131,12 +3234,14 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         self._backoff_start = 0
         self._reconnect_asap = False        # a reconnect_now() from before the loss does not count
         self._group_report_up(False)        # port group snapshot: 'down' at once (not at the first reopen)
+        self._txlock_drop('device lost')     # P182 A: held frames go, the open claim is released
         cap = self._backoff_max()
         by_loop = getattr(self, '_lost_by_loop', False)     # M2: _note_loop_failed logged it (throttled)
         self._lost_by_loop = False
         logger.log(logging.DEBUG if by_loop else logging.WARNING,
                    f"Port {self.port_id}: device lost ({self.device_error}), restart with backoff up to "
                    f"{cap:g} s; links stay")
+        port_events.record(self.port_id, port_events.PORT_DOWN, self.device_error)     # B28: audit window
         try:
             while True:
                 wait = min(cap, RECONNECT_BACKOFF_S[min(self.device_retries + start, len(RECONNECT_BACKOFF_S) - 1)])
@@ -3161,6 +3266,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 logger.log(logging.DEBUG if by_loop else logging.INFO,
                            f"Port {self.port_id}: device back after {time.monotonic() - self._device_down_t:.1f} s, "
                            f"{self.device_retries} attempt(s)")
+                port_events.record(self.port_id, port_events.PORT_UP, '',
+                                   down_s=time.monotonic() - self._device_down_t)
                 self._device_lost = False
                 self.device_error = ''
                 self.device_next_try = 0.0

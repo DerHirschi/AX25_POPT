@@ -131,10 +131,44 @@ def partner_counts(partners: Optional[List[dict]]) -> Dict[str, int]:
     return {_text(p.get('partner')): p.get('count') or 0 for p in partners or [] if _text(p.get('partner'))}
 
 
+THEME_KEY = 'bbs_theme_{}'          # the factory name of a theme without the sysop's label (DEV-BBS texts)
+
+
+def _known_key(key: str) -> bool:
+    from cfg.string_tab import STR_TABLE
+    return key in STR_TABLE
+
+
+def rubric_themes(rubrics: Optional[List[dict]], known=_known_key) -> list:
+    """ B12 (PRIO 163, doc/protokolle/bbs_themes.md 5): the rows of bbs.rubrics with theme/theme_pos/theme_label ->
+        [(id, text key, text, [rubric, ..])] in theme_pos order. The text: the sysop's label, else the factory name
+        (text key bbs_theme_<id>, when the table has it), else the id. Rows without a theme (no themes on the box,
+        an older core): [] - the tree stays as before """
+    themes = {}
+    for r in rubrics or []:
+        name, tid = _text(r.get('rubric')), _text(r.get('theme'))
+        if not name or not tid:
+            continue
+        if tid not in themes:
+            try:
+                pos = int(r.get('theme_pos') or 0)
+            except (TypeError, ValueError):
+                pos = 0
+            label = _text(r.get('theme_label'))
+            key = '' if label else THEME_KEY.format(tid.lower())
+            if key and not known(key):
+                key, label = '', tid
+            themes[tid] = [pos, key, label, []]
+        themes[tid][3].append(name)
+    order = sorted(themes, key=lambda t: (themes[t][0] <= 0, themes[t][0], t))
+    return [(tid, themes[tid][1], themes[tid][2], themes[tid][3]) for tid in order]
+
+
 def tree_from(answers: dict, bbs_on: bool) -> List[fm.TreeItem]:
     """ answers: {'folders': .., 'rubrics': .., 'partners': ..} as the facade gave them (None: no data) """
-    return fm.build_tree(tree_counts(answers.get('folders')), rubric_counts(answers.get('rubrics')),
-                         partner_counts(answers.get('partners')), bbs_on=bbs_on)
+    rubrics = answers.get('rubrics')
+    return fm.build_tree(tree_counts(answers.get('folders')), rubric_counts(rubrics),
+                         partner_counts(answers.get('partners')), bbs_on=bbs_on, themes=rubric_themes(rubrics))
 
 
 def list_args(item_id: str, query: dict = None, before_id=None, limit: int = PAGE) -> dict:

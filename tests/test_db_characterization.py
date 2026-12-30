@@ -24,15 +24,18 @@ from db_fixtures import (DEST_BBS, OTHER, OWN, OWN_BBS, STAT_TIME, lock_is_free,
 
 PUBLIC_METHODS = [
     'PortStat_delete_data', 'PortStat_get_data_f_port', 'PortStat_get_data_f_port_range', 'PortStat_insert_data',
-    'aprsWX_delete_call', 'aprsWX_delete_data', 'aprsWX_delete_older', 'aprsWX_get_data_f_CLItree',
+    'aprsWX_delete_call', 'aprsWX_delete_data', 'aprsWX_delete_older', 'aprsWX_flush_pending',
+    'aprsWX_get_data_f_CLItree',
     'aprsWX_get_data_f_call', 'aprsWX_get_data_f_wxTree', 'aprsWX_get_series', 'aprsWX_get_stations',
     'aprsWX_insert_data', 'bbs_add_in_marks', 'bbs_get_in_marks',
     'bbs_ack_fwdQ_by_FWD_ID', 'bbs_ack_outMsg_by_BID', 'bbs_check_fwdID_exists',
     'bbs_check_mid_exists', 'bbs_count_active', 'bbs_del_fwdQ_by_FWDID', 'bbs_del_in_msg_by_BID',
     'bbs_del_in_msg_by_BID_list', 'bbs_del_old_pn_msg_by_call', 'bbs_del_out_msg_by_BID',
-    'bbs_del_out_msg_by_BID_list', 'bbs_del_pn_in_msg_by_IDs', 'bbs_del_sv_msg_by_MID', 'bbs_get_MID',
+    'bbs_del_out_msg_by_BID_list', 'bbs_del_pn_in_msg_by_IDs', 'bbs_del_sv_msg_by_MID',
+    'bbs_fwd_paths_delete_older', 'bbs_get_MID',
     'bbs_get_bl_msg_Tab_for_CLI', 'bbs_get_bl_msg_Tab_for_GUI', 'bbs_get_bl_msg_by_msg_id',
     'bbs_get_bl_msg_for_GUI', 'bbs_get_fwdPaths', 'bbs_get_fwdPaths_lowHop', 'bbs_get_fwdPaths_mostCurrent',
+    'fwd_paths_migrate_columns',
     'bbs_get_fwd_q_Tab_for_BBS_gui', 'bbs_get_fwd_q_Tab_for_GUI', 'bbs_get_fwd_q_Tab_for_PMS',
     'bbs_get_hold_Tab_for_BBS_gui', 'bbs_get_in_msg_by_BID', 'bbs_get_in_msg_by_MID', 'bbs_get_l_at',
     'bbs_get_l_from', 'bbs_get_l_to', 'bbs_get_ll', 'bbs_get_msg_fm_outTab_by_mid', 'bbs_get_msg_fwd_check',
@@ -50,6 +53,8 @@ PUBLIC_METHODS = [
     'bbs_web_rubrics',
     'bbs_search_in', 'bbs_search_out',
     'bbs_reroute_cleanup', 'bbs_reroute_for', 'bbs_reroute_get', 'bbs_reroute_take',
+    'bbs_hk_archive_rows', 'bbs_hk_candidates', 'bbs_hk_counts', 'bbs_hk_expire', 'bbs_hk_purge', 'bbs_hk_restore',
+    'bbs_hk_seen',
     'bbs_pop3_get', 'bbs_pop3_list', 'bbs_pop3_set_read', 'bbs_pop3_update',       # BBS-126: the POP3 maildrop
     'bbs_nntp_by_bid', 'bbs_nntp_get', 'bbs_nntp_groups', 'bbs_nntp_numbers', 'bbs_nntp_over',     # BBS-141: NNTP
     'bbs_nntp_over_bid', 'bbs_nntp_stat', 'bbs_nntp_step',
@@ -61,22 +66,25 @@ PUBLIC_METHODS = [
     'stat_uptime_seen', 'stat_uptime_start',
     'bbs_bid_add_foreign', 'bbs_bid_allocate', 'bbs_bid_backfill', 'bbs_bid_counter', 'bbs_bid_exists', 'bbs_bid_get',
     'bbs_bid_set_ref',
-    'gb_add', 'gb_count', 'gb_delete', 'gb_list', 'gb_total',
+    'gb_add', 'gb_count', 'gb_delete', 'gb_list', 'gb_list_ex', 'gb_migrate_columns', 'gb_pin', 'gb_pinned_total',
+    'gb_total',
     'bbs_in_paths_page', 'bbs_net_edges_since', 'bbs_net_edges_upsert', 'bbs_net_hint_get', 'bbs_net_hint_set',
     'bbs_net_hints', 'bbs_net_node_upsert', 'bbs_net_nodes', 'bbs_net_origins_since', 'bbs_net_origins_upsert',
-    'bbs_net_prune', 'bbs_fwd_q_move', 'bbs_db_size', 'bbs_hold_apply', 'bbs_hold_counts', 'bbs_hold_get', 'bbs_hold_list',
+    'bbs_net_prune', 'bbs_fwd_q_move', 'bbs_db_size', 'bbs_hold_apply', 'bbs_hold_by_bid', 'bbs_hold_counts', 'bbs_hold_get', 'bbs_hold_list',
     'bbs_hold_log_list', 'bbs_hold_log_prune', 'bbs_trash_apply', 'mysql_check', 'mysql_export',
     'start_checkpointer', 'stop_checkpointer', 'wal_checkpoint', 'wal_checkpoint_stats', 'wal_pace',
     'db_state', 'add_state_listener', 'remove_state_listener',     # L2: state of the connection for the user
     'stat_migrate_columns', 'stat_tx_add', 'stat_tx_sums',
-    'peer_params_count', 'peer_params_delete', 'peer_params_get', 'peer_params_purge', 'peer_params_put',
+    'peer_params_count', 'peer_params_delete', 'peer_params_get', 'peer_params_paclen_rows', 'peer_params_purge',
+    'peer_params_put',
     'peer_params_update', 'peer_params_migrate',
     'net_event_add', 'net_inventory_purge', 'net_inventory_write', 'net_seen_call', 'net_link_day_add', 'net_link_upsert',
     'net_links', 'net_node_profile_get', 'net_node_profile_upsert', 'net_port_sync', 'net_pos_hist_add',
     'net_seen_day_add', 'net_station_get', 'net_station_info',
     'net_station_upsert', 'net_stations', 'net_summary',
     'check_tables_exists', 'close_db', 'conn_hist_count', 'conn_hist_delete_all', 'conn_hist_delete_older', 'conn_hist_import',
-    'conn_hist_insert', 'conn_hist_page', 'conn_hist_route_stats', 'create_db_tables', 'db_commit', 'fwd_node_get',
+    'conn_hist_insert', 'conn_hist_page', 'conn_hist_route_stats', 'conn_hist_set_image_typ', 'create_db_tables',
+    'db_commit', 'fwd_node_get',
     'pms_copy_outMsg_by_MID',
     'pms_get_active_fwd_q', 'pms_get_active_fwd_q_for_GUI', 'pms_get_bid', 'pms_get_fwd_q_for_GUI',
     'pms_save_outMsg_by_MID',
@@ -347,15 +355,17 @@ class TestKnownBugs(unittest.TestCase):
         """ B6 (D6): luminosity is read from data_struc['luminosity'] instead of data_struc['weather']. """
         db = make_memory_db()
         db.aprsWX_insert_data(dict(WX, weather=dict(WX['weather'])))
+        db.aprsWX_flush_pending()   # PRIO 164 S3b: a holding StatBatch keeps the row; readers flush first
         self.assertEqual(db.db.conn.execute("SELECT luminosity FROM APRSwx").fetchone()[0], '')
 
 
-    def test_b16_injection_filter_drops_mail(self):
-        """ B16 (D6, BBS>DB-3): a harmless text that looks like SQL makes bbs_insert_msg_fm_fwd drop the mail. """
+    def test_b16_injection_filter_fixed(self):
+        """ B16 fixed (D6, BBS>DB-3; audit A8, KOORDINATION>BBS-244 R82): a harmless text that looks like SQL is
+            stored (the INSERT is parameterised), only a hint without the text goes to the log. """
         db = make_memory_db()
         msg = dict(FWD_MSG, msg=b"SQL quiz: what does ' or 1=1 do in a login form?")
-        self.assertFalse(db.bbs_insert_msg_fm_fwd(msg))
-        self.assertFalse(db.bbs_check_mid_exists('F1'))
+        self.assertTrue(db.bbs_insert_msg_fm_fwd(msg))
+        self.assertTrue(db.bbs_check_mid_exists('F1'))
 
 
 class TestLockAndErrors(unittest.TestCase):

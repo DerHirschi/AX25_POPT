@@ -204,6 +204,27 @@ def checkpoint_caught_up(path: str, mode: str = 'TRUNCATE', conn: Optional[sqlit
     return checkpoint(path, mode, conn=conn, busy_timeout_ms=busy_timeout_ms)
 
 
+def idle_s() -> float:
+    """ PRIO 164 M2: the quiet time before a round for a few new frames - the SD mode's checkpoint_idle_s
+        (600 s from the factory) while it is active, else IDLE_S (cfg/sd_mode.effective) """
+    try:
+        from cfg import sd_mode
+        return float(sd_mode.effective('checkpoint_idle_s'))
+    except Exception:       # noqa: BLE001 - today's value
+        return IDLE_S
+
+
+def round_due(left: int, since: float, pages: int = CHECKPOINT_PAGES, min_gap: float = MIN_GAP_S,
+              idle: float = IDLE_S) -> bool:
+    """ The rule of WalCheckpointer's thread for a poll without a kick (PRIO 164 S8, the budget test replays it):
+        `left` frames in the WAL no round copied yet, `since` seconds since the last round (or the WAL was
+        empty). A round when there are new frames, at least min_gap after the last, and either `pages` of them or
+        nothing more for `idle` seconds. """
+    if left <= 0 or since < min_gap:
+        return False
+    return left >= pages or since >= idle
+
+
 class WalCheckpointer:
     """
     Thread that checkpoints `path` (PASSIVE, throttled) on its own connection. set_autocheckpoint(pages) is called
@@ -336,10 +357,7 @@ class WalCheckpointer:
                     if left == 0:
                         self.quiet += 1                 # S1: nothing in the WAL the last round did not copy
                         continue
-                    since = time.monotonic() - last
-                    if since < self._min_gap:
-                        continue
-                    if left < self._pages and since < self._idle:
+                    if not round_due(left, time.monotonic() - last, self._pages, self._min_gap, self._idle):
                         continue
                 with self._round:
                     self._one_round()
@@ -487,7 +505,7 @@ class CheckpointMixin:
         def on_error(text):
             log_throttled(logger, logging.WARNING, 'db_checkpoint', self._logTag + text)
 
-        cp = WalCheckpointer(path, set_autocheckpoint=self._set_autocheckpoint, on_error=on_error)
+        cp = WalCheckpointer(path, set_autocheckpoint=self._set_autocheckpoint, on_error=on_error, idle=idle_s())
         if not cp.start():
             return False
         self._checkpointer = cp

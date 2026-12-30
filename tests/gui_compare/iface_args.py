@@ -64,16 +64,19 @@ QUERY_ARGS = {
     'bbs.fwd_queue_page': {},
     'bbs.fwdneg_drafts': {},
     'bbs.fwdneg_status': {},
+    'bbs.hk_status': {},                    # A7 housekeeping: settings and last run numbers
     'bbs.import_state': {},
     'bbs.mailsrv_cfg': {},
     'bbs.mailsrv_state': {},
     'bbs.mailsrv_users': {},
     'bbs.mid': {},
+    'bbs.netx_state': {},
     'bbs.msg_list': {'folder': 'IN'},
     'bbs.msg_read': {'folder': 'IN', 'key': 1},
     'bbs.msg_save': SKIP("required argument 'msg' without a test value"),
     'bbs.noroute_hints': {},                # PRIO 154 T6: hint rows, no subject
     'bbs.partner_states': {},
+    'bbs.man_routes': {},
     'bbs.passive_stats': {},
     'bbs.queue_partners': {},
     'bbs.reach_profile': {'call': 'MD2AAA'},
@@ -114,6 +117,8 @@ QUERY_ARGS = {
     'ext.dw_conf': {'path': ''},
     'ext.dw_env': {},
     'ext.dw_gpio_pins': {},
+    'ext.gpio_state': {},
+    'ext.gpio_status': {},
     'ext.instance': {'name': 'md2nod'},
     'ext.rx_cells': {},
     'ext.rx_hints': {'name': 'md2nod'},
@@ -137,6 +142,7 @@ QUERY_ARGS = {
     'gpio.pin_val': {'pin': 4},
     'gpio.remote_sensors': {},
     'gpio.state': {},
+    'guestbook.entries': {'offset': 0, 'limit': 10},        # GUI-2-160 (R82)
     'linkprobe.blocked': {},
     'linkprobe.known': {},
     'linkprobe.requests': {},
@@ -181,6 +187,7 @@ QUERY_ARGS = {
     'pacsat.state': {},
     'pipe.cfgs': {},
     'pipe.of': {'ch_id': 1},
+    'pipe.status': {},
     'port.courtesy': {},
     'port.tnc_env': {},
     'port_calls': {'port_id': 0},
@@ -228,6 +235,7 @@ QUERY_ARGS = {
     'schema.converse': {},
     'schema.mcast': {},
     'schema.state': {},
+    'sd.status': {},                                        # P164 S2: SD card mode (CORE, admin, local)
     'security.archive': {'kind': 'all', 'since': 0.0},
     'security.cfg': {},
     'security.icon': {},
@@ -238,6 +246,8 @@ QUERY_ARGS = {
     'settings.port_live': {'port_id': 0},
     'settings.rx_echo': {},
     'sound.state': {},
+    'sound.voices': {},                                     # PRIO 193: voice dialog (slow, local program list)
+    'stat.qso_colors': {},                                  # GUI-315: QSO colours of the own stations
     'stat.texts': {'call': 'MD2AAA'},
     'station.snapshot': {},
     'stats.cached': {'kind': 'all'},

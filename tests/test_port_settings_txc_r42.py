@@ -16,6 +16,7 @@ from core.ext_process import direwolf
 from gui.settings.port_settings import direwolf_model as dm
 from gui.settings.port_settings import model
 from tests.test_direwolf_port_settings import FakePort, _Files, port_cfg
+from tests.display_ok import display_ok
 
 
 def _cfg(**kw):
@@ -188,7 +189,7 @@ class TestTxConfirmTab(_Files):
     """ the port tab of a Dire Wolf port: selection + switch on the program tab, saved to port and instance """
     @classmethod
     def setUpClass(cls):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('no display (use xvfb-run)')
         import tkinter as tk
         try:

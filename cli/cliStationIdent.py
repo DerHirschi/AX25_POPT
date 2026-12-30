@@ -1,14 +1,7 @@
 from cfg.constant import STATION_ID_SYSOP, STATION_ID_NODE, STATION_ID_BBS, STATION_ID_ENCODING, BBS_FEATURE_FLAGS, \
     BBS_REVERS_FWD_CMD, STATION_ID_MCAST, STATION_ID_CONV, BBS_SID_NO_FLAGS, COMP_OFFER_SW_IDS
 from cfg.logger_config import logger
-
-def split_ident(inner: str):
-    """ '{...}' without the braces -> (sw-id, version, flags): flags are the last field, the version the one before,
-        the name is the rest (it may hold a '-': PoPT-Conv). Fewer than three fields -> None """
-    parts = inner.rsplit('-', 2)
-    if len(parts) < 3 or not parts[0]:
-        return None
-    return parts[0], parts[1], parts[2]
+from fnc.station_id_fnc import split_ident     # noqa: F401  offered on here (pure since R82: fnc.ansi_strip)
 
 
 def get_station_id_obj(inp_line):
@@ -73,6 +66,7 @@ class DefaultID:
         # NODE & SYSOP Parameter
         self.didadit        = None
         self.comp_offer     = False     # 'C': the station takes //COMP from us (only PoPT names, comp.md 7)
+        self.ansi           = False     # 'A': the station shows ANSI (only PoPT names, R82, 2.1/2.5)
         self.knows_me       = None
         self.txt_encoding   = None
         self.e              = False
@@ -83,6 +77,8 @@ class DefaultID:
                 self.didadit = True
             if 'C' in flags and self.software in COMP_OFFER_SW_IDS:
                 self.comp_offer = True
+            if 'A' in flags and self.software in COMP_OFFER_SW_IDS:
+                self.ansi = True
             if '?' in flags:
                 self.knows_me = False
             if flags[0].isdigit():

@@ -12,6 +12,10 @@
 
     Drawn only when the tab is on screen and the data changed (generation), with draw_idle; matplotlib Figure
     without pyplot (no global figure manager). Tk thread only (GUI tasker every 5 s).
+
+    B29 (gap audit, SKIZZE_BW_PLOT): the ports switched off in the legend stay switched off after a restart
+    (gui_main_parm gui_cfg_bw_plot_hidden, saved with the main window's GUI values; a port missing for a while keeps
+    its choice); destroy() frees the figure (axes, lines, legend) and its canvas.
 """
 import tkinter as tk
 from tkinter import ttk
@@ -28,6 +32,7 @@ BW_BUCKET_SEC = 10
 BW_BUCKETS = 60
 NO_RADIO_TYPES = ('AXIP', 'TELNET')         # load in % of a baud rate makes no sense there
 Y_STEPS = (10.0, 25.0, 50.0, 100.0)
+HIDDEN_KEY = 'gui_cfg_bw_plot_hidden'      # B29: port ids switched off in the legend (gui_main_parm)
 X_MINUTES = [-(BW_BUCKETS - 1 - i) * BW_BUCKET_SEC / 60.0 for i in range(BW_BUCKETS)]     # -9.8 .. 0
 
 
@@ -50,6 +55,17 @@ def radio_ports(rows: dict) -> dict:
     return out
 
 
+def saved_hidden(gui_cfg) -> set:
+    """ B29: the saved hidden port ids (ints); anything else in the value is left out """
+    out = set()
+    for value in (gui_cfg or {}).get(HIDDEN_KEY) or ():
+        try:
+            out.add(int(value))
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
 class BwPlotFrame(ttk.Frame, _Themed):
     def __init__(self, gui_root_cl, parent):
         super().__init__(parent)
@@ -57,7 +73,7 @@ class BwPlotFrame(ttk.Frame, _Themed):
         self._tr = lambda key: get_strTab(key, POPT_CFG.get_guiCFG_language())
         self._ports = {}            # port_id -> (name, baud) of the last drawing
         self._lines = {}            # port_id -> Line2D
-        self._hidden = set()        # port ids switched off in the legend
+        self._hidden = saved_hidden(POPT_CFG.load_guiPARM_main())      # port ids switched off in the legend
         self._legend_map = {}       # legend artist -> port id
         self._gen = None            # data generation of the last drawing
         self._data = {}
@@ -127,6 +143,21 @@ class BwPlotFrame(ttk.Frame, _Themed):
                 self._legend_map[artist] = port_id
             handle.set_alpha(0.3 if off else 1.0)
 
+    def hidden_ports(self) -> list:
+        """ B29: for gui_cfg_bw_plot_hidden (PoPT_GUI_Main.save_GUIvars) """
+        return sorted(self._hidden)
+
+    def destroy(self):
+        """ B29: free the figure and its canvas with the frame (axes, lines and legend hold the data) """
+        self._lines, self._legend_map, self._data = {}, {}, {}
+        try:
+            self.fig.clear()
+            self.canvas.get_tk_widget().destroy()
+        except (tk.TclError, AttributeError):     # already gone with the parent
+            pass
+        self.canvas = self.fig = self.ax = None
+        super().destroy()
+
     # ------------------------------------------------------------------ data
     def is_on_screen(self) -> bool:
         try:
@@ -140,8 +171,7 @@ class BwPlotFrame(ttk.Frame, _Themed):
             return
         ports = radio_ports(snapshot(self._gui_root, 'ports'))
         if ports != self._ports:
-            self._ports = ports
-            self._hidden &= set(ports)
+            self._ports = ports         # B29: _hidden keeps the ids of ports missing now (saved choice)
             self._rebuild()
             return
         self._fill()

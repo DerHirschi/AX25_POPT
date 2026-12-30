@@ -44,12 +44,13 @@ No Tk, stdlib only (Python >= 3.8).
 import importlib
 import inspect
 import logging
+import os
 import threading
 import time
 from datetime import datetime, timedelta
 
 from cfg.logger_config import logger
-from cfg.log_helpers import Throttle, log_throttled
+from cfg.log_helpers import Throttle, log_throttled, safe_text
 from core.shutdown_steps import ShutdownStep
 
 DB_MAINT_CFG_KEY = 'db_maint_cfg'
@@ -75,6 +76,15 @@ LEVEL_INFO  = 'info'
 LEVEL_WARN  = 'warn'
 LEVEL_ALARM = 'alarm'
 _WARN_REASONS = ('not_found', 'no_space', 'not_needed', 'in_use', 'stopped')
+
+
+def fwd_paths_days() -> int:
+    """ PRIO 164 S4 (M8): days a learnt BBS forward path is kept after it was last seen (cfg/sd_mode, 3650) """
+    try:
+        from cfg import sd_mode
+        return int(sd_mode.effective('fwd_paths_days'))
+    except Exception:       # noqa: BLE001 - the factory value, never a shorter one
+        return 3650
 
 
 def parse_hhmm(text, default=(3, 30)):
@@ -115,9 +125,22 @@ def merged_cfg(cfg) -> dict:
     out['conn_hist_keep_days'] = DB_MAINT_DEFAULTS['conn_hist_keep_days'] if days < 0 else days
     days = _int_in(out['bbs_hold_log_keep_days'], -1, HOLD_LOG_DAYS_MAX, -1)
     out['bbs_hold_log_keep_days'] = DB_MAINT_DEFAULTS['bbs_hold_log_keep_days'] if days < 0 else days
-    if not isinstance(out['backup_dir'], str):
-        out['backup_dir'] = ''
+    out['backup_dir'] = backup_dir_of(out['backup_dir'])
     return out
+
+
+def backup_dir_of(value) -> str:
+    """ db_maint_cfg.backup_dir as the night job and the backup before a migration use it (SECURITY>KOORDINATION-838
+        KANN 2): an absolute path, stripped; '' (= data/backup/db/) for anything else - no str, empty, or relative (it
+        would be resolved against the working directory, the schema wants it absolute; cfg/db_cfg rejects it too) """
+    if not isinstance(value, str) or not value.strip():
+        return ''
+    value = value.strip()
+    if os.path.isabs(value):
+        return value
+    log_throttled(logger, logging.WARNING, ('db_backup_dir_rel',),
+                  'DB maintenance: backup_dir is no absolute path - data/backup/db/ is used')
+    return ''
 
 
 def window_start(now: datetime, hhmm: str):
@@ -225,6 +248,18 @@ class _CountResult:
                 f"{' (stopped, rest next night)' if self.stopped else ''}")
 
 
+class _HkResult:
+    """ A7: an error in the report of BBS.housekeeping_night for _call - a warning, the backup still runs """
+    ok, reason, level = False, 'hk_error', LEVEL_WARN
+
+    def __init__(self, report: dict, secs: float):
+        self.report = report
+        self.secs = secs
+
+    def line(self):
+        return f"BBS housekeeping: FAILED in {self.secs:.1f} s: {safe_text(self.report.get('error'), 120)}"
+
+
 class _InvResult:
     """ Result of the network inventory retention for _call: rows per table """
     level = LEVEL_INFO
@@ -262,7 +297,7 @@ class _NightJobShutdownStep(ShutdownStep):
 class DbNightJob:
     def __init__(self, get_cfg=None, jobs=None, is_mysql=False,
                  now_fn=datetime.now, clock=time.monotonic, run_async=True,
-                 get_db=None, wx_purge=None, conn_purge=None, inv_cutoffs=None, stat_compact=None):
+                 get_db=None, wx_purge=None, conn_purge=None, inv_cutoffs=None, stat_compact=None, get_bbs=None):
         """
         get_cfg:  callable -> dict (default: POPT_CFG.get_CFG_by_key('db_maint_cfg'))
         jobs:     object with db_path/backup_dir/last_backup_date/backup/check (default: db_maint adapter)
@@ -274,6 +309,7 @@ class DbNightJob:
                   (default: core.net_inventory.retention.purge_cutoffs with the 'net_inventory' config)
         stat_compact: callable(db, should_stop, now) -> counter dict (default: core.statistics.compaction.compact;
                   False = not available)
+        get_bbs:  callable -> the BBS or None, for its housekeeping step (A7, BBS.housekeeping_night)
         run_async False: run in the calling thread (tests)
         """
         self._get_cfg   = get_cfg or self._cfg_from_popt
@@ -295,9 +331,12 @@ class DbNightJob:
         self._conn_purge = conn_purge   # callable, False = not available
         self._conn_day   = None     # day of the last connection history retention run
         self._hold_day   = None     # day of the last held-mails log retention run
+        self._get_bbs    = get_bbs
+        self._hk_day     = None     # day of the last BBS housekeeping run (A7)
         self._inv_cutoffs = inv_cutoffs     # callable, False = not available
         self._inv_day    = None     # day of the last network inventory retention run
         self._peer_day   = None     # day of the last peer params retention run (R43)
+        self._fwd_day    = None     # day of the last BBS forward paths retention run (PRIO 164 S4, M8)
         self._stat_compact = stat_compact   # callable, False = not available (S2b)
         self._stat_day   = None     # day of the last port statistics roll-up (R43, S2b)
         self._wal_day    = None     # day of the last WAL truncation (SQLite)
@@ -363,6 +402,8 @@ class DbNightJob:
         do_hold = (self._hold_day != today and cfg['bbs_hold_log_keep_days'] > 0 and self._get_db is not None)
         do_inv = (self._inv_day != today and cfg['net_inventory_purge_on'] and self._load_inv())
         do_peer = self._peer_day != today and self._peer_purge_possible()
+        do_fwd = self._fwd_day != today and self._fwd_purge_possible()
+        do_hk = self._hk_day != today and self._hk_possible()
         do_stat = self._stat_day != today and self._get_db is not None and self._load_stat()
         do_backup = do_check = False
         if (cfg['backup_on'] or cfg['check_on']) and self._maint_possible() and self._load_jobs():
@@ -371,7 +412,7 @@ class DbNightJob:
                         and self._check_week != week)
         do_wal = self._wal_day != today and self._wal_possible()
         if not (do_purge or do_conn or do_hold or do_inv or do_peer or do_stat or do_backup or do_check
-                or do_wal):
+                or do_wal or do_fwd or do_hk):
             return
         # count as done before the run: a failure is not retried every 30 s (next day/week again)
         if do_purge:
@@ -384,6 +425,10 @@ class DbNightJob:
             self._inv_day = today
         if do_peer:
             self._peer_day = today
+        if do_fwd:
+            self._fwd_day = today
+        if do_hk:
+            self._hk_day = today        # once a night, also when it was skipped for a forward (BBS-35)
         if do_stat:
             self._stat_day = today
         if do_backup:
@@ -392,7 +437,8 @@ class DbNightJob:
             self._check_week = week
         if do_wal:
             self._wal_day = today
-        args = (cfg, now, do_backup, do_check, do_purge, do_conn, do_inv, do_hold, do_wal, do_peer, do_stat)
+        args = (cfg, now, do_backup, do_check, do_purge, do_conn, do_inv, do_hold, do_wal, do_peer, do_stat, do_fwd,
+                do_hk)
         if self._async:
             self._thread = threading.Thread(target=self._run, args=args, name='DB-Nightjob', daemon=True)
             self._thread.start()
@@ -495,7 +541,7 @@ class DbNightJob:
         return self._backup_day != today
 
     def _run(self, cfg, now, do_backup, do_check, do_purge=False, do_conn=False, do_inv=False, do_hold=False,
-             do_wal=False, do_peer=False, do_stat=False):
+             do_wal=False, do_peer=False, do_stat=False, do_fwd=False, do_hk=False):
         try:
             if do_purge and not self._stop.is_set():
                 self._current = 'APRS-WX'
@@ -506,12 +552,20 @@ class DbNightJob:
             if do_hold and not self._stop.is_set():
                 self._current = 'BBS-HoldLog'
                 self._call('bbs_hold_log_prune', lambda: self._run_hold_prune(cfg['bbs_hold_log_keep_days']))
+            if do_hk and not self._stop.is_set():
+                # A7 (bbs_housekeeping.md 1, BBS>CORE-35): after the hold log, before the backup - the backup
+                # then holds the box without what the housekeeping removed
+                self._current = 'BBS-Housekeeping'
+                self._call('bbs_housekeeping', lambda: self._run_hk(now))
             if do_inv and not self._stop.is_set():
                 self._current = 'NetInventory'
                 self._call('net_inventory_purge', self._run_inv_purge)
             if do_peer and not self._stop.is_set():
                 self._current = 'PeerParams'
                 self._call('peer_params_purge', self._run_peer_purge)
+            if do_fwd and not self._stop.is_set():
+                self._current = 'BBS-FwdPaths'
+                self._call('bbs_fwd_paths_purge', lambda: self._run_fwd_purge(now))
             if do_stat and not self._stop.is_set():
                 # after peer_params, before backup/check: the copy gets smaller (S2b)
                 self._current = 'PortStat'
@@ -575,6 +629,66 @@ class DbNightJob:
         if count is None:
             return None
         return _CountResult(count, self._clock() - t0, label='Peer params retention')
+
+    def _hk_bbs(self):
+        """ the BBS with its housekeeping step, or None """
+        bbs = self._get_bbs() if self._get_bbs is not None else None
+        return bbs if callable(getattr(bbs, 'housekeeping_night', None)) else None
+
+    def _hk_possible(self) -> bool:
+        """ A7: a BBS with housekeeping_night and a DB layer with DEV-DB's bbs_hk_* methods (before their pick:
+            nothing, no line); BBS.housekeeping_possible() decides when it is there """
+        try:
+            bbs = self._hk_bbs()
+            if bbs is None:
+                return False
+            possible = getattr(bbs, 'housekeeping_possible', None)
+            if callable(possible):
+                return bool(possible())
+            return callable(getattr(self._peer_possible_db(), 'bbs_hk_candidates', None))
+        except Exception:   # noqa: a broken BBS only skips this step, the other night jobs still run
+            return False
+
+    def _run_hk(self, now=None):
+        """ -> _HkResult, or None when it was off or skipped (a forward ran; the BBS logs that itself). The BBS writes
+            its own line; an error in its report is a warning, the backup runs anyway """
+        bbs = self._hk_bbs()
+        if bbs is None:
+            return None
+        db = self._peer_possible_db()
+        wal_pace = getattr(db, 'wal_pace', None)
+        stop = self._stop.is_set
+
+        def pace():
+            if callable(wal_pace):
+                wal_pace(should_stop=stop)
+        t0 = self._clock()
+        report = bbs.housekeeping_night(now=now or self._now(), should_stop=stop, pace=pace)
+        if not isinstance(report, dict) or report.get('off') or report.get('skipped'):
+            return None
+        if not report.get('error'):
+            return None         # the BBS wrote its own line (BBS>CORE-35): no second one
+        return _HkResult(report, self._clock() - t0)
+
+    def _fwd_purge_possible(self) -> bool:
+        """ PRIO 164 S4 (M8): only with a DB layer that has bbs_fwd_paths_delete_older (DEV-BBS, S6) """
+        try:
+            return callable(getattr(self._peer_possible_db(), 'bbs_fwd_paths_delete_older', None))
+        except Exception:   # noqa: a broken DB layer only skips this step, the other night jobs still run
+            return False
+
+    def _run_fwd_purge(self, now=None):
+        """ -> _CountResult, or None when the DB is off or has no bbs_fwd_paths_delete_older. Learnt forward paths
+            not seen for fwd_paths_days (cfg/sd_mode, 3650 from the factory, always - not only in the SD mode) go """
+        t0 = self._clock()
+        delete = getattr(self._peer_possible_db(), 'bbs_fwd_paths_delete_older', None)
+        if delete is None:
+            return None
+        before = (now or self._now()) - timedelta(days=fwd_paths_days())
+        count = delete(before, should_stop=self._stop.is_set)
+        if count is None:
+            return None
+        return _CountResult(count, self._clock() - t0, label='BBS forward paths retention')
 
     def _load_stat(self) -> bool:
         """ S2b: DEV-Statistik's compaction; missing module (before R43) = never, without a line """

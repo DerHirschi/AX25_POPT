@@ -7234,6 +7234,308 @@ TR = {
         'Позивні, не більше 100.',
         'Indicativos, como mucho 100.',
     ),
+    # PRIO 181 reach proof (R82, DEV-PRP; translated by an AI, please report errors)
+    'Other direction (proof)': (
+        'Tegenrichting (bewijs)', 'Sens retour (preuve)', 'Zpětný směr (důkaz)', 'Kierunek zwrotny (dowód)',
+        'Sentido inverso (prova)', 'Direzione inversa (prova)', 'Обратное направление (подтверждение)',
+        'Зворотний напрям (підтвердження)', 'Sentido inverso (prueba)',
+    ),
+    'An N- link or auto link counts only once it proves that it hears us: its NODES name us with us as best neighbour, or an L2 frame of it answers us. Against over-reach (tropo, Es, HF). Measured links (I, T, F, L+) never. PoPT extension; by default observe only.': (
+        'Een N-link of auto-link telt pas als hij bewijst dat hij ons hoort: zijn NODES noemen ons met ons als beste buur, of een L2-frame van hem antwoordt ons. Tegen overreikwijdte (tropo, Es, KG). Gemeten links (I, T, F, L+) nooit. PoPT-uitbreiding; standaard alleen observeren.',
+        'Un lien N- ou auto ne compte que lorsqu\'il prouve qu\'il nous entend : ses NODES nous nomment avec nous comme meilleur voisin, ou une trame L2 de lui nous répond. Contre la sur-portée (tropo, Es, HF). Liens mesurés (I, T, F, L+) jamais. Extension PoPT ; par défaut observation seule.',
+        'Linka N- nebo auto-linka se počítá, až když prokáže, že nás slyší: její NODES nás uvádějí s námi jako nejlepším sousedem, nebo nám odpoví rámcem L2. Proti nadměrnému dosahu (tropo, Es, KV). Měřené linky (I, T, F, L+) nikdy. Rozšíření PoPT; ve výchozím stavu jen sledování.',
+        'Łącze N- lub auto liczy się dopiero, gdy udowodni, że nas słyszy: jego NODES podają nas z nami jako najlepszym sąsiadem albo jego ramka L2 nam odpowiada. Przeciw nadmiernemu zasięgowi (tropo, Es, KF). Łącza mierzone (I, T, F, L+) nigdy. Rozszerzenie PoPT; domyślnie tylko obserwacja.',
+        'Um link N- ou auto só conta quando prova que nos ouve: os seus NODES nomeiam-nos connosco como melhor vizinho, ou uma trama L2 dele responde-nos. Contra o alcance excessivo (tropo, Es, HF). Links medidos (I, T, F, L+) nunca. Extensão PoPT; por omissão apenas observar.',
+        'Un link N- o auto conta solo quando dimostra di sentirci: i suoi NODES ci nominano con noi come miglior vicino, oppure un suo frame L2 ci risponde. Contro la sovraportata (tropo, Es, HF). Link misurati (I, T, F, L+) mai. Estensione PoPT; di default solo osservazione.',
+        'Линк N- или авто-линк учитывается, только когда докажет, что слышит нас: его NODES называют нас с нами как лучшим соседом, или его кадр L2 отвечает нам. Против сверхдальнего прохождения (тропо, Es, КВ). Измеряемые линки (I, T, F, L+) никогда. Расширение PoPT; по умолчанию только наблюдение.',
+        'Лінк N- або авто-лінк враховується, лише коли доведе, що чує нас: його NODES називають нас із нами як найкращим сусідом, або його кадр L2 відповідає нам. Проти наддалекого проходження (тропо, Es, КХ). Виміряні лінки (I, T, F, L+) ніколи. Розширення PoPT; за замовчуванням лише спостереження.',
+        'Un enlace N- o auto solo cuenta cuando prueba que nos oye: sus NODES nos nombran con nosotros como mejor vecino, o una trama L2 suya nos responde. Contra el sobrealcance (tropo, Es, HF). Enlaces medidos (I, T, F, L+) nunca. Extensión de PoPT; por defecto solo observar.',
+    ),
+    'Mode for N- links': (
+        'Modus voor N-links', 'Mode des liens N-', 'Režim linek N-', 'Tryb łączy N-', 'Modo dos links N-',
+        'Modalità link N-', 'Режим линков N-', 'Режим лінків N-', 'Modo de enlaces N-',
+    ),
+    'off, observe (default), soft or strict.': (
+        'off, observe (standaard), soft of strict.', 'off, observe (par défaut), soft ou strict.',
+        'off, observe (výchozí), soft nebo strict.', 'off, observe (domyślnie), soft lub strict.',
+        'off, observe (padrão), soft ou strict.', 'off, observe (predefinito), soft o strict.',
+        'off, observe (по умолчанию), soft или strict.', 'off, observe (за замовчуванням), soft або strict.',
+        'off, observe (predeterminado), soft o strict.',
+    ),
+    'observe: shows and logs only. soft: without proof used only without another way and never reported on. strict: without proof unreachable.': (
+        'observe: alleen tonen en loggen. soft: zonder bewijs alleen gebruikt zonder andere weg en nooit doorgemeld. strict: zonder bewijs onbereikbaar.',
+        'observe : affiche et journalise seulement. soft : sans preuve utilisé seulement sans autre chemin et jamais annoncé. strict : sans preuve injoignable.',
+        'observe: jen zobrazuje a zapisuje. soft: bez důkazu použita jen bez jiné cesty a nikdy nehlášena dál. strict: bez důkazu nedosažitelná.',
+        'observe: tylko pokazuje i zapisuje. soft: bez dowodu używane tylko bez innej drogi i nigdy nie zgłaszane dalej. strict: bez dowodu nieosiągalne.',
+        'observe: apenas mostra e regista. soft: sem prova só usado sem outro caminho e nunca anunciado. strict: sem prova inalcançável.',
+        'observe: mostra e registra soltanto. soft: senza prova usato solo senza altra via e mai annunciato. strict: senza prova irraggiungibile.',
+        'observe: только показывает и пишет в журнал. soft: без подтверждения используется только без другого пути и никогда не сообщается дальше. strict: без подтверждения недостижим.',
+        'observe: лише показує та записує в журнал. soft: без підтвердження використовується лише без іншого шляху й ніколи не повідомляється далі. strict: без підтвердження недосяжний.',
+        'observe: solo muestra y registra. soft: sin prueba solo se usa sin otro camino y nunca se anuncia. strict: sin prueba inalcanzable.',
+    ),
+    'Mode for auto links': (
+        'Modus voor auto-links', 'Mode des liens auto', 'Režim auto-linek', 'Tryb łączy auto',
+        'Modo dos links auto', 'Modalità link auto', 'Режим авто-линков', 'Режим авто-лінків',
+        'Modo de enlaces auto',
+    ),
+    'observe (default), soft or strict.': (
+        'observe (standaard), soft of strict.', 'observe (par défaut), soft ou strict.',
+        'observe (výchozí), soft nebo strict.', 'observe (domyślnie), soft lub strict.',
+        'observe (padrão), soft ou strict.', 'observe (predefinito), soft o strict.',
+        'observe (по умолчанию), soft или strict.', 'observe (за замовчуванням), soft або strict.',
+        'observe (predeterminado), soft o strict.',
+    ),
+    'strict: a stranger becomes an auto link only once it names us or answers us on L2.': (
+        'strict: een onbekend station wordt pas auto-link als het ons noemt of ons op L2 antwoordt.',
+        'strict : une station inconnue ne devient lien auto que lorsqu\'elle nous nomme ou nous répond en L2.',
+        'strict: cizí stanice se stane auto-linkou, až když nás uvede nebo nám odpoví na L2.',
+        'strict: obca stacja staje się łączem auto dopiero, gdy nas poda lub odpowie nam na L2.',
+        'strict: uma estação desconhecida só se torna link auto quando nos nomeia ou nos responde em L2.',
+        'strict: una stazione sconosciuta diventa link auto solo quando ci nomina o ci risponde su L2.',
+        'strict: чужая станция становится авто-линком, только когда назовёт нас или ответит нам на L2.',
+        'strict: чужа станція стає авто-лінком, лише коли назве нас або відповість нам на L2.',
+        'strict: una estación desconocida solo se convierte en enlace auto cuando nos nombra o nos responde en L2.',
+    ),
+    'Proof lasts': (
+        'Bewijs geldt', 'Durée de la preuve', 'Důkaz platí', 'Dowód ważny', 'A prova dura', 'La prova vale',
+        'Подтверждение действует', 'Підтвердження діє', 'La prueba dura',
+    ),
+    'A link counts as hearing for this long after its last proof.': (
+        'Zo lang na het laatste bewijs telt een link als horend.',
+        'Un lien compte comme entendant pendant cette durée après sa dernière preuve.',
+        'Tak dlouho po posledním důkazu se linka počítá jako slyšící.',
+        'Tak długo po ostatnim dowodzie łącze liczy się jako słyszące.',
+        'Um link conta como ouvinte durante este tempo após a sua última prova.',
+        'Un link conta come in ascolto per questo tempo dopo la sua ultima prova.',
+        'Столько времени после последнего подтверждения линк считается слышащим.',
+        'Стільки часу після останнього підтвердження лінк вважається таким, що чує.',
+        'Un enlace cuenta como oyente durante este tiempo tras su última prueba.',
+    ),
+    'A proof counts at once, its loss only after this time.': (
+        'Een bewijs telt meteen, het verlies pas na deze tijd.', 'Une preuve compte aussitôt, sa perte seulement après ce délai.',
+        'Důkaz platí hned, jeho ztráta až po této době.', 'Dowód liczy się od razu, jego utrata dopiero po tym czasie.',
+        'Uma prova conta de imediato, a sua perda só após este tempo.', 'Una prova conta subito, la sua perdita solo dopo questo tempo.',
+        'Подтверждение действует сразу, его потеря только после этого времени.', 'Підтвердження діє одразу, його втрата лише після цього часу.',
+        'Una prueba cuenta enseguida, su pérdida solo tras este tiempo.',
+    ),
+    'Probe': (
+        'Test', 'Sonde', 'Zkouška', 'Próba', 'Sonda', 'Sonda', 'Проба', 'Проба', 'Sonda',
+    ),
+    'An unproven N- link gets at most one link setup per proof time; the UA is the proof.': (
+        'Een onbewezen N-link krijgt hoogstens één verbindingsopbouw per bewijstijd; de UA is het bewijs.',
+        'Un lien N- non prouvé reçoit au plus un établissement de liaison par durée de preuve ; le UA est la preuve.',
+        'Neprokázaná linka N- dostane nejvýše jedno navázání spojení za dobu důkazu; UA je důkaz.',
+        'Nieudowodnione łącze N- dostaje najwyżej jedno zestawienie połączenia na czas dowodu; UA jest dowodem.',
+        'Um link N- não provado recebe no máximo um estabelecimento de ligação por tempo de prova; o UA é a prova.',
+        'Un link N- non provato riceve al massimo un avvio di collegamento per tempo di prova; l\'UA è la prova.',
+        'Неподтверждённый линк N- получает не более одной попытки соединения за время подтверждения; UA и есть подтверждение.',
+        'Непідтверджений лінк N- отримує щонайбільше одну спробу з’єднання за час підтвердження; UA і є підтвердженням.',
+        'Un enlace N- sin prueba recibe como mucho un establecimiento de enlace por tiempo de prueba; el UA es la prueba.',
+    ),
+    'Never for auto links.': (
+        'Nooit voor auto-links.', 'Jamais pour les liens auto.', 'Nikdy pro auto-linky.', 'Nigdy dla łączy auto.',
+        'Nunca para links auto.', 'Mai per i link auto.', 'Никогда для авто-линков.', 'Ніколи для авто-лінків.',
+        'Nunca para enlaces auto.',
+    ),
+    'Exempt neighbours': (
+        'Uitgezonderde buren', 'Voisins exemptés', 'Vyjmutí sousedé', 'Wyłączeni sąsiedzi', 'Vizinhos isentos',
+        'Vicini esentati', 'Исключённые соседи', 'Виключені сусіди', 'Vecinos exentos',
+    ),
+    'These neighbours are never checked.': (
+        'Deze buren worden nooit gecontroleerd.', 'Ces voisins ne sont jamais vérifiés.',
+        'Tito sousedé se nikdy nekontrolují.', 'Ci sąsiedzi nigdy nie są sprawdzani.',
+        'Estes vizinhos nunca são verificados.', 'Questi vicini non vengono mai controllati.',
+        'Эти соседи никогда не проверяются.', 'Ці сусіди ніколи не перевіряються.',
+        'Estos vecinos nunca se comprueban.',
+    ),
+    'Check per port': (
+        'Controle per poort', 'Vérification par port', 'Kontrola podle portu', 'Sprawdzanie na port',
+        'Verificação por porta', 'Controllo per porta', 'Проверка по порту', 'Перевірка за портом',
+        'Comprobación por puerto',
+    ),
+    'false: no check on this port. A port not listed is checked.': (
+        'false: geen controle op deze poort. Een niet vermelde poort wordt gecontroleerd.',
+        'false : aucune vérification sur ce port. Un port non listé est vérifié.',
+        'false: na tomto portu žádná kontrola. Neuvedený port se kontroluje.',
+        'false: brak sprawdzania na tym porcie. Port niewymieniony jest sprawdzany.',
+        'false: sem verificação nesta porta. Uma porta não listada é verificada.',
+        'false: nessun controllo su questa porta. Una porta non elencata viene controllata.',
+        'false: на этом порту проверки нет. Не указанный порт проверяется.',
+        'false: на цьому порту перевірки немає. Не вказаний порт перевіряється.',
+        'false: sin comprobación en este puerto. Un puerto no listado se comprueba.',
+    ),
+    'Radio, AXIP and TCP alike.': (
+        'Radio, AXIP en TCP gelijk.', 'Radio, AXIP et TCP de la même façon.', 'Rádio, AXIP i TCP stejně.',
+        'Radio, AXIP i TCP jednakowo.', 'Rádio, AXIP e TCP por igual.', 'Radio, AXIP e TCP allo stesso modo.',
+        'Радио, AXIP и TCP одинаково.', 'Радіо, AXIP і TCP однаково.', 'Radio, AXIP y TCP por igual.',
+    ),
+    # audit B15 quarantine (DEV-PRP; translated by an AI, please report errors)
+    'PN to the own sysop': (
+        'PN aan de eigen sysop',
+        'PN au propre sysop',
+        'PN vlastnímu sysopovi',
+        'PN do własnego sysopa',
+        'PN ao próprio sysop',
+        'PN al proprio sysop',
+        'PN своему сисопу',
+        'PN своєму сисопу',
+        'PN al propio sysop',
+    ),
+    'A PN to the sysop of the own BBS when a neighbour is demoted or goes into quarantine automatically.': (
+        'Een PN aan de sysop van de eigen BBS als een buur automatisch wordt afgewaardeerd of in quarantaine gaat.',
+        'Un PN au sysop de la propre BBS quand un voisin est rétrogradé ou mis en quarantaine automatiquement.',
+        'PN sysopovi vlastní BBS, když je soused automaticky snížen nebo jde do karantény.',
+        'PN do sysopa własnej BBS, gdy sąsiad zostaje automatycznie obniżony lub trafia do kwarantanny.',
+        'Uma PN ao sysop da própria BBS quando um vizinho é rebaixado ou entra em quarentena automaticamente.',
+        'Una PN al sysop della propria BBS quando un vicino viene declassato o va in quarantena automaticamente.',
+        'PN сисопу своей BBS, когда сосед автоматически понижен или попадает в карантин.',
+        'PN сисопу своєї BBS, коли сусіда автоматично знижено або він потрапляє в карантин.',
+        'Una PN al sysop de la propia BBS cuando un vecino se degrada o entra en cuarentena automáticamente.',
+    ),
+    'At most one per neighbour and day, local only, never forwarded. Without a BBS or sysop call nothing goes.': (
+        'Hoogstens één per buur en dag, alleen lokaal, nooit doorgestuurd. Zonder BBS of sysop-roepnaam gaat er '
+        'niets.',
+        'Au plus un par voisin et par jour, local seulement, jamais retransmis. Sans BBS ni indicatif sysop, rien ne '
+        'part.',
+        'Nejvýše jedna na souseda a den, jen lokálně, nikdy se nepřeposílá. Bez BBS nebo značky sysopa nejde nic.',
+        'Najwyżej jedna na sąsiada i dzień, tylko lokalnie, nigdy nie przekazywana. Bez BBS lub znaku sysopa nic nie '
+        'idzie.',
+        'No máximo uma por vizinho e dia, só local, nunca reencaminhada. Sem BBS ou indicativo do sysop nada sai.',
+        'Al massimo una per vicino e giorno, solo locale, mai inoltrata. Senza BBS o nominativo del sysop non parte '
+        'nulla.',
+        'Не более одной на соседа в день, только локально, никогда не пересылается. Без BBS или позывного сисопа '
+        'ничего.',
+        'Не більше однієї на сусіда на день, лише локально, ніколи не пересилається. Без BBS або позивного сисопа '
+        'нічого.',
+        'Como mucho una por vecino y día, solo local, nunca reenviada. Sin BBS o indicativo del sysop no sale nada.',
+    ),
+    'Quarantine automatically': (
+        'Quarantaine automatisch',
+        'Quarantaine automatique',
+        'Karanténa automaticky',
+        'Kwarantanna automatyczna',
+        'Quarentena automática',
+        'Quarantena automatica',
+        'Карантин автоматически',
+        'Карантин автоматично',
+        'Cuarentena automática',
+    ),
+    'A very suspect neighbour goes into quarantine (active only).': (
+        'Een zeer verdachte buur gaat in quarantaine (alleen active).',
+        'Un voisin très suspect est mis en quarantaine (active seulement).',
+        'Velmi podezřelý soused jde do karantény (jen active).',
+        'Bardzo podejrzany sąsiad trafia do kwarantanny (tylko active).',
+        'Um vizinho muito suspeito entra em quarentena (só active).',
+        'Un vicino molto sospetto va in quarantena (solo active).',
+        'Очень подозрительный сосед попадает в карантин (только active).',
+        'Дуже підозрілий сусід потрапляє в карантин (лише active).',
+        'Un vecino muy sospechoso entra en cuarentena (solo active).',
+    ),
+    'Its ways count only without another way and are never reported on; ways already reported are withdrawn once. The '
+    'link and its measurement stay. Off by default: a part of the net behind the neighbour can lose its '
+    'ways over us.': (
+        'Zijn wegen tellen alleen zonder andere weg en worden nooit doorgemeld; al gemelde worden eenmaal afgemeld. '
+        'De link en zijn meting blijven. Standaard uit: een deel van het net achter de buur kan zijn wegen via ons '
+        'verliezen.',
+        'Ses chemins ne comptent que sans autre chemin et ne sont jamais retransmis ; ceux déjà annoncés sont retirés '
+        'une fois. Le lien et sa mesure restent. Désactivé par défaut : une partie du réseau derrière le voisin peut '
+        'perdre ses chemins via nous.',
+        'Jeho cesty platí jen bez jiné cesty a nikdy se nehlásí dál; už ohlášené se jednou odhlásí. Spoj a jeho '
+        'měření zůstávají. Výchozí vypnuto: část sítě za sousedem může ztratit cesty přes nás.',
+        'Jego drogi liczą się tylko bez innej drogi i nigdy nie są przekazywane dalej; już zgłoszone są raz '
+        'wycofywane. Link i jego pomiar zostają. Domyślnie wyłączone: część sieci za sąsiadem może stracić drogi '
+        'przez nas.',
+        'Os seus caminhos só contam sem outro caminho e nunca são reencaminhados; os já anunciados são retirados uma '
+        'vez. A ligação e a sua medição ficam. Desligado de fábrica: uma parte da rede atrás do vizinho pode perder '
+        'os caminhos através de nós.',
+        "Le sue vie contano solo senza un'altra via e non vengono mai inoltrate; quelle già annunciate vengono "
+        'ritirate una volta. Il collegamento e la sua misura restano. Disattivato di fabbrica: una parte della rete '
+        'dietro il vicino può perdere le vie attraverso di noi.',
+        'Его пути учитываются только без другого пути и никогда не передаются дальше; уже объявленные отзываются один '
+        'раз. Линк и его измерение остаются. По умолчанию выкл.: часть сети за соседом может потерять пути через нас.',
+        'Його шляхи враховуються лише без іншого шляху й ніколи не передаються далі; вже оголошені відкликаються один '
+        'раз. Лінк і його вимірювання залишаються. Типово вимк.: частина мережі за сусідом може втратити шляхи через '
+        'нас.',
+        'Sus caminos solo cuentan sin otro camino y nunca se retransmiten; los ya anunciados se retiran una vez. El '
+        'enlace y su medición se mantienen. Desactivado de fábrica: una parte de la red detrás del vecino puede '
+        'perder sus caminos a través de nosotros.',
+    ),
+    'Quarantine from hits': (
+        'Quarantaine vanaf treffers',
+        'Quarantaine à partir de',
+        'Karanténa od zásahů',
+        'Kwarantanna od trafień',
+        'Quarentena a partir de',
+        'Quarantena da',
+        'Карантин от срабатываний',
+        'Карантин від спрацювань',
+        'Cuarentena desde',
+    ),
+    'This many suspect reports of a neighbour in one hour put it into quarantine.': (
+        'Zoveel verdachte meldingen van een buur in één uur brengen hem in quarantaine.',
+        "Autant de rapports suspects d'un voisin en une heure le mettent en quarantaine.",
+        'Tolik podezřelých hlášení souseda za hodinu ho pošle do karantény.',
+        'Tyle podejrzanych zgłoszeń sąsiada w ciągu godziny wprowadza go do kwarantanny.',
+        'Tantos relatórios suspeitos de um vizinho numa hora põem-no em quarentena.',
+        "Tanti rapporti sospetti di un vicino in un'ora lo mettono in quarantena.",
+        'Столько подозрительных сообщений соседа за час отправляют его в карантин.',
+        'Стільки підозрілих повідомлень сусіда за годину відправляють його в карантин.',
+        'Tantos informes sospechosos de un vecino en una hora lo ponen en cuarentena.',
+    ),
+    'Only with quarantine automatically. Released after the quiet minutes as for the demotion. Never trusted, L, L+ '
+    'or internal links.': (
+        'Alleen met quarantaine automatisch. Vrijgave na de rustige minuten zoals bij de afwaardering. Nooit trusted, '
+        'L, L+ of interne links.',
+        'Seulement avec la quarantaine automatique. Libéré après les minutes calmes comme pour la rétrogradation. '
+        'Jamais trusted, L, L+ ni liens internes.',
+        'Jen s automatickou karanténou. Uvolnění po klidných minutách jako u snížení. Nikdy trusted, L, L+ ani '
+        'interní spoje.',
+        'Tylko z kwarantanną automatyczną. Zwolnienie po spokojnych minutach jak przy obniżeniu. Nigdy trusted, L, L+ '
+        'ani łącza wewnętrzne.',
+        'Só com a quarentena automática. Libertado após os minutos calmos como na despromoção. Nunca trusted, L, L+ '
+        'nem ligações internas.',
+        'Solo con la quarantena automatica. Rilascio dopo i minuti tranquilli come per il declassamento. Mai trusted, '
+        'L, L+ o collegamenti interni.',
+        'Только с автоматическим карантином. Освобождение после спокойных минут, как при понижении. Никогда trusted, '
+        'L, L+ и внутренние линки.',
+        'Лише з автоматичним карантином. Звільнення після спокійних хвилин, як при пониженні. Ніколи trusted, L, L+ '
+        'та внутрішні лінки.',
+        'Solo con la cuarentena automática. Liberado tras los minutos tranquilos como en la degradación. Nunca '
+        'trusted, L, L+ ni enlaces internos.',
+    ),
+    'Quarantine by hand': (
+        'Quarantaine met de hand',
+        'Quarantaine manuelle',
+        'Karanténa ručně',
+        'Kwarantanna ręczna',
+        'Quarentena manual',
+        'Quarantena manuale',
+        'Карантин вручную',
+        'Карантин вручну',
+        'Cuarentena manual',
+    ),
+    'These neighbours are in quarantine while the mode is not off.': (
+        'Deze buren zijn in quarantaine zolang de modus niet uit is.',
+        "Ces voisins sont en quarantaine tant que le mode n'est pas off.",
+        'Tito sousedé jsou v karanténě, dokud režim není vypnutý.',
+        'Ci sąsiedzi są w kwarantannie, dopóki tryb nie jest wyłączony.',
+        'Estes vizinhos estão em quarentena enquanto o modo não for off.',
+        'Questi vicini sono in quarantena finché la modalità non è off.',
+        'Эти соседи в карантине, пока режим не выключен.',
+        'Ці сусіди в карантині, доки режим не вимкнено.',
+        'Estos vecinos están en cuarentena mientras el modo no sea off.',
+    ),
+    'Calls, at most 100. Acts also without quarantine automatically; never on internal links.': (
+        'Roepnamen, hoogstens 100. Werkt ook zonder quarantaine automatisch; nooit op interne links.',
+        'Indicatifs, au plus 100. Agit aussi sans quarantaine automatique ; jamais sur les liens internes.',
+        'Značky, nejvýše 100. Platí i bez automatické karantény; nikdy na interní spoje.',
+        'Znaki, najwyżej 100. Działa też bez kwarantanny automatycznej; nigdy na łącza wewnętrzne.',
+        'Indicativos, no máximo 100. Atua também sem quarentena automática; nunca em ligações internas.',
+        'Nominativi, al massimo 100. Agisce anche senza quarantena automatica; mai sui collegamenti interni.',
+        'Позывные, не более 100. Действует и без автоматического карантина; никогда на внутренних линках.',
+        'Позивні, не більше 100. Діє й без автоматичного карантину; ніколи на внутрішніх лінках.',
+        'Indicativos, como mucho 100. Actúa también sin cuarentena automática; nunca en enlaces internos.',
+    ),
     # PRIO 96 routing stability (R68, DEV-Core; translated by an AI, please report errors)
     'off, observe (default) or active.': (
         'off, observe (standaard) of active.',
@@ -7587,5 +7889,72 @@ TR = {
         'Только с опцией «Измерять только после приёма». Следующий принятый кадр запускает следующее измерение.',
         'Лише з опцією «Вимірювати лише після прийому». Наступний прийнятий кадр запускає наступне вимірювання.',
         'Solo con "Medir solo tras la recepción". La siguiente trama oída trae la siguiente medición.',
+    ),
+    # PRP-135 (R82): the dialog behind the button of the links (gui/routing/neighbour_dialog.py)
+    'Configuration › node and links › neighbour check …': (
+        'Configuratie › Node en Links › Burencontrole …',
+        'Configuration › Node et Links › Contrôle des voisins …',
+        'Konfigurace › Node a Links › Kontrola sousedů …',
+        'Konfiguracja › Node i Links › Kontrola sąsiadów …',
+        'Configuração › Node e Links › Verificação de vizinhos …',
+        'Configurazione › Node e Links › Verifica vicini …',
+        'Конфигурация › Node и Links › Проверка соседей …',
+        'Конфігурація › Node і Links › Перевірка сусідів …',
+        'Configuración › Node y Links › Comprobación de vecinos …',
+    ),
+    'Broadcast to NODES': (
+        'Broadcast naar NODES',
+        'Diffusion vers NODES',
+        'Vysílání na NODES',
+        'Rozgłoszenie do NODES',
+        'Difusão para NODES',
+        'Broadcast a NODES',
+        'Рассылка на NODES',
+        'Розсилка на NODES',
+        'Difusión a NODES',
+    ),
+    "N-/N only: broadcasts go to NODES instead of the neighbour's call; on KISS every NET/ROM station on the frequency learns them.": (
+        'Alleen N-/N: broadcasts gaan naar NODES in plaats van naar de roepnaam van de buur; op KISS leren alle NET/ROM-stations op de frequentie ze.',
+        'N-/N seulement : diffusions vers NODES au lieu de l’indicatif du voisin ; sur KISS, toutes les stations NET/ROM de la fréquence les apprennent.',
+        'Jen N-/N: vysílání jdou na NODES místo na značku souseda; na KISS se je učí všechny stanice NET/ROM na kmitočtu.',
+        'Tylko N-/N: rozgłoszenia idą do NODES zamiast na znak sąsiada; na KISS uczą się ich wszystkie stacje NET/ROM na częstotliwości.',
+        'Só N-/N: as difusões vão para NODES em vez do indicativo do vizinho; em KISS todas as estações NET/ROM na frequência as aprendem.',
+        'Solo N-/N: i broadcast vanno a NODES invece che al nominativo del vicino; su KISS li imparano tutte le stazioni NET/ROM sulla frequenza.',
+        'Только N-/N: рассылки идут на NODES, а не на позывной соседа; на KISS их узнают все станции NET/ROM на частоте.',
+        'Лише N-/N: розсилки йдуть на NODES, а не на позивний сусіда; на KISS їх дізнаються всі станції NET/ROM на частоті.',
+        'Solo N-/N: las difusiones van a NODES en lugar del indicativo del vecino; en KISS las aprenden todas las estaciones NET/ROM de la frecuencia.',
+    ),
+    'For neighbours that only evaluate broadcasts to NODES (Linux netromd). On a KISS port one broadcast per port then goes to NODES. Off by default.': (
+        'Voor buren die alleen broadcasts aan NODES verwerken (Linux netromd). Op een KISS-poort gaat dan één broadcast per poort naar NODES. Standaard uit.',
+        'Pour les voisins qui n’exploitent que les diffusions vers NODES (Linux netromd). Sur un port KISS, une diffusion par port va alors à NODES. Désactivé par défaut.',
+        'Pro sousedy, kteří vyhodnocují jen vysílání na NODES (Linux netromd). Na portu KISS pak jde jedno vysílání na port na NODES. Výchozí vypnuto.',
+        'Dla sąsiadów, którzy obsługują tylko rozgłoszenia do NODES (Linux netromd). Na porcie KISS idzie wtedy jedno rozgłoszenie na port do NODES. Domyślnie wyłączone.',
+        'Para vizinhos que só avaliam difusões para NODES (Linux netromd). Numa porta KISS vai então uma difusão por porta para NODES. Desligado por defeito.',
+        'Per i vicini che valutano solo i broadcast a NODES (Linux netromd). Su una porta KISS va allora un broadcast per porta a NODES. Spento di fabbrica.',
+        'Для соседей, которые обрабатывают только рассылки на NODES (Linux netromd). На порту KISS тогда идёт одна рассылка на порт на NODES. По умолчанию выкл.',
+        'Для сусідів, які обробляють лише розсилки на NODES (Linux netromd). На порту KISS тоді йде одна розсилка на порт на NODES. Типово вимкнено.',
+        'Para vecinos que solo evalúan difusiones a NODES (Linux netromd). En un puerto KISS va entonces una difusión por puerto a NODES. Desactivado de fábrica.',
+    ),
+    'On: the neighbour learns PoPT from the broadcasts.': (
+        'Aan: de buur leert PoPT uit de broadcasts.',
+        'Activé : le voisin apprend PoPT par les diffusions.',
+        'Zapnuto: soused se o PoPT dozví z vysílání.',
+        'Wł.: sąsiad poznaje PoPT z rozgłoszeń.',
+        'Ligado: o vizinho conhece o PoPT pelas difusões.',
+        'Acceso: il vicino impara PoPT dai broadcast.',
+        'Вкл.: сосед узнаёт PoPT из рассылок.',
+        'Увімк.: сусід дізнається про PoPT з розсилок.',
+        'Activado: el vecino conoce PoPT por las difusiones.',
+    ),
+    'Switch it on when the neighbour does not list PoPT among its nodes.': (
+        'Inschakelen als de buur PoPT niet in zijn nodelijst heeft.',
+        'À activer si le voisin n’a pas PoPT dans sa liste de nœuds.',
+        'Zapněte, když soused nemá PoPT ve svém seznamu uzlů.',
+        'Włącz, gdy sąsiad nie ma PoPT na swojej liście węzłów.',
+        'Ligue quando o vizinho não tem o PoPT na sua lista de nós.',
+        'Accendere se il vicino non ha PoPT nella sua lista di nodi.',
+        'Включите, если у соседа нет PoPT в списке узлов.',
+        'Увімкніть, якщо сусід не має PoPT у своєму списку вузлів.',
+        'Actívelo cuando el vecino no tenga PoPT en su lista de nodos.',
     ),
 }

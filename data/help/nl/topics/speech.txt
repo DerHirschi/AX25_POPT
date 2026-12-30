@@ -1,0 +1,20 @@
+# PoPT CLI help (speech, nl) - lines <= 79 chars, see data/help/README.txt
+@short Spraakuitvoer: waar je die aanzet en de stem kiest
+Zijframe › ⚙ Instellingen › Globaal, groep "Geluid · pauze": de schakelaar
+"Voorlezen" zet de spraakuitvoer aan (heeft "Geluid" nodig). Per kanaal:
+zijframe › Kanaal › "Spraakuitvoer".
+Het pijltje bij de schakelaar opent het menu: Lokale stem (standaard, niets
+verlaat de computer), Google-stem (online) (stuurt de teksten naar Google) en
+"Stem …".
+"Stem …" → Instellingen › Algemeen › Spraakuitvoer.
+"Stem …" toont de geïnstalleerde stemmen van de computer: Linux
+espeak-ng/espeak met varianten (bijv. m3, f2) of spd-say, macOS say, Windows
+SAPI. Ook het tempo (50-200 %, 100 = normaal); "Test" spreekt een voorbeeldzin
+zonder op te slaan, "Standaard" gaat terug naar de systeemstem: de taal volgt
+dan de interface.
+Remote GUI: stemmen, tempo en "Test" horen bij de computer van de kern. Een
+remote admin leest en zet ze zoals aan de computer zelf (auditregel); de test
+klinkt op de computer van de kern.
+In de remote GUI klinken geluiden en meldingen (bel, mail, kanaalmelding) op de
+eigen computer, volgens diens eigen geluids- en spraakinstellingen.
+Geen stem gevonden: onder Linux espeak-ng installeren.

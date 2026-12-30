@@ -88,7 +88,7 @@ class UserDBDeleteDuringSaveTest(TmpDataDirMixin, unittest.TestCase):
             db.save_data()
         started[0].join(2)
         self.assertFalse([r for r in logs.records if r.levelname == 'ERROR'], logs.output)
-        with open('data/UserDB.json') as file:
+        with open('data/UserDB.json', encoding='utf-8') as file:
             saved = json.load(file)
         self.assertIn('MD1TRG', saved)
         self.assertIn('MD3ABC', saved)          # snapshot taken before the delete

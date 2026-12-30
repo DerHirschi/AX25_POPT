@@ -46,12 +46,15 @@ def make_conv_cli(lc, ch_index, call, user_name='Max', channel=None, sys_login=F
         conn.user_db_ent.Language = lang         # language of the User-DB (cliMain.cli_lang)
     with patch('cli.cli_main.cliMain.DefaultCLI.load_fm_file', return_value=''), \
             patch('cli.cli_main.BaycomLoginServer.BaycomLoginServer.is_auth',
-                  new_callable=PropertyMock, return_value=sys_login):
+                  new_callable=PropertyMock, return_value=sys_login), \
+            patch('UserDB.rights_manager.PRPRightsManager.sys_login_sysop', return_value=sys_login):
+        # E12.08: the SYS user here is an admin (the join reads the sysop state while the CLI is built)
         # is_sysop_auth stays the real property (a callable mock hid the bug DEV-Rechte L29)
         cli = ConverseCLI(conn, channel=channel)
     cli._encoding = ('UTF-8', 'ignore')
     cli.rights_manager = MagicMock()
     cli.rights_manager.get_allowed_cli_commands.return_value = list(CLI_DEF_CMD_CONV)
+    cli.rights_manager.sys_login_sysop.return_value = sys_login     # E12.08: the SYS user here is an admin
     conn.cli = cli
     return cli, conn, sent
 

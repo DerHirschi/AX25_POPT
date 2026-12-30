@@ -69,12 +69,40 @@ def rq(core, role, name, args=None, origin='local'):
     return run_query(core, origin, role, name, args, client=cid(core, origin, role))
 
 
-def tasker_round(core):
-    """ what PoPTCore.ui_task does, in this (the tasker's) thread """
+TASKER_ROUNDS_MAX = 200    # tasker_round(): passes until idle; measured need see _owned_work (KOORDINATION>CORE-252)
+
+
+def _owned_work(core) -> dict:
+    """ what one more pass of ui_task would still do in this thread: events of the subscribers it owns, dirty
+    snapshots, fast jobs (local and net lane). Slow jobs run in their worker threads and are not waited for """
+    me = threading.current_thread()
+    ev = getattr(core, 'ui_events', None)
+    jobs = getattr(core, 'ui_jobs', None)
+    snaps = getattr(core, 'ui_snapshots', None)
+    return {
+        'events': sum(len(sub._q) + bool(sub._resync) for sub in getattr(ev, '_subs', ())
+                      if sub.owner is me),
+        'snapshots': len(getattr(snaps, '_dirty', ()) or ()),
+        'fast_jobs': len(getattr(jobs, '_fast', ()) or ()) + len(getattr(jobs, '_fast_net', ()) or ()),
+    }
+
+
+def tasker_round(core, max_rounds: int = TASKER_ROUNDS_MAX) -> int:
+    """ what PoPTCore.ui_task does, in this (the tasker's) thread - repeated until nothing it owns is left.
+    One ui_task pass stops each part after its budget (DRAIN_BUDGET_S, REFRESH_BUDGET_S, FAST_BUDGET_S; at least
+    one item each), so on a slow host one pass may leave work for the next: a test that wants "the core has
+    answered" must not depend on the host's speed (DEV-PRP, PRP-136 work: five PRP modules red with budget 0).
+    Returns the number of passes; more than max_rounds is a test error (work that never ends), with what is left """
     core.ui_tasker_thread = threading.current_thread()
-    core.ui_events.drain_owned()
-    core.ui_snapshots.refresh()
-    core.ui_jobs.run_fast()
+    for n in range(1, max_rounds + 1):
+        core.ui_events.drain_owned()
+        core.ui_snapshots.refresh()
+        core.ui_jobs.run_fast()
+        left = _owned_work(core)
+        if not any(left.values()):
+            return n
+    raise AssertionError(f"tasker_round: still work after {max_rounds} passes {left} - a job or event that "
+                         f"makes new work in every pass?")
 
 
 class Rec:

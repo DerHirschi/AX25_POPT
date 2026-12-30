@@ -10,6 +10,7 @@ calls MD..., addresses RFC 5737.
 import importlib
 
 from fit_themes import THEMES  # noqa: E402  built in + awdark/awlight where the host has awthemes (GUI-2-101)
+from tests.display_ok import display_ok
 SCALES = (1.0, 1.1)
 
 
@@ -177,7 +178,7 @@ class FitMixin:
     def test_every_page_fits(self):
         import os
         import unittest
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('no display (use xvfb-run)')
         for scale in self.SCALES:
             rows = measure(self.THEME, scale)

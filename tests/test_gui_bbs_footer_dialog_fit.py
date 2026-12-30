@@ -12,13 +12,14 @@ from unittest import mock
 
 from bbs_settings_link import DirectLink
 from settings_fit_base import THEMES, all_langs
+from tests.display_ok import display_ok
 
 TITLE_BAR = 40           # px window decoration
 MAX_W, MAX_H = 1280, 720 - TITLE_BAR
 LONG = {'on': True, 'full_version': True, 'machine': True, 'bl': True, 'auto': True, 'extra': 'W' * 79}
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestFooterDialogFits(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

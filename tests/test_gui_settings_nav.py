@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from gui.settings import settings_nav as sn
+from tests.display_ok import display_ok
 
 OLD_TABS = ('general_settings', 'prp_settings', 'stat_settings', 'port', 'beacon_settings', 'Digipeater', 'F-Text',
             'MCast', 'RX-Echo', 'converse_settings', 'cfg_monc_tab', 'web_settings', 'notify_settings', 'ft_settings',
@@ -66,7 +67,7 @@ class TestGroups(unittest.TestCase):
 class _Tk(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('no display (use xvfb-run)')
         import tkinter as tk
         try:

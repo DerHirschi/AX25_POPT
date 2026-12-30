@@ -11,6 +11,7 @@ from fnc.str_fnc import get_strTab
 from gui.schema import detail_mcast as dm
 from gui.schema.detail_view import ACTIVE, OFF
 from tests.mcast_fake import McastEnv, make_frame, mcast_cfg
+from tests.display_ok import display_ok
 
 IP_1, IP_2, IP_3 = '192.0.2.11', '192.0.2.12', '198.51.100.13'
 MEMBERS = {'MD1AAA': (IP_1, 10093), 'MD2BBB': (IP_2, 10094), 'MD3CCC': (IP_3, 10095)}
@@ -117,7 +118,7 @@ def facade(core, asked):
     return then
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestWindow(unittest.TestCase):
     def test_failed_read_keeps_the_last_picture(self):
         import tkinter as tk

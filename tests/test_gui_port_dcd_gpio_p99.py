@@ -143,9 +143,9 @@ class TestTab(_u4.TestTab):
         asked = []
         tab = self.kiss_tab(asked=asked)
         self.assertEqual(len(asked), 1)
-        self.assertEqual(tab._dw_hint.cget('text').split(' ', 1)[1], tab._get('t2e_dcd_dw_wait'))
+        self.assertEqual(tab._dw_hint_full.split(' ', 1)[1], tab._get('t2e_dcd_dw_wait'))
         asked[0](True, '', freeze({'pins': [PIN], 'by': {str(PIN): ['dw-vhf']}, 'unread': []}))
-        self.assertEqual(tab._dw_hint.cget('text'), '')                     # known: no line
+        self.assertEqual(tab._dw_hint_full, '')                     # known: no line
         self.gpio(tab, PIN)
         self.assertFalse(tab.set_vars_to_cfg())                             # an own conf of dw-vhf has the pin
         self.assertIn('dw-vhf', ' '.join(tab.error_lines()))
@@ -158,17 +158,21 @@ class TestTab(_u4.TestTab):
         tab = self.kiss_tab(asked=asked)
         asked[0](False, 'ext.dw_gpio_pins: local only', None)               # remote GUI: not reachable
         want = tab._get('t2e_dcd_dw_unchecked').format('ext.dw_gpio_pins: local only')
-        self.assertTrue(tab._dw_hint.cget('text').endswith(want), tab._dw_hint.cget('text'))
+        self.assertTrue(tab._dw_hint_full.endswith(want), tab._dw_hint_full)
+        # GUI-2-152 A1: the label one line (cut with … to the group's width), the whole text as its tooltip
+        self.assertNotIn('\n', tab._dw_hint.cget('text'))
+        self.assertEqual(tab._dw_hint_tip.text, tab._dw_hint_full)
+        self.assertTrue(tab._dw_hint_full.startswith(tab._dw_hint.cget('text').rstrip('…').rstrip()))
         self.gpio(tab, PIN)
         self.assertEqual(len(asked), 2)                                     # GPIO chosen anew: asked again
         asked[1](True, '', freeze({'pins': [], 'by': {}, 'unread': ['dw-uhf']}))
-        self.assertIn('dw-uhf', tab._dw_hint.cget('text'))
+        self.assertIn('dw-uhf', tab._dw_hint_full)
         self.assertTrue(tab.set_vars_to_cfg(), tab.error_lines())           # unknown: saved, the hint stays
         self.assertEqual(self.setting['parm_dcd_gpio_pin'], PIN)
 
     def test_counter_check_no_core_at_all(self):
         tab = self.kiss_tab()                                               # the stand-in has no client
-        self.assertIn(tab._get('t2e_dcd_dw_unchecked').split('(')[0].strip(), tab._dw_hint.cget('text'))
+        self.assertIn(tab._get('t2e_dcd_dw_unchecked').split('(')[0].strip(), tab._dw_hint_full)
 
     def test_row_under_the_t1_hold_gpio_values_only_with_gpio(self):
         tab = self.kiss_tab()
@@ -245,12 +249,12 @@ class TestRealFacadeWay(TestTab):
         tab, client = self.real_tab('ADEVICE plughw:1,0\nCHANNEL 0\nMYCALL MD3PI\nPTT GPIO 17\n')
         self.assertEqual([n for n, _a in client.queries if n == 'ext.dw_gpio_pins'], ['ext.dw_gpio_pins'])
         self.assertIsNone(tab._dw_report)                                   # only the job id so far
-        self.assertIn(tab._get('t2e_dcd_dw_wait'), tab._dw_hint.cget('text'))
+        self.assertIn(tab._get('t2e_dcd_dw_wait'), tab._dw_hint_full)
         self.gpio(tab, PIN)
         self.assertTrue(tab.set_vars_to_cfg(), tab.error_lines())         # not known yet: saved, hint stays
         client.deliver(self.gui)                                            # job_done.result, frozen
         self.assertEqual(dict(tab._dw_report['by']), {str(PIN): ('dw-vhf',)})
-        self.assertEqual(tab._dw_hint.cget('text'), '')
+        self.assertEqual(tab._dw_hint_full, '')
         self.setting.update(parm_dcd_source='dw_lines')                     # stored again as before: checked
         self.gpio(tab, PIN)
         self.assertFalse(tab.set_vars_to_cfg())                             # the own conf has the pin
@@ -259,8 +263,8 @@ class TestRealFacadeWay(TestTab):
     def test_counter_check_conf_not_readable(self):
         tab, client = self.real_tab(None)                                   # the conf does not exist
         client.deliver(self.gui)
-        self.assertIn('dw-vhf', tab._dw_hint.cget('text'), (tab._dw_report, client.queries))
-        self.assertIn(tab._get('t2e_dcd_dw_unread').split('{}')[0].strip(), tab._dw_hint.cget('text'))
+        self.assertIn('dw-vhf', tab._dw_hint_full, (tab._dw_report, client.queries))
+        self.assertIn(tab._get('t2e_dcd_dw_unread').split('{}')[0].strip(), tab._dw_hint_full)
 
 
 class TestFit(__import__('tests.test_gui_port_settings_scroll', fromlist=['_Tk'])._Tk):
@@ -281,7 +285,7 @@ class TestFit(__import__('tests.test_gui_port_settings_scroll', fromlist=['_Tk']
         rows = []
         try:
             guiCL_fit.scale_fonts(self.root, 1.1)
-            for theme in [t for t in ('default', 'classic') if t in style.theme_names()]:
+            for theme in __import__('fit_themes').ready(style):      # TESTWACHE-174: all 6
                 style.theme_use(theme)
                 for lang in range(len(LANG_IND)):
                     with mock.patch.object(POPT_CFG, 'get_guiCFG_language', return_value=lang):

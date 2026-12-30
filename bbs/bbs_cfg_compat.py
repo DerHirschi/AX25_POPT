@@ -30,7 +30,30 @@ NEW_KEYS = {
     'wp_ask_gap_h':    dict(scope='partner', old=6, factory=6, values='hours', stage='T4'),
     # PRIO 163 (KOORDINATION>BBS-212 F4): a new installation gets the factory themes, a kept box none (its button)
     'bl_themes':       dict(scope='box', old=None, factory='themes', values='themes', stage='P163'),
+    # A7 3.8.3 b (bbs_forward.md): the no-route reaction - reroute off (kept and new), a block 30 days
+    'noroute_reroute': dict(scope='box', old=False, factory=False, values=(False, True), stage='A7'),
+    'noroute_block_days': dict(scope='box', old=30, factory=30, values=tuple(range(1, 366)), stage='A7'),
+    # NETX (bbs_netx.md 3.2, 6.4, R82 KOORDINATION>BBS-255): per partner, every switch off (kept and new)
+    'netx':            dict(scope='partner', old=False, factory=False, values=(False, True), stage='R82'),
+    'netx_routes':     dict(scope='partner', old=False, factory=False, values=(False, True), stage='R82'),
+    'netx_links':      dict(scope='partner', old=False, factory=False, values=(False, True), stage='R82'),
+    'netx_udb':        dict(scope='partner', old=False, factory=False, values=(False, True), stage='R82'),
+    'netx_interval':   dict(scope='partner', old='weekly', factory='weekly', values=('weekly', 'monthly'),
+                            stage='R82'),
+    # 3.2.1: the change update new and kept on (user decision); quiet time 10-240 min; IP links never by default
+    'netx_change_update': dict(scope='box', old=True, factory=True, values=(False, True), stage='R82'),
+    'netx_change_quiet_min': dict(scope='box', old=30, factory=30, values=tuple(range(10, 241)), stage='R82'),
+    'netx_tell_ip_links': dict(scope='box', old=False, factory=False, values=(False, True), stage='R82'),
+    # PRIO 185 G (bbs_forward.md 3.16.1): AutoPath from PN ways only, at most 90 days old (G-F1) - kept and new on
+    'pn_auto_path_pn_only': dict(scope='box', old=True, factory=True, values=(False, True), stage='P185'),
+    'pn_auto_path_days': dict(scope='box', old=90, factory=90, values=tuple(range(1, 3651)), stage='P185'),
 }
+NETX_KINDS = ('routes', 'links', 'udb')
+
+
+def netx_on(pcfg, kind: str) -> bool:
+    """ bbs_netx.md 3.2: NETX of this kind with this partner (the partner switch and the kind both on) """
+    return kind in NETX_KINDS and new_key(pcfg, 'netx') is True and new_key(pcfg, f'netx_{kind}') is True
 WINDOW = 'window'
 HOURS = 'hours'             # values: an int 1..168 (not a bool), else the old value
 THEMES = 'themes'           # values: bbs_themes.norm; factory: bbs_themes.factory()

@@ -1,7 +1,7 @@
 ══════════════════════════════════════════════════════════════════════════
         PoPT – Optionales Paket „meshtastic“ für den Port-Typ MESHTASTIC
 ══════════════════════════════════════════════════════════════════════════
-                  Stand: 22. Dezember 2026 (DEV-Meshtastic)
+                  Stand: 29. Dezember 2026
 
 Wozu?
   Nur der Port-Typ MESHTASTIC braucht das Python-Paket „meshtastic“.
@@ -34,7 +34,18 @@ Rechtliches
 
       venv/bin/python3 -m pip install -r requirements-meshtastic.txt
 
-  Danach PoPT neu starten. Fertig.
+  Danach PoPT neu starten. Fertig. Läuft PoPT als Benutzerdienst (Weg B):
+
+      systemctl --user restart popt
+
+  Core als Systemdienst (Weg A, unter /opt/popt): als der Benutzer, dem
+  /opt/popt/app gehört:
+
+      cd /opt/popt/app && venv/bin/python3 -m pip install -r requirements-meshtastic.txt
+      sudo systemctl restart popt
+
+  Für ein USB-Gerät braucht dort der Benutzer popt die Gruppe „dialout“
+  (der Installer fragt danach).
 
   Der genaue Befehl für Ihre Installation steht auch in der Fehlerzeile des
   Ports und in den Port-Einstellungen (er nennt den Python, mit dem PoPT

@@ -22,6 +22,11 @@ def create_ext_process(cfg_list) -> Optional[ExtProcessManager]:
         logger.error(f"PH: External programs: no process manager: {ex!r}", exc_info=True)
         return None
     try:
+        from core.ext_process import dw_version
+        manager.add_log_listener(dw_version.note)     # R82: Dire Wolf's version from its first log line
+    except Exception as ex:
+        logger.warning(f"PH: External programs: no Dire Wolf version listener: {ex!r}")
+    try:
         report = load_instances(manager, cfg_list)
         if report:
             logger.info(f"PH: External programs: {len(manager.get_names())} of {len(report)} loaded")
@@ -193,7 +198,7 @@ _conf_pins_cache = {}       # conf path -> ((mtime_ns, size), [pin]) : a conf is
 
 
 def _conf_pins(path):
-    """ [pin] of the PTT/DCD GPIO lines of one direwolf.conf, cached by target, mtime and size; None: not
+    """ [pin] of the PTT/DCD/TXINH GPIO lines of one direwolf.conf, cached by target, mtime and size; None: not
         readable, or no regular file (a FIFO or device would block the reading thread, SECURITY>DIREWOLF-7) """
     import os
     import stat
@@ -214,7 +219,8 @@ def _conf_pins(path):
         return None
     chips = getattr(info, 'gpiod_chips', {})
     pins = [f'{chips[lnr]}/{p}' if lnr in chips else p           # GPIOD: 'chip/offset' (edge_service)
-            for _c, p, lnr in list(info.gpio_pins) + list(getattr(info, 'dcd_gpio_pins', ()))]
+            for _c, p, lnr in list(info.gpio_pins) + list(getattr(info, 'dcd_gpio_pins', ()))
+            + list(getattr(info, 'txinh_pins', ()))]           # P182: TXINH, a line Dire Wolf holds as input
     if len(_conf_pins_cache) > 64:
         _conf_pins_cache.clear()
     _conf_pins_cache[path] = (stamp, pins)

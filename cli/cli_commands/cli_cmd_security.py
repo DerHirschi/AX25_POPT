@@ -11,12 +11,11 @@ CLI command SEC: view and control of the security system (core/security).
     SEC OWNCALL [KNOWN|DEL <call> [path]]  own calls heard from foreign paths, known devices (O1/O2)
     SEC ALLOW [port] [ON|OFF|DM|IGNORE|DIGI ON|OFF|NETROM ON|OFF|ADD <call>|DEL <call>]  allow list per port (R39)
 
-The output shows IP addresses of other users: every SEC command needs the security sysop
-(SYS login, or the user right 'security_sysop' / 'all'). Views come from the published
-snapshot (no lock); changes go through the security admin (saved in the background).
+The output shows IP addresses of other users: every SEC command needs the SYS login AND (the level admin or
+the user right 'security_sysop' named in the rights) - cliMain.sec_allowed, E12.08/E12.09. Views come from
+the published snapshot (no lock); changes go through the security admin (saved in the background).
 """
 from cfg.logger_config import logger
-from cli.cli_const import CLI_RIGHT_SECURITY_SYSOP
 from cli.cli_help.registry import CliCmd, ACCESS_SYSOP
 from cli.cli_modulBase import CliModulBase
 from core.security import get_security
@@ -51,15 +50,15 @@ class CliCmdSecurity(CliModulBase):
         return words
 
     def _is_sec_sysop(self) -> bool:
-        """ SYS login or the right 'security_sysop' - through cliMain.sysop_right, the one check of the CLI
-        (rights hunt R42, DEV-Rechte): remote lock, a call blocked mid-session, a Telnet guest (RECHTE>SECURITY-2)
-        and a call only claimed by an alias / 'reconnected to' line get nothing; the fixed level counts.
-        Before, SEC asked is_cli_right itself and passed all of that by. No check available: no right. """
-        check = getattr(self._cliMain, 'sysop_right', None)
+        """ E12.08/E12.09: SYS login AND (level admin OR the named right 'security_sysop') - cliMain.sec_allowed
+        on cliMain.sysop_right, the one check of the CLI (rights hunt R42, DEV-Rechte): remote lock, a call blocked
+        mid-session, a Telnet guest (RECHTE>SECURITY-2) and a call only claimed by an alias / 'reconnected to' line
+        get nothing. A command list (SEC in a level) never gives it. No check available: no right. """
+        check = getattr(self._cliMain, 'sec_allowed', None)
         if not callable(check):
             return False
         try:
-            return check(CLI_RIGHT_SECURITY_SYSOP) is True
+            return check() is True
         except Exception as ex:
             logger.error(f'{self._logTag}security rights check failed: {ex}')
             return False

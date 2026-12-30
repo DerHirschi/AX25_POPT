@@ -17,6 +17,7 @@ from ax25.ax25_ports.kernel_const import KERNEL_OUTGOING_MODES
 from ax25.ax25_ports.port_limits import PORT_LIMITS
 from cfg.default_config import getNew_port_cfg
 from gui.settings.port_settings import link_model, model, protocol_model
+from tests.display_ok import display_ok
 
 KEYS = ('parm_full_duplex', 'parm_axip_watch', 'parm_kernel_outgoing', 'parm_axip_i_dupe_s')
 
@@ -199,7 +200,7 @@ class TestTexts(unittest.TestCase):
 class TestTab(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('no display (use xvfb-run)')
         import tkinter as tk
         try:

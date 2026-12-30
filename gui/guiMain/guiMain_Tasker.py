@@ -1,3 +1,4 @@
+import gc
 import logging
 import threading
 import time
@@ -215,6 +216,8 @@ class GuiTasker:
             # R81: the process goes on - Tcl holds the callbacks of pending after() jobs (and with them the whole
             # window) as long as it lives; a full quit ends the process anyway
             self._guarded('after_cancel', self._cancel_pending_after)
+            # live v.100: cycles of closed windows freed now, while Tk still answers in this thread
+            self._guarded('gc_before_destroy', gc.collect)
         self._gui_main_win.quit()
         try:
             self._gui_main_win.destroy()
@@ -249,12 +252,16 @@ class GuiTasker:
         return len(names)
 
     def _cancel_pending_after(self) -> int:
-        """ R81 'close GUI only': every pending after() job of the Tk interpreter cancelled; -> how many """
+        """ R81 'close GUI only': every pending after() job of the Tk interpreter cancelled; -> how many.
+        Only the Tcl job goes, not its Python command: that belongs to the widget that scheduled it and is deleted
+        by its destroy() (or _drop_tcl_commands). root.after_cancel deleted it here, the widget's destroy() then
+        failed on it ("can't delete Tcl command"), Tk.destroy stopped half way and the root stayed alive
+        (R82 only_close: the timer of the P182 GPIO side tab) """
         win = self._gui_main_win
         jobs = win.tk.splitlist(win.tk.call('after', 'info'))
         for job in jobs:
             try:
-                win.after_cancel(job)
+                win.tk.call('after', 'cancel', job)
             except Exception as ex:     # noqa: BLE001 - one job gone meanwhile: the others still go
                 logger.debug(self._logTag + f"after_cancel {job}: {ex!r}")
         return len(jobs)
@@ -412,7 +419,10 @@ class GuiTasker:
             )
 
     def start_tk_gc(self) -> bool:
-        """ PRIO 28 (main window, in the Tk thread): cyclic GC from now on only in this loop (gui/guiMain/tk_gc.py) """
+        """ PRIO 28 (main window, in the Tk thread): cyclic GC from now on only in this loop (gui/guiMain/tk_gc.py);
+            the __del__ of Tk objects only in this thread, also after "close GUI only" (gui/guiMain/tk_del_guard.py) """
+        from gui.guiMain import tk_del_guard
+        tk_del_guard.install(getattr(self._gui_main_win, 'tk', None))
         return self._tk_gc.install()
 
     def _tk_gc_tick(self):

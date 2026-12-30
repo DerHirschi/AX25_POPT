@@ -17,6 +17,7 @@ from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.gui_classes.guiCL_popup import popup_menu
 from gui.routing.common import palette, STATE_SYMBOL
+from gui.gui_classes.guiCL_row_menu import bind_menu
 
 # overview state -> (symbol key, colour tag) of gui/routing/common
 STATE_LOOK = {bs.ST_IDLE: ('off', 'off'), bs.ST_WAIT: ('off', 'off'), bs.ST_OFF: ('off', 'off'),
@@ -120,7 +121,7 @@ class BBSStatusView(ttk.Frame):
         self._menu = None
         self._note, self._note_until = '', 0.0
         self.text.bind('<Button-1>', self._click)
-        self.text.bind('<Button-3>', self._context)
+        bind_menu(self.text, self._context, add=None)  # GUI-2-166 (Mac M2)
 
     def set_note(self, text: str, clock=time.monotonic):
         """ A6 (R75): a short answer (forward now: started / why not) as the first line for NOTE_S """

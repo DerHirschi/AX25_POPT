@@ -271,9 +271,9 @@ def apply(state: dict, ctx=None) -> list:
     new = new_bbs_cfg(bbs_cfg, state)
     bbs = ctx.get('bbs')
     if bbs is not None:
-        ok, errors, pending = bbs.apply_cfg(new)
+        ok, errors, pending = bbs.apply_cfg(new, way='wizard')          # the audit of the sharing switches
     else:
-        ok, errors, pending = _bbs_check().apply_offline(new, cfg)
+        ok, errors, pending = _bbs_check().apply_offline(new, cfg, way='wizard')
     if not ok:
         return results + [ApplyResult(False, 'wz_res_bb_fail', (error_text(errors, ctx.get('lang', 0)),))]
     results.append(ApplyResult(True, 'wz_res_fw_saved', (address(state),)))

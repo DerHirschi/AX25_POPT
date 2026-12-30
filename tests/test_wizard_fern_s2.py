@@ -12,6 +12,7 @@ from ui_port_area_check import AreaContract
 from test_ui_port_s2_facade import fake_core
 from core.wizard import remote, wizard_ui_port
 from core.wizard.model import ApplyResult, PendingResult
+from tests.display_ok import display_ok
 
 WINDOWS = ['gui/wizard/bbs_app.py', 'gui/wizard/fwd_app.py', 'gui/wizard/beacon_app.py', 'gui/wizard/converse_app.py',
            'gui/wizard/netrom_app.py', 'gui/wizard/node_app.py', 'gui/wizard/tnn_app.py',
@@ -321,7 +322,7 @@ class TestWizardUiPortContract(AreaContract, unittest.TestCase):
 class TestDonePage(unittest.TestCase):
 
     def test_pending_rows_replace_saving(self):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('no display (use xvfb-run)')
         import tkinter as tk
         from core.wizard.model import Wizard, WizardRun

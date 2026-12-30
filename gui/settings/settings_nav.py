@@ -135,6 +135,7 @@ class NavNotebook(ttk.Frame):
         select()                    path name of the shown page ('' none) - nametowidget(select()) works
         select(page | index)        show it; <<NotebookTabChanged>> on this widget as before
         tabs(), index(page|'end'), tab(page, 'text'), tab(page, text=...), forget(page)
+        tab(page, state='disabled'|'normal'), tab(page, 'state')    a locked row: grey, cannot be selected (R82)
     GUI-121: also the station texts, port settings (one row per port, rows come and go) and the user DB window.
     """
 
@@ -144,11 +145,13 @@ class NavNotebook(ttk.Frame):
         super().__init__(master, **kw)
         self._pages = []                  # [(page, text)] in add order
         self._current = None
+        self._locked = set()              # str(page) of the rows that cannot be selected (state='disabled')
         # pack, not grid, here and in the area: old pages pack themselves into their notebook before add()
         # (ttk.Notebook ignores that, a grid master would refuse it); add() takes them out again
         self._nav = ttk.Treeview(self, show='tree', selectmode='browse', style='SettingsNav.Treeview')
         self._nav.pack(side='left', fill='y', padx=(0, 8))
         self._nav.bind('<<TreeviewSelect>>', self._nav_selected)
+        self._nav.tag_configure('locked', foreground=_disabled_fg(self))
         self.area = ttk.Frame(self)
         self.area.pack(side='left', fill='both', expand=True)
 
@@ -168,6 +171,11 @@ class NavNotebook(ttk.Frame):
 
     def _fit(self):
         fit_nav(self._nav, [(False, t) for _p, t in self._pages])
+
+    @property
+    def nav(self):
+        """ the navigation column (a ttk.Treeview, one row per page, iid str(page)): for a row tooltip """
+        return self._nav
 
     def forget(self, tab_id):
         """ take the page out of the column (not destroyed, like ttk.Notebook.forget); the shown page goes to
@@ -209,18 +217,32 @@ class NavNotebook(ttk.Frame):
 
     def tab(self, tab_id, option=None, **kw):
         i = self.index(tab_id)
+        page = self._pages[i][0]
+        if 'state' in kw:                               # R82: a locked page stays listed, grey, not selectable
+            if kw['state'] == 'disabled':
+                self._locked.add(str(page))
+                self._nav.item(str(page), tags=('locked',))
+                if page is self._current:
+                    free = [p for p, _t in self._pages if str(p) not in self._locked]
+                    if free:
+                        self.select(free[0])
+            else:
+                self._locked.discard(str(page))
+                self._nav.item(str(page), tags=())
+            if 'text' not in kw:
+                return None
         if 'text' in kw:                                # rename (port settings: the port's name changed)
-            page = self._pages[i][0]
             self._pages[i] = (page, str(kw['text']).strip())
             self._nav.item(str(page), text=PAGE_PREFIX + self._pages[i][1])
             self._fit()
             return None
         text = self._pages[i][1]
+        state = 'disabled' if str(page) in self._locked else 'normal'
         if option == 'text':
             return text
         if option == 'state':
-            return 'normal'
-        return dict(text=text, state='normal')
+            return state
+        return dict(text=text, state=state)
 
     def select(self, tab_id=None):
         if tab_id is None:
@@ -228,6 +250,8 @@ class NavNotebook(ttk.Frame):
         page = self._page_of(tab_id)
         if page is None:
             raise tk.TclError(f'no page {tab_id!r}')
+        if str(page) in self._locked:                   # like a disabled ttk.Notebook tab: not shown
+            return None
         if tuple(self._nav.selection()) != (str(page),):
             self._nav.selection_set(str(page))        # -> _nav_selected -> _show
         self._nav.focus(str(page))
@@ -238,6 +262,10 @@ class NavNotebook(ttk.Frame):
     def _nav_selected(self, _event=None):
         sel = self._nav.selection()
         page = self._page_of(sel[0]) if sel else None
+        if page is not None and str(page) in self._locked:     # back to the shown page
+            if self._current is not None:
+                self._nav.selection_set(str(self._current))
+            return
         if page is not None:
             self._show(page)
 
@@ -251,6 +279,15 @@ class NavNotebook(ttk.Frame):
             page.lift(self.area)            # a sibling of the area: on top of it, else it hides behind
         self._current = page
         self.event_generate('<<NotebookTabChanged>>')
+
+
+def _disabled_fg(widget) -> str:
+    """ the grey of disabled text in the current theme (TLabel), else a plain grey """
+    try:
+        colour = ttk.Style(widget).lookup('TLabel', 'foreground', ('disabled',))
+        return str(colour or 'grey50')
+    except tk.TclError:
+        return 'grey50'
 
 
 class PageStack(ttk.Frame):

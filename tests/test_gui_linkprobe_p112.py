@@ -28,6 +28,7 @@ from cfg.constant import LANG_IND
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.routing import linkprobe_model as lm
+from tests.display_ok import display_ok
 
 EN = 1
 LANG = (POPT_CFG, 'get_guiCFG_language')
@@ -170,7 +171,7 @@ class TestTypeLMinus(unittest.TestCase):
 
 # ---------------------------------------------------------------------------------------------- Tk
 def _tk():
-    if not os.environ.get('DISPLAY'):
+    if not display_ok():
         raise unittest.SkipTest('needs a display (xvfb-run)')
     try:
         root = tk.Tk()
@@ -615,7 +616,7 @@ class TestRxGateDialog(unittest.TestCase):
                 self.assertNotEqual(get_strTab(key, lang, warning=False), key, (key, lang))
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestFits(unittest.TestCase):
 
     @classmethod

@@ -156,7 +156,7 @@ def set_partner(cfg, spec: str, out=print) -> int:
         out(f"Partner not set: {error}")
         return EXIT_ERROR
     main_file = CFG_data_path + CFG_MAIN_data_file
-    watch = FileWatch([main_file])
+    watch = FileWatch([main_file], cfg)       # the same bytes already: done (S4, KOORDINATION>CORE-249)
     cfg.set_BBS_cfg(new_cfg)
     cfg.save_MAIN_CFG_to_file()
     if watch.not_written():
@@ -164,9 +164,12 @@ def set_partner(cfg, spec: str, out=print) -> int:
         out(f"Partner not set: {main_file} not written (see log)")
         logger.error(f"Console-BBS: {main_file} not written")
         return EXIT_ERROR
+    where = f"{host}:{udp}" if is_axip else 'radio'
+    if watch.unchanged:             # it was so already: a success, nothing changed to audit
+        out(f"Partner {call}: unchanged (port {port_id}, {where}).")
+        return EXIT_OK
     if not _audit(_console_user(), call, port_id, is_axip, new_partner):
         out("Note: the audit line of this change could not be written (see log).")
-    where = f"{host}:{udp}" if is_axip else 'radio'
     out(f"Partner {call} {'added' if new_partner else 'changed'}: port {port_id} ({where}). "
         f"The forward to it runs once PoPT is started and the forward is switched on.")
     for _field, key, value in warns:

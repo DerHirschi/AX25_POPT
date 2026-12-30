@@ -13,6 +13,7 @@ from test_direwolf_port_settings import _Files, port_cfg, FakePort
 from core.ext_process.manager import ExtProcessManager
 from core.ext_process import direwolf
 from gui.settings.port_settings import direwolf_model as dm
+from tests.display_ok import display_ok
 
 TYPES = ('KISSTCP', 'DIREWOLF', 'KISSSER', '6PACK', 'AXIP', 'AX25KERNEL', 'TNC-EMU-TCP-SRV', 'TNC-EMU-TCP-CL',
          'AGWPE-TCP', 'TELNET', 'MESHTASTIC', 'MESHCORE', 'TNC2-EMU', 'INTERN')
@@ -25,7 +26,7 @@ ROOMS = ((1280 - 216, 720 - 150), (1536 - 216, 810 - 150))
 class _Tk(_Files):
     @classmethod
     def setUpClass(cls):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('no display (use xvfb-run)')
         import tkinter as tk
         try:

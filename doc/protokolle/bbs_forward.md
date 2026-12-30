@@ -676,6 +676,110 @@ empty -> nothing; cut subject (20 characters) still matches; two candidates -> h
 target nor before it -> hint only; not from a configured partner / passive / bulletin -> nothing; a BID that was
 rerouted already -> no second; the hint list limits; own sysop notes never.
 
+#### 3.8.3 No-route reports: reaction and own reports [Nutzer 29.12.] (KOORDINATION>BBS-247, SPEC FIRST)
+
+Status: b) built (R82, `bbs/bbs_noroute_react.py`, `bbs/bbs_noroute_block.py`, read by Security first): MUSS 1,
+SOLL 1, SOLL 2, block, reroute only with `noroute_reroute`, Hold through `bbs_hold_by_bid` once DEV-DB has it.
+Pattern 2 and the NETX ask are not built yet. It extends 3.8.2 (the recognition stays as there, pattern 1 plus the patterns proven by
+the DEV-TestBBS captures of FBB and OpenBCM on TEST02/03). The parser is tolerant: a format it does not know is only a
+hint (3.8.2 list) plus one INFO line, never guessed.
+
+**a) Own reports (we have no way for a PN that came by forward):**
+
+- Sysop warning: a sysop PN `*** NO ROUTE ***` (existing note) naming the target box, the BID, the sender and the
+  partner it came from. Its switch is `noroute_warn` (default on, like the no-route bit of the FBB warning mask in its
+  sample config).
+- Return to the sender: `bbs_housekeeping.md` 5 (off by default), in the format FBB uses. It goes to the sender's
+  box by the normal forward, so mostly back over the partner the PN came from.
+- **FBB sends no message of its own to the forward partner** (read in its source and docs, 29.12.): it has only the
+  sysop warning and the return to the sender. So there is no extra `*** No route to …` mail to the partner; the
+  return is the answer the partner (and the box before it) sees. User 29.12. (KOORDINATION>BBS-248): "the FBB way
+  is enough", no own message to the partner.
+
+**Recognised formats** (pattern file with box software, marks and source; new ones only with a proven case):
+
+- pattern 1 (OpenBCM, 3.8.2);
+- **pattern 2 (FBB return, read in its documentation and behaviour):**
+  - a PN to our user from the reporting box, subject `Undelivered mail in <call of that box>` (case ignored);
+  - the text holds, after one blank line, a head line `SP <to> @ <at> < <from>` of our PN and then its subject;
+  - the BID comes from that PN found by sender, recipient, target and subject as in 3.8.2 (exactly one
+    candidate);
+- the OpenBCM forms that the DEV-TestBBS captures show (added after the TEST02/03 run);
+- anything else that looks like an answer: hint only, one INFO line, never guessed.
+
+**Captures of DEV-TestBBS (FBB 7.0.15, OpenBCM 1.13 on TEST02/03, 29.12., TESTBBS>BBS-72):**
+
+- FBB takes a PN with an unknown box or H address from its partner with `OK`; nothing is refused in the protocol.
+  With bit 16 of its warning mask it writes at once a PN to **its own** sysop (From its own box, subject
+  `*** UNKNOWN ROUTE ***`, two lines "Unknown route to …" / "Message #… written by … received …"). Without the bit
+  nothing. Nothing goes to the sender or to the forward partner.
+- FBB EPURMESS (clock +3 days) archived the PNs without a route but wrote **no** return ("Undelivered mail …").
+  Whether the nightly housekeeping of xfbbd writes one is not proven (2 days of real run time needed). Pattern 2
+  therefore stays as read in the FBB documentation and is not proven by a capture: its replay test uses a
+  constructed sample of that form.
+- OpenBCM has no report form of its own. `nounknownroute 0`: `FS +`, delivered locally, no report.
+  `nounknownroute 1`: `FS R` in the protocol, no text. That refusal is 3.8.1 (`fs_r`), not a report of this
+  section: it never writes a block entry.
+- So a report of another box reaches us only as pattern 1 (a real OpenBCM case, 3.8.2) or pattern 2. The FBB
+  sysop warning `*** UNKNOWN ROUTE ***` goes to that box's own sysop; when it reaches us at all (a sysop mail
+  forwarded to us), it counts as a hint only (its subject is a sysop note, `***…***`).
+
+**b) Reaction to a recognised no-route report of another box:**
+
+**Counts only (SECURITY>BBS-127 MUSS 1):**
+- (a) The report came in a forward session from exactly the partner that gets the block. The session partner counts,
+  never a call in the text or in an R: line.
+- (b) The BID it names is a mail we really handed to that partner: a queue row `S+` to that partner.
+- Otherwise it is a hint only (3.8.2 list), with no block and no Hold. So a forger can only block recipients of
+  mails that really went over it.
+
+1. **Sysop:** a PoPT sysop PN `bbs_spn_noroute_report`: box, BID, target, what was done (one of the steps below).
+   **SOLL 2:** at most one such PN per partner and UTC day, holding all reports of that day (the later ones are
+   added to the next day's PN when the day's PN went out).
+2. **Block:** the recipient (call@target box of that PN) is blocked **for the forward to that partner**.
+   - New per partner list `noroute_block` `{<call@box>: {until, bid, reason, time}}`, at most 200 entries, 30 days
+     each (`noroute_block_days`, 1..365).
+   - The block works without a sysop confirmation (Security: one recipient, one partner, it expires, it can be
+     lifted).
+   - The window shows reason, BID and time per entry.
+   - **List full (SOLL 1):** nothing new is blocked and no older entry is pushed out. The mail goes to Hold, with a
+     sysop hint "block list full" once a day.
+   - The PN lookup (3.16 / 3.26) skips that partner for that recipient.
+   - The sysop can lift an entry in the BBS window or with the CLI. A config import never writes the list.
+   - Stored in `<bbs data>/bbs_noroute_block.json` (0600, atomic), not in the config. The days are the box key
+     `noroute_block_days` (K1, 30).
+3. **Alternative route:**
+   - Only with the switch `noroute_reroute` (box key K1, default **off**, kept and new): the one reroute of 3.8.1,
+     without the reporting partner and without every partner with a block entry for that recipient.
+   - Switch off, or no other way: the mail is set to **Hold** (`H`, reason `noroute`, held-mail log as R41), so the
+     sysop decides. Releasing it (H -> `$`) lets the next forward run route it, the block skipping the reporting
+     partner. The DB has no step "hold a mail that is already stored" yet: DEV-DB builds
+     `bbs_hold_by_bid(bid, reason, by_call)` (H only from `$`/`S+`, one log row in the same transaction); until
+     it is in, the sysop PN says "held: not possible" and nothing else changes.
+   - This also changes T6: before it the reroute of 3.8.2 ran without a switch. With the switch off, a pattern 1 match
+     now goes to Hold. Default off as the user decided.
+4. **Again no route over the alternative:** the same steps for that partner, with its own block entry, and Hold.
+   There is no third try (one reroute per BID stays the rule).
+5. **NETX:** with NETX on for at least one PoPT partner, PoPT asks the PoPT partners whether they know a route to
+   that target (`bbs_netx.md` 3.2.2), at most once per target and day. An answer only gives a suggestion (route
+   audit), never a reroute by itself. Not in R82: the kind `ask` has no sender yet (the reader ignores it); the
+   received `routes` runs of the partners (`netrep`) already give the route audit what they know.
+
+- **Limits:** at most 20 reports handled per partner and day (more: hint list only, counted), with the rate of 3.8.2
+  (T6 day limits) on top.
+- **Tests:**
+  - b) 1–5 each;
+  - MUSS 1: a report from another partner, a report over another session, or a BID we never gave that partner →
+    hint only;
+  - the full block list → Hold plus one hint a day, no pushing out;
+  - one sysop PN per partner and day;
+  - the block skips only that partner and that recipient, expires and can be lifted;
+  - switch off → Hold with reason;
+  - a second report over the alternative → its block + Hold, no third try;
+  - NETX ask once a day;
+  - unknown format → hint only;
+  - Replay tests from the TestBBS captures (FBB, OpenBCM).
+
 ### 3.9 File attachments as 7PLUS mails (PRIO 88, stage 1: sending)
 
 `bbs/bbs_attach.py`, message center facade `BbsCenterWrite.send_7plus`. No protocol change: every part is an
@@ -1039,7 +1143,16 @@ lines with one parser, `bbs_fnc.r_hops` on `bbs_net_data.parse_r_line`:
   seen within `window_days`, one suggestion per destination (the newest path, the count, the boxes), risk low.
   The table is never pruned (no age limit): open retention question, PRIO 164.
 
-Tests: `tests/test_tw_r_lines_fwd_paths_r79.py` (R1-R9, DEV-Testwache), `tests/test_bbs_rlines_ways_r79.py`.
+- the receive parser (`split_fwd_message`, `parse_path_line`, the stamp check of the forward) reads `R:` in any
+  case too (`bbs_path.is_stamp`, KOORDINATION>BBS-285 K3): an `r:` line is no title extra line, its hop is in the
+  way, and the own R: line goes above it;
+- an R: line is kept **byte for byte** (KOORDINATION>BBS-284 K1): the stored way and the forwarded line are the
+  received bytes (Latin-1 lossless), a sign outside ASCII is never dropped; number and host are read as before
+  (ASCII). The `$:` BID is read in Latin-1 like the BID of a proposal (`prop_bid_ok`: printable Latin-1, no
+  control sign; KOORDINATION>BBS-287), so it matches the proposal and the mail is known by it.
+
+Tests: `tests/test_tw_r_lines_fwd_paths_r79.py` (R1-R9, DEV-Testwache), `tests/test_bbs_rlines_ways_r79.py`,
+`tests/test_bbs_rlines_korpus_r82.py` (DEV-TestBBS), `tests/test_bbs_rlines_k123_r82.py`.
 
 ### 3.16 Order of the PN route choice: the direct partner before H rules (KOORDINATION, R68, spec first)
 
@@ -1106,6 +1219,23 @@ limit.
 **DEV-TestBBS case D1 (done, R68):** FBB with a hub block (`H DEU`) and a block of the target itself (`B MD3BBS`),
 in both orders, `SP MD3USR @ MD3BBS.#TST.DEU.EU`: the PN waits at both and goes out once, to the first session
 (see the comparison above).
+
+#### 3.16.1 AutoPath only from PN ways (PRIO 185, plan BBS G, R82)
+
+Bulletins run over flood ways, not over PN ways: a PN route learned from them is often long or one-sided.
+
+- The learned ways (`fwdPaths`) note when a **PN** last came over them (`lastPN`, DEV-DB f0614bbc2; bulletins
+  leave it). Old rows (before the column) have none.
+- AutoPath (`pn_auto_path` 1 = most current, 2 = fewest hops) with `pn_auto_path_pn_only` (**default on**) asks
+  only the ways with a PN within `pn_auto_path_days` (**default 90**, 1..3650; plan G-F1).
+- **No such way:** all learned ways as before (G-F2) - a new installation or a box only bulletins came from still
+  gets a route.
+- The switch off: all ways, as before PRIO 185. An invalid number of days is an error of `bbs_cfg_check`; a value
+  in an old file outside the range counts as 90.
+- Both are K1 keys (3.23, `bbs_cfg_compat.NEW_KEYS`, old = factory: on, 90): a kept config without them works as a
+  new one. GUI: Housekeeping > "Exchange / reroute ..." > group AutoPath (written only when changed).
+- The rest of the order (3.16: rules, H, back route before AutoPath, excluded partners, `pn_fwd_auto_path` per
+  partner) does not change. Code: `BBS._auto_path_rows`.
 
 ### 3.17 Network data and partner suggestions (PRIO 58c)
 
@@ -1394,7 +1524,8 @@ Sketch `DEV-BBS/berichte/SKIZZE_PRIO158_ERREICHBARKEIT.md`, released KOORDINATIO
   all hold. A probe counts for the profile.
 - **K1:** `reach_probe` / `reach_window` are new partner keys (`bbs_cfg_compat.NEW_KEYS`, `write_new=False`):
   missing = off / nothing taken over; they are written only by taking a suggestion over.
-- **View:** BBS window (PRIO 120) › Betrieb › Partner, fourth view "Erreichbarkeit" (with A5). CLI for the sysop:
+- **View:** BBS settings › partner tab, button "Erreichbarkeit …" with the dialog "Erreichbarkeit von <call>" of the
+  partner in the editor (GUI-300; Tk-free model `gui/bbs_gui/bbs_settings/reach_model.py`). CLI for the sysop:
   `FWDINFO <call> REACH [AXIP|RADIO|NODE]` (agreed WEB>BBS-18): weekday x hour, `#` good, `+` mixed, `.` bad,
   `~` outside the call window, blank unknown; 7-bit, <= 79 columns, no address; read only.
 
@@ -1493,6 +1624,67 @@ off, on path, blocks, alt_route, switch off); K1: an old config without `pn_back
 before, a new partner gets `on` written; store bounds (3 per origin, 2000 origins, oldest goes), atomic file,
 `.bad`, at most one write a minute; route_why reason.
 
+### 3.27 Fixed route of the message center (B39, P86 stage C, plan K S1, R82)
+
+"Mails to this call / this box always over partner X", set from the message center (and the Fern-GUI).
+
+- **No table of its own.** A fixed route is the call rule (`pn_fwd_call_out`) or the BBS rule (`pn_fwd_bbs_out`)
+  of one partner: the rules the PN lookup takes in pass 1 (3.16), before the H rules, the back route (3.26) and
+  AutoPath. The settings window, the CLI and the message center show and change the same lists; the route
+  explanation names them already (`call rule` / `BBS rule`).
+- **One fixed way:** setting a value at a partner takes it out of the same list of every other partner (the
+  answer names them, `moved_from`). Deleting takes it out of all.
+- Values are base calls (the SSID is cut as in the settings); kind `call` (the recipient) or `bbs` (the target box,
+  its call without hierarchy).
+- Saved over `BBS.apply_cfg`, with all checks of `bbs_cfg_check` (for example the value in the block list of the
+  same kind at that partner is an error; nothing is saved then). The BBS reinits as after a settings save.
+- Limits as for the rules: a partner with `pn_fwd_alter_path` ignores its call/BBS rules (the list shows
+  `alt_path`); a partner with PN forward off, the mail's path or a block rule still win (3.16 order).
+- Every change is audited (`bbs_man_route_set` / `_del` with kind, value, partner, moved_from / removed_from,
+  RECHTE>BBS-10); a set that changes nothing writes nothing (SECURITY>BBS-131 KANN 1).
+- Facades (admin, local only; a network admin reaches them, N172): `bbs.man_routes` -> `[{kind, value, partner,
+  alt_path}]`; `bbs.man_route_set(kind, value, partner)` -> `{ok, errors, moved_from}`;
+  `bbs.man_route_del(kind, value)` -> `{ok, errors, removed_from}`. Code: `bbs/bbs_man_route.py`.
+
+### 3.28 SWAP: rewrite the address of a mail (PRIO 185, plan BBS B, like FBB swap.sys, R82)
+
+"If type / from / to / @BBS match, then replace to and / or @BBS" - for example complete an address
+(`@MD2BBS` -> `@MD2BBS.#SAA.DEU.EU`), unify a distribution (`ALLE@DL` -> `ALLE@DEU`) or send `SYSOP` to a call.
+
+- **Table** `swap_tab` in the BBS config (list, default empty, at most 100 rules). Rule: `msg_typ` (`P` / `B` / ''
+  both), `from_call` (sender or the sender's BBS), `to_call`, `via` (recipient BBS), `new_to`, `new_via`,
+  `transit`. Code: `bbs/bbs_swap.py` (pure), hooked in by `BBS.swap_msg`.
+- **Patterns:** empty (all), a word, or a word with one `*` at its end (prefix, plan B-F2). `via` without a dot
+  also matches the first part of a hierarchical address. Upper and lower case are the same.
+- **Invalid rules never apply** and are not saved (`bbs_cfg_check`, keys `bbs_err_swap_*`): `*` alone or inside a
+  word, no new value, a new value that is no call / distribution / address, or a rule without any condition (it
+  would rewrite all traffic), and a control sign anywhere in a rule (also a CR/LF at the end).
+- **Conditions on From / the origin BBS are not proven** (SECURITY>BBS-144): the sender of a proposal is what
+  the partner says. A forged From that matches a rule only sends the mail where the sysop's rule wants it - no
+  gain for the forger. Only the sysop sets rules (config); a partner can only trigger them.
+- **The first valid matching rule wins**; a mail is swapped **once** (the ping-pong of two rules cannot loop); a
+  result equal to the original is no swap.
+- **Only receiver and recipient BBS change.** The BID, the sender, the subject and the R: lines stay; the next
+  station sees the new To: line (built from the fields), never a second R: line.
+- **Where:**
+  1. a received proposal (FBB FA/FB, W0RLI SEND) **before** the reject table: reject and hold see the new address
+     (`_check_rx_proposal`); the From:/To: lines of the mail do not undo it later (`parse_rx_mail`, B0.13 would
+     prefer a longer To: value);
+  2. a local mail (own mails, CLI, system mails) before its forward header is built (`add_local_msg_to_fwd_by_id`).
+  Not for passive copies (they are only copies, 3.6).
+- **Transit** (plan B-F1): a PN whose recipient BBS (first part) is not ours. A rule with `transit` off leaves
+  such mails as they are; bulletins and local mails are never transit.
+- **Note:** a local mail gets X-Info `swapped by <own call>` (added to an X-Info it has); the BBS log names
+  rule number, BID, old and new address (INFO). A received mail has no X-Info field in the database - only the
+  log line.
+- A fault in a rule or in the table never stops a forward (no swap, ERROR with the exception type only).
+- **GUI** (S3): BBS settings > Reject / Hold > "SWAP rules ..." (a dialog, no new tab): list in order with up /
+  down, form for one rule, add / apply / delete. A rule the check refuses is never taken (the note names the
+  error); OK writes the list into the window's copy only when it changed, the window saves it over `apply_cfg`.
+- **Audit:** every save that changes the table writes one line `bbs swap_tab_set` (who, way, the numbers before /
+  after and the rule numbers added / changed / removed, at most 20 each) - **never the patterns or addresses**.
+  A refused save writes none.
+
 ## 4. States
 
 Coarse view of a forward session (`bbs/bbs_fwd_connection.py`, `BBSConnection`). The internal state numbers are
@@ -1518,7 +1710,8 @@ not part of this specification; they change.
 
 | Case | Detection | Reaction | Timer / limit (default, config key) |
 |---|---|---|---|
-| peer silent | no data on the forward connection | disconnect | `fwd_bbs_cfg.<call>.t_o_dead_conn`, 5 min |
+| peer silent | no data on the forward connection (a shrinking L2 TX backlog counts as data) | disconnect | `fwd_bbs_cfg.<call>.t_o_dead_conn`, 30 min for a new partner (C9, R82; a saved value stays, 0 or no number = 5); per state group `t_o_state` (below) |
+| peer silent, per state group (C9, R82) | as above, by the session state: `login` (until the SID / W0RLI prompt, states 20, 30), `wait` (prompt, proposals, FS, FQ: 1, 3, 5, 11, 31, 33), `rx` (receiving a mail: 4, 34), `tx` (sending: 2) | disconnect | `fwd_bbs_cfg.<call>.t_o_state.<group>`, 1..1440 min; missing or 0 = `t_o_dead_conn`; a bad value never blocks (`bbs_cfg_check.state_timeout_minutes`) |
 | no answer to our `FF` | state 11, clear case only: TX buffer empty, every frame acknowledged (L2 unACK, L4 circuit), no frame (also RR/poll) and no data from the partner since | `FQ`, disconnect, no error count, INFO log; any partner frame in the wait: only the dead-connection timeout | `FQ_WAIT_S`, 60 s |
 | next attempt | after an end or abort | new connection to the partner | `fwd_bbs_cfg.<call>.t_o_next_conn`, 5 min |
 | connect script step without answer | no `connected to` and no failure answer (3.7) | disconnect, `connect_fail` | `fwd_bbs_cfg.<call>.t_o_script`, 5 min |

@@ -7,11 +7,12 @@ import os
 import unittest
 
 import test_gui_msgcenter_window as _cw
+from tests.display_ok import display_ok
 
 SIZES = ((1040, 500), (1536, 810))
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestSash(_cw._Base):
     def at(self, win, size):
         win.geometry('{}x{}'.format(*size))

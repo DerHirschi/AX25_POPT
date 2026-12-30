@@ -9,11 +9,12 @@ import tkinter as tk
 import unittest
 from tkinter import ttk
 from unittest.mock import MagicMock, patch
+from tests.display_ok import display_ok
 
 LANG = 'gui.security.model.POPT_CFG.get_guiCFG_language'
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestOwnCallFields(unittest.TestCase):
 
     @classmethod

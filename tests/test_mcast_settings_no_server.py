@@ -11,12 +11,13 @@ from unittest.mock import MagicMock
 
 from log_assert import assert_no_logs
 from settings_fake import settings_owner as core_owner
+from tests.display_ok import display_ok
 
 
 class _Tk(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('no display (use xvfb-run)')
         import tkinter as tk
         try:

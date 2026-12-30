@@ -22,10 +22,11 @@ class TestSgr(unittest.TestCase):
         self.assertEqual(d.feed('still'), [('still', (2, None, False))])        # next packet, same colour
         self.assertEqual(d.feed(f'{E}[mplain'), [('plain', None)])
 
-    def test_extended_colours_ignored(self):
+    def test_extended_colours(self):
+        """ GUI-2-161 (R82): 256 colours and RGB are shown now (before: consumed and ignored) """
         d = AnsiDecoder()
         self.assertEqual(d.feed(f'{E}[38;5;196;1mA{E}[48;2;1;2;3;33mB'),
-                         [('A', (None, None, True)), ('B', (3, None, True))])
+                         [('A', (196, None, True)), ('B', (3, '#000000', True))])
 
     def test_split_over_packets(self):
         d = AnsiDecoder()
@@ -68,7 +69,7 @@ class TestTags(unittest.TestCase):
             tag = style_tag('RX-MD1TES', style)
             self.assertEqual(parse_style_tag(tag), ('RX-MD1TES', style))
         self.assertEqual(parse_style_tag('RX-MD1TES'), ('RX-MD1TES', None))
-        self.assertEqual(parse_style_tag('RX~a99..0'), ('RX~a99..0', None))       # out of range: no style
+        self.assertEqual(parse_style_tag('RX~a256..0'), ('RX~a256..0', None))     # out of range: no style (R82: 256)
 
     def test_options(self):
         opts = tag_options((1, None, True), '#aaaaaa', '#000001')
@@ -85,11 +86,14 @@ class TestSecurity(unittest.TestCase):
 
     def test_hidden_text_gets_visible_colour(self):
         opts = tag_options((0, 0, False), '#123456', '#000011')          # 30 on 40
-        self.assertEqual(opts['foreground'], '#123456')
+        # R82 MIN_CONTRAST 3.0: the station colour #123456 is too dark on black as well - white then
+        self.assertEqual(opts['foreground'], '#ffffff')
+        opts = tag_options((0, 0, False), '#c0c0c0', '#000011')          # a readable station colour stays
+        self.assertEqual(opts['foreground'], '#c0c0c0')
         opts = tag_options((0, None, False), '#00ff00', '#000000')       # black text on a black theme
         self.assertEqual(opts['foreground'], '#00ff00')
         opts = tag_options((None, 2, False), PALETTE[2], '#000000')      # background = station text colour
-        self.assertGreaterEqual(contrast(opts['foreground'], opts['background']), 1.5)
+        self.assertGreaterEqual(contrast(opts['foreground'], opts['background']), 3.0)
         opts = tag_options((1, 7, True), '#ffffff', '#000000')            # normal colours stay
         self.assertEqual((opts['foreground'], opts['background']), (PALETTE[1], PALETTE[7]))
 

@@ -112,9 +112,9 @@ class BoxMailView(ttk.Frame):
         self._btn_read = ttk.Button(btns, text=self._tr('bxm_read'), command=self._read)
         self._btn_open = ttk.Button(btns, text=self._tr('bxm_open'), command=self._open_selected)
         self._btn_del = ttk.Button(btns, text=self._tr('bxm_delete'), command=self._delete)
-        for i, btn in enumerate((self._btn_read, self._btn_open, self._btn_del)):
-            btn.grid(row=0, column=i, sticky='we', padx=(0, 4))
-            btns.columnconfigure(i, weight=1)
+        self._btns = btns
+        self.buttons_wrapped = None
+        self._place_buttons(False)
         self._why = ''
         Tooltip(self._btn_read, lambda: self._tr(self._why) if self._why else self._tr('bxm_read_tip'))
         Tooltip(self._btn_del, lambda: self._tr('bxm_delete_tip'))
@@ -129,6 +129,9 @@ class BoxMailView(ttk.Frame):
         self.switch_inline = None
         self._place_switch(False)
         self.bind('<Configure>', self._on_resize, add='+')
+        # a font change (size, Windows scaling) changes the widths without resizing the view: look again then
+        for widget in (self._flt, self._on_box, self._btn_read, self._btn_open, self._btn_del):
+            widget.bind('<Configure>', self._on_resize, add='+')
         Tooltip(self._on_box, lambda: self._tr('bxm_switch_tip'))
 
     def _place_switch(self, inline: bool):
@@ -141,11 +144,29 @@ class BoxMailView(ttk.Frame):
         else:
             self._on_box.grid(row=5, column=0, columnspan=2, sticky='w', pady=(4, 0))
 
+    def _place_buttons(self, wrapped: bool):
+        """ KOORDINATION>BBS-268 (Windows font, 150 %): the three buttons in one row, or 'Delete' on a second row
+            when the row is wider than the view """
+        if wrapped == self.buttons_wrapped:
+            return
+        self.buttons_wrapped = wrapped
+        spots = ((0, 0), (0, 1), (1, 0)) if wrapped else ((0, 0), (0, 1), (0, 2))
+        for btn, (row, col) in zip((self._btn_read, self._btn_open, self._btn_del), spots):
+            btn.grid(row=row, column=col, columnspan=2 if wrapped and row == 1 else 1, sticky='we', padx=(0, 4),
+                     pady=(2, 0) if row else 0)
+        for col in range(3):
+            self._btns.columnconfigure(col, weight=1 if col < 2 or not wrapped else 0)
+
+    def _buttons_width(self) -> int:
+        return sum(btn.winfo_reqwidth() + 4 for btn in (self._btn_read, self._btn_open, self._btn_del))
+
     def _on_resize(self, _event=None):
-        """ inline only when the filter checks and the switch fit side by side; one switch per crossing """
+        """ inline only when the filter checks and the switch fit side by side; one switch per crossing. The
+            buttons wrap when their row does not fit """
         width = self.winfo_width()
         if width > 1:
             self._place_switch(self._flt.winfo_reqwidth() + 12 + self._on_box.winfo_reqwidth() <= width)
+            self._place_buttons(self._buttons_width() > width)
 
     def _on_switch(self):
         hook.set_enabled(self._on.get(), owner=self._gui_root)

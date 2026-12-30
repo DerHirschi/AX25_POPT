@@ -59,7 +59,7 @@ SYSWEB_ERRORS = {
 }
 SYS_SETTER    = 'set_sys_login_password'    # N169 (N50): (call_str, password) -> '' or error text
 
-PRP_MIN_LEN   = 8           # the PRP login can be attacked offline over the air: long passwords
+PRP_MIN_LEN   = 10          # = prp/prp_password.PRP_PW_MIN_LEN (C6): the PRP login can be attacked offline
 PW_MAX_LEN    = 128
 
 
@@ -142,7 +142,7 @@ def set_password(call: str, target: str, password: str, user_db=None, role=None,
     else:
         setter = None
     if not (target == TARGET_PRP and setter is not None):
-        # DEV-PRP set_prp_password() has its own rules (min. 8, prp/prp_password.py); else ours
+        # DEV-PRP set_prp_password() has its own rules (min. 10, prp/prp_password.py); else ours
         error = check_password(target, password)
         if error:
             return error
@@ -374,6 +374,11 @@ def run_set_password(call: str, target: str, from_stdin=False, out=print, role=N
         return EXIT_ERROR
     notes = []
     error = set_password(call, target, password, role=role, notes=notes)
+    if not error and target == TARGET_SYS:
+        from prp.prp_password import sys_password_warning
+        warn = sys_password_warning(password)       # C6: set, but a short BayCom secret is guessable
+        if warn:
+            notes.append(warn)
     password = None     # noqa: F841  (B: no reference kept)
     if error:
         out(f"Password not set: {error}")

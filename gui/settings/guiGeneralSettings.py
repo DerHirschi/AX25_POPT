@@ -39,6 +39,10 @@ def font_values(auto: str, shown: str, names) -> list:
 class _Owner:
     """ owner for cfg_tx in static helpers: this module's POPT_CFG without a main window """
 
+# C7: the warning under the dump switch of another station ('wait' colour of the theme, as port warnings)
+DUMP_WARN_WRAP = 360
+
+
 class GeneralSettings(SettingsTab):
     # P1b: form part -> config section (the remote form reads and changes these)
     SECTIONS = (('gui', 'gui_main_parm'), ('unit', 'unit_cfg'), ('log', 'log_cfg'),
@@ -86,6 +90,13 @@ class GeneralSettings(SettingsTab):
         self._build_map_cache(save, form)
         self._build_guestbook(page('cfg_gen_guestbook'), form)
         self._build_logs(page('cfg_gen_logs'), form)
+        # PRIO 193 (user 29.12., KOORDINATION>GUI-2-146): speech output - on/off, local / Google voice, system
+        # voice, tempo, test; over the core facade sound.* (local_only: not in the remote form)
+        self._speech = None
+        if not self._remote:
+            from gui.settings.speech_block import PAGE_KEY, SpeechBlock
+            self._speech = SpeechBlock(page(PAGE_KEY), root_win, self._get)
+            self._speech.grid(row=0, column=0, sticky='nw', **PAD_GROUP)
         error_label = ttk.Label(self, anchor='w', justify='left')
         error_label.grid(row=1, column=0, sticky='we', pady=(4, 0))
         self.set_error_label(error_label)
@@ -231,7 +242,7 @@ class GeneralSettings(SettingsTab):
             return {}
 
     def _build_guestbook(self, parent, form):
-        """ Guestbook of the node CLI (SHOUT/GUEST, DEV-CLI): switch and three limits (cfg/guestbook_cfg.py). """
+        """ Guestbook of the node and box CLI (SHOUT/GUEST, DEV-CLI, BBS-274): switch and three limits (cfg/guestbook_cfg.py). """
         frame = self._group(parent, 0, 'cfg_gen_guestbook')
         ttk.Checkbutton(frame, text=self._get('cfg_gen_gb_on'),
                         variable=self._var('gb_on', form['gb_on'], tk.BooleanVar)).grid(
@@ -242,6 +253,13 @@ class GeneralSettings(SettingsTab):
             ttk.Spinbox(frame, from_=low, to=high, width=7,
                         textvariable=self._var(field, form[field])).grid(row=row, column=1, sticky='w', pady=2)
         self._hint(frame, len(model.GUESTBOOK_FIELDS) + 1, 'cfg_gen_gb_hint')
+        # GUI-2-160 / GUI-2-164 (R82): the stored entries - delete, keep for good, add an own entry
+        ttk.Button(frame, text=self._get('gbw_open'), command=self._open_guestbook).grid(
+            row=len(model.GUESTBOOK_FIELDS) + 2, column=0, columnspan=2, sticky='w', pady=(4, 2))
+
+    def _open_guestbook(self):
+        from gui.settings.guestbook_window import open_guestbook
+        return open_guestbook(self.winfo_toplevel())
 
     def _build_autosave(self, parent, form):
         frame = self._group(parent, 0, 'cfg_gen_autosave')
@@ -284,8 +302,9 @@ class GeneralSettings(SettingsTab):
         box.grid(row=row, column=0, columnspan=2, sticky='w', pady=2)
         Tooltip(box, self._get('cfg_gen_cmd_log_tip'))          # gap audit r53: log_cfg.cmd_log
         self._hint(frame, row + 1, 'cfg_gen_logs_hint')
-        if not self._remote:                # audit R42 B10: local only (an import never switches the dump on either)
-            self._build_dump(parent, form)
+        # C7 (user 29.12., gap audit): also in the PRP admin form and the remote GUI - with a warning; the station
+        # audits the change (cfg.set: cfg_port._audit_area, PRP admin: its log). An import still never switches it on
+        self._build_dump(parent, form)
 
     def _build_dump(self, parent, form):
         frame = self._group(parent, 1, 'cfg_gen_dump')
@@ -296,6 +315,11 @@ class GeneralSettings(SettingsTab):
         ttk.Spinbox(frame, from_=model.DUMP_MIN_LIMITS[0], to=model.DUMP_MIN_LIMITS[1], width=7,
                     textvariable=self._var('dump_min', form['dump_min'])).grid(row=1, column=1, sticky='w', pady=2)
         self._hint(frame, 2, 'cfg_gen_dump_hint')
+        # C7: shown everywhere (own window, remote GUI, PRP admin) - the same page on both sides of the remote GUI
+        # (PRIO 176 comparison): the dump writes on the disk of the station whose core runs it
+        self.dump_warn = ttk.Label(frame, text=self._get('cfg_gen_dump_remote_warn'),
+                                   foreground=state_color(frame, 'wait'), wraplength=DUMP_WARN_WRAP, justify='left')
+        self.dump_warn.grid(row=3, column=0, columnspan=2, sticky='w', pady=(4, 0))
 
     def _build_colors(self, parent):
         frame = self._group(parent, 4, 'cfg_gen_colors')
@@ -356,7 +380,15 @@ class GeneralSettings(SettingsTab):
 
     def has_changes(self) -> bool:
         """ Changed by the user since the tab was built. """
-        return self.get_form() != self._start_form
+        return self.get_form() != self._start_form or bool(self._speech is not None and self._speech.has_changes())
+
+    def show_speech(self):
+        """ PRIO 193: the side frame's menu "Voice ...": the inner tab of the speech output to the front """
+        from gui.settings.speech_block import PAGE_KEY
+        frame = self._inner_pages.get(PAGE_KEY)
+        if frame is not None:
+            self._inner_nb.select(frame)
+        return self._speech
 
     def remote_changes(self) -> tuple:
         """ P1b: {<section>.<key>: value} the user changed in this remote form """
@@ -381,6 +413,8 @@ class GeneralSettings(SettingsTab):
             return False            # P1b: a remote form never writes the local config
         current = self._current()
         result, self.errors = model.collect(self.get_form(), *current)
+        if self._speech is not None:
+            self.errors += self._speech.errors()
         self.show_errors()
         if self.errors:
             return False
@@ -400,7 +434,8 @@ class GeneralSettings(SettingsTab):
             if 'guestbook' in parts:
                 tx.set_guestbook_cfg(result['guestbook'])     # read by the node CLI at each command
         self._start_form = self.get_form()
-        return bool(parts)
+        speech = self._speech is not None and self._speech.save()      # sound.set / sound.voice_set (the core saves)
+        return bool(parts) or bool(speech)
 
     def _apply_gui(self, ax25_details: bool):
         """ after the transaction: the main window takes the new GUI values """

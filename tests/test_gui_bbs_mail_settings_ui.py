@@ -9,6 +9,7 @@ import unittest
 from tkinter import ttk
 from types import SimpleNamespace
 from unittest import mock
+from tests.display_ok import display_ok
 
 OWNER = SimpleNamespace(get_bbs_link=lambda: None, get_root_pms_cfg=lambda: {})
 ROWS = [{'call': f'MD{n}ABC', 'access': n % 2 == 0, 'pw': n % 3 == 0} for n in range(1, 13)]
@@ -28,7 +29,7 @@ SMTP_TIP_FIELDS = ('smtp_on', 'smtp_bind', 'smtp_port', 'smtp_tls_cert', 'smtp_t
 class _TkCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('no display (use xvfb-run)')
         try:
             cls.root = tk.Tk()

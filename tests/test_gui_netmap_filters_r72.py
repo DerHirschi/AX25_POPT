@@ -25,7 +25,7 @@ class TestNormalize(unittest.TestCase):
 
     def test_valid_values_kept(self):
         kept = {'view': 'netrom', 'mode': 'list', 'uncertain': False, 'netrom': True, 'bbs': True, 'span': 720,
-                'port': 3, 'depth': '3', 'legend': True}
+                'port': 3, 'depth': '3', 'legend': True, 'rep': True}       # rep: NETX 3.5.1 (R82)
         self.assertEqual(model.normalize_filters(freeze(plain(kept))), kept)     # read from the frozen mirror
 
 
@@ -118,7 +118,7 @@ class TestKeptOnChange(FilterBase):
 
 class TestStartsWithKept(FilterBase):
     kept = {'view': 'netrom', 'mode': 'list', 'uncertain': False, 'netrom': True, 'bbs': False, 'span': 720,
-            'port': 2, 'depth': '2', 'legend': True}
+            'port': 2, 'depth': '2', 'legend': True, 'rep': False}
 
     def test_next_window_starts_with_them(self):
         with assert_no_logs(self, 'PoPT', 'WARNING'):

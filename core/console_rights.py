@@ -437,7 +437,7 @@ def _store_global_rights(cfg, new_glb: dict) -> str:
     if error:
         return error
     main_file = CFG_data_path + CFG_MAIN_data_file
-    watch = FileWatch([main_file])
+    watch = FileWatch([main_file], cfg)       # the same bytes already: done (S4, KOORDINATION>CORE-249)
     cfg.set_global_rights(new_glb)
     cfg.save_MAIN_CFG_to_file()
     if not cfg.flush_saves(SAVE_WAIT_S) or watch.not_written():

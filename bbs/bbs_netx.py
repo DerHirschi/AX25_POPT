@@ -49,8 +49,10 @@ PART_LINES = 200
 PARTS_MAX = 8
 KINDS = ('routes', 'links', 'udb', 'ask')
 ROW_PREFIX = {'routes': 'r', 'links': 'l'}
+# 3.2.1 change update: gone rows of a delta, rx.<i>=<target> / lx.<i>=<call> (only with delta=)
+GONE_PREFIX = {'routes': 'rx', 'links': 'lx'}
 ROW_MAX = {'routes': 400, 'links': 200}
-HEAD_ORDER = ('call', 'bbs', 'sw', 'kind', 'seq', 'gen', 'part', 'trunc', 'want', 'since')
+HEAD_ORDER = ('call', 'bbs', 'sw', 'kind', 'seq', 'gen', 'part', 'trunc', 'want', 'since', 'delta')
 HEAD_NEEDED = ('call', 'bbs', 'sw', 'kind', 'seq', 'gen')
 SEQ_MAX = 36 ** 4 - 1               # 'zzzz'
 
@@ -66,7 +68,7 @@ PART_RE = re.compile(r'^([1-8])/([1-8])\Z')
 NUM_RE = re.compile(r'^(0|[1-9][0-9]{0,5})\Z')
 SIG_RE = re.compile(r'^[A-Za-z0-9_\-]{11}\Z')
 CRC_RE = re.compile(r'^[0-9A-F]{8}\Z')
-ROW_RE = re.compile(r'^([a-z])\.([1-9][0-9]{0,3})\Z')
+ROW_RE = re.compile(r'^([a-z]{1,2})\.([1-9][0-9]{0,3})\Z')
 FMT_RE = re.compile(r'^POPT-NETX/(\d{1,3})(\.\d{1,3})?\Z')
 
 
@@ -132,6 +134,8 @@ def _head_ok(key: str, value: str, head: dict) -> bool:
         return bool(KIND_RE.match(value))
     if key in ('seq', 'since'):
         return seq_value(value) is not None
+    if key == 'delta':                  # 3.2.1: seq of the whole run this delta builds on
+        return head.get('kind') in GONE_PREFIX and seq_value(value) is not None
     if key == 'gen':
         return gen_epoch(value) is not None
     if key == 'part':
@@ -173,10 +177,11 @@ def build(head: dict, rows=(), key=None, tail: str = '') -> str:
                 raise ValueError(f'bad {k}')
             lines.append(f'{k}={head[k]}')
     prefix = ROW_PREFIX.get(head['kind'])
+    allowed = (prefix, GONE_PREFIX[head['kind']]) if 'delta' in head else (prefix,)
     seen = set()
     for k, v in rows or ():
         row = _row_kind(k)
-        if row is None or row[0] != prefix or row[1] > ROW_MAX[head['kind']] or k in seen:
+        if row is None or row[0] not in allowed or row[1] > ROW_MAX[head['kind']] or k in seen:
             raise ValueError(f'bad row key {k}')
         if not VALUE_RE.match(str(v)):
             raise ValueError(f'bad row value {k}')
@@ -251,18 +256,20 @@ def parse(text):
             if not _head_ok(k, values[k], head):
                 return 'damaged', f'bad {k}'
     kind = head['kind']
-    prefix, rows = ROW_PREFIX.get(kind), []
+    prefix, rows, gone = ROW_PREFIX.get(kind), [], []
+    gone_prefix = GONE_PREFIX.get(kind) if 'delta' in head else None
     for ln in lines[1:n_lines]:
         k, _sep, v = ln.partition('=')
         row = _row_kind(k)
         if row is None:
             continue                        # a head key, or an unknown key of a later minor version
-        if row[0] in ROW_PREFIX.values() and row[0] != prefix:
-            return 'damaged', 'row of another kind'
-        if row[0] == prefix:
+        if (row[0] in ROW_PREFIX.values() and row[0] != prefix) or \
+                (row[0] in GONE_PREFIX.values() and row[0] != gone_prefix):
+            return 'damaged', 'row of another kind'     # rx/lx only in a delta of their kind
+        if row[0] in (prefix, gone_prefix):
             if row[1] > ROW_MAX[kind]:
                 return 'damaged', 'row index'
-            rows.append((k, v))
+            (rows if row[0] == prefix else gone).append((k, v))
     if not NUM_RE.match(values['lines']) or not CRC_RE.match(values['crc']):
         return 'damaged', 'bad lines/crc'
     if int(values['lines']) != n_lines:
@@ -277,7 +284,7 @@ def parse(text):
             return 'damaged', 'too long'
     else:
         tail = ''
-    return 'ok', {'head': head, 'rows': rows, 'signed_lines': lines[:n_lines + 1], 'sig': values.get('sig', ''),
+    return 'ok', {'head': head, 'rows': rows, 'gone': gone, 'signed_lines': lines[:n_lines + 1], 'sig': values.get('sig', ''),
                   'crc': values['crc'], 'tail': tail}
 
 

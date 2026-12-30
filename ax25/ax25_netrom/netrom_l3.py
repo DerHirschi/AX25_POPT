@@ -17,7 +17,6 @@ from ax25.ax25_netrom.l2_queue import count_l3_enqueue, l2_seq_mark
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from core.routing.debug_log import get as get_debug_log
-from core.routing.link_manager import mark_disco
 from core.routing.constants import (
     INP, TNN, THENET, NETROM, LEARN, HORIZON, DIRTY, DEFAULT_LT, LEARNQUAL, L3_RTT_TIME,
     L3_RTT_TIMEOUT, L3_RTT_DEFER_MAX, L3_RTT_ECHO_MAX, L3_RTT_FAST_TIME, DONT_CHANGE_QUAL, DG, VC, VC_FAR, HOST_MASK, rtt2qual, qual2rtt, is_netrom_class,
@@ -44,6 +43,18 @@ def inp_hint(peer, why: str):
 
 CHANGES = 0
 ALL = 1
+
+
+def _names_us(engine, best_call: str) -> bool:
+    best_call = str(best_call or '').upper()
+    return best_call == str(getattr(engine, 'node_call', '') or '').upper() or engine.is_own_call(best_call)
+
+
+def _reach_named(engine, peer):
+    """ P181: the neighbour's NODES name us with us as best neighbour (engines of tests may have no reach) """
+    reach = getattr(engine, 'reach', None)
+    if reach is not None:
+        reach.nodes_named_us(peer.call, peer.port_id)
 
 
 def _count_echo(engine, peer, dest: str):
@@ -254,6 +265,8 @@ class NetRomL3:
                 tic = self.e.tic10()
                 self._watch_l2(peer, tic)
                 age = tic - peer.rttstart
+                if age >= L3_RTT_TIMEOUT * 100 and self._no_l3rtt_partner(peer, tic):
+                    continue
                 if age >= L3_RTT_TIMEOUT * 100:
                     alive = self._l2_alive(peer, tic)
                     if alive and age < L3_RTT_DEFER_MAX * 100:
@@ -263,17 +276,24 @@ class NetRomL3:
                             logger.info(f'NetRom L3: {peer.call} L3RTT echo overdue ({age // 100} s), '
                                         f'link reset deferred: L2 still makes progress')
                         continue
+                    if alive and self._no_l3rtt_partner(peer, tic, l2_alive=True):
+                        continue        # PRP-145: never echoed, L2 lived up to DEFER_MAX: N- instead of a reset
                     if alive:
                         self.e.stat('l3rtt_defer_max_reset')
                         logger.warning(f'NetRom L3: {peer.call} no L3RTT echo for {age // 100} s although L2 makes '
                                        f'progress (L3 of the neighbour gone?), link reset')
+                    elif getattr(peer, 'rtt_deferred', False):
+                        # PRP-145: the reset after a logged deferral has a line of its own (log and DISC agree)
+                        self.e.stat('l3rtt_deferred_reset')
+                        logger.info(f'NetRom L3: {peer.call} L3RTT echo overdue ({age // 100} s), deferral ends: '
+                                    f'no L2 progress for {L3_RTT_TIMEOUT} s, link reset')
                     peer.last_error = 'L3RTT timeout'
                     peer.stats['timeouts'] += 1
                     self.db.log_change('rtt', f'{peer.call}: L3RTT timeout -> link reset')
                     link_axip = getattr(peer.conn, 'axip_add', None)        # NETROM-107: address of this link
-                    if peer.conn is not None:
-                        mark_disco(peer.conn, 'L3RTT timeout')     # NETROM-105: the reason of the down line
-                    self.e.links.disconnect(peer)
+                    # K8: routes gone and L2 ended at once, also with L3 frames still waiting (NETROM-105: the
+                    # reason of the down line)
+                    self.e.links.reset(peer, 'L3RTT timeout')
                     share = getattr(self.e, 'axip_share', None)
                     if share is not None:
                         share.anomaly(peer.call, peer.port_id, 'l3rtt_timeout', axip=link_axip)
@@ -287,6 +307,37 @@ class NetRomL3:
             else:
                 peer.rtt_time -= 1
 
+    def _no_l3rtt_partner(self, peer, tic: int, l2_alive: bool = False) -> bool:
+        """ PRP-143 (interop LinBPQ without INP3, link type N+): the neighbour never sent one of our L3RTT frames
+        back on this link, but it sends classic NODES UI broadcasts (within OBC_BRO) - a NET/ROM node without
+        L3RTT, no TNN. Its type was still unknown (N): neither a broadcast (L4NOBAKE) nor an answer to the
+        measurement, so the link was reset every L3_RTT_TIMEOUT s and the neighbour never learnt us. Now it works
+        as N- for this run (UI NODES both ways, quality from the L2 times, no L3RTT); the config keeps N+.
+        A TNN neighbour echoes the first measurement and never comes here (its mini beacon alone does not do it).
+        l2_alive (PRP-145): no NODES of the neighbour needed - its L2 lived (poll answers) until L3_RTT_DEFER_MAX
+        without an echo on this link (LinBPQ with a NODES interval of 60 min). A later L3RTT echo makes it N+ again.
+        True: switched, no reset """
+        if peer.soll_typ != TNN or peer.typ != NETROM or peer.rtt_echoes:
+            return False
+        heard = getattr(peer, 'ui_nodes_t', 0)
+        nodes = bool(heard) and tic - heard <= OBC_BRO * 60 * 100
+        if not nodes and not l2_alive:
+            return False
+        self.db.set_peer_typ(peer, THENET)
+        peer.rttstart = 0
+        peer.rtt_time = 0                   # _rtt_due: the N- quality from L2 at once
+        peer.rtt_deferred = False
+        peer.obscnt = OBC_BRO
+        why = 'classic NODES broadcasts' if nodes else f'its L2 lived for {L3_RTT_DEFER_MAX} s'
+        self.e.stat('l3rtt_no_partner_nminus' if nodes else 'l3rtt_no_partner_l2_nminus')
+        self.db.log_change('type', f'{peer.call}: no L3RTT echo, '
+                                   f'{"classic NODES" if nodes else "L2 alive"}: N+ -> N- (this run)')
+        log_throttled(logger, logging.WARNING, ('netrom_no_l3rtt', peer.call, peer.port_id),
+                      f'NET/ROM: neighbour {peer.call} (port {peer.port_id}) is configured N+ but sends no L3RTT '
+                      f'echo and {why}: works as N- now (no link reset; the config keeps N+ - '
+                      f'set N- there, or INP3 on the neighbour)')
+        return True
+
     @staticmethod
     def _l2_mark(peer):
         """(link, V(R), V(A)) of the link in the data state, None if not readable (l2_queue.l2_seq_mark)."""
@@ -294,11 +345,24 @@ class NetRomL3:
 
     def _watch_l2(self, peer, tic: int):
         """NR-F4: once per second while a measurement runs: note when the link's L2 last made progress
-        (an I frame of ours acknowledged or one of the neighbour's taken in sequence). Polls and RR without a
-        new N(R) do not count."""
+        (an I frame of ours acknowledged or one of the neighbour's taken in sequence) or, with nothing of ours
+        unacknowledged, a frame of the neighbour arrived at all (answers to our polls, PRP-145 / K7)."""
         mark = self._l2_mark(peer)
         old = getattr(peer, 'rtt_l2_mark', None)
         peer.rtt_l2_mark = mark
+        if mark is not None:
+            # PRP-145: a neighbour shows its live L2 on a quiet link only by its answers to our polls: every frame
+            # of it counts (rx_frame_count). Before, the progress of the link set-up was ~179 s old at the timeout:
+            # 'deferred', reset 1 s later. K7 (KOORDINATION): also after its first echo - an Xnet that answered our
+            # poll at once was reset 1 s later; a reset for a missing echo only when its L2 stands still.
+            # Only on a link with nothing of ours unacknowledged: answers without a new N(R) while our I frames
+            # wait are an L2 standstill (NR-F4), not life
+            rx = int(getattr(mark[0], 'rx_frame_count', 0) or 0)
+            old_rx = getattr(peer, 'rtt_l2_rx', None)
+            peer.rtt_l2_rx = (mark[0], rx)
+            if old_rx is not None and old_rx[0] is mark[0] and old_rx[1] != rx \
+                    and not getattr(mark[0], 'tx_buf_unACK', None):
+                peer.rtt_l2_progress = tic
         if mark is None or old is None:
             return
         if mark[0] is not old[0]:
@@ -403,10 +467,13 @@ class NetRomL3:
         peer.stats['rx_rtt'] += 1
         if origin == self.myid:     # our own frame came back
             tic = self.e.tic10()
-            if (rtt['ident'] == self.e.peer_ident(peer) and tic > rtt['tic10']
+            # K7 (interop Xnet): tic >= - Xnet echoes within 2 ms; an echo handled in the 10 ms tick of its own
+            # send was dropped (tic >), the measurement stayed open and the link was reset 180 s later
+            if (rtt['ident'] == self.e.peer_ident(peer) and tic >= rtt['tic10']
                     and peer.rttstart == rtt['tic10'] and self._echo_in_time(peer, tic - rtt['tic10'])):
                 measured = tic - rtt['tic10'] + 2
                 peer.last_rtt = measured
+                peer.rtt_echoes = getattr(peer, 'rtt_echoes', 0) + 1      # PRP-143: an L3RTT partner
                 self.e.history.rtt(peer.call, measured)
                 self.db.update_peer_quality(peer, measured // 2, DONT_CHANGE_QUAL)
                 if self.db.add_route(peer, peer.call, 1) is not None:
@@ -426,8 +493,8 @@ class NetRomL3:
             return
         self._send_i(peer, codec.set_ttl(payload, ttl))
         if rtt['version'].upper().startswith('LEVEL3_V2.1'):
-            if peer.typ == NETROM:
-                self.db.set_peer_typ(peer, TNN)
+            if peer.typ == NETROM or (peer.typ == THENET and peer.soll_typ == TNN):
+                self.db.set_peer_typ(peer, TNN)     # PRP-143: a N+ link back from N- once it measures
             peer.version = rtt['soft']
             alias = rtt['alias']
         else:
@@ -464,6 +531,10 @@ class NetRomL3:
             return
         alias = codec.decode_alias(payload[1:7])
         peer.stats['rx_nodes'] += 1
+        peer.ui_nodes_t = self.e.tic10()       # PRP-143: a classic NODES speaker (_no_l3rtt_partner)
+        reach = getattr(self.e, 'reach', None)
+        if reach is not None:
+            reach.proofs.seen(peer.call, peer.port_id)     # P181: heard (no proof of the other direction yet)
         if alias.startswith('#'):
             return
         if self.db.add_route(peer, peer.call, 1) is not None:
@@ -478,7 +549,8 @@ class NetRomL3:
                 if peer.typ == THENET:
                     if not peer.obscnt:
                         # answer at once so that the link becomes usable (bcast to CALL)
-                        self.e.send_nodes_ui(peer, codec.encode_nodes_header(self.e.alias), to_peer=True)
+                        self.e.send_nodes_ui(peer, codec.encode_nodes_header(self.e.alias),
+                                             to_peer=not getattr(peer, 'bcast_nodes', False))   # K1 switch
                     peer.obscnt = OBC_BRO
             if peer.typ == THENET and peer.quality < 1:
                 # ROUTES <call> QUAL= of the config, else Min-Quality (TNN worqua)
@@ -499,6 +571,8 @@ class NetRomL3:
             if entry['best_neighbor_call'] == self.myid or quality == LEARNQUAL or alias.startswith('#'):
                 quality = 0
             if dest == self.myid or self.e.is_own_call(dest):
+                if _names_us(self.e, entry['best_neighbor_call']):
+                    _reach_named(self.e, peer)       # P181: it heard us (any quality: split horizon may say 0)
                 continue
             if peer.typ in (NETROM, THENET):
                 if quality < worqua:
@@ -720,9 +794,14 @@ class NetRomL3:
                 for peer in peers:
                     self._send_bake(peer, with_nodes=bool(peer.obscnt))
             else:
-                self._send_bake(peers[0], with_nodes=True)
+                # K1: one bake per port - to 'NODES' once a N- neighbour on it has the switch (it reaches all)
+                to_nodes = [p for p in peers if getattr(p, 'bcast_nodes', False)]
+                self._send_bake((to_nodes or peers)[0], with_nodes=True, to_nodes=bool(to_nodes))
 
-    def _send_bake(self, peer, with_nodes: bool):
+    def _send_bake(self, peer, with_nodes: bool, to_nodes=None):
+        """ to_nodes (K1): to 'NODES' instead of the neighbour's call; None: the neighbour's switch """
+        if to_nodes is None:
+            to_nodes = bool(getattr(peer, 'bcast_nodes', False))
         frames, buf = [], bytearray(codec.encode_nodes_header(self.e.alias))
         if with_nodes:
             for node, best, quality in self._bake_entries():
@@ -737,7 +816,7 @@ class NetRomL3:
                 buf += codec.encode_nodes_entry(node.call, node.alias, best.call, qual)
         frames.append(bytes(buf))
         for frame in frames:
-            self.e.send_nodes_ui(peer, frame, to_peer=True)
+            self.e.send_nodes_ui(peer, frame, to_peer=not to_nodes)
 
     def _bake_entries(self):
         """AddLocal() + AddNodes(): local stations and destinations whose best route

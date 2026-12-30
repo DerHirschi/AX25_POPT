@@ -34,6 +34,7 @@ class TestGuestTnn(unittest.TestCase):
     def test_dropping_sys_makes_nothing_unique(self):
         """ 'S' with SYS and SEC allowed (no STAT): before ambiguous, now unknown - never SEC """
         c, _ = make_cli('NODE', allowed=['QUIT', 'SYS', 'SEC'])
+        c.sec_allowed = lambda: True        # E12.08: SEC in the list only counts for SYS + admin/security_sysop
         self.assertEqual(c.resolve('S', c.get_allowed_cmds()), [])
         self.assertEqual(resolve(c, 'SE'), 'SEC')
         self.assertEqual(resolve(c, 'SY'), 'SYS')

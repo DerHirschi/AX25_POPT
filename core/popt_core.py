@@ -26,6 +26,7 @@ from core.qso_store import QsoStore
 from core import release_request
 from core.shutdown_steps import ShutdownCoordinator
 from core.conn_hist_worker import start_conn_hist_worker
+from core.stat_batch import stop as stop_stat_batch
 from ax25.ax25_l3.peer_params import (EXIT_FLUSH_S, start_writer as start_peer_params_writer,
                                      stop_writer as stop_peer_params_writer)
 from UserDB.peer_params import close_peer_params
@@ -64,6 +65,17 @@ from automation.sensors import SensorManager, default_sources
 from cfg.constant import CFG_data_path, VER
 
 
+def _sd_mode_start():
+    """ PRIO 164 S2: the SD protection mode of this start (cfg/sd_mode.py), once, before the parts that write;
+    never stops the start (any error: off) """
+    try:
+        from cfg import sd_mode
+        st = sd_mode.init(POPT_CFG.get_CFG_by_key(sd_mode.CFG_KEY), CFG_data_path)
+        logger.info(f"PH: SD protection mode {'on' if st['active'] else 'off'} ({st['reason']})")
+    except Exception as ex:     # noqa: BLE001 - the mode stays off (sd_mode's state before init)
+        logger.warning(f'PH: SD protection mode not set, off ({type(ex).__name__})')
+
+
 def _load_sound(gui_app: bool):
     """
     Sound module for the core (PRIO 26, S3): the real one only with GUI, loaded late.
@@ -93,7 +105,7 @@ CORE_PART_SLOTS = (
     '_db', '_statistics', '_gui', '_bbs', '_aprs_ais', '_gpio', '_shutdown', '_db_nightjob', '_userDB', '_mh',
     '_sound', '_thread_manager', '_scheduled_tasker', '_mcast_server', '_local_conv_obj', '_cliMon_manager',
     '_routing_engine', '_security', '_notify', '_ext_process', '_ext_relink', '_sensors', '_automation',
-    '_core_tasker', '_qso_store', '_net_inventory', '_peer_params', '_dx_mode', '_conn_hist_worker',
+    '_core_tasker', '_qso_store', '_net_inventory', '_peer_params', '_dx_mode', '_conn_hist_worker', '_stat_batch',
     '_peer_params_writer', '_mqtt',
 )
 
@@ -176,6 +188,7 @@ class PoPTCore(object):
             setattr(self, name, None)
         self._closing       = False
         self._data_dir_id   = data_dir_id()
+        _sd_mode_start()
         self._stop_request  = None          # PoPT.py: core.headless.ShutdownRequest (signals, GUI, restart)
         self.restart_by     = ''            # request_restart(): who asked; PoPT.py starts PoPT again after the end
         try:
@@ -262,7 +275,7 @@ class PoPTCore(object):
             get_engine=lambda: getattr(self, '_routing_engine', None)))
         # Nightly APRS-WX retention, DB backup/quick_check (data plan S4, PRIO 23 F2), worker thread
         self._db_nightjob               = DbNightJob(is_mysql=getattr(self._db, 'MYSQL', False),
-                                                     get_db=self.get_database)
+                                                     get_db=self.get_database, get_bbs=self.get_bbs)
         self._shutdown.register(self._db_nightjob.shutdown_step)
         #######################################################
         # Init UserDB
@@ -348,6 +361,8 @@ class PoPTCore(object):
         # db_maint_cfg.peer_params_max, closed by the step 'peer_params store' after the ports (R49)
         self._peer_params = self._start_peer_params()
         self._peer_params_writer = self._start_peer_params_writer()
+        # PRIO 164 S3: port statistics, run time, connection history and peer_params as one block (core/stat_batch)
+        self._stat_batch = self._start_stat_batch()
         try:                                        # PRIO 122 S3a (DEV-UserDB): field G needs MH / NET/ROM / history
             from UserDB.sync.hub import wire_g
             wire_g(self)
@@ -600,6 +615,9 @@ class PoPTCore(object):
         # Own core tasker thread (no GUI): let it finish its loop before closing modules
         if self._core_tasker is not None:
             step('core tasker', self._core_tasker.stop, timeout=5)
+        # PRIO 164 S3: one last block; from now on the sources write on their own (save paths below)
+        if self._stat_batch is not None:
+            step('statistics batch', stop_stat_batch, timeout=3.0)
         # before save_popt_data: its save_conn_hist does the last forced write itself
         if self._conn_hist_worker is not None:
             step('connection history', self._conn_hist_worker.stop, timeout=2.0)
@@ -813,6 +831,12 @@ class PoPTCore(object):
             raise SQLConnectionError
 
     def _close_DB(self):
+        flush = getattr(self._db, 'aprsWX_flush_pending', None)
+        if callable(flush):
+            try:
+                flush()                 # PRIO 164 S3b: WX rows a slow last StatBatch block left behind
+            except Exception as ex:     # noqa: BLE001 - the database closes anyway
+                logger.error(f'PH: APRS-WX rows not written at the end: {ex!r}')
         self._db.close_db()
 
     #######################################################################
@@ -857,6 +881,28 @@ class PoPTCore(object):
         except Exception as ex:
             logger.error(f"PH: net inventory start failed: {ex!r}", exc_info=True)
             return None
+
+    def _start_stat_batch(self):
+        """ core/stat_batch.start with the sources of this PoPT; None (they write as before) on any fault """
+        try:
+            from ax25.ax25_l3.peer_params import batch_drain
+            from core.stat_batch import start
+            mh = self._mh
+            port_stat = getattr(mh, 'port_statistic', None)
+            sources = [('conn_hist', mh.conn_hist_task, True)]
+            if port_stat is not None:
+                sources.append(('port_stat', port_stat.batch_flush, False))
+            sources.append(('peer_params', lambda: batch_drain(self.get_peer_params), False))
+            sources.append(('aprs_wx', self._stat_batch_wx, False))        # S3b
+            return start(self.get_database, sources)
+        except Exception as ex:     # noqa: BLE001 - never stops the core start
+            logger.error(f'PH: StatBatch not started, statistics minute by minute: {ex!r}')
+            return None
+
+    def _stat_batch_wx(self) -> int:
+        """ PRIO 164 S3b: the StatBatch's source for the APRS-WX rows kept by the database """
+        flush = getattr(self.get_database(), 'aprsWX_flush_pending', None)
+        return flush() if callable(flush) else 0
 
     def _start_peer_params(self):
         """ UserDB/peer_params.start_peer_params; None on error, never stops the core start """

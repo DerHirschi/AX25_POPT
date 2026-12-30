@@ -266,18 +266,51 @@ def gui_role_of(call_str: str, user_db=None, global_rights=None) -> str:
     return role
 
 
+_GUI_DUMMY_SALT = b'PoPT-gui-salt-L20'
+
+
+def dummy_gui_verify(password='') -> bool:
+    """ CORE-262 (E11.20): the work of a check against a stored GUI password (GUI_PW_ITERATIONS, not the telnet
+    DEFAULT_ITERATIONS: half of it showed an unknown, role-less or blocked call by the answer time). False """
+    import hashlib
+    hashlib.pbkdf2_hmac('sha256', str(password or '').encode('utf-8', 'replace'), _GUI_DUMMY_SALT,
+                        GUI_PW_ITERATIONS)
+    return False
+
+
+def verify_gui_password(password, stored) -> bool:
+    """ CORE-262: like telnet_auth.verify_password, but a hash it cannot read and a password that is no valid
+    UTF-8 (a lone surrogate from JSON) cost the GUI iterations and count as wrong; never raises """
+    from ax25.ax25_ports.telnet.telnet_auth import parse_hash, verify_password
+    try:
+        ok_text = isinstance(password, str) and bool(password.encode('utf-8'))
+    except UnicodeEncodeError:
+        ok_text = False
+    if not ok_text or parse_hash(stored) is None:
+        if ok_text and stored:
+            log_throttled(logger, logging.WARNING, ('gui_bad_hash',),
+                          'PoPT Rights: stored GUI password hash not readable - login refused (set a new password)')
+        return dummy_gui_verify(password)
+    try:
+        return verify_password(password, stored)
+    except Exception as ex:     # noqa: BLE001 - refused after the same work
+        log_throttled(logger, logging.ERROR, ('gui_pw_check', type(ex).__name__),
+                      f'PoPT Rights: GUI password check failed ({type(ex).__name__}) - refused')
+        return False
+
+
 def check_gui_login(call_str: str, password: str, user_db=None, global_rights=None) -> str:
     """ L20: login for a sysop role: the role if the password matches gui_pw_hash, else '' (same cost for an
-    unknown call or a call without role). Never checks web_pw_hash, telnet or PRP passwords. """
-    from ax25.ax25_ports.telnet.telnet_auth import verify_password, dummy_verify
+    unknown call, a call without role or a blocked one: CORE-262, dummy_gui_verify). Never checks web_pw_hash,
+    telnet or PRP passwords. """
     if user_db is None:
         user_db = _default_db()
     role = gui_role_of(call_str, user_db, global_rights)
     if not role:
-        dummy_verify(password)
+        dummy_gui_verify(password)
         return ''
     entry = user_db.get_entry(_base_call_of(call_str), add_new=False)
-    if not verify_password(password, getattr(entry, 'gui_pw_hash', None)):
+    if not verify_gui_password(password, getattr(entry, 'gui_pw_hash', None)):
         return ''
     note_short_admin_password(call_str, role, password)
     return role
@@ -1213,6 +1246,41 @@ class PRPRightsManager:
         return self._core_allowed(call_str, [right], 'ax25', 'sys' if is_auth else None, level,
                                   merge_base=False) == [right]
 
+    def sys_login_sysop(self, call_str: str, level: str = '') -> bool:
+        """ E12.08 (DEV-Security): does the SYS login make this station the station sysop? Only the level admin
+        (PRP_ADMIN_LEVEL) and custom rights of the call with 'all' (manual: "Alle Sysop-Befehle gibt es mit der
+        Stufe admin"). SYS on any other level - guest, basic, extended, own levels, even with 'all' in their
+        lists - gives only that level's rights. level: a fixed level of the connection (telnet guest, a call
+        taken over by an alias): never the sysop. Remote access off: False. Errors: False (fail closed). """
+        try:
+            if level or not self._global_rights.get('remote_access_allowed', True):
+                return False
+            name, custom = self._get_user_level(call_str)
+            if custom:
+                return 'all' in _as_list(custom.get('no_login')) + _as_list(custom.get('with_login'))
+            return name == PRP_ADMIN_LEVEL
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('sys_login_sysop', type(ex).__name__),
+                          f"PoPT Rights: sysop check after SYS failed ({type(ex).__name__}), refused")
+            return False
+
+    def cli_right_named(self, call_str: str, right: str, is_auth: bool, level: str = '') -> bool:
+        """ E12.08: the function right is named in the station's rights (level or custom; with is_auth the 'with
+        login' list too) - 'all' does not count here: below the sysop (sys_login_sysop) a sysop function right
+        (security_sysop, routing_sysop ...) is given one by one, never through 'all' of a level like extended.
+        Errors: False (fail closed). """
+        try:
+            if level:
+                rights = self._level_rights(level)
+            else:
+                name, custom = self._get_user_level(call_str)
+                rights = custom if custom else self._level_rights(name)
+            return right in granted(rights, is_auth, self._predefined_levels)
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('cli_right_named', type(ex).__name__),
+                          f"PoPT Rights: named right check failed ({type(ex).__name__}), refused")
+            return False
+
     def _known_cli_right(self, right) -> bool:
         """ is_cli_right: a CLI command or a function right registered in core/rights (FUNCTION_RIGHTS);
             else False and one throttled warning per name. Errors: False. """
@@ -1455,8 +1523,8 @@ class PRPRightsManager:
     def set_sys_login_password(self, call_str: str, password: str, by: str = 'local') -> str:
         """ N169 / N50 (console_access.SYS_SETTER): the SYS password, '' = stored, else an error text. Same rules as
         the PRP password (prp/prp_password.py); an older one on an SSID entry goes (U7). The PRP secret stays. """
-        from prp.prp_password import check_prp_password
-        error = check_prp_password(password)
+        from prp.prp_password import SYS_PW_MIN_LEN, check_prp_password, sys_password_warning
+        error = check_prp_password(password, min_len=SYS_PW_MIN_LEN)
         if error:
             return error
         call_str = self._base_call(call_str)
@@ -1467,6 +1535,8 @@ class PRPRightsManager:
             _save_change(self._user_db, revoke=True)
         self._keep_sync(call_str)
         _audit_password('sys_pw_set', call_str, by)
+        if sys_password_warning(password):
+            logger.warning(f"PoPT Rights: SYS password of {call_str} set, but shorter than recommended (BayCom)")
         return ''
 
     def clear_sys_login_password(self, call_str: str, by: str = 'local'):
@@ -1481,7 +1551,7 @@ class PRPRightsManager:
 
     def set_prp_password(self, call_str: str, password: str, by: str = 'local') -> str:
         """ PRP login password for GUI and console tools: '' = stored, else an error text.
-        Checks the rules (prp/prp_password.py, min. 8 characters). N169: stored only as H = SHA256(password) in
+        Checks the rules (prp/prp_password.py, min. 10 characters, C6). N169: stored only as H = SHA256(password) in
         prp_pw_sha256 of the base call, never in clear text; the SYS password stays as it is.
         U7 (SECURITY>RECHTE-24): an older secret on an SSID entry of the call is removed - it would come back
         once the base call's is removed (get_prp_secret falls back to it). One audit line, never the password. """

@@ -16,6 +16,7 @@ from core.security.config import getNew_security_cfg
 from core.security.engine import SecurityEngine
 from gui.security import model
 import core.security.security_ui_window  # noqa: F401,E402  (registers security.window, security.cfg ...)
+from tests.display_ok import display_ok
 
 S = (lambda key: key)                   # string table stand-in: key stays visible
 NOW = 1_800_000_000.0                   # fixed clock (full hour + some minutes below)
@@ -250,7 +251,7 @@ class TestStringTable(unittest.TestCase):
             self.assertIn(f'sec_group_{group}', _DE_EN)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+@unittest.skipUnless(display_ok(), 'no display (use xvfb-run)')
 class TestWindow(unittest.TestCase):
     def setUp(self):
         import tkinter as tk

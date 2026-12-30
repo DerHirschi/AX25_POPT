@@ -13,6 +13,7 @@ from unittest import mock
 from bbs.bbs_main import BBS
 from bbs.bbs_status import BBSStatus
 from fnc.str_fnc import get_strTab
+from tests.display_ok import display_ok
 
 
 def bbs_with(fwd_cfg, pms_cfg=None, status=None):
@@ -83,7 +84,7 @@ class Snapshot(unittest.TestCase):
         self.assertEqual(out['partners']['MD2BBS']['info'], {})
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class Window(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

@@ -30,6 +30,7 @@ TABS = {
     'db_tab_keep': (('conn_hist_keep_days', 'int'), ('bbs_hold_log_keep_days', 'int'),
                     ('net_inventory_purge_on', 'bool'),
                     ('peer_params', 'bool'),        # R43: off switch, read by DEV-AX25 at link start and write
+                    ('peer_paclen_auto', 'bool'),   # C4 (CORE>GUI-55): the learnt PacLen; only with peer_params
                     ('peer_params_max', 'int')),    # R43: read at every write of UserDB/peer_params
 }
 MYSQL_FIELDS = ('host', 'port', 'name', 'user', 'password')

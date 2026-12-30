@@ -25,6 +25,7 @@ from core.routing.config import AXIP_SHARE_LIMITS, getNew_axip_share_cfg, getNew
 from core.routing.constants import CODE_TYPES
 from core.routing.routing_db import Peer
 from gui.routing import share_model as sm
+from tests.display_ok import display_ok
 
 KEYS = ['rt_cfg_axip_share', 'rt_btn_share_unlock', 'rt_done_share_unlock', 'rt_state_share_locked'] + \
        sorted(k for k in T if k.startswith('rt_share_'))
@@ -140,7 +141,7 @@ class _Tk(unittest.TestCase):
         self.root.destroy()
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestLinksTab(_Tk):
     def tab(self, *peers):
         from gui.routing.tab_links import LinksTab
@@ -193,7 +194,7 @@ class TestLinksTab(_Tk):
         window.command.assert_not_called()
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestConfigTab(_Tk):
     def build(self, lang=0, width=1280, height=720, cls=None):
         from gui.routing.tab_config import ConfigTab

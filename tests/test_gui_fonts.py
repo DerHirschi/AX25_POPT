@@ -12,9 +12,10 @@ import cfg.constant as constant
 import test_gui_msgcenter_fit_r49 as _fit
 from gui import fonts
 from gui.guiMain.frames import text_font
+from tests.display_ok import display_ok
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestFonts(unittest.TestCase):
     def setUp(self):
         try:
@@ -76,7 +77,7 @@ class TestFonts(unittest.TestCase):
             self.assertEqual(font.measure(sign), width, sign)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestMessageCenterText(_fit.TestMessageCenterFit):
     """ the R49 fit acceptance of the message center with the packet font applied (fonts.init), plus: the mail
     text is in the packet font and A-/A+ only change its size """

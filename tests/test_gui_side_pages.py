@@ -3,6 +3,7 @@ import cli  # noqa: F401  (import order: avoids circular imports)
 tooltip, only 'Post' with inner tabs (BBS, box mail), right click = pages shown; Global with quick switches in three groups (FWD on, DX mode, block / station /
 sound and display). Tk part: xvfb-run -a. """
 import os
+import sys
 import inspect
 import tkinter as tk
 from tkinter import ttk
@@ -22,7 +23,7 @@ class TestPages(unittest.TestCase):
         self.assertEqual(sp.PAGES[0], 'kanal')
         self.assertEqual(sp.GROUPS, {'settings': ('kanal', 'global'), 'post': ('bbs', 'boxmail', 'aprs')})
         self.assertEqual(sp.main_row(), ['settings', 'connects', 'mh', 'tracer', 'routing', 'schema', 'monitor',
-                                         'post', 'prp', 'plot'])
+                                         'post', 'prp', 'plot', 'gpio'])
         self.assertEqual(sp.group_of('boxmail'), 'post')
         self.assertIsNone(sp.group_of('mh'))
         self.assertTrue(all(0 < len(t) <= 4 for t in sp.SHORT.values()), sp.SHORT)
@@ -52,24 +53,42 @@ class TestPages(unittest.TestCase):
 
 
 def _themes(root) -> list:
-    from cfg.constant import STYLES_AWTHEMES_PATH
+    """ every theme of the fit rule this host has: the built-in ones and awdark/awlight from the awthemes folder of
+    POPT_FUNK_AWTHEMES_DIR (fit_themes.ready; KOORDINATION>TESTWACHE-174: data/awthemes is not on the test hosts) """
     from tkinter import ttk
-    style = ttk.Style(root)
-    names = [t for t in ('default', 'clam', 'alt', 'classic') if t in style.theme_names()]
-    if os.path.isdir(STYLES_AWTHEMES_PATH):
-        try:
-            root.tk.call('lappend', 'auto_path', STYLES_AWTHEMES_PATH)
-            root.tk.call('package', 'require', 'awthemes')
-            for name in ('awdark', 'awlight'):
-                root.tk.call('package', 'require', name)
-                names.append(name)
-        except tk.TclError:
-            pass
-    return names
+    return list(__import__('fit_themes').ready(ttk.Style(root)))
+
+
+def side_row_in(root, width: int = 425):
+    """ KOORDINATION>GUI-304: the side tab row as the side frame builds it (ScrollNotebook, all tabs on, factory)
+        in a frame of width px -> (notebook, cuts of guiCL_fit.tab_cuts, tabs not reachable by paging) """
+    from tkinter import ttk
+    from gui.gui_classes import guiCL_fit as fit
+    from gui.gui_classes.guiCL_scroll_notebook import ScrollNotebook
+    ttk.Style(root).configure(sp.TAB_STYLE + '.Tab', padding=sp.TAB_PAD)
+    holder = ttk.Frame(root, width=width, height=120)
+    holder.pack_propagate(False)
+    holder.pack()
+    nb = ScrollNotebook(holder, style=sp.TAB_STYLE)
+    for item in sp.main_row():
+        nb.add(ttk.Frame(nb, width=1, height=1), text=sp.GROUP_SHORT.get(item) or sp.SHORT[item])
+    nb.pack(fill='both', expand=True)
+    for _ in range(3):
+        root.update()
+    cuts = fit.tab_cuts(root)
+    lost = []
+    for tab in nb.tabs():
+        nb.select(tab)
+        for _ in range(2):
+            root.update()
+        if tab not in nb.shown_tabs():
+            lost.append(nb.tab(tab, 'text'))
+    return holder, nb, cuts, lost
 
 
 class TestTabRow(unittest.TestCase):
-    """ all tabs on (factory) still fit in ~425 px, in every theme, also with +10 % fonts """
+    """ all tabs on (factory) in the ~425 px of the side frame, every theme, also with +10 % fonts: nothing cut,
+        every tab reachable (the row pages with ◀ ▶ when it is wider - KOORDINATION>GUI-304) """
     def setUp(self):
         try:
             self.root = tk.Tk()
@@ -91,18 +110,30 @@ class TestTabRow(unittest.TestCase):
         nb.destroy()
         return width
 
-    def test_fits_425(self):
+    def test_fits_or_pages_in_425(self):
         from tkinter import font, ttk
         base = font.nametofont('TkDefaultFont')
         size = base.cget('size')
-        widths = {}
-        for theme in _themes(self.root):
-            ttk.Style(self.root).theme_use(theme)
-            for scale in (1.0, 1.1):
-                base.configure(size=int(round(size * scale)))
-                widths[f'{theme} x{scale}'] = self._row_width()
+        bad, widths = {}, {}
+        try:
+            for theme in _themes(self.root):
+                ttk.Style(self.root).theme_use(theme)
+                for scale in (1.0, 1.1):
+                    base.configure(size=int(round(size * scale)))
+                    widths[f'{theme} x{scale}'] = self._row_width()
+                    holder, _nb, cuts, lost = side_row_in(self.root)
+                    if cuts or lost:
+                        bad[f'{theme} x{scale}'] = (cuts, lost)
+                    holder.destroy()
+        finally:
             base.configure(size=size)
-        self.assertEqual({k: w for k, w in widths.items() if w > 425}, {}, widths)
+        self.assertEqual(bad, {}, widths)
+        sys.stderr.write(f'\nFIT side tab row: widest {max(widths.values())} px of 425 (pages above), {widths}\n')
+
+    def test_the_side_frame_builds_a_scroll_notebook(self):
+        """ KOORDINATION>GUI-304: the measured row above is the one the side frame builds """
+        from gui.guiMain.frames.guiMain_TabbedSideFrame import SideTabbedFrame
+        self.assertIn('self._tabControl = ScrollNotebook(', inspect.getsource(SideTabbedFrame.__init__))
 
     def test_tab_tip_names_the_tab(self):
         from tkinter import ttk
@@ -578,7 +609,7 @@ class TestSideFrameUsesIt(unittest.TestCase):
         src = inspect.getsource(m)
         self.assertIn('GlobalTab(tab4_settings, self, self._root_class)', src)
         self.assertNotIn('ttk.Notebook(self._tabControl)', src)        # no inner notebooks (user 22.12.)
-        self.assertIn("nb.bind('<Button-3>', self._tab_menu", src)
+        self.assertIn('bind_menu(nb, self._tab_menu)', src)                   # GUI-2-166: the right button per Tk
         self.assertNotIn('.place(x=10, y=', src[src.index('# Global: quick switches'):src.index('# CH ECHO')])
 
 

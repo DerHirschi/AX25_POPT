@@ -103,7 +103,7 @@ LOCAL_ONLY_FIELDS = frozenset((
     'gui_role', 'gui_pw_hash', 'gui_pw_set', 'web_state', 'web_pw_hash', 'web_pw_set',
     'mail_access', 'mail_pw', 'mail_pw_set',
     'prp_handshake_always', 'prp_cli_esc_always', 'prp_auto_login', 'AXIP',
-    'sys_profile', 'sys_profile_seen', 'game_invite', 'comp_peer',
+    'sys_profile', 'sys_profile_seen', 'game_invite', 'comp_peer', 'ansi',
     'meta', 'rev', 'wp_rev',
     'ab_member', 'ab_fav', 'ab_note',
     'mail_hint',
@@ -265,6 +265,7 @@ class Client(object):
     prp_handshake_always: bool or None  = None              # None = globale PRP-Option
     prp_cli_esc_always: bool or None    = None              # None = globale PRP-Option
     prp_auto_login                      = False             # Automatischer PRP-Login
+    ansi                                = 'auto'            # USERDB-139: shows ANSI? auto/yes/no (auto = SID flag A)
     # Telnet port (ax25/ax25_ports/telnet): access mode off/password/call, password only as hash
     telnet_access                       = ''                # '' = never set by the sysop (guest possible)
     telnet_pw_hash: str or None         = None
@@ -413,7 +414,8 @@ def _dumps_yielding(snapshot: dict, step: int = 500) -> str:
 
 
 def _entry_snapshot(ent) -> dict:
-    """ save_data: what cfg_fnc.convert_obj_to_dict gives (attributes without '__', not callable, sorted), without
+    """ save_data: what cfg_fnc.convert_obj_to_dict gives (attributes without '__', not callable, sorted), only
+    the values that differ from the class default (B19, 2.4 MB -> a fraction; SNAPSHOT_KEEP always), without
     dir() per entry (most of the lock time at 5 000 entries, KOORDINATION>USERDB-30); lists and dicts one level
     deeper are copied, so json.dumps can run outside the lock (writers replace or append to them: routes, meta,
     rights; update() puts new meta lists). """
@@ -426,8 +428,34 @@ def _entry_snapshot(ent) -> dict:
         value = getattr(ent, name)
         if callable(value):
             continue
+        if name not in SNAPSHOT_KEEP and _is_class_default(cls, name, value):
+            continue        # B19 (N10/F3): the load gives the class default back (Client() first)
         out[name] = dict(value) if isinstance(value, dict) else list(value) if isinstance(value, list) else value
     return out
+
+
+# B19: always written, even with the class default - the load reads their presence: 'meta' (missing: an entry
+# of the v1 file, repaired), prp_pw_sha256 (missing: from before N169, prp_secret.legacy_keys); the call fields
+# keep a hand-read file readable; access and block flags: a class default of another version never changes a
+# stored access silently; the times: an older version without them would stamp "now" (U2). A secret at its
+# default (None/'': none set or revoked) is left out - nothing of it is on disk either way.
+SNAPSHOT_KEEP = frozenset(('meta', 'prp_pw_sha256', 'call_str', 'Call', 'SSID', 'last_conn', 'last_edit',
+                           'rights', 'blocked', 'telnet_access', 'gui_role', 'web_state', 'mail_access',
+                           'udb_private', 'prp_auto_login', 'sys_pw_autologin',
+                           # login method switches (SECURITY>USERDB-65 SOLL): a later default must never change
+                           # the login method of a stored station silently
+                           'sys_pw_type', 'bbs_pw_type', 'sys_pw_legacy_popt', 'prp_handshake_always',
+                           'prp_cli_esc_always'))
+_NO_DEFAULT = object()
+
+
+def _is_class_default(cls, name: str, value) -> bool:
+    """ value is the class default of name: same type and equal (False is not 0, 0 is not 0.0); names without a
+    class default (set in __init__ only) never """
+    default = getattr(cls, name, _NO_DEFAULT)
+    if default is _NO_DEFAULT or callable(default):
+        return False
+    return type(value) is type(default) and value == default
 
 
 def _locked(method):
@@ -683,6 +711,50 @@ class UserDB:
         new_glb.pop(N54_USERDB_TASK, None)
         _cfg().set_global_rights(new_glb)
         _cfg().request_save()         # background writer, created on the first call (R28 S1, USERDB>CONFIG-1)
+
+    def age_wx(self, seen, days: int, now: float = None, own_bases=frozenset()) -> int:
+        """ B18 (audit N10/F2): remove pure APRS-WX entries not seen for days (UserDB/wx_age). seen: {CALL:
+        last_seen} of the network inventory, None without it (nothing ages). The first removal ever keeps the
+        file as it was before as UserDB.json.pre_b18 (written once, mode 600) and logs a WARNING with the number;
+        no copy, no removal. Returns the number removed. """
+        from UserDB import wx_age
+        days = wx_age.age_days(days)
+        if seen is None or not days or self._save_blocked:
+            return 0
+        now = time.time() if now is None else now
+        with self._lock:
+            keys = wx_age.stale_wx(self.db, Client, seen, days, now, frozenset(own_bases))
+        if not keys:
+            return 0
+        backup = CFG_user_db_json + '.pre_b18'
+        first = not os.path.exists(backup)
+        if first and os.path.isfile(CFG_user_db_json):
+            try:
+                shutil.copy2(CFG_user_db_json, backup)
+                secure_file_mode(backup)
+            except OSError as ex:
+                logger.error(f"User-DB: WX aging: no copy of the user DB, nothing removed: {ex}")
+                return 0
+        removed = 0
+        with self._lock:
+            for key in keys:
+                ent = self.db.get(key)
+                if ent is not None and wx_age.is_pure_wx(ent, Client, frozenset(own_bases)) and self.del_entry(key):
+                    removed += 1
+        if not removed:
+            return 0
+        if first:
+            logger.warning(f"User-DB: WX aging, first cleanup: {removed} APRS-WX entries without own data, "
+                           f"not seen for {days} days, removed (copy before: {backup})")
+        else:
+            logger.info(f"User-DB: WX aging: {removed} APRS-WX entries not seen for {days} days removed")
+        try:
+            from core.security import get_security
+            get_security().audit('userdb', 'wx_aged', count=removed, days=days, first=first)
+        except Exception as ex:     # no audit (tests, early start): the log line above stays
+            logger.debug(f"User-DB: WX aging not audited: {type(ex).__name__}")
+        save_soon(self)
+        return removed
 
     @staticmethod
     def _rights_notice(task: dict, new_default: str):
@@ -1640,7 +1712,8 @@ class UserDB:
                     self._rev += 1
                     ent.rev = self._rev
                 continue
-            if value == getattr(ent, att, ''):
+            same = value == getattr(ent, att, '')
+            if same:
                 # same value from a better source: only the source gets better (never for '')
                 if value == '' or cur is None or udb_meta.rank(src) >= udb_meta.rank(cur[1]) \
                         or not udb_meta.wins(cur, src, ts, origin, False, own):
@@ -1655,8 +1728,11 @@ class UserDB:
             ent.meta[key] = [ts, src, origin, hops, udb_meta.value_crc(value)]
             self._rev += 1
             ent.rev = self._rev
-            if src in ('M', 'U') and key in WP_FIELD_KEYS:
-                ent.wp_rev = self._rev      # PRIO 122 S4: only a change by the user / the sysop makes a WP line
+            if src in ('M', 'U') and key in WP_FIELD_KEYS and not (same and cur[1] in ('M', 'U')):
+                # PRIO 122 S4: only a change by the user / the sysop makes a WP line; the sysop setting the value
+                # the user gave already changes nothing a WP line carries (KOORDINATION>BBS-264: FBB sends only
+                # what changed). A learned value the sysop takes over is new in WP: it makes a line.
+                ent.wp_rev = self._rev
             if src in ('M', 'U'):           # learned values are no edit of the entry (SECURITY>USERDB-1 NIT)
                 ent.last_edit = conv_time_DE_str()
             done.append(key)

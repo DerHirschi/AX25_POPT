@@ -8,6 +8,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 import unittest
 from unittest import mock
+from tests.display_ok import display_ok
 
 
 def _nametofont_38(name, *args, **kwargs):
@@ -16,7 +17,7 @@ def _nametofont_38(name, *args, **kwargs):
     return tkfont.Font(name=name, exists=True)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+@unittest.skipUnless(display_ok(), 'no display (use xvfb-run)')
 class ThemeFontsPy38(unittest.TestCase):
     def setUp(self):
         try:

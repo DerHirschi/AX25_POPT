@@ -98,7 +98,9 @@ def _load_theme(root, name) -> bool:
         style.theme_use(name)
         return True
     # data/ is not copied to the test machines: a test copy may carry it in tests/ (never versioned)
-    path = next((p for p in (STYLES_AWTHEMES_PATH, os.path.join('tests', '_awthemes-10.4.0')) if os.path.isdir(p)), '')
+    # TESTWACHE-174: first the awthemes folder of POPT_FUNK_AWTHEMES_DIR (fit_themes), as on every test host
+    path = next((p for p in (__import__('fit_themes').awthemes_dir(), STYLES_AWTHEMES_PATH,
+                             os.path.join('tests', '_awthemes-10.4.0')) if p and os.path.isdir(p)), '')
     if not path:
         return False
     try:

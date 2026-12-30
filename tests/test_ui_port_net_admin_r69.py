@@ -390,6 +390,7 @@ SECRET_ARG = re.compile(r'(?i)(^|_)(key|code|passcode|psk|secret\w*|pw|pass\w*|t
 NOT_SECRET_ARGS = {
     'ft.abort': 'key is the id of a transfer', 'ft.pause': 'key is the id of a transfer',
     'ft.wait': 'key is the id of a transfer', 'pipe.remove': 'key is the id of a pipe',
+    'pipe.status': 'key is the id of a pipe (B27, read only)',
     'prp.admin_request': 'cache_key names a cache entry', 'prp.cache_put': 'key names a cache entry',
     'prp.cache': 'cache_key names a cache entry', 'pipe.save': 'old_key is the id of the pipe before the change',
     'security.stats': 'range_key is the time range (24h, 7d ...)',

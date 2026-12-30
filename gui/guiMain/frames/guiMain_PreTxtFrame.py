@@ -13,6 +13,10 @@ from gui.guiMain.chan_refusal import chan_call, show_line, show_refusal
 from gui.guiMain.ui_access import channel_snap, channel_state, core_call, core_query, core_query_why, snapshot
 
 
+CTRL_Z = '\x1a'          # GUI-307: end of a mail text (FBB, PoPT-BBS bbs_submit.end_of_text)
+CTRL_Z_SHOWN = '^Z'
+
+
 class PreTxtFrame(ttk.Frame):
     def __init__(self, gui_root_cl, parent):
         super().__init__(parent)
@@ -87,7 +91,43 @@ class PreTxtFrame(ttk.Frame):
         self._inp_txt.see(tk.END)
 
     # ================================
-    def snd_text(self):
+    def send_ctrl_z(self, _event=None):
+        """ KOORDINATION>GUI-307 (user): Ctrl-Z in the input field sends 0x1A at once, as a send of its own with the
+        channel's line end (the end of a mail text at a BBS, as FBB and terminal programs do). A rest of the current
+        line not sent yet goes first. The field shows '^Z'. Without a link, or on channel 0: nothing (no undo either:
+        the field has none). Always 'break': Tk's <<Undo>> of the class binding does not run """
+        ch_id = int(self._gui_root.channel_index or 0)
+        if not ch_id or (channel_snap(self._gui_root, ch_id) is None
+                         and channel_state(self._gui_root, ch_id) is None):
+            return 'break'
+        txt = self._inp_txt
+        txt.mark_set(tk.INSERT, 'insert lineend')
+        if self._unsent_text().strip():
+            txt.insert(tk.INSERT, '\n')
+            self.snd_text()
+        if txt.compare('insert linestart', '!=', tk.INSERT):
+            txt.insert(tk.INSERT, '\n')       # after a line sent: ^Z on a line of its own
+            self._gui_root.get_ch_var(ch_index=ch_id).input_win_index = str(txt.index(tk.INSERT))
+        txt.insert(tk.INSERT, CTRL_Z_SHOWN + '\n')
+        self.snd_text(wire=CTRL_Z + '\n')
+        txt.see(tk.INSERT)
+        return 'break'
+
+    def _unsent_text(self) -> str:
+        """ what Enter would send now: from the start of the unsent line up to the cursor """
+        ch_vars = self._gui_root.get_ch_var(ch_index=self._gui_root.channel_index)
+        ind = str(ch_vars.input_win_index)
+        if ind:
+            if float(ind) >= float(self._inp_txt.index(tk.INSERT)):
+                ind = str(self._inp_txt.index(tk.INSERT))
+            ind = str(int(float(ind))) + '.0'
+        else:
+            ind = '1.0'
+        return self._inp_txt.get(ind, tk.INSERT)
+
+    def snd_text(self, wire=None):
+        """ wire (GUI-307): sent instead of the field's text (0x1A for the '^Z' shown); the field is marked sent
+        the same way """
         if self._gui_root.channel_index:
             ch_id = int(self._gui_root.channel_index)
             operator = net_operator(self._gui_root)
@@ -114,7 +154,7 @@ class PreTxtFrame(ttk.Frame):
                 txt_enc = '' if operator or station.get('userdb') or station.get('encoding') \
                     else str(self._gui_root.stat_info_encoding_var.get())
                 # ind = str(int(float(self._inp_txt.index(tk.INSERT)))) + '.0'
-                tmp_txt = self._inp_txt.get(ind, tk.INSERT)
+                tmp_txt = self._inp_txt.get(ind, tk.INSERT) if wire is None else wire
                 end = str(self._inp_txt.index(tk.INSERT))
                 # S2: command chan.send ('\n' -> '\r' and the encoding in the core, as here before); PRIO 108 d (G3):
                 # refused (the send limit of the remote GUI: whole or nothing) the text stays unsent in the field

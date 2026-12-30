@@ -43,6 +43,7 @@ COLUMNS = (('pin', 'cfg_gpio_col_pin', 60), ('dir', 'cfg_gpio_col_dir', 85), ('p
            ('init', 'cfg_gpio_col_init', 75), ('val', 'cfg_gpio_col_val', 75), ('blink', 'cfg_gpio_col_blink', 75),
            ('hold', 'cfg_gpio_col_hold', 75), ('fnc', 'cfg_gpio_col_fnc', 190), ('err', 'gpio_col_err', 180))
 STRETCH = ('fnc', 'err')
+HINT_WRAP = 900       # px: first wrap of the hint, then the page's width (GUI-312)
 TREE_ROWS = 6         # R72: room for the remote GPIO frame below the table
 
 
@@ -71,12 +72,16 @@ class GPIOSettings(SettingsTab):
             self._setup_btn.state(['disabled'])
             text = self._get(model.no_device_hint(sys.platform)).format(
                 n=len(model.configured_pins(self.cfg_view().get_gpio_cfg())))
-            hint = ttk.Label(self, text=text, wraplength=1000, justify='left', foreground=state_color(self, 'down'))
+            hint = ttk.Label(self, text=text, wraplength=HINT_WRAP, justify='left',
+                             foreground=state_color(self, 'down'))
         else:
-            hint = ttk.Label(self, text=self._get('cfg_gpio_hint'), wraplength=1000, justify='left',
+            hint = ttk.Label(self, text=self._get('cfg_gpio_hint'), wraplength=HINT_WRAP, justify='left',
                              foreground=state_color(self, 'off'))
         hint.grid(row=1, column=0, sticky='w', pady=(6, 4))
         self._hint = hint
+        # GUI-312 (Mac fit F5): the hint wraps at the page's width - a fixed 1000 px stood 19-26 px out of the
+        # page on aqua at +10 % in the long languages
+        self.bind('<Configure>', self._wrap_hint, add='+')
         body = ttk.Frame(self)
         body.grid(row=2, column=0, sticky='nsew')
         body.columnconfigure(0, weight=1)
@@ -145,6 +150,16 @@ class GPIOSettings(SettingsTab):
             if self.pin_setup_win is None:
                 self.pin_setup_win = GPIO_pinSetup(self, pin_id)
                 self.pin_setup_win.setup_pin_btn()
+
+    def _wrap_hint(self, event):
+        if event.widget is not self:
+            return
+        wrap = max(200, min(HINT_WRAP, int(event.width) - 12))
+        try:
+            if int(str(self._hint.cget('wraplength')) or 0) != wrap:
+                self._hint.configure(wraplength=wrap)
+        except (tk.TclError, ValueError):       # destroyed meanwhile / a screen distance: set it anew
+            pass
 
     def _open_pin_setup(self):
         if self._gpio is None:

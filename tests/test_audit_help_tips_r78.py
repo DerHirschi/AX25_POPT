@@ -11,6 +11,7 @@ from cfg.route_audit_cfg import LIMITS as RA_LIMITS
 from cfg.stat_audit_export_cfg import LIMITS as AE_LIMITS
 from gui.plots.statistic import audit_export_dlg as ae
 from gui.route_audit import thresholds_dlg as ra
+from tests.display_ok import display_ok
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -67,7 +68,7 @@ class NotifyFieldTexts(unittest.TestCase):
         self.assertIn('/status', nm.help_text('notify.targets.*.commands', 3))
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class Dialogs(unittest.TestCase):
     def setUp(self):
         try:

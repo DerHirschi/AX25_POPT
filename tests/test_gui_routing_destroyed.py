@@ -9,9 +9,10 @@ from types import SimpleNamespace
 from unittest import mock
 
 from gui.routing import routing_window as rw
+from tests.display_ok import display_ok
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestDestroyedToplevel(unittest.TestCase):
     def setUp(self):
         try:

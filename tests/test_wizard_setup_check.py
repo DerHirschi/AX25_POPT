@@ -11,6 +11,7 @@ import unittest
 
 from core.wizard import setup_check
 from core.wizard.setup_check import check_setup
+from tests.display_ok import display_ok
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -180,7 +181,7 @@ class TestRealConfig(unittest.TestCase):
             self.assertIn("'wz_ck_no_station'", res.stdout)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+@unittest.skipUnless(display_ok(), 'no display (use xvfb-run)')
 class TestSetupCenterWindow(unittest.TestCase):
 
     def setUp(self):

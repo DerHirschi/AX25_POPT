@@ -9,7 +9,9 @@ session only queues it here (note), the BBS cron reads it (task) - never in the 
 
 A pattern 1 mail is matched to exactly one PN we sent in the last 30 days (sender = the report's recipient, the
 subject as above, target box = the reporting box or behind it). Then the one reroute of 3.8.1 (reason
-bcm_unknown, bbs_fwd_reroute.bcm_unknown). Everything else - no or several candidates, the From box is not the box
+bcm_unknown) - since A7 3.8.3 b the reaction of bbs_noroute_react (block, reroute only with noroute_reroute,
+else Hold, one sysop PN a partner and day), and only when the report came over the partner our PN went to
+(SECURITY>BBS-127 MUSS 1). Everything else - no or several candidates, the From box is not the box
 of the lowest R: line (SOLL 2), the day limit is reached (SOLL 1) - is a row of the hint list only. A received PN
 that is no pattern 1 but whose subject holds the subject or the BID of one of our PNs to its recipient is a hint
 too. Never: a bulletin, a mail of the own box, the sysop notes of PoPT ('*** ... ***').
@@ -54,6 +56,7 @@ WHY_MANY = 'several_candidates'
 WHY_FROM = 'from_not_origin'
 WHY_LIMIT = 'day_limit'
 WHY_SUBJECT = 'subject'         # no pattern 1, the subject or BID of one of our PNs
+WHY_PARTNER = 'other_partner'   # SECURITY>BBS-127 MUSS 1: not the session of the partner our PN went to
 
 
 def _base(call) -> str:
@@ -244,12 +247,10 @@ def _behind(bbs, box: str, box_addr: str, to_bbs: str) -> bool:
     return any(box in re.findall(r'[A-Z0-9]+', _text(path).upper()) for _p, _h, path in ways)
 
 
-def _sent_over(bbs, bid: str) -> str:
+def _sent_to(bbs, bid: str) -> set:
+    """ the partners our PN `bid` was really handed to (queue rows S+; after a reroute more than one) """
     from bbs.bbs_fwd_reroute import _q_partners
-    for partner, flag in _q_partners(bbs.get_db(), bid):
-        if _text(flag) == 'S+':
-            return _base(partner)
-    return ''
+    return {_base(partner) for partner, flag in _q_partners(bbs.get_db(), bid) if _text(flag) == 'S+'}
 
 
 def _lowest_box(path) -> str:
@@ -321,22 +322,31 @@ def _one(bbs, item: dict, now: float) -> str:
                       LOG_TAG + f'day limit of unknown reports reached ({DAY_PER_PARTNER} per partner, '
                                 f'{DAY_ALL} in all): hints only until tomorrow (UTC)')
         return WHY_LIMIT
-    over = _sent_over(bbs, bid)
-    if not over:
+    sent_to = _sent_to(bbs, bid)
+    if not sent_to:
         _hint(bbs, item, bid, box, PATTERN1, WHY_NO_CAND)     # no queue row S+: we cannot tell the way
         return WHY_NO_CAND
-    from bbs import bbs_fwd_reroute
-    out = bbs_fwd_reroute.bcm_unknown(bbs, bid, over, box, now)
-    if out.get('result') == bbs_fwd_reroute.REROUTED:
-        _day_count(bbs, item['partner'], now)
-    return out.get('result', '')
+    if item['partner'] not in sent_to:
+        _hint(bbs, item, bid, box, PATTERN1, WHY_PARTNER)     # SECURITY>BBS-127 MUSS 1 (a), (b)
+        return WHY_PARTNER
+    over = item['partner']
+    from bbs import bbs_noroute_react
+    action = bbs_noroute_react.react(bbs, bid, over, box, PATTERN1, now)        # 3.8.3 b
+    if not action:
+        _hint(bbs, item, bid, box, PATTERN1, WHY_LIMIT)
+        return WHY_LIMIT
+    if action == bbs_noroute_react.ACT_REROUTED:
+        _day_count(bbs, item['partner'], now)           # SOLL 1 of BBS-125 counts reroutes (3.8.3 b: 20 on top)
+    return action
 
 
 def task(bbs, now=None) -> int:
+    now = time.time() if now is None else now
+    from bbs import bbs_noroute_react
+    bbs_noroute_react.flush(bbs, now)           # SOLL 2: the reports that waited for a new UTC day
     queue = bbs.__dict__.get('_noroute_q')
     if not queue:
         return 0
-    now = time.time() if now is None else now
     todo, queue[:] = queue[:RUN_MAX], queue[RUN_MAX:]
     for item in todo:
         try:

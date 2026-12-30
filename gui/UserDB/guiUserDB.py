@@ -1,5 +1,6 @@
 import random
 import tkinter as tk
+import tkinter.font as tkfont
 from tkinter import ttk
 
 from cfg.bundled import bundled
@@ -15,6 +16,7 @@ from gui.UserDB.guiUserDB_peer_params import GuiPeerParams
 from gui.UserDB.guiUserDB_prp import GUI_PRP_Options
 from gui.UserDB.guiUserDB_rights import GUI_PRP_Rights
 from gui.UserDB.userdb_access import UserDbAccess
+from UserDB.userdb_fields import ANSI_MODES
 from gui.UserDB import overview_model as ovm
 from gui.guiMsgBoxes import AskMsg, InfoMsg, WarningMsg
 from gui.gui_classes.guiCL_row_menu import RowMenu, remote_gpio_entry, station_monitor_entry
@@ -41,6 +43,10 @@ def int_from_var(var, old):
         except tk.TclError:
             pass
         return old
+
+MAP_RETRY_MS = 1000         # USERDB-137: first new ask after a failed map_points, doubled up to
+MAP_RETRY_MAX_MS = 30000    # this
+
 
 class UserDB(tk.Toplevel):
     def __init__(self, root, ent_key=''):
@@ -97,6 +103,9 @@ class UserDB(tk.Toplevel):
         # self.user_db = root.ax25_port_handler.user_db
         #
         self._own_lat, self._own_lon = UserDbAccess(root).own_position()
+        self._map_ask       = 0     # USERDB-137: number of the newest map_points ask (older answers are dropped)
+        self._map_retry     = None  # after id of the next ask after a failed one
+        self._map_fails     = 0
         self._markers       = {}  # {call: {'marker': MarkerObj, 'lat': float, 'lon': float}}
         self._paths         = []  # Liste von Path-Objekten für Verbindungslinien
         self._current_path  = None
@@ -128,6 +137,7 @@ class UserDB(tk.Toplevel):
         self._email_var = tk.StringVar(self)
         self._http_var = tk.StringVar(self)
         self._lang_var = tk.StringVar(self)
+        self._ansi_var = tk.StringVar(self)     # USERDB-139: the shown text of auto / yes / no
         self._conn_count_var = tk.StringVar(self)
         self._dist_var = tk.StringVar(self)
         self._last_conn_var = tk.StringVar(self)
@@ -195,6 +205,19 @@ class UserDB(tk.Toplevel):
         ttk.Label(right_f_upper, textvariable=self._call_label_var, font=udb_heading_font(self)
                   ).pack(side='left', anchor='w')
         ttk.Label(right_f_upper, textvariable=self._software_var).pack(side='right', anchor='e')
+        # B22 (P79): the user's own game invitation opt-in in the heading row (no extra height), grey; packed only
+        # when it is on, the sysop may reset it
+        self._game_frame = ttk.Frame(right_f_upper)
+        self._game_label = ttk.Label(self._game_frame, foreground='gray45')
+        self._game_label.pack(side='left')
+        # a link, not a button: a button is taller than the heading row in some themes (fit B22)
+        self._link_font = tkfont.Font(self, font='TkDefaultFont', underline=True)   # kept: freed with the window
+        reset = ttk.Label(self._game_frame, text=self._getTabStr('udb_game_reset'), foreground='royal blue',
+                          cursor='hand2', font=self._link_font, takefocus=1)
+        reset.pack(side='left', padx=(6, 0))
+        for seq in ('<Button-1>', '<Return>', '<space>'):
+            reset.bind(seq, lambda _e: self._game_invite_reset())
+        self._game_reset_link = reset
         ###############################################
         # left: filter above the list (as in the overview), New / Delete below it (they act on the list)
         filter_f = ttk.Frame(main_f_left)
@@ -305,8 +328,17 @@ class UserDB(tk.Toplevel):
         info = ttk.LabelFrame(tab1, text=tr('udb_info'), padding=(6, 2))
         info.grid(row=8, column=0, columnspan=5, sticky='ew', padx=8, pady=(6, 4))
         ttk.Label(info, text=tr('language')).grid(row=0, column=0, sticky='w')
-        ttk.OptionMenu(info, self._lang_var, *([self._lang_var.get()] + lang_opt)).grid(row=0, column=1, sticky='w',
-                                                                                        padx=(4, 24))
+        ttk.OptionMenu(info, self._lang_var, *([self._lang_var.get()] + lang_opt)).grid(
+            row=0, column=1, sticky='w', padx=(4, 24))
+        # USERDB-139: does the station show ANSI? below the language, over the two rows the counts of column 2 open
+        # anyway (one row: alt +8 px - a menu is higher than a label)
+        # (beside the language: clam fr 1280x720 +10 % 48 px too wide, KOORDINATION>USERDB-146; own row: alt +8 px)
+        self._ansi_texts = {mode: tr('udb_ansi_' + mode) for mode in ANSI_MODES}
+        self._ansi_var.set(self._ansi_texts['auto'])
+        self._ansi_row = (ttk.Label(info, text='ANSI'),
+                          ttk.OptionMenu(info, self._ansi_var, self._ansi_var.get(), *self._ansi_texts.values()))
+        self._ansi_row[0].grid(row=1, column=0, rowspan=2, sticky='w')
+        self._ansi_row[1].grid(row=1, column=1, rowspan=2, sticky='w', padx=(4, 24))
         for col, rows in ((2, (('udb_conn_count', self._conn_count_var), ('distance', self._dist_var),
                                ('udb_net_seen', self._net_seen_var))),
                           (4, (('udb_last_conn', self._last_conn_var), ('udb_last_edit', self._last_edit_var)))):
@@ -460,8 +492,48 @@ class UserDB(tk.Toplevel):
         # Pi measurement (10 000 entries): every move of the map redraws every marker, a selection took 4.4 s.
         # At most the cap of the overview (same setting), the stations connected last first; the selected
         # station gets its marker in _draw_connection anyway. The core picks them (userdb.map_points).
+        # USERDB-137: asked without waiting in the Tk thread (QueryTimeout under load left the map empty without a
+        # word, and Tk stood still up to JOB_WAIT_S); the markers when the answer is there, a failed ask is asked
+        # again (backing off) while the window is open; only the newest ask draws.
+        self._map_fails = 0
+        self._ask_map_points()
+
+    def _ask_map_points(self):
+        self._map_retry_cancel()
+        if self._quit:
+            return
         limit = ovm.norm_map_max(POPT_CFG.get_guiPARM_main_param_by_key(ovm.MAP_MAX_KEY))
-        points, _total = self._user_db.map_points(limit)
+        self._map_ask += 1
+        ask = self._map_ask
+
+        def done(points, _total):
+            if ask == self._map_ask and not self._quit:
+                self._map_fails = 0
+                self._draw_map_points(points)
+
+        def failed(error):
+            if ask != self._map_ask or self._quit:
+                return
+            self._map_fails += 1
+            delay = min(MAP_RETRY_MAX_MS, MAP_RETRY_MS * 2 ** min(self._map_fails - 1, 5))
+            logger.info(f"User-DB window: map points not loaded ({error}), again in {delay} ms")
+            try:
+                self._map_retry = self.after(delay, self._ask_map_points)
+            except tk.TclError:
+                self._map_retry = None      # window already gone
+        if not self._user_db.map_points_async(limit, done, failed):
+            self._draw_map_points(self._user_db.map_points(limit)[0])     # no client that asks so (old way)
+
+    def _map_retry_cancel(self):
+        if self._map_retry is not None:
+            try:
+                self.after_cancel(self._map_retry)
+            except tk.TclError:
+                pass                        # window already gone: nothing to cancel
+            self._map_retry = None
+
+    def _draw_map_points(self, points):
+        """ adds the markers of points; the ones already there (the selected station of _draw_connection) stay """
         for call, lat, lon, stat_typ, symbol in points:
             if call in self._markers:
                 continue
@@ -644,6 +716,33 @@ class UserDB(tk.Toplevel):
         else:
             self._mail_hint_label.pack_forget()
 
+    def _show_game_invite(self, level):
+        """ B22: 'online' / 'pn' as a grey line with the reset button; nothing (no height) for 'off' """
+        if level in ('online', 'pn'):
+            self._game_label.configure(text=self._getTabStr('udb_game_invite').format(
+                self._getTabStr('udb_game_lvl_' + level)))
+            self._game_frame.pack(side='left', padx=(12, 0))
+        else:
+            self._game_frame.pack_forget()
+
+    def _game_invite_reset(self):
+        """ B22: game invitations of the shown station off (userdb.game_invite_off, admin, audited) """
+        if self.current_ent is None:
+            return
+        call = str(self.current_ent.call_str)
+        if not AskMsg(titel=self._getTabStr('udb_game_reset'),
+                      message=self._getTabStr('udb_game_reset_q').format(call), parent_win=self):
+            return
+
+        def done(ok, error=''):
+            if self._quit:
+                return
+            if not ok:
+                WarningMsg(self._getTabStr('user_db'), self._getTabStr('udb_game_reset_failed').format(error or '?'))
+            self._reload_entry(call)
+        if not self._user_db.call('game_invite_off', done, call=call):
+            done(False, 'not sent')
+
     def _set_var_to_ent(self):
         if self.current_ent is not None:
             self._call_label_var.set(self.current_ent.call_str)
@@ -658,9 +757,12 @@ class UserDB(tk.Toplevel):
             self._email_var.set(self.current_ent.Email)
             self._http_var.set(self.current_ent.HTTP)
             self._encoding_var.set(self.current_ent.Encoding)
+            ansi = getattr(self.current_ent, 'ansi', 'auto')
+            self._ansi_var.set(self._ansi_texts.get(ansi, self._ansi_texts['auto']))
             self._software_var.set(self.current_ent.Software)
             self._show_mail_hint(getattr(self.current_ent, 'mail_hint', None),
                                  getattr(self.current_ent, 'heard_reported', ''))
+            self._show_game_invite(getattr(self.current_ent, 'game_invite', 'off'))
             self._zip_var.set(self.current_ent.ZIP)
             self._land_var.set(self.current_ent.Land)
             self._typ_var.set(self.current_ent.TYP)
@@ -1003,6 +1105,7 @@ class UserDB(tk.Toplevel):
         self.current_ent.Email = str(self._email_var.get())
         self.current_ent.HTTP = str(self._http_var.get())
         self.current_ent.Encoding = str(self._encoding_var.get())
+        self.current_ent.ansi = {v: k for k, v in self._ansi_texts.items()}.get(self._ansi_var.get(), 'auto')
         self.current_ent.ZIP = str(self._zip_var.get())
         self.current_ent.Land = str(self._land_var.get())
         self.current_ent.Language = int(LANG_IND.get(self._lang_var.get(), POPT_CFG.get_guiCFG_language()))
@@ -1307,6 +1410,7 @@ class UserDB(tk.Toplevel):
         if self._quit:
             return
         self._quit = True
+        self._map_retry_cancel()
         self._on_close()
         if hasattr(self.NewUser_ent_win, 'destroy_win'):
             self.NewUser_ent_win.destroy_win()

@@ -31,9 +31,10 @@ HOLD_ACTIONS = {
     'discard': ('H', 'DL'),
     'restore': ('DL', 'H'),
 }
-HOLD_VIA = ('BOX', 'NODE', 'GUI', 'WEB', 'POP3', '')     # POP3: DELE at QUIT moves to the trash (BBS-126)
+HOLD_VIA = ('BOX', 'NODE', 'GUI', 'WEB', 'POP3', 'HOLDTIME', '')     # POP3: DELE at QUIT (BBS-126); HOLDTIME: A7
 # R43 (BBS sysop web B3, decision F2): incoming mail to the trash and back, no schema change - the flag before goes
 # to pms_hold_log.reason of the 'trash' entry, 'untrash' puts it back. Held mails ('H') go through the hold actions.
+HOLD_BY_BID_FROM = ('$', 'S+')     # A7 3.8.3 b: bbs_hold_by_bid holds only a mail not yet sent on
 TRASH_ACTIONS = ('trash', 'untrash')
 TRASH_FLAG = 'DL'
 TRASH_SKIP_FLAGS = ('DL', 'H')
@@ -182,6 +183,33 @@ class BbsHoldMixin:
                     self._hold_log(now, bid, msgid, action, reason, by_call, via)
                 changed.append(bid)
         return changed if self.db is not None else []
+
+    def bbs_hold_by_bid(self, bid: str, reason: str = '', by_call: str = '', now=None):
+        """ A7 3.8.3 b (no route): holds a mail already stored, flag '$' or 'S+' -> 'H', with its reason row and a
+        'hold' log entry in one transaction (an error rolls all of it back and is raised). Returns 'ok' (held now),
+        the flag the mail has instead (e.g. 'H' at a second call, 'F' once forwarded) or None (unknown BID, DB off). """
+        bid = str(bid or '').strip()[:HOLD_BID_MAX]
+        if not bid or not self._hold_tables():
+            return None
+        reason = str(reason or '').strip()[:HOLD_REASON_MAX]
+        by_call = str(by_call or '').strip().upper()[:HOLD_CALL_MAX]
+        now = time.time() if now is None else float(now)
+        with self.transaction():
+            rows = self._run("SELECT MSGID, flag FROM pms_in_msg WHERE BID = %s ORDER BY MSGID;", (bid,))
+            if not rows:
+                return None
+            open_ids = [r[0] for r in rows if r[1] in HOLD_BY_BID_FROM]
+            if not open_ids:
+                return rows[-1][1]
+            # the lock of the transaction keeps a second caller out between the SELECT and this UPDATE
+            id_str, id_data = self._in_list(open_ids)
+            self._run(f"UPDATE pms_in_msg SET flag = 'H' WHERE MSGID IN {id_str};", id_data, commit=True)
+            for msgid in open_ids:
+                self._run("DELETE FROM pms_in_hold WHERE MSGID = %s;", (msgid,), commit=True)
+                self._run("INSERT INTO pms_in_hold (MSGID, BID, reason, ts) VALUES (%s, %s, %s, %s);",
+                          (msgid, bid, reason, now), commit=True)
+                self._hold_log(now, bid, msgid, 'hold', reason, by_call, '')
+        return 'ok' if self.db is not None else None
 
     def bbs_trash_apply(self, bids, action: str, by_call: str = '', via: str = '', now=None) -> list:
         """

@@ -17,7 +17,6 @@ from tests.test_bbs_settings_bs3 import FakePopt, _partner, _tk_root
 from tests.test_bbs_suggest_58c import _shown
 from bbs_settings_link import DirectLink
 
-FIT_THEMES = ('default', 'clam', 'alt', 'classic')
 KEYS = ('bbs_netx_btn', 'bbs_netx_tip', 'bbs_netx_title', 'bbs_netx_hint', 'bbs_netx_wp_group', 'bbs_netx_wp_off',
         'bbs_netx_wp_on', 'bbs_netx_wp_auto', 'bbs_netx_interval', 'bbs_netx_daily', 'bbs_netx_weekly',
         'bbs_netx_wp_help')
@@ -25,8 +24,10 @@ KEYS = ('bbs_netx_btn', 'bbs_netx_tip', 'bbs_netx_title', 'bbs_netx_hint', 'bbs_
 
 class Model(unittest.TestCase):
     def test_missing_shows_the_old_value(self):
-        self.assertEqual(nm.form_from_entry({}), {'wp_out': 'off', 'wp_out_interval': 'daily'})
-        self.assertEqual(nm.form_from_entry({'wp_out': 'auto', 'wp_out_interval': 'weekly'}),
+        def wp(form):           # KOORDINATION>BBS-262 a: the form has more keys now (tests/test_bbs_netx_dialog_r82)
+            return {k: form[k] for k in ('wp_out', 'wp_out_interval')}
+        self.assertEqual(wp(nm.form_from_entry({})), {'wp_out': 'off', 'wp_out_interval': 'daily'})
+        self.assertEqual(wp(nm.form_from_entry({'wp_out': 'auto', 'wp_out_interval': 'weekly'})),
                          {'wp_out': 'auto', 'wp_out_interval': 'weekly'})
 
     def test_only_changed_values_written(self):
@@ -79,7 +80,8 @@ class Window(_Tab):
     def test_one_window_shows_the_partner(self):
         dlg = self.open()
         self.assertIn('MD2BBS', dlg.title())
-        self.assertEqual(dlg.form_now(), {'wp_out': 'off', 'wp_out_interval': 'daily'})
+        self.assertEqual({k: dlg.form_now()[k] for k in ('wp_out', 'wp_out_interval')},
+                         {'wp_out': 'off', 'wp_out_interval': 'daily'})          # BBS-262 a: more keys now
         self.assertEqual(str(dlg._combo.cget('state')), 'disabled')         # interval only for on
         self.tab._netx()
         self.assertIs(self.tab._netx_win, dlg)
@@ -132,7 +134,7 @@ class Fit(unittest.TestCase):
         theme0 = style.theme_use()
         bad = []
         try:
-            for theme in [t for t in FIT_THEMES if t in style.theme_names()]:
+            for theme in list(__import__('fit_themes').ready(style)):
                 style.theme_use(theme)
                 for lang in sorted(LANG_IND.values()):
                     holder = ttk.Frame(self.root)

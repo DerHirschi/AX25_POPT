@@ -84,6 +84,10 @@ REASONED_CAPS = {
     # the shared cache object). A remote GUI keeps its own tile cache anyway (S3/S4), so the import stays
     # (KOORDINATION R65 S2 rest C, decision (1))
     'gui/MapView/tkMapView_override.py': {'runtime_import': 1},
+    # R82 (KOORDINATION, decision A on GUI-2-308): the sound belongs to the GUI's computer (S4) - the remote GUI
+    # plays cues and speech with sound.popt_sound.SOUND (Player + LocalSpeech, no core state), lazily and only there;
+    # tests/test_gui_remote_sound_local_r82 proves the import pulls no core module but sound.*
+    'gui/guiMain/sound_access.py': {'live_singletons': 1, 'runtime_import': 1},
 }
 SKIP_DIRS = {'__pycache__'}
 
@@ -123,6 +127,7 @@ IMPORT_ALLOWED_LEGACY = frozenset((      # reasoned exceptions of R56: may only 
 # pure modules (APRS-56, R58): only with the proof of tests/test_import_allowed_pure.py - no side effect at import,
 # no Tk, no core state, transitively over what they load
 IMPORT_PURE = frozenset((
+    'bbs.bbs_msg_charset',            # R82 B34 T1: the charset choice of the MSG center (Tk-free, no state)
     'cfg.logger_config', 'cfg.log_helpers', 'cfg.cfg_notices',      # no state at import since CONFIG-86
     'cfg.units', 'cfg.port_kind',       # from the legacy list, proven pure (R60 CONFIG-99 1.): unit and port kind tables
     'ax25.ax25_l3.eax_config',          # from the legacy list, proven pure (R60): EAX limits of the settings dialogs
@@ -141,6 +146,7 @@ IMPORT_PURE = frozenset((
     'ax25aprs.aprs_checks', 'ax25aprs.aprs_srv_config',     # checks of the APRS dialogs (APRS-56 a)
     'ax25aprs.aprs_port_id',                                # one form of an APRS port id (R69 F1/F2)
     'ax25aprs.aprs_beacon_pos',                             # where the own beacon says it is (R69, Security 432)
+    'ax25aprs.aprs_beacon_limits',                          # beacon limits of the settings window (R82 B3)
     'ax25aprs.aprs_msg_side',                               # side tab model, READ_MARKS in the core (APRS-56 c)
     'core.statistics.types', 'core.statistics.periods',     # result dataclasses, period maths (STATISTIK-75)
     'cfg.constant', 'cfg.bundled',                          # from the legacy list, proven pure (CONFIG-85, R58)
@@ -193,6 +199,8 @@ IMPORT_PURE = frozenset((
     'core.ext_process.direwolf_setup',  # default_name/port_mycall/port_tcp; instance_in_use and
                                         # release_port_instance work on the given config (cfg_tx), manager=None
     'core.ext_process.direwolf_gen',    # values, checks and conf text of Dire Wolf without files (CONFIG-94)
+    'core.ext_process.fec_airtime',     # R82 (DIREWOLF-56/57): FEC air time of Dire Wolf, stdlib only, no I/O, no lock;
+                                        # read_conf is the caller's (loaded by direwolf_gen & co.)
     # R60 (DEV-TNC): the TNC2-EMU settings page; constants and checks in tnc_emu.emu_const (a _const module)
     'ax25.ax25_ports.tnc_emu.config',   # from the legacy list, proven pure: limits, normalize/validate of the config
     'ax25.ax25_ports.port_limits',      # from the legacy list, proven pure: port limit tables, KISS defaults
@@ -205,10 +213,15 @@ IMPORT_PURE = frozenset((
     # R60 (NETROM-130): limit tables read by cfg.schema.ax25 (eax_config moved here from the legacy list)
     'ax25.ax25_l3.rnr_courtesy',
     # R62 (DEV-BBS, BBS-146): checks and pure helpers of the BBS settings and the message center
+    'bbs.bbs_housekeeping',             # A7: lifetime defaults, ranges and rule checks (settings part Housekeeping)
     'bbs.bbs_cfg_check',                # value checks of the BBS settings; FWD_MODES/SF_PW_TYPES from bbs_constant
     'bbs.bbs_bl_group',                 # BL group names and overview of the given config
     'bbs.bbs_fwd_window',               # forward windows: norm, text, state of the given config (automation.rules)
+    'bbs.bbs_fwd_reach',                # PRIO 158 (GUI-300): cell states, suggestion keys of the reach_model view;
+                                        # its file I/O runs only in the core's BBS (FwdReach.load/save), never at import
     'bbs.bbs_path',                     # R: line parser (moved from bbs.bbs_fnc, the old names stay there)
+    'bbs.bbs_swap',                     # PRIO 185: SWAP rules - check and apply on a given dict (the SWAP dialog);
+                                        # its audit imports core.security only when a save calls it
     'cfg.pms_compose_cfg',              # defaults and normalizers of signatures and quote config (no POPT_CFG)
     'bbs.bbs_mail_footer',              # R64 PRIO 90: build, strip, parse the mail footer (text only; quote, preview)
     'bbs.bbs_subject',                  # PRIO 174 (BBS-218): reply subject Re^n for center, compose window and CLI
@@ -224,7 +237,10 @@ IMPORT_PURE = frozenset((
 # read files, POPT_CFG or the core when called - an import from gui/ keeps counting as runtime_import
 IMPORT_PURE_DEPS = frozenset((
     'cfg.value_check',                  # R60 CONFIG-99 1.: number checks of guestbook_cfg / printer_cfg (schemas)
+    'ax25aprs.aprs_route_provider',     # R82 B3: beacon_path/path_hops for aprs_beacon_limits (time, stat types)
+    'ax25aprs.aprs_parse_safe',         # R82 BB-01/02: the one aprslib.parse() (aprslib, logger; no state)
     'bbs.bbs_mail_beacon',              # R60: RANGES of the MAIL beacon for cfg/schema/bbs.py (stdlib only)
+    'fnc.ansi_strip', 'fnc.station_id_fnc',   # R82 KOORDINATION>CORE-254: the beacons' ANSI filter (no state)
     'core.pipe.runtime',                # R61: loopback_client for core.pipe_model (pure at import, probe)
     'cfg.cfg_schema',                   # R62 CONFIG-102: the schema over all areas (probe: pure; no direct GUI import)
     'ax25.ax25_l2.ax25_xid', 'ax25aprs.aprs_is_override', 'fnc.crc_fnc', 'fnc.lzhuf',   # R63: loaded by
@@ -246,6 +262,8 @@ IMPORT_PURE_DEPS = frozenset((
     'ax25.ax25_ports.tnc_emu.commands', 'ax25.ax25_ports.tnc_emu.channels',   # TF interpreter, channel table
     'ax25.ax25_ports.tnc_emu.tf_text', 'ax25.ax25_ports.tnc_emu.tfparse',     # its texts and parser
     'ax25.ax25_ports.dama_slave',       # DAMA slave detection (class with its own lock); constants: dama_const
+    'ax25.reach_proof',                 # P181: loaded by dama_slave (PROOF_FLAGS, distance_*); class with its own
+                                        # lock, UserDB / POPT_CFG only inside default_locate (when called)
     'ax25.ax25_ports.axip_dupe',        # AXIP I-frame dupe filter (class); AXIP_I_DUPE_DEFAULT_S for the link page
 ))
 IMPORT_ALLOWED = IMPORT_ALLOWED_LEGACY | IMPORT_PURE

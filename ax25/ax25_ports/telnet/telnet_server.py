@@ -29,6 +29,7 @@ from cfg.log_helpers import Throttle, log_throttled, mask_host
 from cfg.logger_config import logger, LOG_BOOK
 from fnc.socket_fnc import set_listen_reuse
 from ax25.ax25Error import fmt_addr
+from ax25.ax25Error import fmt_bind   # KOORDINATION>CORE-244: own bind address, loopback plain
 
 SELECT_SEC = 0.05
 RECV_SIZE = 4096
@@ -457,7 +458,7 @@ class TelnetServer:
         # bind address only at DEBUG (no addresses on INFO, log guide); the TCP port is not secret
         tcp_port = self.local_addr[1] if self.local_addr else '-'
         logger.info(f'Port {self.port_id}: Telnet server listening on TCP port {tcp_port}')
-        logger.debug(f'Port {self.port_id}: Telnet server bind {fmt_addr(self.local_addr)}')
+        logger.debug(f'Port {self.port_id}: Telnet server bind {fmt_bind(self.local_addr)}')
 
     def stop(self, timeout: float = 3.0):
         self._nr_stop()

@@ -8,6 +8,7 @@ import unittest
 from unittest import mock
 
 from gui.bbs_gui import bbs_async_snap as bas
+from tests.display_ok import display_ok
 
 UA = 'gui.bbs_gui.bbs_async_snap.ui_access'
 ROWS = [{'call': 'MD2ABC', 'fav': True}, {'call': 'MD3XYZ'}]
@@ -35,7 +36,7 @@ class TestAskSoon(unittest.TestCase):
 from test_gui_msgcenter_addressbook import _Base  # noqa: E402  (the window of the address book tests)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestBook(_Base):
     """ on the window of test_gui_msgcenter_addressbook (its fake book for the old way is not used here) """
 

@@ -10,6 +10,7 @@ from unittest import mock
 
 import cfg.log_helpers as lh
 from gui.gui_classes import ui_subscribe as us
+from tests.display_ok import display_ok
 
 
 class ClosedClient:
@@ -82,7 +83,7 @@ class StationMonitorOpensTest(unittest.TestCase):
         import os
         import tkinter as tk
         from types import SimpleNamespace
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             self.skipTest('no display')
         root = tk.Tk()
         root.withdraw()

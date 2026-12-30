@@ -19,6 +19,9 @@ S2 facade of the BBS (core/ui_port/REGISTRIEREN.md), PRIO 88 stage 4: the 7PLUS 
     bbs.fwd_queue_page  query     a page of the loaded forward queue table, filtered (TW-P147-3, R75; admin)
     bbs.fwd_q_partner   query     one partner: its counters, or a page of its queue / next queue (TW-P147-3; admin)
     bbs.fwd_q_stats     query     a page of the partners' statistic (the statistic tab; TW-P147-3, R75; admin)
+    bbs.hk_status       query     A7 housekeeping: settings in force, last run and its numbers (admin)
+    bbs.hk_confirm      command   A7: ends the dry run once (admin; step-up from the network, SECURITY>BBS-127)
+    bbs.hk_run_now      command   A7: one housekeeping run now, in portions (slow; admin)
 
 The attachments are operator (sender calls are QSO content); state and action are admin (hold count, error
 reasons with addresses, sysop actions). All local only: paths on the PoPT computer never leave it; a network
@@ -641,3 +644,32 @@ def _noroute_hints(core):
     if bbs is None:
         return []
     return [{k: row.get(k) for k in NOROUTE_KEYS} for row in bbs_noroute.get_hints(bbs).rows()]
+
+
+# A7 housekeeping (doc/protokolle/bbs_housekeeping.md 7; classes RECHTE>BBS-9, SECURITY>BBS-129): hk_status is open
+# to a network admin (numbers and settings only); hk_confirm / hk_run_now stay at the core's computer
+# (net_admin.CORE_ONLY) until DEV-Core's step-up (STEP_UP / STEP_UP_IF dry_run_over, CORE>BBS-28) is in.
+@query('bbs.hk_status', role='admin')
+def _hk_status(core):
+    """ {cfg: {...}, rules: n, last_run, last_result: {stage: n}, confirmed: epoch} - numbers only, no mail """
+    bbs = _bbs(core)
+    return {} if bbs is None else bbs.housekeeping_status()
+
+
+@command('bbs.hk_confirm', role='admin', local_only=True, result=True)
+def _hk_confirm(core):
+    """ ends the dry run; False: it was over already or the save was refused """
+    bbs = _bbs(core)
+    if bbs is None:
+        raise JobFailed(OFF)
+    return bool(bbs.housekeeping_confirm())
+
+
+@command('bbs.hk_run_now', role='admin', slow=True, local_only=True, result=True, key='')
+def _hk_run_now(core):
+    """ one run now in the job worker (portions, waits for a forward session as the night step) -> stage numbers """
+    bbs = _bbs(core)
+    if bbs is None:
+        raise JobFailed(OFF)
+    report = bbs.housekeeping_night()
+    return {k: v for k, v in report.items() if isinstance(v, (bool, int, str))}

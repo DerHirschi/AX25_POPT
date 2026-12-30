@@ -45,7 +45,7 @@ from cli.cli_commands.cli_cmd_statistics import CliCmdStatistics
 from cli.cli_commands.cli_cmd_status import CliCmdStatus
 from cli.cli_commands.cli_cmd_userDB import CliCmdUserDB
 from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_RIGHT_ROUTING_SYSOP, CLI_MAX_FRAME_LINES, CLI_MAX_LINE_LEN, \
-    CLI_RIGHT_MESH_CONSOLE, CLI_SYSOP_ONLY_CMDS, STAB_CMD
+    CLI_RIGHT_MESH_CONSOLE, CLI_SYSOP_ONLY_CMDS, STAB_CMD, CLI_RIGHT_SECURITY_SYSOP
 from cli import cli_cmd_log as cmd_log
 from cli import cli_alias
 from cli import cli_prompt
@@ -57,6 +57,7 @@ from cli.cli_main.BaycomLoginServer import BaycomLoginServer
 from cli.cli_main.cliMain_StateManager import CliStateManager
 from cli.cli_main.cliMain_StrCmds import CliStrCommands
 from cli import station_texts
+from fnc.ansi_strip import announce_peer_ansi
 from fnc.file_fnc import get_str_fm_file
 from fnc.str_fnc import get_time_delta, zeilenumbruch_lines, get_strTab, find_eol
 from fnc.ax25_fnc import validate_ax25Call
@@ -122,6 +123,7 @@ def _norm_call(call) -> str:
 
 
 BLOCKED_TEXT = '\r # No access\r'
+SEC_CMD = 'SEC'                              # security system (cli_cmd_security), E12.08
 SYSOP_RIGHT_LOG_THROTTLE = Throttle()      # R6: failed sysop right checks, per right and error type
 # U-2 (SECURITY>CLI-25/26): auto login to an old PoPT 2.127.11 ('Enter password chars>' without call)
 LEGACY_AUTO_SEND_S = 60         # our own SYS only this soon after the connect and before any user text
@@ -392,6 +394,7 @@ class DefaultCLI(object):
         self._quiet_unknown     = False     # NODE: line that cancelled a connect setup - unknown word: no text
         self._cmd_rest          = b''       # input after the command line (split_cmd_line)
         self._cmd               = b''
+        self.last_cmd           = ''        # name of the last command run (routing core task log, PRP-120)
         self._last_line         = b''
         self.new_last_line      = b''   # TODO ???????????????????????
         self._parameter         = []
@@ -673,7 +676,8 @@ class DefaultCLI(object):
 
     @property
     def is_sysop_login(self) -> bool:
-        """ The station sysop: logged in with SYS. Needed for every sysop function outside the
+        """ The station sysop: logged in with SYS on the level admin or with custom 'all' rights (E12.08).
+            Needed for every sysop function outside the
             routing (alias, converse host links, TNLOG, User-DB sysop view, DX alarm): the right
             'routing_sysop' does not give them (L13, DEV-Rechte). """
         return self.sysop_right()
@@ -687,11 +691,14 @@ class DefaultCLI(object):
 
     def sysop_right(self, right: str = '', login_too: bool = False) -> bool:
         """ The one check for sysop things of the CLI (R6, DEV-Rechte / DEV-CLI):
-            - SYS login: True; with login_too the right is needed as well (FS: SYS and file_sysop)
-            - no right given: SYS login only
+            - SYS login on the level admin or with custom rights holding 'all' (rights_manager.sys_login_sysop):
+              True; with login_too the right is needed as well (FS: SYS and file_sysop). SYS on any other level
+              (guest, basic, extended ...) gives only that level's rights (E12.08)
+            - no right given: SYS login with such a level only
             - telnet guest (call only claimed, is_unproven_guest): never through a right, also not
               through a right ticked in the level 'telnet_guest' (security fix R6, B-0318)
-            - else rights_manager.is_cli_right(call, right, sys_login[, level]) is True
+            - else rights_manager.is_cli_right(call, right, sys_login[, level]) is True and, below the
+              sysop, the right is named in the level or custom rights (cli_right_named: never through 'all')
             - remote lock on (core/security/remote_lock, KOORDINATION>SECURITY-43 point 5): never, also SYS
             Errors: False (fail closed), logged once per connection. """
         if is_remote_locked():
@@ -711,8 +718,11 @@ class DefaultCLI(object):
         except Exception as ex:
             self._sysop_right_error('SYS', ex)
             return False
-        if sys_login and not login_too:
+        sysop = sys_login and self._sys_login_sysop()
+        if sysop and not login_too:
             return True
+        # E12.08: SYS below admin (guest, basic, extended) gives only that level's rights - a named right still
+        # comes through the level or custom rights below, with the login counting for its 'with login' list
         if not right or (login_too and not sys_login):
             return False
         try:
@@ -727,11 +737,58 @@ class DefaultCLI(object):
             return False
         try:
             level = self._fixed_rights_level
+            call = self._connection.to_call_str
             if level:
-                return check(self._connection.to_call_str, right, sys_login, level=level) is True
-            return check(self._connection.to_call_str, right, sys_login) is True
+                ok = check(call, right, sys_login, level=level) is True
+            else:
+                ok = check(call, right, sys_login) is True
+            if not ok or sysop:
+                return ok
+            # E12.08: below the sysop a function right counts only when named, never through 'all' (extended)
+            named = getattr(self.rights_manager, 'cli_right_named', None)
+            if not callable(named):
+                self._sysop_right_error(right, 'no named right check')
+                return False
+            return named(call, right, sys_login, level=level) is True
         except Exception as ex:
             self._sysop_right_error(right, ex)
+            return False
+
+    def _sys_login_sysop(self) -> bool:
+        """ E12.08: the SYS login makes the station sysop only on the level admin or with custom 'all' rights
+            (rights_manager.sys_login_sysop; the fixed level of a telnet guest never). The level of the call
+            itself, also for a call taken over by an alias or a 'reconnected to' line (conn_call_unproven): a
+            correct SYS answer proves it as before - not the default level of _fixed_rights_level (KOORDINATION,
+            user question N-SYS-ALIAS open). No such check or an error: False (fail closed). """
+        check = getattr(self.rights_manager, 'sys_login_sysop', None)
+        if not callable(check):
+            self._sysop_right_error('SYS', 'no sysop level check')
+            return False
+        try:
+            return check(self._connection.to_call_str, level=fixed_rights_level(self._connection)) is True
+        except Exception as ex:
+            self._sysop_right_error('SYS', ex)
+            return False
+
+    def sec_allowed(self) -> bool:
+        """ E12.08/E12.09/E12.57 (manual: SEC, H sec): the security system shows IP addresses of other users -
+            SYS login AND (level admin OR the right security_sysop named in the level or custom rights). A
+            command list never gives it (SEC under 'no login' or 'with login', 'all' of extended), the right
+            never works without SYS, a level lowered while connected takes it away (rights read live). The
+            remote lock, a blocked call, a Telnet guest or a claimed call: no (sysop_right). Errors: False. """
+        try:
+            return self.sys_logged_in() and self.sysop_right(CLI_RIGHT_SECURITY_SYSOP) is True
+        except Exception as ex:     # noqa: BLE001  fail closed
+            self._sysop_right_error(CLI_RIGHT_SECURITY_SYSOP, ex)
+            return False
+
+    def sys_logged_in(self) -> bool:
+        """ The SYS login of this connection as proof of the call only (e.g. setting the own mail password),
+            never sysop rights: those come from sysop_right (E12.08). Remote lock or a changed password end
+            the login (BaycomLoginServer.is_auth). Errors: False. """
+        try:
+            return getattr(self._BaycomAuth_srv, 'is_auth', False) is True
+        except Exception:   # noqa: BLE001  fail closed
             return False
 
     @staticmethod
@@ -777,6 +834,10 @@ class DefaultCLI(object):
             allowed = [cmd for cmd in allowed if cmd not in CLI_SYSOP_ONLY_CMDS]
             allowed += [cmd for cmd, right in CLI_SYSOP_ONLY_CMDS.items()
                         if cmd in self._command_set and self._sysop_cmd_ok(right)]
+            # E12.08/E12.09: a command list never gives SEC (basic 'with login' cli_rights 1, 'all' of extended,
+            # SEC under 'no login'): only sec_allowed - HELP shows only what goes
+            if SEC_CMD in allowed and not self.sec_allowed():
+                allowed = [cmd for cmd in allowed if cmd != SEC_CMD]
             if STAB_CMD in self._command_set and STAB_CMD not in allowed and self._stab_reader():
                 allowed.append(STAB_CMD)        # N107 b: sysops of neighbour nodes read STAB
             return [cmd for cmd in self._command_set if cmd in allowed]
@@ -1269,7 +1330,8 @@ class DefaultCLI(object):
         comp = 'C' if self._comp_offer_ok() else ''     # 'C': we take //COMP from this station (comp.md 7)
         # 'L': we understand //POPT-LP-REQ (PRIO 112, linkprobe_lmin.md 2.4); only user/sysop and node CLI
         req = 'L' if self.sw_id in LINK_REQ_SW_IDS else ''
-        flag = txt_enc + didadit + comp + req + unknown     # order D, C, L, ? (cli_station_ident_login.md 2.1)
+        ansi = 'A' if self.sw_id in COMP_OFFER_SW_IDS else ''   # 'A': this PoPT can show ANSI (R82, user 30.12.)
+        flag = txt_enc + didadit + comp + req + ansi + unknown  # order D, C, L, A, ? (cli_station_ident_login.md 2.1)
         return '{' + f"{self.sw_id}-{VER}-{flag}" + '}'
 
     def _comp_offer_ok(self) -> bool:
@@ -1324,6 +1386,8 @@ class DefaultCLI(object):
                         self._send_name_cmd_back()
                 self._ask_winstop_si()
 
+            # R82 (2.5): a peer with A switches the channel's ANSI display on (event peer_ansi, local and remote GUI)
+            announce_peer_ansi(self._connection, getattr(self._port_handler, 'ui_events', None))
             if self.stat_identifier.txt_encoding is not None:
                 self._encoding = self.stat_identifier.txt_encoding, 'ignore'
                 if self._user_db_ent and not self.call_unproven():
@@ -1484,6 +1548,7 @@ class DefaultCLI(object):
 
             cmd = treffer[0]
             self._log_cmd(cmd, cmd_log.RES_OK)
+            self.last_cmd = cmd
 
             # == Ist ausführbar?
             if not callable(self._command_set[cmd][1]):

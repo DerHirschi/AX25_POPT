@@ -42,7 +42,8 @@ from gui import fonts
 WIN_SIZE = (1220, 660)          # fits 1280x720 with the window frame (user rule: no window scroll)
 TREE_WIDTH = 230
 TREE_MAX = 340                  # the tree grows with its longest folder name up to this (then the user drags)
-TREE_PAD = 14                   # px beside the text in a tree row
+# px beside the text in a tree row (B12: 14 cut 3 px in classic - its open/close sign is wider)
+TREE_PAD = 18
 MIN_W, MIN_H = 1040, 500       # minimum size of the window
 SEARCH_W = 16                   # chars of the search field at the minimum size, it grows with the window
 QUICK_W = 14                    # chars of the quick filter
@@ -1302,7 +1303,7 @@ class MessageCenter(PoPTToplevel):
 
     def show(self, folder: str):
         """ open at a folder (menu 'open at ...', side panel) """
-        if folder in fm.FOLDER_IDS or folder.startswith((fm.RUBRIC_PREFIX, fm.PARTNER_PREFIX)):
+        if folder in fm.FOLDER_IDS or folder.startswith((fm.RUBRIC_PREFIX, fm.PARTNER_PREFIX, fm.THEME_PREFIX)):
             self._item = folder
             if self._tree.exists(folder):
                 self._tree.selection_set(folder)

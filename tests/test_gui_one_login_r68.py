@@ -96,7 +96,7 @@ class TestApi(Env):
         self.assertEqual(self.login(api=api, conn=C3)[0], 200)            # the own call replaces
 
     def test_dummy_failure_logged(self):        # KANN: no silent except in GuiApi._dummy (B-0318)
-        with unittest.mock.patch('ax25.ax25_ports.telnet.telnet_auth.dummy_verify',
+        with unittest.mock.patch('UserDB.rights_manager.dummy_gui_verify',
                                  side_effect=RuntimeError('broken')):
             self.assertEqual(self.login(call='?', pw='x')[0], 401)     # not a call: the dummy check
         self.assertTrue(any('dummy password check failed (RuntimeError)' in t for t in self.log.lines),

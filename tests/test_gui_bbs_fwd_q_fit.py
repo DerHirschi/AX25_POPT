@@ -2,7 +2,8 @@
 1280x720 and 1536x810, also with 10 % wider fonts, in all eleven GUI languages and the built-in themes (R42 fit
 audit, DEV-GUI-2; BBS>GUI-2-12). Packed after the list they were pushed 6 px out by its fixed column widths
 (theme clam, +10 %, 1536).
-R45: the columns of the list fit it too (they were 1295 px in about 1040 px, the right ones cut off)."""
+R45: the columns of the list fit it too (they were 1295 px in about 1040 px, the right ones cut off).
+R82 (KOORDINATION>BBS-253): no heading is cut ('Msg-Size' was in every theme and language)."""
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import os
 import tkinter as tk
@@ -17,9 +18,10 @@ from cfg.popt_config import POPT_CFG
 
 SIZES = ((1280, 720), (1536, 810))
 from fit_themes import THEMES  # noqa: E402  built in + awdark/awlight where the host has awthemes (GUI-2-101)
+from tests.display_ok import display_ok
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestFwdQueueFits(unittest.TestCase):
 
     @classmethod
@@ -63,7 +65,7 @@ class TestFwdQueueFits(unittest.TestCase):
         theme0 = style.theme_use()
         rows = []
         try:
-            for theme in [t for t in THEMES if t in style.theme_names()]:
+            for theme in list(__import__('fit_themes').ready(style)):
                 style.theme_use(theme)
                 for lang in range(len(LANG_IND)):
                     self.lang = lang
@@ -77,6 +79,7 @@ class TestFwdQueueFits(unittest.TestCase):
                         win.update()
                         rows += [(theme, lang, width, r) for r in guiCL_fit.overflow(win)]
                         rows += [(theme, lang, width, 'columns', r) for r in self.tree_cuts(win._tree)]
+                        rows += [(theme, lang, width, 'heading', r) for r in self.heading_cuts(win._tree)]
                         win.destroy()
         finally:
             style.theme_use(theme0)
@@ -89,6 +92,16 @@ class TestFwdQueueFits(unittest.TestCase):
         total = sum(int(tree.column(col, 'width')) for col in ('#0',) + tuple(tree.cget('columns')))
         width = tree.winfo_width()
         return [(total, width)] if width > 1 and total - width > 4 else []
+
+    @staticmethod
+    def heading_cuts(tree):
+        # KOORDINATION>BBS-253 (TESTWACHE-166): a heading text wider than its column is cut ('Msg-Size' was in every
+        # theme and language); measured in the heading font of the theme, 8 px for the theme's padding
+        name = ttk.Style(tree).lookup('Treeview.Heading', 'font') or 'TkHeadingFont'
+        font = tkfont.nametofont(name) if name in tkfont.names(tree) else tkfont.Font(root=tree, font=name)
+        return [(col, tree.heading(col, 'text'), int(tree.column(col, 'width')))
+                for col in tree.cget('columns')
+                if font.measure(str(tree.heading(col, 'text'))) + 8 > int(tree.column(col, 'width'))]
 
     def test_fits(self):
         self.assertEqual(self.misfits(), [])

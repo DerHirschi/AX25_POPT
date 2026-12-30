@@ -35,7 +35,8 @@ ACT_RESTORE = 'restore'
 ACTIONS     = (ACT_RELEASE, ACT_DISCARD, ACT_RESTORE)
 
 VIA_BOX, VIA_NODE, VIA_GUI, VIA_WEB = 'BOX', 'NODE', 'GUI', 'WEB'
-VIAS = (VIA_BOX, VIA_NODE, VIA_GUI, VIA_WEB)
+VIA_HOLDTIME = 'HOLDTIME'     # A7: released by the housekeeping after hk_hold_hours (by 'system'; DB HOLD_VIA)
+VIAS = (VIA_BOX, VIA_NODE, VIA_GUI, VIA_WEB, VIA_HOLDTIME)
 
 LIST_MAX      = 200         # rows of one list
 LOG_MAX       = 100

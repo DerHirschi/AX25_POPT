@@ -11,6 +11,7 @@ from types import SimpleNamespace as NS
 from cfg.string_tab_converse import STR_TABLE_CONVERSE
 from gui.schema import detail_converse as dv
 from gui.schema.detail_view import ACTIVE, ERROR, OFF, WARN
+from tests.display_ok import display_ok
 
 ROWS = [{'name': 'md2nod', 'call': 'MD2NOD', 'mode': 'l2', 'port_id': 1, 'via': [], 'state': 'up', 'locked': False},
         {'name': 'md3nod', 'call': 'MD3NOD', 'mode': 'accept', 'port_id': 1, 'via': [], 'state': 'up',
@@ -121,7 +122,7 @@ def _wait_canvas(win, canvas, seconds=10.0):
         time.sleep(0.01)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestFrame(unittest.TestCase):
 
     def setUp(self):
@@ -183,7 +184,7 @@ class TestFrame(unittest.TestCase):
 from tests.test_converse_window_b import _Stations  # noqa: E402  (two real stations, cfg mocked)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestWindowPage(_Stations, unittest.TestCase):
     """ The page in the converse window: first in the tree, the picture of the model, the channel filter,
     double-click to the link page. Two real stations as in test_converse_window_b. """

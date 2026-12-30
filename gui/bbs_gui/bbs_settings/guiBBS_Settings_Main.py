@@ -30,12 +30,14 @@ from gui.bbs_gui.bbs_settings.guiBBS_MailBeacon_Settings import BBSMailBeaconSet
 from gui.bbs_gui.bbs_settings.guiBBS_Passive_Settings import BBSPassiveFwdSettings
 from gui.bbs_gui.bbs_settings.guiBBS_CC_Settings import BBSccSettings
 from gui.bbs_gui.bbs_settings.guiBBS_General_Settings import BBSGeneralSettings
+from gui.bbs_gui.bbs_settings.report_link import ReportLink
 from gui.bbs_gui.bbs_settings.guiBBS_Partner_Settings import BBSPartnerSettings
 from gui.bbs_gui.bbs_settings.guiBBS_Reject_Settings import BBSRejectSettings
 from gui.bbs_gui.bbs_settings.guiBBS_Routing_Settings import BBSRoutingSettings
 from gui.bbs_gui.bbs_settings.guiBBS_fwdPort_Settings import BBS_FWD_PortSettings
 from gui.bbs_gui.bbs_settings.guiBBS_Mail_Settings import BBSMailSrvSettings
 from gui.bbs_gui.bbs_settings.guiBBS_Attach_Settings import BBSAttachSettings
+from gui.bbs_gui.bbs_settings.guiBBS_Housekeeping_Settings import BBSHousekeepingSettings
 from gui.bbs_gui.bbs_settings.guiBBS_MailAccess_Settings import BBSMailAccessSettings
 
 
@@ -91,6 +93,7 @@ class BBSSettingsMain(tk.Toplevel):
             'mail_srv_settings' : BBSMailSrvSettings,       # BBS-126: POP3 (own apply: bbs.mailsrv_apply)
             'attach_settings'   : BBSAttachSettings,        # R69 BBS-168: 7PLUS files (bulletins, unpack ZIP)
             'mail_access_settings': BBSMailAccessSettings,  # R70 N179: users of POP3, NNTP, SMTP (actions at once)
+            'hk_settings'       : BBSHousekeepingSettings,  # A7: lifetimes, dry run, archive, HOLDTIME (bbs_hk_cfg)
         }
         ###############################################################
         main_f = ttk.Frame(self)
@@ -127,6 +130,10 @@ class BBSSettingsMain(tk.Toplevel):
         self._ok_b.pack(side=tk.LEFT)
         self._save_b = ttk.Button(btn_frame, text=self._getTabStr('save'), command=self._save_btn)
         self._save_b.pack(side=tk.LEFT)
+        # B11 (gap audit): the monthly report is set up in Settings › Notifications - the way there in the button
+        # row (every tab, no height of a tab: the General tab is full, +26 px in classic with +10 % fonts)
+        self.report_link = ReportLink(btn_frame, self, self._getTabStr, self._lang)
+        self.report_link.pack(side=tk.LEFT, padx=(24, 0))
         abort_btn = ttk.Button(btn_frame, text=self._getTabStr('cancel'), command=self._abort_btn)
         abort_btn.pack(side=tk.RIGHT, anchor=tk.E)
         self.bind('<Escape>', lambda _e: self._abort_btn())
@@ -134,7 +141,7 @@ class BBSSettingsMain(tk.Toplevel):
 
     TITLE_KEY = {'fwd_settings': 'bbs_tab_partner', 'mail_srv_settings': 'mailsrv_tab',
                  'attach_settings': 'bbs_tab_attach',
-                 'mail_access_settings': 'mailacc_tab'}
+                 'mail_access_settings': 'mailacc_tab', 'hk_settings': 'bbs_tab_hk'}
 
     def _tab_title(self, name: str) -> str:
         return self._getTabStr(self.TITLE_KEY.get(name, name))
@@ -214,6 +221,16 @@ class BBSSettingsMain(tk.Toplevel):
     def partners_changed(self):
         """ the partner tab added/removed/renamed a partner: the routing tab lists partners """
         self._reinit_fwdBBS_tabs()
+
+    def reach_taken_over(self, call: str, values: dict):
+        """ PRIO 158 (GUI-300): the core wrote these fields of one partner (bbs.reach_apply) - the 'no change' copy
+            follows (the window's copy has them already), the routing tab shows the new call window """
+        entry = (self._pms_cfg0.get('fwd_bbs_cfg') or {}).get(call)
+        if isinstance(entry, dict):
+            entry.update(copy.deepcopy(values))
+        tab = self._tab_list.get('routing_settings')
+        if tab is not None and hasattr(tab, 'reach_taken_over'):
+            tab.reach_taken_over(call)
 
     def _save_cfg(self, done=None):
         """ All tabs into the window's copy, then one apply (BS2) through bbs.cfg_apply. done(saved) when the core
@@ -431,6 +448,17 @@ class BBSSettingsMain(tk.Toplevel):
     def bbs_changed(self, what: str = ''):
         """ event bbs_changed (TkUiCollector routes it here): the kept partner states are renewed (S3.4b point 4) """
         self._bbs_link.on_bbs_changed(what)
+
+    def busy(self) -> bool:
+        """ KOORDINATION>BBS-271 (PRIO 176, pattern of GUI-300 / PRP-136): a question of the window or of a tab is
+            still out (the mail server state, the passive counters ...) - the comparison (gui_compare/drive) takes
+            the window only after its answers; over a slow remote line they come a round later """
+        try:
+            if self._bbs_link.waiting():
+                return True
+            return any(callable(getattr(tab, 'busy', None)) and tab.busy() for tab in self._tab_list.values())
+        except Exception:           # noqa: BLE001 - never break the comparison or the window
+            return False
 
     def destroy_win(self):
         self._bbs_link.close()

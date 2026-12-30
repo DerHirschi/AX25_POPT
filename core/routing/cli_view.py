@@ -248,10 +248,11 @@ def show_nodes(engine, args: str, dest: bool = False) -> tuple[str, str]:
         plus_quality = flt is not None or args == '*'
         lines = f'{node_id(engine)}> {header}{len(db.nodes)}/{db.max_nodes}):\r'
         rows = []
+        via = db.route_index()      # PRP-120: x50 (9100 nodes x 1150 links) took 4.7 s, every link per node
         for node in _sorted_nodes(db):
             if node.hidden and not show_all:
                 continue
-            quality, best = db.find_best(node.call, options & OPTIONS_MASK)
+            quality, best = db.find_best(node.call, options & OPTIONS_MASK, candidates=via.get(node.call, ()))
             if best is None and not show_all:
                 continue        # 'N *', 'D *' and filters: a node without such a way shows '-/-' (TNN 'D *')
             if flt is not None:
@@ -393,12 +394,15 @@ def _putquality(qual: int, right: bool) -> str:
     return f'{qual // 10:<6d} ' if qual else '----   '
 
 
-def _numroutes(db, peer) -> int:
-    count = 0
+def _numroutes(db) -> dict:
+    """ peer call -> number of nodes whose best way goes over it. PRP-120: once for the table, not once per
+    link (x10, 230 links x 1820 nodes: ROUTES took 27 s in the core thread, x50 over 90 s) """
+    count = {}
+    via = db.route_index()
     for node in db.nodes.values():
-        quality, best = db.find_best(node.call, OPTIONS_MASK)
-        if best is not None and quality and best.call == peer.call:
-            count += 1
+        quality, best = db.find_best(node.call, OPTIONS_MASK, candidates=via.get(node.call, ()))
+        if best is not None and quality:
+            count[best.call] = count.get(best.call, 0) + 1
     return count
 
 
@@ -423,8 +427,10 @@ def _version_text(peer) -> tuple[str, str]:
     return '', ''
 
 
-def putrou(engine, peer, printver: bool) -> str:
+def putrou(engine, peer, printver: bool, numroutes: dict = None) -> str:
     db = engine.db
+    if numroutes is None:
+        numroutes = _numroutes(db)
     out = Line()
     out.put(putid(peer.call))
     out.spa(10)
@@ -436,7 +442,7 @@ def putrou(engine, peer, printver: bool) -> str:
         out.put(f'{split_call(peer.call)[1]:2d}')
     out.spa(17)
     code = TYPE_CODES.get(peer.typ, '?')
-    out.put(f'{code:<2.2s} {max(0, peer.port_id):2d} {peer.num_routes:4d}/{_numroutes(db, peer):<4d}')
+    out.put(f'{code:<2.2s} {max(0, peer.port_id):2d} {peer.num_routes:4d}/{numroutes.get(peer.call, 0):<4d}')
     if peer.conn is not None:
         state = 'conn. ' if peer.link_state == 'up' else 'setup '
     elif peer.typ in MEASURED_LOCAL and peer.quality > 0:
@@ -474,8 +480,9 @@ def show_routes(engine, printver: bool = False, only: str = '') -> str:
     """only: 'R * <call>' shows the version line of this link alone (CLI>NETROM-23 #7)"""
     only = norm_call(only) if only else ''
     with read_lock(engine.db, 'cli', CLI_WAIT):
+        numroutes = _numroutes(engine.db)
         return _routes_head(engine, printver) + ''.join(
-            putrou(engine, peer, printver) for peer in engine.db.peers if not only or peer.call == only)
+            putrou(engine, peer, printver, numroutes) for peer in engine.db.peers if not only or peer.call == only)
 
 
 def show_routes_via(engine, call: str) -> str:

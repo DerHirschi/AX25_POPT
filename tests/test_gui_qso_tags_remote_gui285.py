@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from gui.guiMain.frames import guiMain_QsoFrame as Q
+from tests.display_ok import display_ok
 
 STATION = {'stat_parm_qso_col_text_tx': '#123456', 'stat_parm_qso_col_text_rx': '#654321',
            'stat_parm_qso_col_bg': '#0a0b0c'}
@@ -26,7 +27,7 @@ class FakeMirror:
         return list(self.stations)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb)')
 class TestQsoTags(unittest.TestCase):
     def setUp(self):
         self.root = tk.Tk()
@@ -40,7 +41,7 @@ class TestQsoTags(unittest.TestCase):
         frame._gui_root = SimpleNamespace(text_size=10)
         frame._qso_txt = tk.Text(self.root)
         frame._all_tag_calls = []
-        frame._bold_font = None
+        frame._ansi_fonts = {}
         frame._ansi_tags = set()
         self.frame = frame
         frame.set_tags()                        # built on the factory copy: no station yet
@@ -86,7 +87,7 @@ class TestMainWindow(unittest.TestCase):
             self.assertEqual(win.set_text_tags.call_count, called, areas)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb)')
 class TestTasker(unittest.TestCase):
     def test_the_tasker_tells_the_main_windows_object(self):
         from gui.guiMain import cfg_factory_tk as F

@@ -17,6 +17,7 @@ from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from cli.cliStationIdent import get_station_id_obj
 from prp.prp_const import PRP_VER_ADM_SIG
 from tests.test_prp_netrom_l4 import _pair
+from tests.display_ok import display_ok
 
 try:
     import tkinter as tk
@@ -28,7 +29,7 @@ NODE = '{PoPTNode-' + PRP_VER_ADM_SIG + '-4}'
 
 
 def setup():
-    if not os.environ.get('DISPLAY'):
+    if not display_ok():
         raise unittest.SkipTest('kein Display (xvfb-run benutzen)')
     try:
         root = tk.Tk()
@@ -56,6 +57,11 @@ def setup():
     _refresh = [snap.refresh_s for snap in _snaps]
     for snap in _snaps:
         snap.refresh_s = 0.0
+    # PRP-137: ... and in each round all of them - the round's REFRESH_BUDGET_S (0.1 s) left the newest for the next
+    # round on a slow host, and the window read the old state (flake; also for test_prp_admin_gui_review)
+    from unittest import mock
+    budget = mock.patch('core.ui_port.queries.REFRESH_BUDGET_S', 60.0)
+    budget.start()
     # what the window uses of TkUiCollector: job_waiters (commands), result_waiters (slow queries, commands with a
     # result: admin results, cache, prp.file_save)
     collector = SimpleNamespace(job_waiters={}, result_waiters={}, results_of=lambda _client: True)
@@ -101,6 +107,7 @@ def setup():
     core.ui_jobs.stop(2.0)
     for snap, refresh in zip(_snaps, _refresh):
         snap.refresh_s = refresh
+    budget.stop()
     try:
         root.destroy()
     except tk.TclError:

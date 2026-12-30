@@ -149,6 +149,19 @@ class TestDelete(unittest.TestCase):
         self.assertEqual(trash.apply.call_args.args[:2], (['7_MD2BBS'], 'untrash'))
         self.assertEqual(face.restore([(7, 'OUT')]), (False, 'own mails cannot be restored'))
 
+    def test_restore_expired_a7(self):
+        face, bbs, _db, _h, trash = make()
+        flags = {7: 'DL', 8: 'X'}
+        bbs.get_trash_msg_fm_BID = lambda mid, tag='IN': {'bid': f'{mid}_MD2BBS', 'flag': flags[mid]}
+        bbs.housekeeping_restore = MagicMock(return_value=[8])
+        self.assertEqual(face.restore([(7, 'IN'), (8, 'IN')]), (True, ''))
+        self.assertEqual(bbs.housekeeping_restore.call_args.args[0], [8])       # X: never through the trash log
+        self.assertEqual(trash.apply.call_args.args[:2], (['7_MD2BBS'], 'untrash'))
+        trash.apply.reset_mock()
+        bbs.housekeeping_restore.return_value = []
+        self.assertEqual(face.restore([(8, 'IN')]), (False, 'nothing restored (not put there by the trash)'))
+        trash.apply.assert_not_called()
+
 
 class TestHoldQueueForward(unittest.TestCase):
     def test_release_dequeue_send_now(self):

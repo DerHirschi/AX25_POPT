@@ -14,6 +14,7 @@ from cfg.string_tab_planner import STR_TABLE_PLANNER
 from gui.planner import schedule_dialog as d
 from schedule import plan_view as pm
 from schedule.popt_sched import getNew_schedule_config
+from tests.display_ok import display_ok
 
 KEYS = ('pl_sd_from', 'pl_sd_to', 'pl_sd_apply', 'pl_sd_range_tip', 'pl_sd_range_help', 'pl_sd_range_bad',
         'pl_sd_night_hint')
@@ -76,7 +77,7 @@ def _tk_root():
     return root
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestDialog(unittest.TestCase):
     lang = 0
 

@@ -38,6 +38,15 @@ LABEL_KEY = {
     'attach_bl': 'bbs_lbl_attach_bl', 'attach_unzip': 'bbs_lbl_attach_unzip',
     'attach_bl_max_kb': 'bbs_lbl_attach_bl_max_kb', 'attach_bl_max_parts': 'bbs_lbl_attach_bl_max_parts',
     'attach_bl_day_max': 'bbs_lbl_attach_bl_day_max', 'attach_pn_day_kb': 'bbs_lbl_attach_pn_day_kb',
+    # A7 housekeeping (tab hk_settings, cfg area bbs_hk_cfg: fields 'bbs_hk_cfg.<key>')
+    'hk_on': 'bbs_lbl_hk_on', 'hk_dry_run': 'bbs_lbl_hk_dry_run', 'hk_pn_read_days': 'bbs_lbl_hk_pn_read_days',
+    'hk_pn_unread_days': 'bbs_lbl_hk_pn_unread_days', 'hk_pn_fwd_days': 'bbs_lbl_hk_pn_fwd_days',
+    'hk_bl_days': 'bbs_lbl_hk_bl_days', 'hk_trash_days': 'bbs_lbl_hk_trash_days',
+    'hk_lifetime': 'bbs_lbl_hk_lifetime', 'hk_lifetime_max': 'bbs_lbl_hk_lifetime_max',
+    'hk_lifetime_min_pn': 'bbs_lbl_hk_lifetime_min_pn', 'hk_archive': 'bbs_lbl_hk_archive',
+    'hk_archive_keep': 'bbs_lbl_hk_archive_keep', 'hk_hold_hours': 'bbs_lbl_hk_hold_hours',
+    'hk_noroute_return_days': 'bbs_lbl_hk_noroute_return_days',
+    'hk_rules': 'bbs_grp_hk_rules',
 }
 ATTACH_FIELDS = ('attach_bl', 'attach_unzip', 'attach_bl_max_kb', 'attach_bl_max_parts', 'attach_bl_day_max',
                  'attach_pn_day_kb')
@@ -58,6 +67,7 @@ ROUTE_LABEL = {field: (group, row, ROUTE_COLS[n])
 ROUTING_FIELDS = ('pn_fwd', 'bl_fwd', 'pn_prio', 'pn_fwd_auto_path', 'pn_back_route', 'fwd_balance_pn', 'fwd_bl_group',
                   'conn_window', 'pn_window', 'bl_window')
 PARTNER_TAB_FIELDS = ('pn_fwd_alter_path',)        # a routing switch shown in the partner editor (BS3)
+HK_AREA = 'bbs_hk_cfg'              # A7: the housekeeping part shows every field of it
 MAX_LINES = 8                       # more errors: the first ones and '+n'
 
 
@@ -77,6 +87,10 @@ def _split(field: str) -> tuple:
 def tab_of(field: str) -> str:
     """ Name of the tab (BBSSettingsMain._win_tab) that shows the field. """
     owner, name = _split(field)
+    if owner == HK_AREA:
+        return 'hk_settings'
+    if 'swap_tab' in (owner, name):         # PRIO 185: the SWAP rules (dialog of the Reject / Hold tab)
+        return 'reject_settings'
     if not owner:
         return 'attach_settings' if name in ATTACH_FIELDS else 'general_settings'
     if owner.isdigit():
@@ -94,12 +108,17 @@ def _text(key: str, lang: int) -> str:
 
 def field_label(field: str, lang: int) -> str:
     owner, name = _split(field)
+    if owner == HK_AREA:
+        name = name.partition('.')[0]           # 'hk_rules.value': the rules box
+    if 'swap_tab' in (owner, name):
+        nr = f' {int(name) + 1}' if owner and name.isdigit() else ''
+        return _text('bbs_swap_btn', lang).rstrip('. …') + nr
     key = LABEL_KEY.get(name)
     if name in ROUTE_LABEL:
         label = ' · '.join(_text(k, lang) for k in ROUTE_LABEL[name])
     else:
         label = _text(key, lang) if key else name
-    if not owner:
+    if not owner or owner == HK_AREA:
         return label
     if owner.isdigit():
         return f"Port {owner} · {label}"

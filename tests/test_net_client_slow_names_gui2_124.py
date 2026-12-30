@@ -52,7 +52,7 @@ class TestLearn(unittest.TestCase):
 
     def deadline(self, c, name):
         seen = []
-        c._tickets.new = lambda n, done, owner, deadline: seen.append(deadline) or 0
+        c._tickets.new = lambda n, done, owner, deadline, **_kw: seen.append(deadline) or 0   # PRIO 200 reserve
         c.query_async(name, {}, lambda *a: None)
         return seen[0]
 

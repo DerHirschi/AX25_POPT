@@ -15,8 +15,29 @@ RX_WAIT_BYPASS_MODES = ('off', 'poll', 'ack')
 KISS_DEFAULTS = dict(parm_kiss_TXD=30, parm_kiss_Pers=80, parm_kiss_Slot=40, parm_kiss_Tail=15,
                      parm_kiss_F_Duplex=0)
 
+# C4 (KOORDINATION>CORE-237, AX25>CORE-34): factory upper limit of the learnt PacLen by port kind
+# (cfg/port_kind): radio as TNN/BPQ usually do, IP ports the AX.25 N1 limit. Below PACLEN_AUTO_LOW: no raising
+PACLEN_AUTO_BY_KIND = {'radio': 236, 'ip': 256}
+PACLEN_AUTO_LOW = 32
+
+
+def paclen_auto_max(port_cfg) -> int:
+    """ C4: the port's upper limit of the learnt PacLen - parm_PacLen_auto_max, 0 (factory) by port kind; a
+        value under PACLEN_AUTO_LOW counts as that (the range check of the schema keeps them out) """
+    from cfg.port_kind import port_kind
+    port_cfg = port_cfg if isinstance(port_cfg, dict) else {}
+    try:
+        value = int(port_cfg.get('parm_PacLen_auto_max', 0) or 0)
+    except (TypeError, ValueError):
+        value = 0
+    if value <= 0:
+        return PACLEN_AUTO_BY_KIND.get(port_kind(port_cfg), PACLEN_AUTO_BY_KIND['radio'])
+    return max(PACLEN_AUTO_LOW, min(value, PORT_LIMITS['parm_PacLen'][1]))
+
+
 PORT_LIMITS = dict(
     parm_PacLen=(30, 256),            # same lower limit as the port settings window
+    parm_PacLen_auto_max=(0, 256),    # C4: learnt PacLen up to this, 0 = by port kind (PACLEN_AUTO_BY_KIND)
     parm_MaxFrame=(1, 63),
     parm_TXD=(0, 5000),               # ms, own TX delay for the RTT/T1 estimate
     parm_digi_max_links=(0, 100),     # managed digi links per port, 0 = no limit (R46 S5)
@@ -56,11 +77,41 @@ PORT_LIMITS = dict(
     parm_dev_backoff_max=(1, 30),     # s, longest wait between two device restarts (X3b, AX25Port._backoff_max;
                                       # the backoff steps end at 30 s, more changes nothing)
     parm_tcp_connect_timeout=(1, 60),   # s, building the TCP link to a KISS TCP / AGWPE server (TNC S2, R78)
+    # B25 (R82, P39 G2), factory values = the fixed values before
+    parm_tcp_send_timeout=(50, 30000),  # ms, KISS TCP: a send may block this long before the link counts as lost
+    parm_kiss_banner_wait=(0, 10000),   # ms, KISS serial: wait for the TNC banner after the open
+    parm_kiss_close_wait=(0, 10000),    # ms, KISS serial: wait around the KISS end command at close
+    parm_serial_write_timeout=(0, 120),  # s, serial TNC write timeout, 0 = from the baud rate
 )
 # RNR channel courtesy (R43, AX25_RNR_HOEFLICHKEIT 5.7): one source in ax25/ax25_l3/rnr_courtesy.py (s)
 TCP_CONNECT_TIMEOUT_S = 3      # factory value of parm_tcp_connect_timeout (before R78 fixed 0.2 s: a slow server
                                 # or a VPN link failed the connect, KOORDINATION>CORE-168)
 TCP_IO_TIMEOUT_S = 0.2          # the socket timeout after the connect: reads of the port loop wait at most this
+B25_DEFAULTS_MS = dict(parm_tcp_send_timeout=200, parm_kiss_banner_wait=1000, parm_kiss_close_wait=2000)
+
+
+def _ms_key_s(port_cfg, key) -> float:
+    """ B25: a ms port key in seconds within PORT_LIMITS; missing or bad: the factory value (as before) """
+    low, high = PORT_LIMITS[key]
+    try:
+        value = float((port_cfg or {}).get(key, B25_DEFAULTS_MS[key]))
+    except (TypeError, ValueError, AttributeError):
+        value = B25_DEFAULTS_MS[key]
+    if value != value:      # NaN
+        value = B25_DEFAULTS_MS[key]
+    return min(float(high), max(float(low), value)) / 1000
+
+
+def tcp_send_timeout(port_cfg) -> float:
+    return _ms_key_s(port_cfg, 'parm_tcp_send_timeout')
+
+
+def kiss_banner_wait_s(port_cfg) -> float:
+    return _ms_key_s(port_cfg, 'parm_kiss_banner_wait')
+
+
+def kiss_close_wait_s(port_cfg) -> float:
+    return _ms_key_s(port_cfg, 'parm_kiss_close_wait')
 
 
 def tcp_connect_timeout(port_cfg) -> float:

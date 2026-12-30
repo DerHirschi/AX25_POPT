@@ -28,6 +28,32 @@ PRE_CACHE_RADIUS = 1
 PRE_CACHED_MAX = 64                 # fetched tiles waiting for the Tk thread
 
 
+def tile_key(zoom: int, x: int, y: int) -> str:
+    """ R82 (KOORDINATION>GUI-288): the key of a tile in tile_image_cache. The library's f"{zoom}{x}{y}" is not
+        unique - z1/x12/y3 and z11/x2/y3 are both '1123', so the map showed a tile of another zoom level """
+    return f"{zoom}/{x}/{y}"
+
+
+def ring(cx: int, cy: int, radius: int):
+    """ the tiles of one ring around (cx, cy): the rows above and below with their corners, then the columns
+        between them (no corner twice) """
+    for x in range(cx - radius, cx + radius + 1):
+        yield x, cy + radius
+        yield x, cy - radius
+    for y in range(cy - radius + 1, cy + radius):
+        yield cx + radius, y
+        yield cx - radius, y
+
+
+def tile_valid(zoom: int, x: int, y: int) -> bool:
+    """ a tile that exists at zoom: 0 <= x, y < 2**zoom (the pre-cache ring left the world at its edges and asked
+        the tile server for tiles that are not there) """
+    if zoom < 0:
+        return False
+    side = 1 << int(zoom)
+    return 0 <= x < side and 0 <= y < side
+
+
 class SafeTkinterMapView(TkinterMapView):
     def __init__(self, root_win, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -100,7 +126,12 @@ class SafeTkinterMapView(TkinterMapView):
         image = self._fetch_tile(zoom, x, y, db_cursor=db_cursor)
         if image is None:
             return self.empty_tile_image
-        return self._to_photo(f"{zoom}{x}{y}", image)
+        return self._to_photo(tile_key(zoom, x, y), image)
+
+    def get_tile_image_from_cache(self, zoom: int, x: int, y: int):
+        """ Library API (draw_initial_array, draw_move, draw_zoom): the cached PhotoImage, False if none - with the
+            unique key (tile_key) """
+        return self.tile_image_cache.get(tile_key(zoom, x, y), False)
 
     def _to_photo(self, key: str, image):
         """Tk thread: PhotoImage from a PIL image, stored in the tile cache."""
@@ -203,7 +234,7 @@ class SafeTkinterMapView(TkinterMapView):
             canvas_tile = task[1]
 
             image = None                        # None: take the cache (or the empty tile) in the Tk thread
-            if f"{zoom}{x}{y}" not in self.tile_image_cache:      # only 'in': never hold a PhotoImage here
+            if tile_key(zoom, x, y) not in self.tile_image_cache:  # only 'in': never hold a PhotoImage here
                 try:
                     image = self._fetch_tile(zoom, x, y)
                 except Exception as e:
@@ -223,7 +254,7 @@ class SafeTkinterMapView(TkinterMapView):
             zoom, x, y = result[0][0], result[0][1], result[0][2]
             canvas_tile = result[1]
             image = result[2]
-            key = f"{zoom}{x}{y}"
+            key = tile_key(zoom, x, y)
             try:
                 if image is not None:
                     photo = self._to_photo(key, image)
@@ -251,22 +282,12 @@ class SafeTkinterMapView(TkinterMapView):
             radius = 1
 
         if self.last_pre_cache_position is not None and radius <= PRE_CACHE_RADIUS and self.running:
-            for x in range(self.pre_cache_position[0] - radius, self.pre_cache_position[0] + radius + 1):
+            cx, cy = self.pre_cache_position[0], self.pre_cache_position[1]
+            for x, y in ring(cx, cy, radius):
                 if not self.running:
                     return
-                if f"{zoom}{x}{self.pre_cache_position[1] + radius}" not in self.tile_image_cache and self.running:
-                    self._pre_fetch(zoom, x, self.pre_cache_position[1] + radius, db_cursor=None)
-                if f"{zoom}{x}{self.pre_cache_position[1] - radius}" not in self.tile_image_cache and self.running:
-                    self._pre_fetch(zoom, x, self.pre_cache_position[1] - radius, db_cursor=None)
-
-            # the corners came with the rows above (they were fetched twice)
-            for y in range(self.pre_cache_position[1] - radius + 1, self.pre_cache_position[1] + radius):
-                if not self.running:
-                    return
-                if f"{zoom}{self.pre_cache_position[0] + radius}{y}" not in self.tile_image_cache and self.running:
-                    self._pre_fetch(zoom, self.pre_cache_position[0] + radius, y, db_cursor=None)
-                if f"{zoom}{self.pre_cache_position[0] - radius}{y}" not in self.tile_image_cache and self.running:
-                    self._pre_fetch(zoom, self.pre_cache_position[0] - radius, y, db_cursor=None)
+                if tile_valid(zoom, x, y) and tile_key(zoom, x, y) not in self.tile_image_cache:
+                    self._pre_fetch(zoom, x, y, db_cursor=None)
 
             radius += 1
         # R46: the next ring at the next call - the radius stayed 1, the same 8 tiles were fetched and queued again
@@ -279,7 +300,7 @@ class SafeTkinterMapView(TkinterMapView):
         """Pre-cache thread: download only; the Tk thread turns it into a PhotoImage (_convert_pre_cached)."""
         image = self._fetch_tile(zoom, x, y, db_cursor=db_cursor)
         if image is not None and self.running:
-            self._pre_cached.append((f"{zoom}{x}{y}", image))
+            self._pre_cached.append((tile_key(zoom, x, y), image))
 
     def _convert_pre_cached(self, n: int = 20):
         """Tk thread: pre-cached tiles into the tile cache."""

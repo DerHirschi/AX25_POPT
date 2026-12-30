@@ -42,6 +42,7 @@ class TestSixPackOpen(unittest.TestCase):
     def test_open_serial_passes_write_timeout(self):
         port = object.__new__(sixpack_mod.SixPackSerial)
         port._port_param = ('/dev/null-test', 9600)
+        port._port_cfg = {}                 # old config without B25 keys: computed from the baud rate
         with mock.patch.object(sixpack_mod.serial, 'Serial') as ser:
             port._open_serial()
         self.assertEqual(ser.call_args.kwargs.get('write_timeout'), tnc_write_timeout(9600))
@@ -55,7 +56,7 @@ class TestKissSerialTncTakesNothing(unittest.TestCase):
         self.pty = PtySerial()
         self.addCleanup(self.pty.close)
         with mock.patch.object(kiss_mod.time, 'sleep'), \
-                mock.patch.object(kiss_mod, 'tnc_write_timeout', return_value=0.3):
+                mock.patch.object(kiss_mod, 'serial_write_timeout', return_value=0.3):   # B25: open path
             self.port = make_port(KISSSerial, port_cfg(7, 'KISSSER', (self.pty.path, 9600)))
         self.pty.read_all(0.2)              # init bytes; from here on nobody reads
 

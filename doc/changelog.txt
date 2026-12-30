@@ -1,6 +1,9 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Einstellungen › Dateitransfer passt auch auf dem Mac ohne Abschneiden: Im Reiter „Empfang“ steht der Hinweis zu
+  den Rufzeichenlisten jetzt neben der Sperrliste, und „Abgebrochene Übertragungen fortsetzen“ steht in einer Zeile
+  neben dem Schalter für den Empfang.
 - FTP-Code aus der Fern-GUI (R80): Ein Admin in der Fern-GUI sieht jetzt, ob ein Rufzeichen einen FTP-Code hat, und
   kann ihn löschen (mit Step-up) oder neu anlegen. Das neue Geheimnis zeigt PoPT nur bei „Anzeigen“, also über TLS
   oder mit dem Schalter „Geheimnisse ohne TLS“; ist der Step-up eingeschaltet, erst nach der

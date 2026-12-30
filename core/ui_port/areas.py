@@ -67,6 +67,7 @@ AREA_MODULES = (
     'ax25.ax25_ft.ftp.ftp_client_ui_port',  # ft.ftp_* PoPT FTP client window (DEV-FileTransfer, PRIO 148)
     'core.boxmail.boxmail_ui_port',          # DEV-BBS (R62b BBS-146): box mail lists of the core's hub
     'core.netgraph.netgraph_ui_port',        # DEV-Core (PRIO 101): net.graph/route/nr_route/station, net.version
+    'cli.guestbook_ui_port',                 # DEV-GUI-2 (R82, GUI-2-160): guestbook.entries / guestbook.delete
 )
 
 _loaded = {}

@@ -15,6 +15,7 @@ from cfg.popt_config import POPT_CFG
 from gui.schema import model as m
 from gui.schema.canvas import SchemaCanvas, edge_routes
 from test_gui_schema_no_box_crossing import cases, crossings
+from tests.display_ok import display_ok
 
 # canvas of the schema in a 1280x720 / 1536x810 window, with the table (about 265 px) and without it
 CANVAS_SIZES = ((1010, 640), (1275, 640), (1265, 730), (1530, 730))
@@ -56,7 +57,7 @@ class TestRouterLine(unittest.TestCase):
             self.assertEqual(len(line), 1)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestTableSwitch(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

@@ -335,7 +335,31 @@ class TestView(_Base):
         self._tick()
         self.tk.update()
         self.assertEqual(guiCL_fit.overflow(self.tk), [], guiCL_fit.overflow(self.tk))
-        self.assertFalse(self.view.switch_inline)           # narrow: the switch on a line of its own
+        # narrow: the switch on a line of its own unless it fits beside the filters (a narrower font: Windows fit)
+        self.assertEqual(self.view.switch_inline, self.switch_fits())
+        self.assertEqual(self.view.buttons_wrapped, self.view._buttons_width() > self.view.winfo_width())
+
+    def switch_fits(self) -> bool:
+        view = self.view
+        return view._flt.winfo_reqwidth() + 12 + view._on_box.winfo_reqwidth() <= view.winfo_width()
+
+    def test_buttons_wrap_when_narrow_fit(self):
+        """ KOORDINATION>BBS-268: 'Delete' goes to a second row when the three buttons do not fit, and back """
+        self.tk.deiconify()
+        self.tk.geometry('900x420')
+        self.tk.update()
+        narrow = max(120, self.view._buttons_width() - 10)     # just too narrow in every font
+        self.tk.geometry(f'{narrow}x420')
+        self.tk.update()
+        self.assertTrue(self.view.buttons_wrapped)
+        self.assertEqual(self.view._btn_del.grid_info()['row'], 1)
+        # the button row fits (the table's columns at 240 px are the table's own scroll, not this test's)
+        self.assertEqual([o for o in guiCL_fit.overflow(self.tk) if str(self.view._btns) in o[0]], [])
+        self.assertLessEqual(self.view._btns.winfo_reqwidth(), self.view.winfo_width())
+        self.tk.geometry('900x420')
+        self.tk.update()
+        self.assertFalse(self.view.buttons_wrapped)
+        self.assertEqual(self.view._btn_del.grid_info()['row'], 0)
 
     def test_switch_inline_when_wide(self):
         """ R65: wide (upper side frame at 1280x720, ~900 x 178 px) the switch sits in the filter row: one line
@@ -347,7 +371,7 @@ class TestView(_Base):
         self.assertEqual(self.view._on_box.grid_info()['row'], 2)
         self.assertTrue(self.view._on_box.winfo_ismapped())
         self.assertEqual(guiCL_fit.overflow(self.tk), [], guiCL_fit.overflow(self.tk))
-        self.tk.geometry('300x420')
+        self.tk.geometry('240x420')            # narrow for every font (the Windows fit's Selawik too)
         self.tk.update()
         self.assertFalse(self.view.switch_inline)
         self.assertEqual(self.view._on_box.grid_info()['row'], 5)

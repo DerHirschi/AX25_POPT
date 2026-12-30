@@ -47,6 +47,18 @@ def _fmt_time(ts) -> str:
         return '-'
 
 
+
+def _text_chars(texts, font='TkTextFont') -> int:
+    """ GUI-2-175: the width in characters (width=) a combobox needs for its longest text in its font - len()
+        takes every letter as wide as '0'; one character of room for the field's padding """
+    import math
+    import tkinter.font as tkfont
+    try:
+        named = tkfont.nametofont(font)
+        return max(1, math.ceil(max(named.measure(str(t)) for t in texts) / (named.measure('0') or 1)) + 1)
+    except (tk.TclError, RuntimeError, ValueError):     # no Tk root (or no texts): the count of letters
+        return max([len(str(t)) for t in texts] or [6])
+
 class _NetFrame(ttk.Frame):
     """ asking, ticking and the status line of the three frames """
     WATCH_VERSION = True            # net.version: asked again when the core's sources changed
@@ -229,6 +241,8 @@ class LagebildFrame(_NetFrame):
                             command=self.redraw).pack(side=tk.LEFT, padx=(4, 0))
         # A4 (R71): the BBS partners (bbs.fwd_net) as a layer, dash-dot violet, off by default
         self.bbs_var = tk.BooleanVar(self, value=False)
+        # NETX 3.5.1: what other boxes reported (net.graph layer 'rep', admin), off by default, never mixed in
+        self.rep_var = tk.BooleanVar(self, value=False)
         self._bbs_ticket = 0
         self._bbs = None                    # model.FwdNet of the last bbs.fwd_net answer
         ttk.Button(bar, text=s('nm_reload'), command=self.reload).pack(side=tk.RIGHT)
@@ -289,6 +303,7 @@ class LagebildFrame(_NetFrame):
         self.uncertain_var.set(kept['uncertain'])
         self.netrom_var.set(kept['netrom'])
         self.bbs_var.set(kept['bbs'])
+        self.rep_var.set(kept['rep'])
         self.span_var.set(kept['span'])
         self.depth_var.set(kept['depth'])
         if kept['port'] >= 0:
@@ -304,7 +319,7 @@ class LagebildFrame(_NetFrame):
         return model.normalize_filters({
             'view': self.view_var.get(), 'mode': self.mode_var.get(), 'uncertain': bool(self.uncertain_var.get()),
             'netrom': bool(self.netrom_var.get()), 'bbs': bool(self.bbs_var.get()), 'span': int(self.span_var.get()),
-            'port': port if port >= 0 else -1, 'depth': self.depth_var.get(),
+            'port': port if port >= 0 else -1, 'depth': self.depth_var.get(), 'rep': bool(self.rep_var.get()),
             'legend': bool(getattr(self, 'legend_var', None) and self.legend_var.get())})
 
     def keep_filters(self):
@@ -329,28 +344,43 @@ class LagebildFrame(_NetFrame):
         for key, hours in SPANS:
             ttk.Radiobutton(row, text=s('nm_span_' + key), value=hours, variable=self.span_var, style='Toolbutton',
                             command=self.filter_changed).pack(side=tk.LEFT)
-        ttk.Label(row, text=s('nm_f_port')).pack(side=tk.LEFT, padx=(8, 2))
-        self.port_box = ttk.Combobox(row, textvariable=self.port_var, state='readonly', width=6,
-                                     values=(s('nm_f_port_all'),))
+        # GUI-2-175: 6 px before the labels (8 before), the port box as wide as its texts in its font - 'all' of
+        # the language or a port up to 255 (width 6 was too wide in ES, too narrow for PL 'wszystkie')
+        ttk.Label(row, text=s('nm_f_port')).pack(side=tk.LEFT, padx=(6, 2))
+        self.port_box = ttk.Combobox(row, textvariable=self.port_var, state='readonly',
+                                     width=_text_chars((s('nm_f_port_all'), '255')), values=(s('nm_f_port_all'),))
         self.port_box.pack(side=tk.LEFT)
         self.port_box.bind('<<ComboboxSelected>>', lambda _e: self.filter_changed())
-        ttk.Label(row, text=s('nm_f_near')).pack(side=tk.LEFT, padx=(8, 2))
-        near = ttk.Entry(row, textvariable=self.near_var, width=10)
+        ttk.Label(row, text=s('nm_f_near')).pack(side=tk.LEFT, padx=(6, 2))
+        near = ttk.Entry(row, textvariable=self.near_var, width=9)     # a call with SSID (NETX: room for 'rep')
         near.pack(side=tk.LEFT)
         near.bind('<Return>', lambda _e: self.filter_changed())
         ttk.Label(row, text=s('nm_f_depth')).pack(side=tk.LEFT, padx=(4, 2))
         depth = ttk.Combobox(row, textvariable=self.depth_var, state='readonly', width=2, values=DEPTHS)
         depth.pack(side=tk.LEFT)
         depth.bind('<<ComboboxSelected>>', lambda _e: self.filter_changed() if self.near_var.get().strip() else None)
-        clear = ttk.Button(row, text='×', width=2, command=self.near_clear)
+        # KOORDINATION>GUI-2-175 (R82): a toolbutton - as a button 61 px wide in classic for one sign, the row was
+        # up to 48 px too wide in the route audit pane (classic, +10 %, PT/RU/ES at 1280)
+        clear = ttk.Button(row, text='×', width=2, style='Toolbutton', command=self.near_clear)
         clear.pack(side=tk.LEFT, padx=(2, 0))
         Tooltip(clear, lambda: s('nm_f_near_clear'))
         self.legend_var = tk.BooleanVar(self, value=False)
         ttk.Checkbutton(row, text=s('nm_legend'), variable=self.legend_var, style='Toolbutton',
                         command=self.toggle_legend).pack(side=tk.RIGHT)
-        # A4: in this row, the bar above is full at 1280 px (fit test, clam, +10 % fonts)
-        ttk.Checkbutton(row, text=s('nm_layer_bbs'), variable=self.bbs_var,
-                        command=self.toggle_bbs).pack(side=tk.RIGHT, padx=(0, 6))
+        # A4: in this row, the bar above is full at 1280 px (fit test, clam, +10 % fonts); GUI-2-175: a toolbutton as
+        # legend and 'rep' beside it (no check box: the row was too wide in the route audit pane)
+        ttk.Checkbutton(row, text=s('nm_layer_bbs'), variable=self.bbs_var, style='Toolbutton',
+                        command=self.toggle_bbs).pack(side=tk.RIGHT, padx=(0, 2))
+        # NETX: a toolbutton like the legend - the row is full in the route audit pane (fit, classic, +10 %)
+        rep = ttk.Checkbutton(row, text=s('nm_layer_rep'), variable=self.rep_var, style='Toolbutton',
+                              command=self.toggle_rep)
+        rep.pack(side=tk.RIGHT, padx=(0, 2))
+        Tooltip(rep, lambda: s('nm_layer_rep_tip'))
+
+    def toggle_rep(self):
+        """ NETX: the reported layer is asked of the core only while it is on (its own argument set) """
+        self.keep_filters()
+        self.ask(force=True)
 
     def toggle_legend(self):
         """ A5 (R71): the legend over the picture instead of the two text lines """
@@ -445,6 +475,8 @@ class LagebildFrame(_NetFrame):
     # ---------------------------------------------------------------- data
     def query_args(self) -> dict:
         args = dict(GRAPH_ARGS, since_h=int(self.span_var.get()), port_id=self.port_id())
+        if self.rep_var.get():
+            args['layers'] = list(GRAPH_ARGS['layers']) + ['rep']
         near = model.norm_call(self.near_var.get())
         if near:
             args.update(call=near, depth=int(self.depth_var.get()))
@@ -476,6 +508,12 @@ class LagebildFrame(_NetFrame):
                  s(styles.edge_style(e.layer, e.cert, e.n).tip_key)]
         if e.layer == 'onward' and e.kind == 'netrom':
             lines.append(s('nm_tip_maybe_netrom'))           # spec 3.3 rule 1: reported, probably NET/ROM
+        reports = self.graph.reported.get((min(e.a, e.b), max(e.a, e.b)), ()) if self.rep_var.get() else ()
+        if e.layer == 'rep':
+            lines += [self.rep_text(r) for r in reports if r.shown and r.kind == e.kind][:3]
+            return '\n'.join(lines)
+        # NETX 3.5.1: an own edge wins the picture; what others reported of the pair only here
+        lines += [s('nm_tip_rep_also').format(text=self.rep_text(r)) for r in reports if not r.shown][:3]
         facts = [s('nm_tip_seen').format(n=e.n)]
         if isinstance(e.port, int) and e.port >= 0:
             facts.append(f'Port {e.port}')
@@ -484,6 +522,19 @@ class LagebildFrame(_NetFrame):
         facts.append(_fmt_time(e.last))
         lines.append(' · '.join(facts))
         return '\n'.join(lines)
+
+    def rep_text(self, r) -> str:
+        """ one report: by, as of, signed, state, medium, ok %, hops - calls and numbers only """
+        s = self.s
+        parts = [s('nm_tip_rep_by').format(by=r.by or '?', t=_fmt_time(r.asof)),
+                 s('nm_rep_signed' if r.signed else 'nm_rep_unsigned'), s('nm_rep_' + r.state)]
+        if r.medium:
+            parts.append(s('nm_rep_radio' if r.medium == 'R' else 'nm_rep_ip'))
+        if r.ok_pct is not None:
+            parts.append(f'{r.ok_pct} %')
+        if r.hops is not None:
+            parts.append(s('nm_rep_hops').format(n=r.hops))
+        return ' · '.join(parts)
 
     def _station_menu(self, call, event):
         """ right click on a station: the way there, its surroundings; on the empty canvas: all again """
@@ -571,6 +622,8 @@ class LagebildFrame(_NetFrame):
             layers |= set(model.NETROM_KINDS)
         if self.bbs_var.get():
             layers.add('bbs')
+        if self.rep_var.get():
+            layers.add('rep')
         return model.ViewFilter(view=self.view_var.get(), layers=frozenset(layers),
                                 show_uncertain=self.uncertain_var.get(),
                                 max_nodes=60 if self._compact else model.MAX_NODES)

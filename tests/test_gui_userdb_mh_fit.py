@@ -169,7 +169,7 @@ class TestUserDBAndMHFit(TmpDataDirMixin, unittest.TestCase):
         bad = []
         try:
             guiCL_fit.scale_fonts(self.root, 1.1)
-            for theme in [t for t in ('clam', 'alt', 'classic') if t in style.theme_names()]:
+            for theme in [t for t in __import__('fit_themes').ready(style) if t != 'default']:      # TESTWACHE-174: + aw
                 style.theme_use(theme)
                 with mock.patch.object(POPT_CFG, 'get_guiCFG_language', return_value=0):
                     win = MHWin(self.rw)
@@ -207,6 +207,34 @@ class TestUserDBAndMHFit(TmpDataDirMixin, unittest.TestCase):
         from gui.guiMH.guiMH import MHWin
         self._fit('mh', lambda: MHWin(self.rw), **part)
 
+    @staticmethod
+    def _cfg_unknown():
+        """ TW-176/2 (R82): mh.alarm_cfg without answer - the hint 'not loaded yet', the alarm fields locked """
+        from gui.guiMH.mh_facade import FacadeMH
+        return mock.patch.multiple(FacadeMH, reload_alarm_cfg=lambda self: False, alarm_cfg_ready=lambda self: False)
+
+    def fit_mh_window_cfg_unknown(self, **part):
+        from gui.guiMH.guiMH import MHWin
+        with self._cfg_unknown():
+            self._fit('mh_cfg_unknown', lambda: MHWin(self.rw), **part)
+
+    def test_mh_window_cfg_unknown_every_theme(self):
+        """ TW-176/2: the hint in every theme (awthemes on the test hosts) and language, +10 % """
+        from gui.guiMH.guiMH import MHWin
+        style = ttk.Style(self.root)
+        theme0 = style.theme_use()
+        bad = []
+        try:
+            for theme in __import__('fit_themes').ready(style):
+                style.theme_use(theme)
+                with self._cfg_unknown():
+                    self._fit(f'mh_cfg_unknown_{theme}', lambda: MHWin(self.rw), factors=(1.1,))
+        except AssertionError as ex:
+            bad.append(str(ex)[:2000])
+        finally:
+            style.theme_use(theme0)
+        self.assertEqual([], bad)
+
 
 def _part_test(name, factor, part):
     def test(self):
@@ -216,7 +244,7 @@ def _part_test(name, factor, part):
 
 
 # test_overview_f10_l0 ... test_mh_window_f11_l2: together the whole matrix of FACTORS x LANGS per window
-for _name in ('overview', 'userdb_window', 'userdb_window_save_blocked', 'mh_window'):
+for _name in ('overview', 'userdb_window', 'userdb_window_save_blocked', 'mh_window', 'mh_window_cfg_unknown'):
     for _factor in FACTORS:
         for _part in range(LANG_PARTS):
             setattr(TestUserDBAndMHFit, f'test_{_name}_f{int(round(_factor * 10))}_l{_part}',

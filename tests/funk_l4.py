@@ -147,6 +147,13 @@ class FunkL4:
                 self.link_resets.append((round(sim.clock.now - 1000.0, 1), call, getattr(peer, 'call', peer)))
                 return orig_disc(peer, *a, **kw)
             me.links.disconnect = disconnect
+            orig_reset = me.links.reset
+
+            def reset(peer, *a, orig_reset=orig_reset, call=me.node_call, **kw):
+                # K8: the L3RTT reset ends the link at once (routes gone, hard disco when data waits)
+                self.link_resets.append((round(sim.clock.now - 1000.0, 1), call, getattr(peer, 'call', peer)))
+                return orig_reset(peer, *a, **kw)
+            me.links.reset = reset
             me.links._connect = (lambda st: lambda peer: self._model_connect(st))(sim.a if me is ea else sim.b)
         self._second = 0
         self._next_sec = sim.clock.now + 1.0

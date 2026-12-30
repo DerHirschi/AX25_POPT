@@ -13,6 +13,7 @@ from core.routing.constants import HORIZON, HOST_MASK, INP, LOCAL, LOCAL_M, THEN
 from core.routing.flap_damp import FlapDamp
 from core.routing.history import FLAP_WINDOW
 from core.routing.routing_db import Peer, RoutingDB
+from tests.display_ok import display_ok
 
 A, B, C, DEST = 'MD1AAA', 'MD2BBB', 'MD3CCC', 'MD9DST'
 ON = dict(on=True)
@@ -456,7 +457,7 @@ class TestEngineWiring(unittest.TestCase):
         self.assertIn("self.flap_damp.configure(routing.get('flap_damp', {}))", inspect.getsource(engine))
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestGuiFit(unittest.TestCase):
     """frame 'Flap damping' in tab Check: not cut at 1280x720 / 1536x810, all languages, +10 % fonts"""
 

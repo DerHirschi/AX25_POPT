@@ -40,11 +40,15 @@ class TestStamper(unittest.TestCase):
         self.assertEqual(st.apply(2, 'x\r', now), '04:05 x\r')
         self.assertEqual(st.apply(1, 'c\r', now), 'c\r')          # channel 1 still in its line
 
-    def test_segments_keep_their_style(self):
+    def test_segments_keep_their_style_the_stamp_has_none(self):
+        # R82 (user screenshot): the stamp a segment of its own without style - a colour without reset goes on
         st = ts.Stamper()
         now = time.mktime((2026, 12, 22, 4, 5, 6, 0, 0, -1))
         got = st.apply_segments(3, [('red\r', 'r'), ('blue', 'b')], now)
-        self.assertEqual(got, [('04:05 red\r', 'r'), ('04:05 blue', 'b')])
+        self.assertEqual(got, [('04:05 ', None), ('red\r', 'r'), ('04:05 ', None), ('blue', 'b')])
+        got = st.apply_segments(3, [(' more\nnext', 'r')], now)
+        self.assertEqual(got, [(' more\n', 'r'), ('04:05 ', None), ('next', 'r')])
+        self.assertEqual(''.join(s for s, _ in got), ts.stamp(' more\nnext', False, '04:05 ')[0])
 
     def test_reset(self):
         st = ts.Stamper()
@@ -123,7 +127,7 @@ class TestQsoUsesIt(unittest.TestCase):
         from gui.guiMain.frames.guiMain_QsoFrame import QsoFrame
         tx = inspect.getsource(QsoFrame._update_qso_tx)
         rx = inspect.getsource(QsoFrame._update_qso_rx)
-        self.assertIn('self.stamper.apply(', tx)
+        self.assertIn('self.stamper.apply_segments(', tx)       # R82: the TX echo with ANSI segments too
         self.assertIn('self.stamper.apply_segments(', rx)
         self.assertNotIn("t2speech_buf += out", rx)
         self.assertLess(rx.index('self.stamper.apply_segments('), rx.index('zeilenumbruch_lines('))

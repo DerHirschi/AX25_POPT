@@ -34,7 +34,8 @@ except ImportError:
     gTTS = None
 
 from sound.player import Player, speech_dir, sound_file
-from sound.speech import LocalSpeech, ENGINE_GTTS, ENGINE_LOCAL, normalize_engine, lang_code
+from sound.speech import LocalSpeech, ENGINE_GTTS, ENGINE_LOCAL, normalize_engine, lang_code, clamp_rate, \
+    good_name, RATE_DEFAULT
 
 GTTS_TIMEOUT    = 10        # s, the Google request must never block closing PoPT (S2)
 SPEECH_Q_MAX    = 20        # texts waiting; older ones are dropped
@@ -79,6 +80,11 @@ class POPT_Sound:
         self.master_sprech_on = guiCfg.get('gui_cfg_sprech', False)
         self._engine          = ENGINE_LOCAL
         self.set_speech_engine(guiCfg.get('gui_cfg_sprech_engine', ENGINE_LOCAL))
+        # PRIO 193: the local voice ('' = the system default, the language follows the GUI) and its tempo
+        self._voice = {'voice': '', 'variant': '', 'rate': RATE_DEFAULT}
+        self.set_voice(guiCfg.get('gui_cfg_sprech_voice', ''), guiCfg.get('gui_cfg_sprech_variant', ''),
+                       guiCfg.get('gui_cfg_sprech_rate', RATE_DEFAULT))
+        self._probe = None                              # the handle of the running voice test
 
     ##########################################
     # Tasker (core tasker, 0.1 s)
@@ -154,6 +160,41 @@ class POPT_Sound:
 
     def get_speech_engine(self) -> str:
         return self._engine
+
+    # PRIO 193: voice of the local engine
+    def voices(self, fresh: bool = False) -> dict:
+        """ the voices of the local program (sound.speech.LocalSpeech.voices) """
+        return self._local_speech.voices(fresh)
+
+    def set_voice(self, voice='', variant='', rate=RATE_DEFAULT) -> dict:
+        """ the local voice: names of the program's list only (sound.voice_set checks them first), the tempo in
+            RATE_RANGE; a bad stored value gives the default. Returns the voice now """
+        self._voice = {'voice': voice if good_name(voice) else '', 'variant': variant if good_name(variant) else '',
+                       'rate': clamp_rate(rate)}
+        return dict(self._voice)
+
+    def get_voice(self) -> dict:
+        return dict(self._voice)
+
+    def probe_voice(self, text: str, voice='', variant='', rate=RATE_DEFAULT) -> bool:
+        """ the voice test of the dialog: speaks text at once with this voice (not saved), the local engine, also
+            with speech switched off - the user asked for it. A running test stops first """
+        if self._quit:
+            return False
+        self._stop_probe()
+        handle = self._local_speech.speak(text, lang_code(self._get_speech_lang()), voice, variant, rate)
+        if handle is None:
+            return False
+        with self._lock:
+            self._probe = handle
+            self._sounds.append(handle)
+        return True
+
+    def _stop_probe(self):
+        with self._lock:
+            handle, self._probe = self._probe, None
+        if handle is not None and self._alive(handle):
+            self._stop(handle)
 
     def player_available(self) -> bool:
         """ gap audit R42 L21: can anything play a sound here (alarms, bell)? For a visible hint in the GUI """
@@ -241,7 +282,11 @@ class POPT_Sound:
         lang = lang_code(self._get_speech_lang())
         if self._engine == ENGINE_GTTS and GTTS_AVAILABLE:
             return self._do_gtts(text, lang)
-        handle = self._local_speech.speak(text, lang)
+        voice = self._voice
+        if voice == {'voice': '', 'variant': '', 'rate': RATE_DEFAULT}:
+            handle = self._local_speech.speak(text, lang)                 # factory: the very call of before
+        else:
+            handle = self._local_speech.speak(text, lang, voice['voice'], voice['variant'], voice['rate'])
         if handle is None:
             return None
         with self._lock:

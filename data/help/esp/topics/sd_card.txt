@@ -1,0 +1,22 @@
+# PoPT CLI help (sd_card, esp) - lines <= 79 chars, see data/help/README.txt
+@short Proteger tarjetas SD: escribir menos en el disco
+@see DB_MAINT
+Ajustes › Base de datos › Tarjeta SD. El modo protección SD escribe con menos
+frecuencia en el disco para que una tarjeta SD dure más. Automático (por
+defecto): activo en una Raspberry Pi o si los datos están en una tarjeta SD o
+memoria USB. La línea de arriba muestra el estado de este arranque, p. ej.
+"Ahora: activo (detectado: mmcblk0)". Los cambios se aplican tras reiniciar.
+Precio: un corte de luz pierde como mucho los valores de los intervalos
+ajustados; la base de datos queda intacta.
+ Reescribir la base tras (600 s, 30-3600): tras esta calma las páginas nuevas
+   van al archivo de la base.
+ Escribir estadísticas cada (600 s, 60-3600): estadísticas, conexiones y meteo
+   van a la base en un bloque.
+ Autoguardado cada (240 min, 10-1440): lista MH, base de usuarios y ajustes,
+   solo si cambian.
+ Escribir el archivo de uptime cada (1800 s, 600-7200): el archivo de uptime de
+   las notificaciones.
+ Conservar rutas de forward BBS (3650 días, 30-3650): siempre: la tarea
+   nocturna borra las rutas aprendidas más antiguas.
+Los intervalos solo valen con el modo activo. Para estaciones muy grandes, un
+SSD o SSD USB en la Pi es mejor que una tarjeta SD.

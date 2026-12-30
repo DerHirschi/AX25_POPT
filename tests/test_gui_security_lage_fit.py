@@ -1,4 +1,5 @@
 import cli  # noqa: F401  (import order: avoids circular imports)
+from tests.display_ok import display_ok
 """Security Center, situation tab "Lage" without cut widgets at 1280x720 and 1536x810, also with wider fonts (user
 22.12., approved sketch 'Einstellungen ohne Scrollbalken'; GUI smoke on vps with DejaVu Sans: Lage +10 px, +15 px
 with 10 % wider fonts). The state sentence and the to-do list stay on the tab itself (DEV-Security, B-0318); the
@@ -31,7 +32,7 @@ def _snapshots():
             ('unreadable', {'notices': notices}))
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestSecurityLageFits(unittest.TestCase):
 
     @classmethod
@@ -68,7 +69,7 @@ class TestSecurityLageFits(unittest.TestCase):
         __import__('fit_themes').ready(style)          # GUI-2-101: awdark/awlight loaded
         theme0 = style.theme_use()
         try:
-            for theme in [t for t in THEMES if t in style.theme_names()]:
+            for theme in list(__import__('fit_themes').ready(style)):
                 style.theme_use(theme)
                 for lang in range(len(LANG_IND)):           # all GUI languages (GUI>GUI-2-8)
                     with patch(LANG, return_value=lang):

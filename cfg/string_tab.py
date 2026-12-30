@@ -38,6 +38,7 @@ from cfg.string_tab_direwolf import STR_TABLE_DIREWOLF
 from cfg.string_tab_ft import STR_TABLE_FT
 from cfg.string_tab_printer import STR_TABLE_PRINTER
 from cfg.string_tab_db import STR_TABLE_DB
+from cfg.string_tab_voice import STR_TABLE_VOICE
 from cfg.string_tab_wizard import STR_TABLE_WIZARD
 from cfg.string_tab_userdb import STR_TABLE_USERDB
 from cfg.string_tab_aprs import STR_TABLE_APRS
@@ -3300,13 +3301,13 @@ STR_TABLE = {
         'Макс. кількість пакетів. 1 - 7'),
 
     'port_cfg_port_name': (
-        'Port Bezeichnung für MH und Monitor( Max: 4 ):',
+        'Port-Bezeichnung für MH und Monitor (max. 4):',
         'Port designation for MH and monitor (Max: 4):',
         'Poortaanduiding voor MH en monitor (Max: 4):',
         'Désignation du port pour MH et le moniteur (max. 4) :',
         'Označení portu pro MH a monitor (max. 4):',
         'Oznaczenie portu dla MH i monitora (maks. 4):',
-        'Designação da porta para o MH e o monitor (Máx: 4)',
+        'Designação da porta para o MH e o monitor (máx. 4):',
         'Designazione della porta per MH e monitor (max. 4):',
         'Обозначение порта для MH и монитора (макс. 4):',
         'Позначення порту для MH і монітора (макс. 4):'),
@@ -7045,6 +7046,12 @@ STR_TABLE.update(STR_TABLE_PRP)
 STR_TABLE.update(STR_TABLE_SECURITY)
 # DEV-Config (settings tab Export/Import, K6): complete rows incl. ESP, see cfg/string_tab_config.py
 STR_TABLE.update(STR_TABLE_CONFIG)
+# DEV-GUI R82 texts outside the config area (KOORDINATION>GUI-302)
+from cfg.string_tab_gui_r82 import STR_TABLE_GUI_R82  # noqa: E402
+STR_TABLE.update(STR_TABLE_GUI_R82)
+# DEV-GUI-2 R82 dialog 'Guestbook entries' (KOORDINATION>GUI-2-160), see cfg/string_tab_guestbook.py
+from cfg.string_tab_guestbook import STR_TABLE_GUESTBOOK  # noqa: E402
+STR_TABLE.update(STR_TABLE_GUESTBOOK)
 # DEV-GUI monitor filter (G4): complete rows incl. ESP, see cfg/string_tab_mon.py
 STR_TABLE.update(STR_TABLE_MON)
 # DEV-Statistik statistics window (S4): complete rows incl. ESP, see cfg/string_tab_stat.py
@@ -7086,10 +7093,15 @@ STR_TABLE.update(STR_TABLE_PRINTER)
 STR_TABLE.update(STR_TABLE_PLANNER)
 # DEV-DB (gap audit R42 U2: settings page 'Database'), see cfg/string_tab_db.py
 STR_TABLE.update(STR_TABLE_DB)
+STR_TABLE.update(STR_TABLE_VOICE)                  # PRIO 193 (DEV-GUI-2)
 # DEV-GUI-2 (gap audit U7: pipe fields, pipe folder), see cfg/string_tab_pipe.py
 STR_TABLE.update(STR_TABLE_PIPE)
 # DEV-GUI-2 (R64 PRIO 92: QSO menu compression / User-DB sync), see cfg/string_tab_qsomenu.py
 STR_TABLE.update(STR_TABLE_QSOMENU)
+# B35 (gap audit, before the text stop): FR..ES of the texts that showed English in eight languages, see
+# cfg/string_tab_tr_b35.py - fills only such fallbacks, never a translation a file has
+from cfg.string_tab_tr_b35 import fill_fallbacks
+fill_fallbacks(STR_TABLE)
 
 logger.info("Building Sting Tab / Translation Tab.. Done..")
 

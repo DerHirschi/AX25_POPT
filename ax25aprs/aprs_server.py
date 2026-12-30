@@ -458,8 +458,8 @@ class APRSServer:
     @staticmethod
     def _parse(line: str):
         try:
-            import aprslib
-            return aprslib.parse(line)
+            from ax25aprs import aprs_parse_safe
+            return aprs_parse_safe.parse(line)
         except Exception:   # noqa: BLE001 - foreign packet that does not parse is dropped and counted
             return None
 

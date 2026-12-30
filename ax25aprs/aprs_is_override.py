@@ -20,9 +20,10 @@ import select
 import socket
 
 import aprslib
-from aprslib.exceptions import ConnectionDrop
+from aprslib.exceptions import ConnectionDrop, LoginError
 from aprslib import ParseError, UnknownFormat  # noqa: F401  (re-exported for callers)
 from aprslib.parsing import _unicode_packet, parse_header  # noqa: F401  (_unicode_packet: used by aprs_dec)
+from ax25aprs import aprs_parse_safe
 
 # APRS 1.0.1 data type identifiers (ch. 5) that aprslib parses or rejects by name, without the unused ones;
 # '<' and 'T' are handled here (see parse()).
@@ -55,7 +56,7 @@ def _without_type(text, head, body):
     """ aprslib's reading of the body as one without a data type identifier: (result or None, UnknownFormat
     or None). ParseError is raised like aprslib does. """
     try:
-        parsed = aprslib.parse(f'{head}:{_NO_TYPE}{body[1:]}')
+        parsed = aprs_parse_safe.parse(f'{head}:{_NO_TYPE}{body[1:]}')
     except UnknownFormat as ex:
         return None, _for(ex, text)
     except ParseError as ex:
@@ -69,7 +70,7 @@ def _without_type(text, head, body):
 def _capabilities(text, head, body):
     """ '<' other than IGate status: 'beacon' to a beacon destination, else UnknownFormat (aprslib's own) """
     try:
-        aprslib.parse(f'{head}:{_BEACON_PROBE}')
+        aprs_parse_safe.parse(f'{head}:{_BEACON_PROBE}')
     except UnknownFormat as ex:
         return None, _for(ex, text)
     return dict(parse_header(head), raw=text, format='beacon', text=body), None
@@ -78,7 +79,7 @@ def _capabilities(text, head, body):
 def parse(packet):
     """ aprslib.parse() with PoPT's additions (module docstring). Raises like aprslib.parse(). """
     try:
-        parsed, error = aprslib.parse(packet), None      # ParseError (header, empty body): raised as is
+        parsed, error = aprs_parse_safe.parse(packet), None      # ParseError (header, empty body): raised as is
     except UnknownFormat as ex:
         parsed, error = None, ex
     text, head, body = _split(packet)
@@ -101,6 +102,14 @@ def parse(packet):
     return parsed
 
 
+LOGIN_FILTER_MAX = 512
+
+
+def _one_line(value) -> str:
+    """ value without control characters (login line, SECURITY>APRS-14) """
+    return ''.join(ch for ch in str(value or '') if ch >= ' ' and ch != '\x7f')
+
+
 class APRS_IS(aprslib.IS):
     """ aprslib.IS with PoPT's parse() and a short connect timeout """
     CONNECT_TIMEOUT = 5     # s; aprslib waits longer
@@ -108,6 +117,39 @@ class APRS_IS(aprslib.IS):
     def __init__(self, callsign, passwd, host, port, skip_login):
         super().__init__(callsign, passwd=passwd, host=host, port=port, skip_login=skip_login)
         self._parse = parse
+
+    def _send_login(self):
+        """ aprslib 0.7.2 _send_login with 'vers PoPT <VER>' instead of 'vers aprslib 0.7.2' (B1, audit N8/13:
+        APRS-IS servers show the software of a client); everything else as aprslib (one answer line, checks) """
+        from cfg.constant import VER
+        # SECURITY>APRS-14 KANN 1: no control character (a CR/LF would be a second line to the server), filter
+        # at most LOGIN_FILTER_MAX characters
+        call, passwd = _one_line(self.callsign), _one_line(self.passwd)
+        flt = _one_line(self.filter)[:LOGIN_FILTER_MAX]
+        login_str = f"user {call} pass {passwd} vers PoPT {VER}{(' filter ' + flt) if flt else ''}\r\n"
+        self.logger.info("Sending login information")
+        try:
+            self._sendall(login_str)
+            self.sock.settimeout(5)
+            test = self.sock.recv(len(login_str) + 100)
+            test = test.decode('latin-1').rstrip()
+            self.logger.debug("Server: %s", test)
+            _, _, callsign, status, _ = test.split(' ', 4)
+            if callsign == "":
+                raise LoginError("Server responded with empty callsign???")
+            if callsign != self.callsign:
+                raise LoginError("Server: %s" % test)
+            if status != "verified," and self.passwd != "-1":
+                raise LoginError("Password is incorrect")
+            self.logger.info("Login successful (receive only)" if self.passwd == "-1" else "Login successful")
+        except LoginError as e:
+            self.logger.error(str(e))
+            self.close()
+            raise
+        except Exception:
+            self.close()
+            self.logger.error("Failed to login")
+            raise LoginError("Failed to login")
 
     def _open_socket(self):
         self.sock = socket.create_connection(self.server, self.CONNECT_TIMEOUT)

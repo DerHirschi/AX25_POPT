@@ -72,6 +72,10 @@ def _run_init(hooks=None, gui_app=False):
                                                   lambda self, *a, _m=meth, **k: order.append(_m)))
         stack.enter_context(mock.patch.object(popt_core, 'MAX_PORTS', 2))
         stack.enter_context(mock.patch.object(popt_core.logger, 'info'))
+        # USERDB-149: start_peer_params (imported inside PoPTCore._start_peer_params, so not in BUILDERS) starts
+        # the C4 PacLen thread; on the mock DB it mostly ended at once, under load it was still alive at the check
+        stack.enter_context(mock.patch('UserDB.peer_params.start_peer_params',
+                                       side_effect=lambda *a, **k: mock.MagicMock(name='start_peer_params')))
         PoPTCore.__init__(core, gui_app=gui_app)
     return core, order
 

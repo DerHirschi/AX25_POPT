@@ -73,7 +73,7 @@ def norm_call(call) -> str:
 # ------------------------------------------------------------------------------------------------ kept filters
 FILTER_CFG_KEY = 'gui_netmap_filters'       # POPT_CFG gui_main_parm (R72 list check #14)
 FILTER_DEFAULT = {'view': 'all', 'mode': 'schema', 'uncertain': True, 'netrom': False, 'bbs': False,
-                  'span': 24, 'port': -1, 'depth': '1', 'legend': False}
+                  'span': 24, 'port': -1, 'depth': '1', 'legend': False, 'rep': False}
 FILTER_CHOICES = {'view': ('all', 'ax25', 'netrom', 'live'), 'mode': ('schema', 'map', 'list'),
                   'span': (24, 168, 720), 'depth': ('1', '2', '3')}
 
@@ -152,6 +152,7 @@ class Graph:
     truncated: int = 0
     stations: dict = field(default_factory=dict)     # call -> Station
     edges: list = field(default_factory=list)
+    reported: dict = field(default_factory=dict)     # NETX 3.5.1: (call, call) sorted -> [Reported] (tooltips)
 
     def own_calls(self) -> list:
         return sorted(c for c, s in self.stations.items() if s.typ == OWN)
@@ -201,6 +202,50 @@ def parse_edge(row):
                 direction if direction in ('ab', 'ba', 'both') else 'both', kind, live)
 
 
+REP_TEXT_MAX = 12          # a call of the net in a tooltip: short (fremder Text, GUI-2>CORE-8)
+REP_ROWS_MAX = 5000        # SECURITY>CORE-178 KANN: reported rows read at most (data of the net), ...
+REP_PER_PAIR_MAX = 3       # ... and per pair (the tooltip shows at most 3)
+REP_STATES = ('ok', 'bad', 'unknown')
+
+
+@dataclass
+class Reported:
+    """ NETX 3.5.1: one reported edge of net.graph 'reported' - who reported it and what; shown False: an own edge
+        of the pair is drawn instead (the report only in its tooltip) """
+    kind: str
+    by: str
+    asof: float = None
+    signed: bool = False
+    state: str = 'unknown'
+    medium: str = ''
+    ok_pct: int = None
+    hops: int = None
+    shown: bool = True
+
+
+def _net_text(value, max_len: int = REP_TEXT_MAX) -> str:
+    """ text from the net for a tooltip: printable only, short """
+    text = ''.join(c for c in str(value if value is not None else '') if c.isprintable())
+    return text[:max_len]
+
+
+def parse_reported(row):
+    """ [a, b, kind, by, asof, signed, state, medium, ok_pct, hops, key, shown] -> ((a, b) sorted, Reported) """
+    if not isinstance(row, (list, tuple)) or len(row) < 4:
+        return None
+    row = list(row) + [None] * (12 - len(row))
+    a, b = norm_call(row[0]), norm_call(row[1])
+    if not a or not b or a == b:
+        return None
+    ok_pct, hops = _i(row[8], None), _i(row[9], None)
+    rep = Reported(kind=_net_text(row[2], 8), by=_net_text(norm_call(row[3])), asof=_f(row[4]),
+                   signed=row[5] is True, state=row[6] if row[6] in REP_STATES else 'unknown',
+                   medium=row[7] if row[7] in ('R', 'I') else '',
+                   ok_pct=ok_pct if ok_pct is not None and 0 <= ok_pct <= 100 else None,
+                   hops=hops if hops is not None and 0 <= hops <= 255 else None, shown=row[11] is not False)
+    return (min(a, b), max(a, b)), rep
+
+
 def parse_graph(answer) -> Graph:
     """ net.graph -> Graph; unknown rows are skipped, a call of an edge without its station row gets one """
     ok = isinstance(answer, Mapping)
@@ -229,6 +274,12 @@ def parse_graph(answer) -> Graph:
         graph.edges.append(edge)
         for call in (edge.a, edge.b):
             graph.stations.setdefault(call, Station(call))
+    for row in list(_rows(answer, 'reported'))[:REP_ROWS_MAX]:
+        got = parse_reported(row)
+        if got is not None:
+            pair = graph.reported.setdefault(got[0], [])
+            if len(pair) < REP_PER_PAIR_MAX:
+                pair.append(got[1])
     return graph
 
 

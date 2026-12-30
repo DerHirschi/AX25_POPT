@@ -21,11 +21,14 @@ canvas size; on_zoom(zoom) e.g. for a '%' label. Tk thread only.
 """
 import tkinter as tk
 
+from cfg.logger_config import logger
+
 ZOOM_MIN, ZOOM_MAX, ZOOM_STEP = 1.0, 8.0, 1.25      # as gui/routing/tab_network.py before R71
 KEY_STEP_PX = 40                                    # an arrow key moves the picture this far
 ZOOM_IN_KEYS = ('<plus>', '<KP_Add>', '<equal>')    # '=' is the unshifted '+' key on US layouts
 ZOOM_OUT_KEYS = ('<minus>', '<KP_Subtract>')
-FIT_KEYS = ('<Key-0>', '<KP_0>', '<KP_Insert>')
+FIT_KEYS = ('<Key-0>', '<KP_0>', '<KP_Insert>')     # <KP_Insert>: not a keysym of Tk under Windows (W-P1)
+_UNKNOWN_SEQS = set()                                   # sequences this Tk refused (logged once each)
 ARROWS = {'<Left>': (1, 0), '<Right>': (-1, 0), '<Up>': (0, 1), '<Down>': (0, -1)}   # the picture follows
 
 
@@ -80,21 +83,33 @@ class ZoomPan:
 
     # ------------------------------------------------------------------ mouse and keys
     def bind(self):
-        c = self.canvas
         for seq in ('<MouseWheel>', '<Button-4>', '<Button-5>'):
-            c.bind(seq, self.wheel, add='+')
-        c.bind('<ButtonPress-1>', self.press, add='+')
-        c.bind('<B1-Motion>', self.drag, add='+')
-        c.bind('<ButtonRelease-1>', self.release, add='+')
-        c.bind('<Double-Button-1>', self.double, add='+')
+            self._bind(seq, self.wheel, add='+')
+        self._bind('<ButtonPress-1>', self.press, add='+')
+        self._bind('<B1-Motion>', self.drag, add='+')
+        self._bind('<ButtonRelease-1>', self.release, add='+')
+        self._bind('<Double-Button-1>', self.double, add='+')
         for seq in ZOOM_IN_KEYS:
-            c.bind(seq, lambda _e: self._key(self.zoom_by, ZOOM_STEP))
+            self._bind(seq, lambda _e: self._key(self.zoom_by, ZOOM_STEP))
         for seq in ZOOM_OUT_KEYS:
-            c.bind(seq, lambda _e: self._key(self.zoom_by, 1 / ZOOM_STEP))
+            self._bind(seq, lambda _e: self._key(self.zoom_by, 1 / ZOOM_STEP))
         for seq in FIT_KEYS:
-            c.bind(seq, lambda _e: self._key(self.fit))
+            self._bind(seq, lambda _e: self._key(self.fit))
         for seq, (dx, dy) in ARROWS.items():
-            c.bind(seq, lambda _e, dx=dx, dy=dy: self._key(self.pan_by, dx * KEY_STEP_PX, dy * KEY_STEP_PX))
+            self._bind(seq, lambda _e, dx=dx, dy=dy: self._key(self.pan_by, dx * KEY_STEP_PX, dy * KEY_STEP_PX))
+
+    def _bind(self, seq, fnc, add=None) -> bool:
+        """ W-P1 (R82, Windows only): a keysym this Tk does not know (<KP_Insert> under Windows) made bind() raise
+            TclError - no zoom/pan picture opened (the routing net picture, the NET/ROM one) since R71. Each
+            sequence on its own: an unknown one is left out (DEBUG once), the others stay """
+        try:
+            self.canvas.bind(seq, fnc, add=add)
+            return True
+        except tk.TclError as ex:
+            if seq not in _UNKNOWN_SEQS:
+                _UNKNOWN_SEQS.add(seq)
+                logger.debug(f'zoom/pan: {seq} not bound on this Tk: {ex}')
+            return False
 
     @staticmethod
     def _key(fnc, *args):

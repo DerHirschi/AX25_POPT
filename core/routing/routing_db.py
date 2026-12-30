@@ -29,6 +29,8 @@ from core.routing.constants import (
 )
 from ax25.ax25_netrom.codec import norm_call, split_call
 from core.routing.debug_log import LOG as DEBUG_LOG
+
+REACH_SOFT_FACTOR = HORIZON    # P181 soft: an unproven way counts HORIZON - 1 next to a usable other way
 from core.routing.lock_log import LockLog
 
 
@@ -83,6 +85,7 @@ class Peer:
         self.no_transit_with = frozenset(norm_call(c) for c in cfg.get('no_transit_with', []) or [])
         self.export_self_only = bool(cfg.get('export_self_only', False))
         self.transit_self_only = bool(cfg.get('transit_self_only', False))
+        self.bcast_nodes = bool(cfg.get('bcast_nodes', False))    # K1: NODES UI to 'NODES', not to the call
         self.rx_gate = str(cfg.get('rx_gate', '') or '')            # PRIO 112 3.5: '' / ui / any
         self.rx_timeout_min = int(cfg.get('rx_timeout_min', 60) or 60)
         # runtime
@@ -120,6 +123,8 @@ class Peer:
         self.rtt_l2_mark = None      # PoPT (NR-F4): (V(R), V(A)) of the link at the last L2 progress
         self.rtt_l2_progress = 0     # PoPT (NR-F4): tic10 of the last L2 progress during the L3RTT measurement
         self.rtt_deferred = False    # PoPT (NR-F4): L3RTT overdue, reset held back while L2 makes progress
+        self.rtt_echoes = 0          # PRP-143: own L3RTT frames come back on this link since its link up
+        self.ui_nodes_t = 0          # PRP-143: tic10 of the last classic NODES UI broadcast of this neighbour
         self.l2_track = None         # PoPT (NR-F5): ((link id, V(R), V(A)), tic10) of the last L2 sample
         self.l2_progress = 0         # PoPT (NR-F5): tic10 of the last L2 progress seen by the L4
         self.connect_tries = 0
@@ -172,12 +177,16 @@ class Peer:
         export_self_only (`best`) has only its own node announced on other links."""
         if best is None or best is self:
             return False
+        if getattr(best, 'stab_quarantine', False) and not self.internal:
+            return True     # audit B15 (M5 stage 3): what a neighbour in quarantine reports is never reported on
         if getattr(best, 'export_self_only', False) and node_call != best.call \
                 and not (self.internal or getattr(best, 'internal', False)):
             return True     # PoPT-own stations (internal links) are part of the own node
         if (self.lock_export_all or getattr(best, 'lock_export_all', False)) \
                 and not (self.internal or getattr(best, 'internal', False)):
             return True     # PoPT-own stations (internal links) are part of the own node
+        if getattr(best, 'reach_soft', False) and not self.internal:
+            return True     # P181 soft: what an unproven neighbour reports is never reported on
         return best.call in self.no_export_via
 
     @property
@@ -216,11 +225,13 @@ class Peer:
             num_routes=self.num_routes, contime=self.contime, last_change=self.last_change,
             stats=dict(self.stats), last_error=self.last_error, inp_hint=self.inp_hint,
             connect_tries=self.connect_tries,
+            reach_mode=getattr(self, 'reach_mode', 'off'), reach_ok=getattr(self, 'reach_ok', True),
+            reach_reason=getattr(self, 'reach_reason', ''),
             pause_left=max(0, int(self.next_connect - time.time())) if self.link_state != 'up' else 0,
             conn_uid=str(getattr(self.conn, 'uid', '') or ''),
             no_export_via=sorted(self.no_export_via), no_transit_with=sorted(self.no_transit_with),
             export_self_only=self.export_self_only, transit_self_only=self.transit_self_only,
-            rx_gate=self.rx_gate, rx_timeout_min=self.rx_timeout_min, heard_t=self.heard_t,
+            bcast_nodes=self.bcast_nodes, rx_gate=self.rx_gate, rx_timeout_min=self.rx_timeout_min, heard_t=self.heard_t,
             rx_waiting=bool(self.rx_gate) and self.rtt_time <= 0 and not self.rttstart
             and self.heard_t <= self.rx_meas_t,
             auto=self.auto, auto_km=self.auto_km, auto_source=self.auto_source,
@@ -519,8 +530,8 @@ class RoutingDB:
     # ---- quality ---------------------------------------------------------
     @staticmethod
     def getquality(route_qual: int, peer: Peer) -> int:
-        if not route_qual or not peer.quality or getattr(peer, 'fault', False):
-            return 0
+        if not route_qual or not peer.quality or getattr(peer, 'fault', False) or getattr(peer, 'reach_block', False):
+            return 0        # reach_block (P181, routing.reach strict): no proof that it hears us
         if is_netrom_class(peer.typ):
             return min(HORIZON, route_qual + peer.quality)
         return route_qual
@@ -564,6 +575,8 @@ class RoutingDB:
                     factor = damp.factor(peer)
                 if stab is not None:
                     factor *= stab.factor(peer)     # PRIO 96 7.1: demoted neighbour
+                if getattr(peer, 'reach_soft', False):
+                    factor *= REACH_SOFT_FACTOR     # P181 soft: no proof that it hears us - only without another way
                 factored = factored or factor > 1
             cands.append([quality, peer, entry, factor])
         if factored and usable > 1:
@@ -636,17 +649,22 @@ class RoutingDB:
         self.drop_unreachable_nodes()
 
     def drop_unreachable_nodes(self) -> list[str]:
+        """ PRP-138 (x50: 1.5 s under the lock in the worker's minute tick): the peers with a route to a node come
+        once from route_index() - only they can hold or lose its route; the same nodes dropped as with a walk over
+        every link per node """
         dropped = []
+        via = self.route_index()
         for call in list(self.nodes):
+            peers = via.get(call, ())
             alive = False
-            for peer in self.peers:
+            for peer in peers:
                 entry = peer.routes.get(call)
                 if entry and (entry.quality or entry.reported_quality):
                     alive = True
                     break
             if not alive:
                 del self.nodes[call]
-                for peer in self.peers:
+                for peer in peers:
                     peer.routes.pop(call, None)
                 dropped.append(call)
                 self.log_change('node-', call)
@@ -668,6 +686,15 @@ class RoutingDB:
                     entry.timeout = ROUTE_TIMEOUT
 
     # ---- snapshot for GUI / CLI ------------------------------------------
+    def route_index(self) -> dict:
+        """ caller holds the lock: node call -> the peers with a route to it, in the order of self.peers - the
+        candidates of find_best, found once in O(routes) (PRIO 131; PRP-120 for the CLI tables) """
+        via = {}
+        for peer in self.peers:
+            for call in peer.routes:
+                via.setdefault(call, []).append(peer)
+        return via
+
     SNAP_CHUNK = 500        # PRIO 131: node rows built per hold of the lock (a caller holding it: all at once)
 
     def snapshot(self, with_nodes: bool = True) -> dict:
@@ -678,11 +705,7 @@ class RoutingDB:
         with self.lock:
             peers = [peer.snapshot() for peer in self.peers]
             changes = list(self.changes[-200:])
-            via = {}
-            if with_nodes:
-                for peer in self.peers:
-                    for call in peer.routes:
-                        via.setdefault(call, []).append(peer)
+            via = self.route_index() if with_nodes else {}
             calls = list(self.nodes) if with_nodes else []
         nodes = []
         for start in range(0, len(calls), self.SNAP_CHUNK):

@@ -82,7 +82,7 @@ class SecretsNeverLeaveTest(TmpDataDirMixin, unittest.TestCase):
         self.assertTrue(self.records)                                # save_data logs, so the hook works
         for msg in self.records:
             self.assert_clean(msg, 'log')
-        with open('data/UserDB.json') as file:                      # stored (needed for BayCom/MD5) ...
+        with open('data/UserDB.json', encoding='utf-8') as file:                      # stored (needed for BayCom/MD5) ...
             self.assertIn(BBS_PW, file.read())                      # ... only in the sysop's own file
 
 

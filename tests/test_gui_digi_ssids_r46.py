@@ -1,4 +1,5 @@
 import cli  # noqa: F401  (import order: avoids circular imports)
+from tests.display_ok import display_ok
 """R46 S1 (KOORDINATION>GUI-2-35, DEV-AX25 fa894f022): the digi_cfg list digi_ssids (SSIDs 1-15 the digi also works
 for when the station call has no SSID; empty = every SSID with a port of that number) has a field on the second
 tab ('more') of the digipeater settings: text "1, 7", saved as a sorted list; an unchanged text is not written back.
@@ -111,7 +112,7 @@ class TestDigiR46More(unittest.TestCase):
             self.assertTrue(all(str(t).strip() for t in STR_TABLE[key]), key)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display')
+@unittest.skipUnless(display_ok(), 'no display')
 class TestDigiSsidsField(unittest.TestCase):
     def setUp(self):
         try:

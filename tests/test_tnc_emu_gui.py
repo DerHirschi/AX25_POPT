@@ -4,6 +4,7 @@ import unittest
 
 from cfg.string_tab_tnc2emu import STR_TABLE_TNC2EMU
 from gui.settings.port_settings import tnc2emu_model as m
+from tests.display_ok import display_ok
 
 PORTS = {
     1: {'parm_PortTyp': 'KISSTCP', 'parm_PortName': 'VHF', 'parm_StationCalls': ['MD1POP']},
@@ -130,7 +131,7 @@ class TestTexts(unittest.TestCase):
             self.assertEqual(row[0].count('{}'), row[1].count('{}'), key)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display')
+@unittest.skipUnless(display_ok(), 'no display')
 class TestView(unittest.TestCase):
     def test_build_sync_errors(self):
         import tkinter as tk

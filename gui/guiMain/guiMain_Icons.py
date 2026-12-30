@@ -41,6 +41,7 @@ class GuiIcons:
             CLI_TYP_TASK_FWD:   get_image(CFG_aprs_icon_path + '/0-61.png', size=(16, 16)),
             CLI_TYP_CONVERSE:   get_image(CFG_aprs_icon_path + '/' + conn_icons.CONV_ICON, size=(16, 16)),
             conn_icons.LINK:    get_image(CFG_aprs_icon_path + '/' + conn_icons.LINK_ICON, size=(16, 16)),
+            conn_icons.ROUTER:  get_image(CFG_aprs_icon_path + '/' + conn_icons.ROUTER_ICON, size=(16, 16)),
             # Connection History Tab
             f'{CLI_TYP_SYSOP}-CONN-OUT':  get_image(CFG_gui_conn_hist_path + '/term_conn_out.png', size=(32, 16)),
             f'{CLI_TYP_SYSOP}-CONN-IN':   get_image(CFG_gui_conn_hist_path + '/term_conn_in.png', size=(32, 16)),

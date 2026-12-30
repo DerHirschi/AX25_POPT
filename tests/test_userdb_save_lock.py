@@ -44,7 +44,7 @@ class SaveOutsideLockTest(TmpDataDirMixin, unittest.TestCase):
             waited = time.monotonic() - t0
             t.join(10)
         self.assertLess(waited, 0.05)
-        with open('data/UserDB.json') as f:
+        with open('data/UserDB.json', encoding='utf-8') as f:
             self.assertEqual('Name 1', json.load(f)[_call(1)]['Name'])
 
     def test_change_while_dumping_is_not_in_the_file_and_kept(self):
@@ -58,11 +58,11 @@ class SaveOutsideLockTest(TmpDataDirMixin, unittest.TestCase):
             return real(obj, *a, **k)
         with mock.patch.object(udbm.json, 'dumps', change_then_dump):
             db.save_data()
-        with open('data/UserDB.json') as f:
+        with open('data/UserDB.json', encoding='utf-8') as f:
             saved = json.load(f)[_call(2)]
         self.assertEqual(('Name 2', [['MD9DIG']]), (saved['Name'], saved['routes']))    # the snapshot
         db.save_data()
-        with open('data/UserDB.json') as f:
+        with open('data/UserDB.json', encoding='utf-8') as f:
             saved = json.load(f)[_call(2)]
         self.assertEqual(('Neu', [['MD9DIG'], ['MD8DIG']]), (saved['Name'], saved['routes']))
 
@@ -73,7 +73,10 @@ class SaveOutsideLockTest(TmpDataDirMixin, unittest.TestCase):
         ent.rights = {'no_login': ['Q']}
         ent.extra_note = 'x'                         # an instance attribute the class does not have
         ent.helper = len                             # callables are left out, as before
-        self.assertEqual(json.dumps(convert_obj_to_dict(ent)), json.dumps(udbm._entry_snapshot(ent)))
+        # B19: without the class defaults (SNAPSHOT_KEEP always)
+        full = {k: v for k, v in convert_obj_to_dict(ent).items()
+                if k in udbm.SNAPSHOT_KEEP or not udbm._is_class_default(type(ent), k, v)}
+        self.assertEqual(json.dumps(full), json.dumps(udbm._entry_snapshot(ent)))
 
     def test_lock_time_measured(self):
         """ not an assertion of speed: prints the lock time of one save (5 000 entries) for the report """
@@ -129,7 +132,7 @@ class BigSaveYieldsTest(TmpDataDirMixin, unittest.TestCase):
             db.save_data()
         db._lock = real
         self.assertGreaterEqual(len(holds), len(db.db) // 100)
-        with open('data/UserDB.json') as f:
+        with open('data/UserDB.json', encoding='utf-8') as f:
             self.assertEqual(set(json.load(f)), set(db.db))
 
 

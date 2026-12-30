@@ -17,6 +17,7 @@ from gui.bbs_gui.bbs_pages import PageReader
 from gui.bbs_gui.guiBBS_fwd_start import StartWatch, partner_rows_soon, pick_calls, result_text
 from gui.gui_classes.guiCL_popup import popup_menu
 from gui.guiMain import ui_access
+from gui.gui_classes.guiCL_row_menu import bind_menu
 
 # R46 (PRIO 28): the connection history table keeps the newest rows only - it grew for as long as the window
 # was open (days in live operation), and every sort moved all rows
@@ -82,6 +83,28 @@ def conn_hist_entry(packed) -> dict:
 # bbs.fwd_q_state (ports, partners), bbs.fwd_queue (table, loaded by bbs.fwd_queue_load), bbs.fwd_partners and
 # the commands bbs.fwd_start / fwd_q_delete / timeout_reset / port_block_reset / statistic_reset.
 # Left: the connection history reads the MH list of the core (an MH query of DEV-Core is asked for).
+
+HEAD_PAD = 16          # px around a heading text: the theme's padding and the separator (TESTWACHE-166)
+
+
+def heading_widths(tree, pad: int = HEAD_PAD):
+    """ KOORDINATION>BBS-253 (TESTWACHE-166): no heading is cut - every column is at least as wide as its
+        heading text in the heading font of the theme (+10 % fonts, every language and theme), and minwidth keeps it
+        so when the stretch columns share a narrower list """
+    import tkinter.font as tkfont
+    try:
+        name = ttk.Style(tree).lookup('Treeview.Heading', 'font') or 'TkHeadingFont'
+        font = tkfont.nametofont(name) if isinstance(name, str) and name in tkfont.names(tree) else \
+            tkfont.Font(root=tree, font=name)
+    except tk.TclError:
+        return
+    for col in tree.cget('columns'):
+        text = str(tree.heading(col, 'text') or '')
+        need = font.measure(text) + pad
+        if int(tree.column(col, 'width')) < need:
+            tree.column(col, width=need)
+        tree.column(col, minwidth=need)
+
 
 class BBS_fwd_Q(tk.Toplevel):
     def __init__(self, root_win):
@@ -204,7 +227,7 @@ class BBS_fwd_Q(tk.Toplevel):
         self._tree.heading('BID', text='BID', command=lambda: self._sort_entry(self._tree, 'BID'))
         self._tree.heading('from', text=self._getTabStr('from'), command=lambda: self._sort_entry(self._tree, 'from'))
         self._tree.heading('to', text=self._getTabStr('to'), command=lambda: self._sort_entry(self._tree, 'to'))
-        self._tree.heading('fwd_bbs_call', text=f"{self._getTabStr('to')} BBS", command=lambda: self._sort_entry(self._tree, 'fwd_bbs_call'))
+        self._tree.heading('fwd_bbs_call', text=f"{self._getTabStr('to').strip()} BBS", command=lambda: self._sort_entry(self._tree, 'fwd_bbs_call'))
         self._tree.heading('type', text='Type', command=lambda: self._sort_entry(self._tree, 'type'))
         self._tree.heading('sub', text=self._getTabStr('subject'), command=lambda: self._sort_entry(self._tree, 'sub'))
         self._tree.heading('size', text='Msg-Size', command=lambda: self._sort_entry(self._tree, 'size'))
@@ -216,14 +239,17 @@ class BBS_fwd_Q(tk.Toplevel):
         self._tree.column("#0", anchor='w', stretch=tk.NO, width=30)
         self._tree.column("FWDID", anchor='w', stretch=tk.NO, width=150)
         self._tree.column("BID", anchor='w', stretch=tk.NO, width=110)
-        self._tree.column("from", anchor='w', stretch=tk.YES, width=120)
-        self._tree.column("to", anchor='w', stretch=tk.YES, width=120)
-        self._tree.column("fwd_bbs_call", anchor='w', stretch=tk.YES, width=80)
+        # R82 (BBS-253): the stretch columns start small so the fixed columns can take their heading width; they
+        # stretch into the room anyway (KOORDINATION>BBS-273: NL, classic, DejaVu at 1280 were 8 px over, +10 % 15)
+        self._tree.column("from", anchor='w', stretch=tk.YES, width=85)
+        self._tree.column("to", anchor='w', stretch=tk.YES, width=85)
+        self._tree.column("fwd_bbs_call", anchor='w', stretch=tk.YES, width=70)
         self._tree.column("type", anchor='center', stretch=tk.NO, width=50)
-        self._tree.column("sub", anchor='w', stretch=tk.YES, width=100)
+        self._tree.column("sub", anchor='w', stretch=tk.YES, width=80)
         self._tree.column("size", anchor='w', stretch=tk.NO, width=60)
         self._tree.column("flag", anchor='w', stretch=tk.NO, width=45)
         self._tree.column("tx_timer", anchor='w', stretch=tk.NO, width=125)
+        heading_widths(self._tree)
         self._tree.bind('<<TreeviewSelect>>', self._entry_selected)
         ###
         ttk.Button(btn_frame,
@@ -538,7 +564,7 @@ class BBS_fwd_Q(tk.Toplevel):
         menu.add_command(label=s('bbs_fwdw_audit'), command=self._show_in_audit)
         self._partner_menu = menu
         for widget in (self._bbs_box, frame):
-            widget.bind('<Button-3>', self._partner_menu_at)
+            bind_menu(widget, self._partner_menu_at, add=None)     # GUI-2-166 (Mac M2)
         ttk.Button(bar, text="Reset Block", command=self._do_block_reset).pack(side='left', padx=2)
         ttk.Button(bar, text="Reset Timeout", command=self._do_timeout_reset).pack(side='left', padx=2)
         ttk.Button(bar, text=s('start_fwd'), command=self._do_fwd_to).pack(side='left', padx=2)

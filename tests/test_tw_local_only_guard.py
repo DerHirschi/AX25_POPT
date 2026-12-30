@@ -10,7 +10,8 @@ import unittest
 
 # N172: deliberately free from the net for R71 (KOORDINATION 27.12.)
 N172_FREE = frozenset({'routing', 'stat_cfgs', 'dx_mode_cfg', 'stat_compaction', 'stat_audit_export',
-                       'db_maint_cfg'})
+                       'db_maint_cfg',
+                       'sd_mode_cfg'})  # P164 (KOORDINATION>CORE-248): write intervals of this disk, like db_maint_cfg
 # not a cfg area: only the name of a read property for glb_rights; cfg.set on it ends as an unknown area
 # (DEV-Rechte via KOORDINATION 27.12.) - proved by NotAnArea below
 NOT_AN_AREA = frozenset({'global_rights'})

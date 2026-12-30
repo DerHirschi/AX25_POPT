@@ -25,7 +25,7 @@ from tests.log_assert import assert_no_logs
 
 DB_NAME = 'popt_db'
 BID_COUNTER = 500
-NEW_TABLES = ['pms_in_mark', 'pms_fwd_reroute', 'pms_in_hold', 'pms_hold_log', 'popt_schema', 'PortStatHour', 'PortStatDay', 'PortStatTx',
+NEW_TABLES = ['pms_in_mark', 'pms_fwd_reroute', 'pms_in_hk', 'pms_in_hold', 'pms_hold_log', 'popt_schema', 'PortStatHour', 'PortStatDay', 'PortStatTx',
               'StatUptime', 'StatStationDay']
 
 
@@ -47,11 +47,29 @@ def build_old_db(path):
     conn.close()
 
 
+# Columns a later state appends to an old table (ALTER TABLE ADD COLUMN, at the end, NULL/DEFAULT): 2.127.11 reads
+# these tables by index only (fwdPaths: the path plot el[0..2]), so a column more at the end is no break. Every
+# entry needs that check and the user's/coordination's order; nothing else may change an old table.
+APPENDED = {
+    'fwdPaths': [('lastPN', 'varchar(30)', 0, 0)],      # PRIO 185 G, BBS>DB-37 (KOORDINATION 30.12.)
+}
+
+
+def old_columns(tab) -> list:
+    fresh = sqlite3.connect(':memory:')
+    try:
+        fresh.execute(SQLITE_TABLES_2_127_11[tab])
+        return [r[1] for r in fresh.execute(f"PRAGMA table_info(`{tab}`)")]
+    finally:
+        fresh.close()
+
+
 def dump(path) -> dict:
-    """ All rows of all old tables, read directly (independent of the code under test). """
+    """ All rows of all old tables in their 2.127.11 columns, read directly (independent of the code under test). """
     conn = sqlite3.connect(path)
     try:
-        return {tab: sorted(conn.execute(f"SELECT * FROM `{tab}`").fetchall(), key=repr)
+        return {tab: sorted(conn.execute(f"SELECT {', '.join(f'`{c}`' for c in old_columns(tab))} "
+                                         f"FROM `{tab}`").fetchall(), key=repr)
                 for tab in SQLITE_TABLES_2_127_11}
     finally:
         conn.close()
@@ -138,7 +156,8 @@ class TestUpgradeFrom_2_127_11(unittest.TestCase):
         db.close_db()
 
     def test_old_tables_keep_old_columns(self):
-        """ Way back: 2.127.11 reads SELECT * by position, so every old table must keep exactly its columns. """
+        """ Way back: 2.127.11 reads SELECT * by position, so every old table keeps its columns in their place;
+            only the APPENDED ones come after them. """
         with self.assertLogs('PoPT', 'INFO'):
             db = self.start()
         db.bbs_insert_msg_fm_fwd(dict(FWD_MSG))
@@ -148,7 +167,7 @@ class TestUpgradeFrom_2_127_11(unittest.TestCase):
             fresh.execute(ddl)
         upgraded = sqlite3.connect(self.path)
         for tab in SQLITE_TABLES_2_127_11:
-            self.assertEqual(columns(upgraded, tab), columns(fresh, tab), tab)
+            self.assertEqual(columns(upgraded, tab), columns(fresh, tab) + APPENDED.get(tab, []), tab)
         upgraded.close()
 
 

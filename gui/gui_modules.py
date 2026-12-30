@@ -111,6 +111,7 @@ OWNER = {
         'kanal': 'term', 'global': 'term', 'connects': 'term', 'mh': 'term', 'monitor': 'term',
         'tracer': 'aprs', 'aprs': 'aprs', 'routing': 'node', 'schema': 'node',
         'bbs': 'bbs', 'boxmail': 'bbs', 'prp': 'prp', 'plot': 'stat',
+        'gpio': 'auto',         # P182: GPIO status of the Dire Wolf ports, with the GPIO settings page
     },
     'wizard': {
         'port': 'term', 'beacon': 'term', 'aprs': 'aprs', 'node': 'node', 'netrom': 'node', 'tnn': 'node',

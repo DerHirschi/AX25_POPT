@@ -4,6 +4,7 @@ import unittest
 
 from cfg.default_config import getNew_port_cfg
 from gui.settings.port_settings import model
+from tests.display_ok import display_ok
 
 
 class TestPortSettingsModel(unittest.TestCase):
@@ -60,7 +61,7 @@ class TestPortSettingsModel(unittest.TestCase):
         self.assertEqual(get_strTab('t2e_radio_port', 1), 'Radio port:')
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display')
+@unittest.skipUnless(display_ok(), 'no display')
 class TestTab(unittest.TestCase):
     def test_tab_builds_and_saves(self):
         """ PortSetTab with a TNC2-EMU port: view built, save creates the station and the radio port call """

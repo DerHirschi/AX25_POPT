@@ -40,10 +40,17 @@ def getNew_station_cfg():
 # getNew_port_cfg() stays type free: it also fills missing keys of old configs. Import keeps the file values.
 # R42: a new KISS port confirms its frames by the PTT lines of its managed Dire Wolf ('ptt',
 # doc/protokolle/TX_BESTAETIGUNG.md); without a managed instance writing them ('-d o') it stays off by itself.
+# B25 (R82, user decision 2026-12-29, KOORDINATION>AX25-99): channel access per type (TXD, persistence, slot time,
+# tail in 10 ms units), sources in DEV-AX25/berichte/VORSCHLAG_TXD_JE_GERAETETYP_B25.md: KISS TCP as the Dire Wolf
+# User Guide 9.2.15 (30/63/10/10), serial TNC and 6PACK the start values of the KISS spec (50/63/10) with tail 15.
+# Kernel and AGWPE: none (the system / the AGW program sets them). Existing ports keep theirs (migration 0).
+_ACCESS_KISSTCP = dict(parm_kiss_TXD=30, parm_kiss_Pers=63, parm_kiss_Slot=10, parm_kiss_Tail=10)
+_ACCESS_SERIAL = dict(parm_kiss_TXD=50, parm_kiss_Pers=63, parm_kiss_Slot=10, parm_kiss_Tail=15)
 PORT_TYPE_DEFAULTS = {
     'KISSTCP': dict(parm_kiss_send_init=False,      # KISS over TCP (Direwolf, soundmodem): no TNC init strings
-                    parm_tx_confirm='ptt'),
-    'KISSSER': dict(parm_tx_confirm='ptt'),
+                    parm_tx_confirm='ptt', **_ACCESS_KISSTCP),
+    'KISSSER': dict(parm_tx_confirm='ptt', **_ACCESS_SERIAL),
+    '6PACK': dict(_ACCESS_SERIAL),
 }
 
 
@@ -68,6 +75,12 @@ def getNew_port_cfg():
         parm_serial_dtr        = True,
         parm_serial_xonxoff    = False,
         parm_serial_apply_lines = False,  # F3: DTR/RTS/XON-XOFF above also on Linux/Windows (macOS always)
+        # B25 (R82, P39 G2): factory = the pyserial defaults PoPT used so far (8 N 1, no RTS/CTS)
+        parm_serial_bytesize   = 8,
+        parm_serial_parity     = 'N',      # 'N' | 'E' | 'O' | 'M' | 'S'
+        parm_serial_stopbits   = '1',      # '1' | '1.5' | '2'
+        parm_serial_rtscts     = False,
+        parm_serial_write_timeout = 0,     # s, 0 = from the baud rate (as before)
         # Kiss Parameter
         parm_kiss_is_on        = True,
         parm_set_kiss_param    = True,
@@ -90,6 +103,9 @@ def getNew_port_cfg():
                                              # 'monitor' only, 'ignore', 'rx' (as a reception, before G5)
         parm_dev_backoff_max   = 30,     # X3b: longest wait between two attempts, s (1-3600)
         parm_tcp_connect_timeout = 3,    # KISS TCP / AGWPE: wait for the TCP connect, s (1-60; TNC S2, R78)
+        parm_tcp_send_timeout  = 200,    # B25: KISS TCP, a send may block this long, ms (before fixed 0.2 s)
+        parm_kiss_banner_wait  = 1000,   # B25: KISS serial, wait for the TNC banner after the open, ms (before 1 s)
+        parm_kiss_close_wait   = 2000,   # B25: KISS serial, wait around the KISS end command at close, ms (before 2 s)
         parm_tnc_probe         = False,  # PRIO 45a KISS serial: probe mode/firmware of the TNC at open
         parm_tnc_probe_kiss_exit = False,  # PRIO 45a: with the probe, version also from a TNC in KISS (C0 FF C0)
         parm_tnc_auto_kiss     = False,  # PRIO 45b: with the probe, switch a TNC in command mode to KISS
@@ -99,6 +115,7 @@ def getNew_port_cfg():
 
         # Connection Parameter
         parm_PacLen = 160,  # Max Pac len
+        parm_PacLen_auto_max = 0,   # C4: learnt PacLen of a peer up to this, 0 = by port kind (radio 236, IP 256)
         parm_MaxFrame = 3,  # Max (I) Frames
         parm_MaxFrameAuto = True,
         parm_StationCalls = [],  # def in __init__    Keys for Station Parameter  # TODO ? Bullshit ?
@@ -186,6 +203,8 @@ def getNew_port_cfg():
         parm_dama_window_s      = 60.0,     # ... within this time (and must have answered us)
         parm_dama_lost_s        = 120.0,    # no frame for this long: back to CSMA / next master
         parm_dama_back_s        = 300.0,    # back to a more preferred master after this time
+        parm_dama_max_km        = 0,        # P181: a master at most this far away (0 = no limit) ...
+        parm_dama_unknown_ok    = True,     # ... and one without locator counts
         # DAMA master (PLAN_PROTOKOLL P11, ax25/ax25_ports/dama_master.py): off by default; when on, PoPT
         # controls the stations on the channel - only with the consent of its users (KOORDINATION-9)
         parm_dama_master        = False,
@@ -209,6 +228,7 @@ def getNew_BBS_cfg():
         regio           = '',           # Own Regio
         sysop           = '',           # Sysop Call
         sysop_msg_to    = '',           # PRIO 54: sysop notes also as PN to CALL@BBS (DEV-BBS); '' = off
+        bbs_hk_cfg      = {},           # A7 housekeeping (bbs/bbs_housekeeping.HK_DEFAULTS fill missing keys)
         fwd_bbs_cfg     = {},           # FWD CFGs
         fwd_port_cfg    = {},           # Port CFGs
         home_bbs        = [],           # Used by GUI (newMSG)
@@ -242,6 +262,7 @@ def getNew_BBS_cfg():
         pn_auto_path    = 1,            # Find BBS to FWD
         reject_tab      = [],           # Reject/Hold Tab
         cc_tab          = {},           # CC Tab
+        swap_tab        = [],           # SWAP rules (PRIO 185, bbs/bbs_swap.py): rewrite to / @BBS of a mail
         auto_mail_tasks = [],           # Auto-Mails like Routingmails
         # MAIL beacon in the FBB BEACONx.SYS format (PRIO 9, user decisions F1-F9, bbs/bbs_mail_beacon.py)
         mail_beacon     = {},           # port_id -> dict(enabled=False, text=<BEACONx.SYS>, send_if_empty=False)
@@ -291,7 +312,8 @@ def getNew_BBS_FWD_cfg():
         reverseFWD      = True,     # Scheduled FWD
         noConnect       = False,    # No outgoing connect
         bin_mode        = False,    # Bin-Mode (OpenBCM False),
-        t_o_dead_conn   = 5,        # Timeout Minutes,
+        t_o_dead_conn   = 30,       # Timeout Minutes without data (C9: 30 for a new partner, a saved value stays)
+        t_o_state       = {},       # C9: minutes per state group login/wait/rx/tx, 0 or missing = t_o_dead_conn
         t_o_next_conn   = 5,        # Timeout Minutes,
         t_o_script      = 5,        # Minutes one connect script step waits for the node, 1..60 (BBS-84)
         t_o_increment   = True,     # Increment Timeout after Fail attempt  # TODO GUI / Check Function
@@ -408,6 +430,8 @@ def getNew_MH_cfg():
         'parm_rxq_days': 90,
         'parm_alarm_auto_reset_min': 10,    # 0 = until reset by hand (ax25MHList)
         'parm_distance_direct_only': True,  # distance alarm only for stations heard directly
+        # PRIO 170: the DX alarm on/off for the whole station (core; formerly only the GUI's gui_cfg_dx_alarm)
+        'parm_dx_alarm_on': True,
         # station alarm (R41 S3, doc/specs/station_alarm.txt; ranges = ax25MHList.ALARM_INT_RANGE = cfg/schema/mh.py)
         'parm_rare_alarm': True,            # a station heard on few of the last days
         'parm_rare_days': 2,                # ... on at most this many days (0..30)

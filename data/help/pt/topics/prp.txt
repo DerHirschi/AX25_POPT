@@ -7,11 +7,12 @@ TNN, BPQ) não notam nada. Nada é cifrado, mas a senha nunca passa pelo ar
 (desafio-resposta).
 Para PRP admin, a estação que chama precisa na estação de destino:
 - "Acesso remoto geralmente permitido" ligado lá, nível de direitos admin,
-- uma senha (pelo menos 8 caracteres): base de dados de utilizadores da
+- uma senha (pelo menos 10 caracteres): base de dados de utilizadores da
   estação de destino, indicativo base da estação que chama, separador
   "Direitos Remotos", quadro "Senhas", campo "PRP" (separada da senha
   SYS, guardada só como hash; sem GUI:
   PoPT.py --set-password <call> --for prp).
+  Senhas antigas com 8 ou 9 caracteres continuam válidas; defina-as de novo.
 Do seu lado, o PoPT faz login com a senha PRP na entrada da estação de
 destino. A sua "Palavra passe do sistema" já não conta para isso: sem
 senha PRP não há login (aviso no log, --for prp).
@@ -49,3 +50,19 @@ Levantar só aqui: "Levantar bloqueios" (ou esperar o tempo).
 Senha: a senha PRP da outra estação deve ter pelo menos 10 caracteres.
 Se for mais curta ou o comprimento for desconhecido, a consola abre na
 mesma, com aviso na janela e no log.
+@sub HANDSHAKE
+O handshake PRP diz à outra estação que aqui corre o PoPT (identificação
+e estados). Por si, o PoPT só o envia num indicativo de sysop, e só se
+"Enviar handshake PRP (só estações de sysop)" estiver ligado (Definições
+> PRP, desligado de fábrica) ou se a entrada da outra estação na base de
+utilizadores o pedir (separador "Opções PRP", sim/não/global; a entrada
+tem prioridade).
+Node, BBS, converse, MCAST e estações sem CLI nunca o enviam por si, nem
+com "sim" na base de utilizadores. Nunca numa ligação de forward nem numa
+ligação encaminhada.
+À mão funciona sempre: administração PRP, "Start handshake".
+Um handshake recebido é respondido se o acesso remoto for permitido e a
+estação não estiver bloqueada; caso contrário é recusado.
+A regra por tipo de estação é fixa, não há definição por tipo. Desde a
+PRIO 171, node e BBS já não enviam handshake próprio; as definições
+guardadas ficam como estão.

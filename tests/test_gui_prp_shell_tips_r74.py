@@ -12,7 +12,8 @@ from gui.settings import prp_shell_section as ps
 from tests.test_gui_prp_shell_section import FakeProxy, get
 
 TIPS = {'prp_sh_calls_tip': 'calls_var', 'prp_sh_root_ok_tip': 'root_ok_var', 'prp_sh_transcript_tip': 'transcript_var',
-        'prp_sh_paste_tip': 'paste_var', 'prp_sh_check_tip': None}
+        'prp_sh_paste_tip': 'paste_var', 'prp_sh_check_tip': None,
+        'prp_sh_session_tip': 'btn:prp_sh_session_end'}       # B17: the end button of the running console
 
 
 class TestTips(unittest.TestCase):
@@ -38,6 +39,8 @@ class TestTips(unittest.TestCase):
                 widget = tip._widget
                 if var is None:
                     self.assertEqual(widget.cget('text'), get('prp_sh_check'))
+                elif var.startswith('btn:'):
+                    self.assertEqual(widget.cget('text'), get(var[4:]))
                 else:
                     name = str(widget.cget('textvariable') if 'textvariable' in widget.keys() else '')
                     name = name or str(widget.cget('variable'))

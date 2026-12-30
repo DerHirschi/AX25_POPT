@@ -15,7 +15,7 @@ from collections import namedtuple
 
 EdgeStyle = namedtuple('EdgeStyle', 'dash double colour width mark tip_key')
 
-LAYERS = ('ax25', 'netrom_link', 'netrom_route', 'onward', 'bbs')
+LAYERS = ('ax25', 'netrom_link', 'netrom_route', 'onward', 'bbs', 'rep')
 CERTS = ('proven', 'reported', 'uncertain')
 
 # layer -> (dash pattern, double line, colour); () = solid
@@ -25,6 +25,7 @@ _LAYER = {
     'netrom_route': ((1, 3), False, '#7f93b0'),
     'onward': ((6, 4), False, '#8c8c8c'),
     'bbs': ((8, 3, 2, 3), False, '#9b59b6'),
+    'rep': ((2, 4), False, '#c77c1e'),      # NETX 3.5.1: what other boxes reported, dotted amber, off by default
 }
 UNCERTAIN_DASH = (4, 4)
 UNCERTAIN_COLOUR = '#8c8c8c'
@@ -79,6 +80,6 @@ def label_shade(age_s) -> str:
 
 LEGEND = (
     ('ax25', 'nm_leg_ax25'), ('netrom_link', 'nm_leg_netrom_link'), ('netrom_route', 'nm_leg_netrom_route'),
-    ('onward', 'nm_leg_onward'), ('bbs', 'nm_leg_bbs'),
+    ('onward', 'nm_leg_onward'), ('bbs', 'nm_leg_bbs'), ('rep', 'nm_leg_rep'),
     ('proven', 'nm_leg_proven'), ('reported', 'nm_leg_reported'), ('uncertain', 'nm_leg_uncertain'),
 )

@@ -58,6 +58,10 @@ class BBSRejectSettings(ttk.Frame):
                             )
         add_btn.pack(side=tk.LEFT, padx=30, pady=15)
         del_btn.pack(side=tk.LEFT, padx=30)
+        # PRIO 185 S3: the SWAP rules as a dialog behind a button (no new tab, KOORDINATION)
+        self._swap_win = None
+        self._swap_btn = ttk.Button(btn_frame, text=self._getTabStr('bbs_swap_btn'), command=self.open_swap)
+        self._swap_btn.pack(side=tk.RIGHT, padx=30)
         ##########
         cfg_tree_frame = ttk.Frame(self)
         cfg_tree_frame.pack(side=tk.TOP, fill=tk.BOTH, expand=True, padx=7, pady=10)
@@ -124,6 +128,21 @@ class BBSRejectSettings(ttk.Frame):
             for k, val in el.items():
                 ent.append(val)
             self._tree_data.append(ent)
+
+    ####################################
+    def open_swap(self):
+        """ PRIO 185 S3: the dialog 'SWAP rules ...' on the window's config (one at a time; the window saves it
+            with OK over bbs.cfg_apply) """
+        if self._swap_win is not None:
+            self._swap_win.lift()
+            return self._swap_win
+        from gui.bbs_gui.bbs_settings.guiBBS_Swap import BBSSwapDialog
+        self._swap_win = BBSSwapDialog(self, self._root_win.get_root_pms_cfg(), self._getTabStr,
+                                       on_close=self._swap_closed)
+        return self._swap_win
+
+    def _swap_closed(self):
+        self._swap_win = None
 
     ####################################
     def _tree_select(self):

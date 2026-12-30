@@ -304,6 +304,16 @@ def _same_kind(new, old) -> bool:
     return True
 
 
+def _check_paths(area, value) -> str:
+    """ CORE-264 (E13.88): '' or why a pipe area cannot be set - the path rule of core/pipe/paths at every way that
+    stores it (cfg.set, cfg.patch, cfg.set_many; the same rule as pipe.save and the local dialog, no more). Only
+    the pipe key, the field and the reason, never the path. Errors: refused (fail closed) """
+    if area != 'pipe_cfgs':
+        return ''
+    from core.pipe.paths import area_refusal
+    return area_refusal(value)
+
+
 def _check_records(cfg, area, value) -> str:
     """ '' if the records of port_cfgs/stat_cfgs can be set as they are, else the reason """
     current = _area_value(cfg, area) or {}
@@ -379,6 +389,10 @@ def apply_set(area: str, value, base_version: int, cfg=None, save=True) -> tuple
                 if reason:
                     logger.warning(f"Config mirror: cfg.set {area} refused: {reason}")
                     return False, ERR_INVALID, current
+            reason = _check_paths(area, value)
+            if reason:
+                logger.warning(f"Config mirror: cfg.set {area} refused: {reason}")
+                return False, f"{ERR_INVALID}: {reason}", current
             try:
                 ok = _apply(cfg, area, value)
             except (TypeError, ValueError, KeyError, AttributeError) as e:
@@ -435,6 +449,10 @@ def apply_set_many(items, cfg=None, save=True) -> tuple:
                     if reason:
                         logger.warning(f"Config mirror: cfg.set_many {area} refused: {reason}")
                         return False, f"{ERR_INVALID}: {area}", current
+                reason = _check_paths(area, value)
+                if reason:
+                    logger.warning(f"Config mirror: cfg.set_many {area} refused: {reason}")
+                    return False, f"{ERR_INVALID}: {area}: {reason}", current
             old = {a: copy.deepcopy(cfg._config[a]) for a in areas if a in cfg._config}
             done = []
             for area, value in zip(areas, values):
@@ -630,6 +648,16 @@ class CfgMirror:
     def window_closed(self, token) -> None:
         if self._remote is not None:
             self._remote.window_closed(token)
+
+    def read_back(self, areas):
+        """ F4 (KOORDINATION>GUI-2-173): the remote GUI reads the areas it wrote again from the core -> a token for
+            read_since; None locally (the copy is the config itself, written already) """
+        if self._remote is None:
+            return None
+        return self._remote.read_back(tuple(areas))
+
+    def read_since(self, areas, token) -> bool:
+        return token is None or self._remote is None or self._remote.read_since(tuple(areas), token)
 
     def remote_job(self, area: str, value_wire, base_version: int) -> tuple:
         """ remote GUI (PRIO 172 S2): (command, args) for one changed core area - cfg.patch of the changed paths

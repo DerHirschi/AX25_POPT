@@ -8,25 +8,16 @@ import unittest
 import tkinter as tk
 from tkinter import ttk
 
-from cfg.constant import STYLES_AWTHEMES_PATH
 from gui.guiToplevelBase import apply_theme_background, theme_bg, theme_mismatches, theme_mpl_toolbar
+from tests.display_ok import display_ok
 
 
 def _themes(root) -> list:
-    style = ttk.Style(root)
-    names = [t for t in ('default', 'clam', 'alt') if t in style.theme_names()]
-    if os.path.isdir(STYLES_AWTHEMES_PATH):
-        try:
-            root.tk.call('lappend', 'auto_path', STYLES_AWTHEMES_PATH)
-            root.tk.call('package', 'require', 'awthemes')
-            root.tk.call('package', 'require', 'awdark')
-            names.append('awdark')
-        except tk.TclError:
-            pass
-    return names
+    """ default, clam, alt and awdark where the host has them (fit_themes.ready, TESTWACHE-174) """
+    return [t for t in __import__('fit_themes').ready(ttk.Style(root)) if t in ('default', 'clam', 'alt', 'awdark')]
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+@unittest.skipUnless(display_ok(), 'no display (use xvfb-run)')
 class TestThemeBackground(unittest.TestCase):
     def setUp(self):
         try:

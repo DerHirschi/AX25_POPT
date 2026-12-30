@@ -8,7 +8,7 @@ from core.routing.config import getNew_link_cfg, getNew_routing_cfg, normalize_r
 from core.routing.constants import PARAM_LIMITS
 
 TABLES = {'links': 'links.*', 'local': 'local.*', 'ip.routes': 'ip.routes.*', 'ip.arp': 'ip.arp.*'}
-PER_PORT = ('auto.ports', 'auto.ctext_hold', 'ip.ports', 'ip.servers')
+PER_PORT = ('auto.ports', 'reach.ports', 'auto.ctext_hold', 'ip.ports', 'ip.servers')
 
 
 def _leaves(value, prefix=''):
@@ -26,7 +26,7 @@ def config_keys() -> set:
     keys |= {f'local.*.{f}' for f in ('call', 'alias', 'typ', 'hidden', 'enabled')}
     keys |= {f'ip.routes.*.{f}' for f in ('dest', 'bits', 'iface', 'gateway', 'metric', 'dynamic')}
     keys |= {f'ip.arp.*.{f}' for f in ('ip', 'iface', 'call', 'digis', 'mode', 'publish')}
-    keys |= {'auto.ports.*', 'auto.ctext_hold.*', 'ip.ports.*.ip', 'ip.ports.*.arp', 'ip.servers.*.on', 'ip.servers.*.port'}
+    keys |= {'auto.ports.*', 'reach.ports.*', 'auto.ctext_hold.*', 'ip.ports.*.ip', 'ip.ports.*.arp', 'ip.servers.*.on', 'ip.servers.*.port'}
     return keys
 
 
@@ -84,9 +84,10 @@ class TestGuiPaths(unittest.TestCase):
                 seen += 1
                 with self.subTest(key=key, lang=lang):
                     self.assertIn(parts[1].lower(), [t[lang].lower() for t in tabs])
-                    if len(parts) > 2:
-                        self.assertEqual(parts[1].lower(), T['rt_cfg_params'][lang].lower())
-                        self.assertEqual(parts[2].lower(), T['rt_cfg_beacon'][lang].lower())
+                    if len(parts) > 2:      # PRP-135: or the neighbour check behind the button of the links
+                        third = {T['rt_cfg_params'][lang].lower(): T['rt_cfg_beacon'][lang].lower(),
+                                 T['rt_cfg_node_links'][lang].lower(): T['rt_btn_nbcheck'][lang].lower()}
+                        self.assertEqual(parts[2].lower(), third.get(parts[1].lower()))
         self.assertGreater(seen, 50)
 
 

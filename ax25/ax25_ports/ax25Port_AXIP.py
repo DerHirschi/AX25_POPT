@@ -9,6 +9,7 @@ import time
 
 from ax25 import crc_x25
 from ax25.ax25Error import AX25DeviceFAIL, MCastInitError, AX25DeviceERROR, log_device_fail, log_close_error, fmt_addr
+from ax25.ax25Error import fmt_bind   # KOORDINATION>CORE-244: own bind address, loopback plain
 from ax25.ax25_l2.ax25Kiss import Kiss
 from .ax25Port import AX25Port
 from .ax25Port_Classes import RxBuf
@@ -116,7 +117,7 @@ class AXIP(DeviceReopenMixin, AX25Port):
                 raise AX25DeviceFAIL
             own_ipAddr = self._port_param[0]
             logger.info(f"Port {self.port_id}: AXIP init, UDP port {self._port_param[1]}")
-            logger.debug(f"Port {self.port_id}: AXIP bind {fmt_addr((own_ipAddr, self._port_param[1]))}")
+            logger.debug(f"Port {self.port_id}: AXIP bind {fmt_bind((own_ipAddr, self._port_param[1]))}")
             # sock_timeout = 0.1
 
             self.device = socket.socket(family=socket.AF_INET, type=socket.SOCK_DGRAM)
@@ -135,7 +136,7 @@ class AXIP(DeviceReopenMixin, AX25Port):
                 self.device.bind(self._port_param)
             except Exception as e:
                 # the socket only, never the loop flag: the port thread tries again with backoff (H1)
-                self._init_failed(f"Port {self.port_id}: AXIP bind failed ({fmt_addr(self._port_param)}): {e}")
+                self._init_failed(f"Port {self.port_id}: AXIP bind failed ({fmt_bind(self._port_param)}): {e}")
                 self._close_handle(final=False)
                 raise AX25DeviceFAIL
 

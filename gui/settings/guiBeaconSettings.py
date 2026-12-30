@@ -19,6 +19,7 @@ from fnc.str_fnc import tk_filter_bad_chars, get_strTab, zeilenumbruch_lines
 from gui.planner.schedule_dialog import PoPT_Set_Scheduler
 from schedule.sched_defaults import getNew_schedule_config
 from gui import fonts
+from gui.gui_classes.guiCL_scroll_notebook import ScrollNotebook
 
 
 class BeaconTab:
@@ -413,7 +414,8 @@ class BeaconSettings(ttk.Frame):
         ############################################
         # GUI-2>GUI-26: the per-beacon file row sat 5 px below the notebook in classic (+10 % fonts); 20 px more
         # room inside (the page is 610 px high in the small room, the notebook ends well above)
-        self.tabControl = ttk.Notebook(self, height=self.win_height - 120, width=self.win_width - 40)
+        # GUI-2-151: many beacons page with arrows ◀ ▶ instead of a cut tab row (ScrollNotebook)
+        self.tabControl = ScrollNotebook(self, height=self.win_height - 120, width=self.win_width - 40)
         self.tabControl.grid(row=1, column=0, sticky='nw', padx=20)
         self.tab_list = []
         self._tasks = self._load_tasks()

@@ -3,6 +3,7 @@ import threading
 
 from cli.StringVARS import replace_StringVARS
 from cfg.constant import CFG_data_path
+from fnc.ansi_strip import strip_ansi_bytes
 from fnc.file_fnc import get_str_fm_file
 from cfg.logger_config import logger
 from fnc.str_fnc import zeilenumbruch_lines
@@ -163,7 +164,8 @@ class BeaconTask:
             'port_id': self._conf.get('port_id', 0),
             'own_call': self._conf.get('own_call', 'NOCALL'),
             'add_str': add_str,
-            'text': self._text.encode('UTF-8', 'ignore')[:256],
+            # R82 (cli_station_ident_login.md 2.5): a beacon goes to all, no peer shows ANSI for sure
+            'text': strip_ansi_bytes(self._text.encode('UTF-8', 'ignore'), utf8=True)[:256],
             'cmd_poll': self._conf.get('cmd_poll', (False, False)),
             'pid': self._conf.get('pid', 0xF0)
         }

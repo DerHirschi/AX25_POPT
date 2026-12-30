@@ -647,14 +647,14 @@ class TestStrings(unittest.TestCase):
         self.assertGreater(len(keys), 40)
         for key in keys:
             self.assertEqual(len(STR_TABLE_USERDB[key]), 11, key)
-        src = ''.join(open(os.path.join(os.path.dirname(model_mod.__file__), n)).read()
+        src = ''.join(open(os.path.join(os.path.dirname(model_mod.__file__), n), encoding='utf-8').read()
                       for n in ('userdb_sync_model.py', 'guiUserDBsync.py'))
         import re
         for key in set(re.findall(r"'(sync_win_[a-z_]*[a-z])'", src)):
             self.assertIn(key, STR_TABLE_USERDB, key)
 
     def test_model_tk_free(self):
-        src = open(model_mod.__file__).read()
+        src = open(model_mod.__file__, encoding='utf-8').read()
         self.assertNotIn('tkinter', src)
 
 

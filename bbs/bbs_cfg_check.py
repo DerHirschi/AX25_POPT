@@ -18,7 +18,15 @@ PORT_RANGES = dict(block_time=(0, 1440), send_limit=(0, 1024), conn_limit=(1, 10
 AXIP_PORT_TYPES = ('AXIP',)
 
 
-DEAD_CONN_DEFAULT = 5          # min, t_o_dead_conn
+DEAD_CONN_DEFAULT = 5          # min, t_o_dead_conn when the value is 0 / no number (a saved entry keeps its value)
+DEAD_CONN_NEW = 30             # min, t_o_dead_conn of a new partner (KOORDINATION>BBS-244, audit C9 / N3/D4)
+# C9: the dead-connection timeout per state group of the forward session (t_o_state); a group not set (or 0)
+# uses t_o_dead_conn
+STATE_TIMEOUT_KEYS = ('login', 'wait', 'rx', 'tx')
+STATE_GROUP = {20: 'login', 30: 'login',                                  # until the SID / the W0RLI prompt
+               1: 'wait', 3: 'wait', 5: 'wait', 11: 'wait', 31: 'wait', 33: 'wait',   # prompt, proposals, FS, FQ
+               4: 'rx', 34: 'rx',                                         # receiving a mail
+               2: 'tx'}                                                   # sending proposals and mails
 SCRIPT_STEP_DEFAULT = 5        # min, t_o_script: wait of one connect script step (KOORDINATION>BBS-84)
 SCRIPT_STEP_RANGE = (1, 60)
 
@@ -31,6 +39,39 @@ def dead_conn_minutes(value) -> int:
     except (TypeError, ValueError):
         return DEAD_CONN_DEFAULT
     return minutes if minutes >= 1 else DEAD_CONN_DEFAULT
+
+
+def state_timeout_minutes(cfg, state) -> int:
+    """ C9: minutes of the dead-connection timeout in this session state: the state group's value of t_o_state
+        (1..1440) if set, else t_o_dead_conn as dead_conn_minutes reads it. A bad group value never blocks. """
+    cfg = cfg if isinstance(cfg, dict) else {}
+    base = dead_conn_minutes(cfg.get('t_o_dead_conn', DEAD_CONN_DEFAULT))
+    per_state = cfg.get('t_o_state')
+    group = STATE_GROUP.get(state)
+    if not group or not isinstance(per_state, dict):
+        return base
+    try:
+        minutes = int(per_state.get(group) or 0)
+    except (TypeError, ValueError):
+        return base
+    return minutes if MINUTES[0] <= minutes <= MINUTES[1] else base
+
+
+def check_state_timeouts(value) -> list:
+    """ C9: t_o_state - a dict of the STATE_TIMEOUT_KEYS, each 0 (= t_o_dead_conn) or 1..1440 minutes """
+    if value in (None, ''):
+        return []
+    if not isinstance(value, dict):
+        return [('t_o_state', 'bbs_err_choice', value)]
+    errors = []
+    for key, minutes in value.items():
+        if key not in STATE_TIMEOUT_KEYS:
+            errors.append(('t_o_state', 'bbs_err_choice', key))
+            continue
+        number, err = check_int(minutes, 0, MINUTES[1])
+        if err:
+            errors.append((f't_o_state.{key}', err, minutes))
+    return errors
 
 
 def script_step_minutes(value) -> int:
@@ -238,6 +279,7 @@ def check_partner(key: str, cfg: dict, ports: dict, own_calls=(), has_bbs_pw=Non
     value, err = check_int(cfg.get('t_o_script', SCRIPT_STEP_DEFAULT), *SCRIPT_STEP_RANGE)
     if err:
         errors.append(('t_o_script', err, cfg.get('t_o_script')))
+    errors += check_state_timeouts(cfg.get('t_o_state'))
     warnings += self_loop_warnings(cfg, own_calls, own_ports)
     return errors, warnings
 
@@ -280,6 +322,11 @@ def check_general(pms_cfg: dict) -> tuple:
         _items, bad = fnc(pms.get(field, []))
         for item in bad:
             errors.append((field, 'bbs_err_list_entry', item))
+    days = pms.get('pn_auto_path_days', 90)
+    if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= 3650:
+        errors.append(('pn_auto_path_days', 'bbs_err_number', days))
+    if not isinstance(pms.get('pn_auto_path_pn_only', True), bool):
+        errors.append(('pn_auto_path_pn_only', 'bbs_err_number', pms.get('pn_auto_path_pn_only')))
     if pms.get('pn_auto_path', 1) not in (0, 1, 2):
         warnings.append(('pn_auto_path', 'bbs_warn_unknown_value', pms.get('pn_auto_path')))
     errors += check_attach(pms)
@@ -346,7 +393,7 @@ def check_h_list(text) -> tuple:
     return ret, bad
 
 
-# field -> checker; 'not' lists block, the others allow ('empty = all')
+# field -> checker; 'not' lists block, the others allow (empty: see routing_model.LIST_HINT, KOORDINATION>BBS-267)
 ROUTING_LISTS = {
     'pn_fwd_bbs_out': check_call_list, 'pn_fwd_not_bbs_out': check_call_list,
     'pn_fwd_h_out': check_h_list, 'pn_fwd_not_h_out': check_h_list,
@@ -394,6 +441,12 @@ def check_all(cfg: dict, ports: dict, own_calls=(), own_ports=None) -> tuple:
         warnings += [(f'{call}.{f}', k, v) for f, k, v in p_warn]
     for pid, pcfg in (cfg.get('fwd_port_cfg') or {}).items():
         errors += [(f'{pid}.{f}', k, v) for f, k, v in check_port_cfg(pcfg)]
+    if cfg.get('swap_tab'):                 # PRIO 185 SWAP: an invalid rule never applies, but is not saved either
+        from bbs.bbs_swap import check_swap_tab
+        errors += [('swap_tab' if i < 0 else f'swap_tab.{i}', k, '') for i, k in check_swap_tab(cfg['swap_tab'])]
+    if 'bbs_hk_cfg' in cfg:                 # A7 housekeeping (bbs_housekeeping.md 3): numbers, switches, rules
+        from bbs.bbs_housekeeping import check_cfg as hk_check
+        errors += [(f if f == 'bbs_hk_cfg' else f'bbs_hk_cfg.{f}', k, v) for f, k, v in hk_check(cfg['bbs_hk_cfg'])]
     return errors, warnings
 
 
@@ -434,14 +487,18 @@ def prepare(cfg: dict, popt_cfg) -> tuple:
     return not errors, errors, warnings, new
 
 
-def apply_offline(cfg: dict, popt_cfg=None) -> tuple:
+def apply_offline(cfg: dict, popt_cfg=None, way: str = 'bbs.cfg_apply') -> tuple:
     """ No running BBS (DB init failed): check and save only, takes effect after a restart.
-        -> (ok, errors, pending=False) like BBS.apply_cfg """
+        -> (ok, errors, pending=False) like BBS.apply_cfg; the sharing switches audited as there (SECURITY>BBS-137
+        SOLL 1, bbs_share_audit) """
     if popt_cfg is None:
         from cfg.popt_config import POPT_CFG as popt_cfg
     ok, errors, _warnings, new = prepare(cfg, popt_cfg)
     if not ok:
         return False, errors, False
+    before = popt_cfg.get_BBS_cfg()
     popt_cfg.set_BBS_cfg(new)
     popt_cfg.request_save()
+    from bbs import bbs_share_audit         # lazy: bbs_cfg_check stays pure (IMPORT_PURE)
+    bbs_share_audit.audit(before, new, way)
     return True, [], False

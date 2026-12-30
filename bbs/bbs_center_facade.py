@@ -416,6 +416,7 @@ class BbsCenterRead:
                 out.append({'mid': raw[0], 'bid': _copy(raw[1]) if len(raw) > 1 else None,
                             'from_call': _copy(raw[2]) if len(raw) > 2 else None,
                             'to_call': _copy(raw[4]) if len(raw) > 4 else None,
+                            'flag': _copy(raw[9]) if tag == 'IN' and len(raw) > 9 else None,   # A7: 'X' expired
                             'tag': tag, 'raw': [_copy(v) for v in raw], 'folder': 'trash',
                             'seq': raw[0] * 2 + (1 if tag == 'IN' else 0)})
         out.sort(key=lambda r: r['seq'], reverse=True)

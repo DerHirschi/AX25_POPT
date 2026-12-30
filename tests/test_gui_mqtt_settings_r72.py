@@ -15,6 +15,7 @@ from cfg.string_tab import STR_TABLE
 from cfg.string_tab_mqtt import STR_TABLE_MQTT
 from cfg_tmpdir import TmpDataDirMixin
 from gui.settings import mqtt_model as mm
+from tests.display_ok import display_ok
 
 SECRET = 'pw-' + 'x' * 6        # a stand-in password, never real
 
@@ -222,7 +223,7 @@ class TestPlaces(unittest.TestCase):
             self.assertTrue(os.path.isfile(os.path.join(here, 'data', 'help', lang, 'topics', 'mqtt.txt')), lang)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+@unittest.skipUnless(display_ok(), 'no display (use xvfb-run)')
 class TestPage(TmpDataDirMixin, unittest.TestCase):
     def setUp(self):
         super().setUp()

@@ -28,6 +28,9 @@ def make_node_cli(sysop=True):
     node._encoding = ('UTF-8', 'ignore')
     node.rights_manager = MagicMock()
     node.rights_manager.is_cli_right.return_value = False
+    # E12.08: MD8TES is an admin (SYS makes him the sysop); a function right counts as named in his rights
+    node.rights_manager.sys_login_sysop.return_value = True
+    node.rights_manager.cli_right_named.side_effect = lambda *a, **k: node.rights_manager.is_cli_right(*a, **k)
     return node
 
 
@@ -62,6 +65,9 @@ class TestSecCli(SecCliEnv):
         node = make_node_cli(sysop=False)
         self.assertIn('Sysop login', self.run_sec(node))
         node.rights_manager.is_cli_right.return_value = True          # right 'security_sysop'
+        node.rights_manager.sys_login_sysop.return_value = False      # a basic user with the right
+        self.assertIn('Sysop login', self.run_sec(node))              # E12.09: the right needs SYS too
+        node._BaycomAuth_srv._is_auth = True
         self.assertIn('PoPT Security', self.run_sec(node))
 
     def test_telnet_guest_claiming_a_call_gets_no_sec(self):
@@ -70,8 +76,10 @@ class TestSecCli(SecCliEnv):
         node.rights_manager.is_cli_right.return_value = True
         node._connection.fixed_rights_level = 'telnet_guest'
         self.assertIn('Sysop login', self.run_sec(node))
-        node._BaycomAuth_srv._is_auth = True                            # SYS login proves him
-        self.assertIn('PoPT Security', self.run_sec(node))
+        # level-true fake: a fixed level (telnet guest) is never the sysop (rights_manager.sys_login_sysop)
+        node.rights_manager.sys_login_sysop.side_effect = lambda call, level='': not level
+        node._BaycomAuth_srv._is_auth = True                            # E12.08: SYS does not lift the guest
+        self.assertIn('Sysop login', self.run_sec(node))
 
     def test_overview_frame_ascii_and_width(self):
         self.eng.register_service('axip', proto='udp', port_id=1, local=('0.0.0.0', 10093))

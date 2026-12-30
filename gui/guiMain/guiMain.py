@@ -4,7 +4,6 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import threading
 from types import SimpleNamespace
-from cfg.bundled import bundled
 from cfg.logger_config import logger, setup_logging, tk_report_callback_exception
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import format_number, conv_timestamp_delta, get_kb_str_fm_bytes, get_strTab
@@ -26,7 +25,7 @@ MON_REDRAW_DELAY_MS = 150       # PRIO 111: switches changed together draw the m
 from gui.guiMain.mon_filter_model import MonitorFilter, normalize_ports_off
 from gui.guiMain.mon_filter_host_model import KEYS as MON_FBAR_KEYS
 from gui.guiSplash import SplashController, StartSplash
-from gui.popt_logo import logo_image, ICON_SIZE
+from gui.popt_logo import set_window_icon
 from gui.guiNewConnWin import trim_conn_history
 from gui.new_conn_model import clean_favs
 from gui.guiMain.guiMain_ViewMode import ViewMode
@@ -54,6 +53,7 @@ from gui.guiMain.frames.ax25_details import DETAILS_ENABLED_KEY
 from gui.xft_emoji_guard import apply as xft_guard
 from gui.guiMain.core_boot import CoreBoot
 from gui.guiMain.chan_refusal import chan_call
+from gui.guiMain.ui_access import conn_ref
 from gui.guiMain.ui_access import busy_channels, channel_snap, channel_state, core_call, core_call_then, core_query, \
     gui_cfg_set, mirror_of, note_main_client
 
@@ -142,19 +142,12 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         guiCfg = POPT_CFG.load_guiPARM_main()
         self.main_win.geometry(f"{guiCfg.get('gui_parm_main_width', 1400)}x{guiCfg.get('gui_parm_main_height', 850)}")
         # self.main_win.attributes('-topmost', 0)
-        try:
-            self.main_win.iconbitmap(bundled('favicon.ico'))
-        except Exception as ex:
-            # .ico is not supported on every platform (Linux): expected, popt.png follows
-            logger.debug(self._logTag + f"favicon.ico not loaded ({ex}), using popt.png")
-            try:
-                icon = logo_image(self.main_win, ICON_SIZE)     # PRIO 33: small cached logo (not 1024 px)
-                if icon is None:
-                    raise OSError('no logo file')
-                self.main_win.iconphoto(False, icon)
-            except Exception as ex:
-                logger.warning(self._logTag + f"Couldn't load popt.png: {ex}")
+        # B30 (gap audit, PRIO 136 c): the logo as the DEFAULT icon of this root - every later Toplevel, dialog and
+        # message box gets it too (before: a window-only icon, and ~38 of 81 windows showed none)
+        set_window_icon(self.main_win, default=True)
         self.main_win.protocol("WM_DELETE_WINDOW", self.quit_popt)    # R68: asks first (quit_ask)
+        from gui.guiMain.quit_ask import bind_mac_quit
+        bind_mac_quit(self.main_win, self.quit_popt)                     # GUI-309: Cmd-Q on macOS the same way
         ######################################
         ######################################
         # S2 (GUI-177 B6): the live core only in core_boot - start, tasker drive, UI event bus, end
@@ -585,7 +578,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         # guiCfg['gui_cfg_tracer']          = bool(self.setting_tracer.get())
         guiCfg['gui_cfg_tracer']            = False
         guiCfg['gui_cfg_auto_tracer']       = bool(self.setting_auto_tracer.get())
-        guiCfg['gui_cfg_dx_alarm']          = bool(self.setting_dx_alarm.get())
+        # PRIO 170: the DX alarm switch is the core's (mh_cfg.parm_dx_alarm_on); gui_cfg_dx_alarm stays as it is
         guiCfg['gui_cfg_noty_bell']         = bool(self.setting_noty_bell.get())
         guiCfg['gui_cfg_stat_bar_top']      = bool(self.setting_stat_bar_top.get())
         guiCfg['gui_cfg_stat_bar_bottom']   = bool(self.setting_stat_bar_bottom.get())
@@ -616,6 +609,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         # user 22.12.: the tabs hidden per side frame (right click on the tab row)
         guiCfg['gui_cfg_rtab_hidden'] = [list(getattr(side, 'hidden_pages', lambda: [])())
                                          for side in (self.tabbed_sideFrame, self.tabbed_sideFrame2)]
+        bw_plot = getattr(self, 'BwPlot', None)     # B29: the ports switched off in the BW plot legend
+        if bw_plot is not None and hasattr(bw_plot, 'hidden_ports'):
+            guiCfg['gui_cfg_bw_plot_hidden'] = bw_plot.hidden_ports()
         guiCfg['gui_parm_channel_index']    = int(self.channel_index)
         guiCfg['gui_parm_text_size']        = int(self.text_size)
         guiCfg['gui_parm_ax25_details_open'] = bool(getattr(self.AX25StatusBar, 'details_open', False))
@@ -682,7 +678,10 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         """"""
         self.setting_tracer.set(guiCfg.get('gui_cfg_tracer', False))
         self.setting_auto_tracer.set(guiCfg.get('gui_cfg_auto_tracer', False))
-        self.setting_dx_alarm.set(guiCfg.get('gui_cfg_dx_alarm', True))
+        # PRIO 170: the station's switch (core); the old GUI value until the copy can be read (sync_dx_alarm)
+        from gui.guiMain import dx_alarm_switch
+        stored = dx_alarm_switch.read(self)
+        self.setting_dx_alarm.set(stored if stored is not None else guiCfg.get('gui_cfg_dx_alarm', True))
         self.setting_noty_bell.set(guiCfg.get('gui_cfg_noty_bell', False))
         # B-0195; R63 S2: the engine of sound.state, the stored choice while the snapshot is not there yet
         self.setting_sprech_gtts.set(
@@ -902,6 +901,17 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._pre_txt_frame.set_tags()
         if getattr(self, 'dw_monitor', None) is not None:
             self.dw_monitor.set_tags()
+        for side in (getattr(self, 'tabbed_sideFrame', None), getattr(self, 'tabbed_sideFrame2', None)):
+            gpio = getattr(side, 'gpio_status', None)
+            if gpio is not None:
+                gpio.set_tags()             # P182: state colours for the theme now
+
+    def open_gpio_status(self) -> bool:
+        """ P182: the side tab GPIO (upper side frame, else the lower one); False when both hide it """
+        for side in (getattr(self, 'tabbed_sideFrame', None), getattr(self, 'tabbed_sideFrame2', None)):
+            if side is not None and side.select_page('gpio'):
+                return True
+        return False
 
     # END Init Stuff
     ######################################################################
@@ -1020,6 +1030,40 @@ class PoPT_GUI_Main(GuiAlarmMixin):
 
     def sysMsg_to_qso(self, data: str, ch_index):
         self._GuiTasker.add_tasker_q(self.qso_frame.sysMsg_to_qso_task, (data, ch_index))
+
+    def set_peer_ansi(self, ch_id=None, uid='', gen=None):
+        """ R82 (CORE>GUI-2-14, cli_station_ident_login.md 2.5): UI event peer_ansi - the peer of the channel shows
+        ANSI (A in its {..}, user DB 'yes'): the channel's ANSI display goes on, once per connection. Only while
+        uid / gen still name the connection on the channel (P151; a snapshot without the connection yet does not
+        refuse - the RX path checks the uid, QsoFrame._ansi_segments). The sysop may switch it off again; a new
+        connection starts off. True when switched on. """
+        try:
+            ch_id = int(ch_id or 0)
+        except (TypeError, ValueError):
+            return False
+        uid = str(uid or '')
+        if not ch_id or not uid:
+            return False
+        ref = conn_ref(self, ch_id)
+        if ref.get('uid') and ref['uid'] != uid:
+            return False
+        try:
+            if gen is not None and ref.get('gen') and int(gen) != int(ref['gen']):
+                return False
+        except (TypeError, ValueError):
+            return False
+        ch_vars = self.get_ch_var(ch_index=ch_id)
+        if getattr(ch_vars, 'ansi_uid', '') == uid:
+            return False                            # this connection had it already (switched off by hand: off)
+        ch_vars.ansi_opt, ch_vars.ansi_uid = True, uid
+        qso = getattr(self, 'qso_frame', None)
+        if qso is not None and hasattr(qso, 'reset_ansi'):
+            qso.reset_ansi(ch_id)
+        if int(self.channel_index or 0) == ch_id:
+            for side in (getattr(self, 'tabbed_sideFrame', None), getattr(self, 'tabbed_sideFrame2', None)):
+                if hasattr(side, 'show_channel_checks'):
+                    side.show_channel_checks()
+        return True
 
     def see_end_qso_win(self):
         self.qso_frame.see_end_qso_win()
@@ -1195,8 +1239,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         except (tk.TclError, AttributeError) as ex:
             logger.warning(f"GUI-Main: text font: {ex}")
         qso = getattr(self, 'qso_frame', None)
-        if qso is not None and hasattr(qso, '_bold_font'):
-            qso._bold_font = None           # ANSI bold: built again in the new family
+        if qso is not None and hasattr(qso, 'font_changed'):
+            qso.font_changed()              # ANSI bold / italic: built again in the new family (GUI-2-161)
 
     def stat_bar_limits(self) -> dict:
         """ {'top': n, 'bottom': n}: the largest font size each status bar takes in the window as it is now """
@@ -1329,6 +1373,10 @@ class PoPT_GUI_Main(GuiAlarmMixin):
     # SEND TEXT
     def snd_text(self, event=None):
         self._pre_txt_frame.snd_text()
+
+    def send_ctrl_z(self, event=None):
+        """ GUI-307: Ctrl-Z in the input field - 0x1A to the channel's station; 'break' (no Tk <<Undo>>) """
+        return self._pre_txt_frame.send_ctrl_z()
 
     # SEND TEXT
     #######################################################################

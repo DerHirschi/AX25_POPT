@@ -11,6 +11,7 @@ from tkinter import ttk
 from unittest.mock import patch
 
 from cfg.constant import LANG_IND
+from tests.display_ok import display_ok
 
 LANG = 'gui.routing.link_dialog.POPT_CFG.get_guiCFG_language'
 PORTS = {0: ('AXIP0', 'AXIP'), 1: ('PORT1', 'KISS')}
@@ -19,7 +20,7 @@ TITLE_BAR = 40           # px window decoration
 MAX_W, MAX_H = 1280, 720 - TITLE_BAR
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestLinkDialogFits(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -40,7 +41,7 @@ class TestLinkDialogFits(unittest.TestCase):
     def sizes(self):
         from gui.routing import link_dialog
         rows = []
-        themes = [t for t in ('default', 'clam', 'alt', 'classic') if t in self.style.theme_names()]
+        themes = list(__import__('fit_themes').ready(self.style))
         for theme in themes:
             self.style.theme_use(theme)
             for lang in range(len(LANG_IND)):

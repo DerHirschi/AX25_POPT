@@ -87,6 +87,12 @@ class CliCmdMyHeard(CliModulBase):
         except (TypeError, ValueError, AttributeError):
             return set()
 
+    def _port_groups(self) -> dict:
+        """ port id -> {name, primary} of the running port groups (B24: "heard on" in LMH) """
+        from ax25.ax25_ports.port_group import group_of_ports
+        pm = getattr(self._popt_handler, 'port_manager', None)
+        return group_of_ports(getattr(pm, 'ax25_ports', None) or {})
+
     # ==============================
     # MH
     def _mh_filters(self):
@@ -189,6 +195,7 @@ class CliCmdMyHeard(CliModulBase):
         sort_list = self._mh.get_sort_mh_entry('last', False)
         if not sort_list:
             return f'\r # {self._getTabStr_CLI("cli_no_data")}\r'
+        groups = self._port_groups()
         rows = []
         max_c = 0
 
@@ -212,12 +219,15 @@ class CliCmdMyHeard(CliModulBase):
                     dis = fmt_distance(userdb_ent.Distance)
                     typ = userdb_ent.TYP
 
+                group = groups.get(sort_list[call].port_id)
                 rows.append((time_delta_str, sort_list[call].port_id, sort_list[call].own_call, via, loc, dis, typ,
-                             sort_list[call].pac_n))
+                             sort_list[call].pac_n, group['name'] if group else ''))
         if not rows:
             return f'\r # {self._getTabStr_CLI("cli_no_data")}\r'
-        lines = compact_rows(rows, right={0, 7},
-                             names=('Time', 'Port', 'Call', 'via', 'LOC', 'Dist', 'Type', 'Packets'))
+        names = ('Time', 'Port', 'Call', 'via', 'LOC', 'Dist', 'Type', 'Packets', 'Group')
+        if not any(r[-1] for r in rows):    # no port group heard: no empty column on radio (B24)
+            rows, names = [r[:-1] for r in rows], names[:-1]
+        lines = compact_rows(rows, right={0, 7}, names=names)
         return '\r' + ''.join(line + '\r' for line in lines)
 
     # ==============================

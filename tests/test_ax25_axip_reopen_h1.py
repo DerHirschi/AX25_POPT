@@ -193,14 +193,14 @@ class TestStart(_Base):
 
     def test_own_address_resolved_on_every_open(self):
         """ configured host '' (this host): resolved again on a reopen, not the first result kept """
-        with mock.patch.object(ax25Port_AXIP.socket, 'gethostbyname', side_effect=['127.0.0.1', '127.0.0.2']), \
+        with mock.patch.object(ax25Port_AXIP.socket, 'gethostbyname', side_effect=['127.0.0.1', 'localhost']), \
                 mock.patch.object(ax25Port_AXIP.socket, 'gethostname', return_value='md-host'):
             port = make_port(AXIP, port_cfg(7, 'AXIP', ('', 0), parm_axip_watch=False))
             self.addCleanup(port.close_device)
             self.assertEqual(port._port_param[0], '127.0.0.1')
             port._close_handle(final=False)
             port.init()
-            self.assertEqual(port._port_param[0], '127.0.0.2')
+            self.assertEqual(port._port_param[0], 'localhost')     # macOS has no 127.0.0.2
 
 
 class TestErrnoKinds(unittest.TestCase):
@@ -227,6 +227,8 @@ class TestErrnoKinds(unittest.TestCase):
 
     def test_forgeable_and_per_peer_errnos_never_reopen(self):
         for name in self.FORGEABLE + self.PER_PEER:
+            if not hasattr(errno, name):            # ENONET: Linux only (not on macOS)
+                continue
             with self.subTest(name):
                 port = self._port(getattr(errno, name))
                 self._send(port)                   # no AX25DeviceERROR

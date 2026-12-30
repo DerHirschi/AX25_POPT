@@ -4,6 +4,8 @@ Guestbook / shoutbox of the PoPT node CLI (PRIO list, KOORDINATION>CLI R35, sket
     SHOUT <text>      write an entry (max. 140 characters, call and time from the connection)
     GUEST [n]         the newest n entries (default 10, max. 50)
     GUEST DEL <nr>    delete an entry (sysop, SYS login only)
+    GUEST PIN <nr>    keep an entry for good / UNPIN <nr> again (sysop, SYS login only; KOORDINATION>BBS-277,
+                      DB-52: pinned entries do not count on keep, at most 50); the list marks them with '*'
 
 Off by default (guestbook cfg 'on', DEV-Config); while off both commands are not in the allowed list
 (NodeCLI.get_allowed_cmds). The entries live in the database (table cli_guestbook, mixin of DEV-DB:
@@ -154,6 +156,8 @@ class CliCmdGuestbook(CliModulBase):
         words = self._text_arg().split()
         if words and words[0].upper() == 'DEL':
             return self._delete(words[1:])
+        if words and words[0].upper() in ('PIN', 'UNPIN'):
+            return self._pin(words[1:], words[0].upper() == 'PIN')
         num = GB_LIST_DEFAULT
         if words:
             if not words[0].isdigit():
@@ -163,7 +167,10 @@ class CliCmdGuestbook(CliModulBase):
         if db is None:
             return '\r # Not available\r'
         try:
-            rows = list(db.gb_list(num) or [])
+            # gb_list_ex (DB-52): the 5th field is the pin; an older database without it: none pinned
+            list_ex = getattr(db, 'gb_list_ex', None)
+            rows = [tuple(r) + (False,) * (5 - len(tuple(r)))
+                    for r in (list_ex(num) if callable(list_ex) else db.gb_list(num)) or []]
             total = int(db.gb_total() or 0)
         except Exception as ex:
             self._db_error('list', ex)
@@ -171,12 +178,12 @@ class CliCmdGuestbook(CliModulBase):
         if not rows:
             return '\r # The guestbook is empty\r'
         out = [f'=== Guestbook ({len(rows)} of {max(total, len(rows))}) ===']
-        for entry_id, ts, call, text in rows:
-            out += self._entry_lines(entry_id, ts, call, text)
+        for entry_id, ts, call, text, pinned in (r[:5] for r in rows):
+            out += self._entry_lines(entry_id, ts, call, text, pinned is True)
         return '\r' + '\r'.join(out) + '\r'
 
     @staticmethod
-    def _entry_lines(entry_id, ts, call, text) -> list:
+    def _entry_lines(entry_id, ts, call, text, pinned=False) -> list:
         if isinstance(ts, datetime):
             when = ts.strftime('%d.%m. %H:%M')
         else:
@@ -185,7 +192,8 @@ class CliCmdGuestbook(CliModulBase):
                 when = datetime.strptime(when[:19], '%Y-%m-%d %H:%M:%S').strftime('%d.%m. %H:%M')
             except ValueError:
                 when = when[:12]
-        head = f' {entry_id:>4} {when:<12} {str(call or "")[:9]:<9}'[:_HEAD_WIDTH].ljust(_HEAD_WIDTH)
+        mark = '*' if pinned else ' '
+        head = f' {entry_id:>4}{mark}{when:<12} {str(call or "")[:9]:<9}'[:_HEAD_WIDTH].ljust(_HEAD_WIDTH)
         body = textwrap.wrap(clean_text(text), _LINE_WIDTH - _HEAD_WIDTH) or ['']
         return [head + body[0]] + [' ' * _HEAD_WIDTH + more for more in body[1:]]
 
@@ -205,4 +213,37 @@ class CliCmdGuestbook(CliModulBase):
         if not ok:
             return '\r # No such entry\r'
         logger.info(f'CLI: guestbook entry {int(words[0])} deleted by {self._to_call_str}')
+        self._audit('gb_delete', int(words[0]))
         return f'\r # Deleted (nr {int(words[0])})\r'
+
+    def _pin(self, words, on: bool) -> str:
+        """ GUEST PIN / UNPIN <nr> (BBS-277): sysop after SYS only, like DEL; gb_pin of DB-52 (False: no such entry,
+            50 pinned already, a database without pins) """
+        if not getattr(self._cliMain, 'is_sysop_login', False) is True:
+            return '\r # Sysop login (SYS) required\r'
+        name = 'PIN' if on else 'UNPIN'
+        if len(words) != 1 or not words[0].isdigit():
+            return f'\r # GUEST {name} <nr>\r'
+        db = self._db()
+        pin = getattr(db, 'gb_pin', None)
+        if db is None or not callable(pin):
+            return '\r # Not available\r'
+        entry_id = int(words[0])
+        try:
+            ok = pin(entry_id, on) is True
+        except Exception as ex:
+            self._db_error('pin', ex)
+            return '\r # Not available\r'
+        if not ok:
+            return '\r # Not possible (no such entry, or 50 kept already)\r' if on else '\r # No such entry\r'
+        logger.info(f'CLI: guestbook entry {entry_id} {"pinned" if on else "unpinned"} by {self._to_call_str}')
+        self._audit('gb_pin' if on else 'gb_unpin', entry_id)
+        return f'\r # {"Kept" if on else "No longer kept"} (nr {entry_id})\r'
+
+    def _audit(self, action: str, entry_id: int):
+        """ one audit line per sysop change of the guestbook: number and call, never the text of the entry """
+        try:
+            from core.security import get_security
+            get_security().audit('guestbook', action, call=self._base_call(), nr=int(entry_id))
+        except Exception as ex:      # the change is done; a missing audit is logged, never breaks the CLI
+            self._db_error('audit', ex)

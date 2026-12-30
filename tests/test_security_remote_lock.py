@@ -203,8 +203,9 @@ class TestCliSysopRight(unittest.TestCase):
         return SimpleNamespace(
             _BaycomAuth_srv=SimpleNamespace(is_auth=sys_login), _connection=SimpleNamespace(to_call_str='MD2XYZ'),
             is_unproven_guest=lambda: False, conn_call_unproven=lambda: False, _fixed_rights_level='',
-            rights_manager=SimpleNamespace(is_cli_right=lambda *a, **k: right),
-            _sysop_right_error=lambda *a: None)
+            rights_manager=SimpleNamespace(is_cli_right=lambda *a, **k: right, cli_right_named=lambda *a, **k: right),
+            _sysop_right_error=lambda *a: None,
+            _sys_login_sysop=lambda: True)      # E12.08: MD2XYZ is an admin, SYS makes him the sysop
 
     def check(self, lock, *args, **kwargs):
         with patch('cli.cli_main.cliMain.is_remote_locked', lambda: lock), \

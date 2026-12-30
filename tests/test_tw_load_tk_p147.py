@@ -19,6 +19,7 @@ import tw_bloat_p147 as bl
 from cfg_tmpdir import TmpDataDirMixin
 from test_gui_userdb_mh_fit import _NoTiles, root_win
 from test_tw_load_mh_p147 import note
+from tests.display_ok import display_ok
 
 FIRST_PICTURE_S = 1.0
 TK_CALL_S = 0.100
@@ -42,7 +43,7 @@ def real_mh(n):
     return mh
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TkTimes(TmpDataDirMixin, unittest.TestCase):
     def setUp(self):
         super().setUp()

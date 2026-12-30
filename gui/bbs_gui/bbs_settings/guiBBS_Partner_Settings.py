@@ -17,7 +17,9 @@ partner and the 'NOCALL' placeholder (BS0 F3/F4).
   here, nothing is saved or connected; 'accepted' is stored only after the window saved it.
 User rule: no main-frame scrolling at 1280x720; only the list scrolls.
 """
+import copy
 import tkinter as tk
+from tkinter import font as tkfont
 from tkinter import messagebox, ttk
 
 import bbs.bbs_cfg_check as chk             # pure (IMPORT_PURE, R62)
@@ -31,6 +33,7 @@ from gui.bbs_gui.bbs_settings.bbs_settings_save import error_line
 from gui.bbs_gui.bbs_settings.guiBBS_ConnScript_add import BBSaddConnScript
 from gui.bbs_gui.bbs_settings.guiBBS_Fwdneg import BBSFwdnegDialog
 from gui.bbs_gui.bbs_settings.guiBBS_Netx import BBSNetxDialog
+from gui.bbs_gui.bbs_settings.guiBBS_Reach import BBSReachDialog
 from gui.bbs_gui.bbs_settings.guiBBS_Suggest import BBSSuggestDialog
 from gui.gui_classes.guiCL_row_menu import RowMenu
 from gui.gui_classes.guiCL_tooltip import Tooltip, attach_texts
@@ -58,6 +61,14 @@ HINT_WRAP = 260
 WARN_FIELDS = ('via_calls', 'axip_host', 'sf_pw_type')
 WARN_FIELD_OF = {'axip_add': 'axip_host'}
 WRAP_STYLE = 'BBSWrap.TCheckbutton'
+# C9 under the full fit rule (BBS-251, test hosts): the partner tab has styles of its own, the routing tab keeps
+# WRAP_STYLE at HINT_WRAP. The switches wrap at 280 (one line less in classic: the forward group was 20 px too high
+# in DE/FR/RU/UA, 1280x720, +10 % fonts, before C9 too); the four small C9 fields lose the wide entry padding of
+# awdark/awlight (the row was 24 px too wide there) and the two dialog buttons the high one of classic
+PARTNER_WRAP = 280
+PARTNER_WRAP_STYLE = 'BBSPartnerWrap.TCheckbutton'
+SMALL_ENTRY_STYLE = 'BBSSmall.TEntry'
+SMALL_BUTTON_STYLE = 'BBSSmall.TButton'
 
 
 def state_text(state: str, tr) -> str:
@@ -126,6 +137,7 @@ class BBSPartnerSettings(SettingsTab):
         self._accepted = {}             # 58c: call -> kind, 'accepted' once the window saved it (MULTICAST>BBS-11)
         self._fwdneg_win = None         # 58e window (one at a time)
         self._netx_win = None           # NETX T1 window 'NETX exchange' (one at a time, KOORDINATION>BBS-201)
+        self._reach_win = None          # PRIO 158 'Reachability ...' of one partner (one at a time, GUI-300)
         self._fwdneg_taken = set()      # 58e: drafts taken into the editor, dropped once the window saved them
         self._vars = {}
         self._widgets = {}
@@ -171,7 +183,11 @@ class BBSPartnerSettings(SettingsTab):
     # ------------------------------------------------------------------ build
     def _build(self):
         # long switch texts wrap instead of widening the tab (user rule 1280x720, B-0400 was +35 px)
-        ttk.Style(self).configure(WRAP_STYLE, wraplength=HINT_WRAP)
+        style = ttk.Style(self)
+        style.configure(WRAP_STYLE, wraplength=HINT_WRAP)
+        style.configure(PARTNER_WRAP_STYLE, wraplength=PARTNER_WRAP)
+        style.configure(SMALL_ENTRY_STYLE, padding=1)
+        style.configure(SMALL_BUTTON_STYLE, padding=(6, 1))
         page = ttk.Frame(self, padding=(8, 6))
         page.pack(fill=tk.BOTH, expand=True)
         page.columnconfigure(1, weight=1)
@@ -186,11 +202,15 @@ class BBSPartnerSettings(SettingsTab):
         left = ttk.Frame(page)
         left.grid(row=0, column=0, sticky='ns')
         left.rowconfigure(0, weight=1)
-        cols = ('call', 'port', 'mode', 'state')
+        cols = ('call', 'mode', 'state')            # C9 (coordination, BBS-545 a): the port is in the editor only
         tree = ttk.Treeview(left, columns=cols, show='headings', selectmode='browse', height=14)
-        for col, key, width in zip(cols, ('bbs_p_col_call', 'bbs_p_col_port', 'bbs_p_col_mode', 'bbs_p_col_state'),
-                                   (90, 70, 62, 110)):
+        # C9 full fit: each column as wide as its heading or its widest text in this font (+ room), no fixed px
+        head_font, body_font = tkfont.nametofont('TkHeadingFont'), tkfont.nametofont('TkDefaultFont')
+        samples = {'call': ('MD9BBS-15',), 'mode': ('W0RLI', 'AUTO'),
+                   'state': tuple(self._get(k) for k in ('bbs_p_st_connected', 'bbs_p_st_waiting', 'bbs_p_st_pms'))}
+        for col, key in zip(cols, ('bbs_p_col_call', 'bbs_p_col_mode', 'bbs_p_col_state')):
             tree.heading(col, text=self._get(key))
+            width = max([head_font.measure(self._get(key))] + [body_font.measure(t) for t in samples[col]]) + 14
             tree.column(col, width=width, minwidth=40, stretch=False)
         bar = ttk.Scrollbar(left, orient=tk.VERTICAL, command=tree.yview)
         tree.configure(yscrollcommand=bar.set)
@@ -202,23 +222,29 @@ class BBSPartnerSettings(SettingsTab):
         self._tree = tree
         btns = ttk.Frame(left)
         btns.grid(row=1, column=0, columnspan=2, sticky='we', pady=(6, 0))
-        self._btn_new = ttk.Button(btns, text=self._get('bbs_p_new'), command=self._new)
-        self._btn_copy = ttk.Button(btns, text=self._get('bbs_p_copy'), command=self._copy)
-        self._btn_rename = ttk.Button(btns, text=self._get('bbs_p_rename'), command=self._rename)
-        self._btn_delete = ttk.Button(btns, text=self._get('bbs_p_delete'), command=self._delete)
-        for i, btn in enumerate((self._btn_new, self._btn_copy, self._btn_rename, self._btn_delete)):
-            btn.grid(row=i // 2, column=i % 2, sticky='we', padx=(0, 4), pady=(0, 4))
+        self._btn_new = ttk.Button(btns, text=self._get('bbs_p_new'), command=self._new, style=SMALL_BUTTON_STYLE)
+        self._btn_copy = ttk.Button(btns, text=self._get('bbs_p_copy'), command=self._copy, style=SMALL_BUTTON_STYLE)
+        self._btn_rename = ttk.Button(btns, text=self._get('bbs_p_rename'), command=self._rename, style=SMALL_BUTTON_STYLE)
+        self._btn_delete = ttk.Button(btns, text=self._get('bbs_p_delete'), command=self._delete, style=SMALL_BUTTON_STYLE)
+        # C9 full fit (vps fonts, RU): the long two on rows of their own - the list column no wider than the list
+        self._btn_new.grid(row=0, column=0, sticky='we', padx=(0, 4), pady=(0, 4))
+        self._btn_delete.grid(row=0, column=1, sticky='we', padx=(0, 4), pady=(0, 4))
+        self._btn_copy.grid(row=1, column=0, columnspan=2, sticky='we', padx=(0, 4), pady=(0, 4))
+        self._btn_rename.grid(row=2, column=0, columnspan=2, sticky='we', padx=(0, 4), pady=(0, 4))
         # 58c (DEV-BBS kernel): list of suggested partners; pre-fills the editor only, never saves or connects
         self._btn_suggest = ttk.Button(btns, text=self._get('bbs_btn_suggest'), command=self._suggest)
-        self._btn_suggest.grid(row=2, column=0, columnspan=2, sticky='we', padx=(0, 4))
+        self._btn_suggest.grid(row=3, column=0, columnspan=2, sticky='we', padx=(0, 4))
         # 58e FWDNEG (gap audit R42 B1, BBS>GUI-43): negotiate a partner, one-time code, drafts - in a window
         self._btn_fwdneg = ttk.Button(btns, text=self._get('bbs_fwdneg_btn'), command=self._fwdneg)
-        self._btn_fwdneg.grid(row=3, column=0, columnspan=2, sticky='we', padx=(0, 4), pady=(4, 0))
+        self._btn_fwdneg.grid(row=4, column=0, columnspan=2, sticky='we', padx=(0, 4), pady=(4, 0))
         self._tips.append(attach_texts(self._btn_fwdneg, self._get('bbs_fwdneg_tip')))
         # NETX T1 (bbs_netx.md 3.9.4): WP out of the chosen partner (NETX kinds with S2/S6) - in a window
         self._btn_netx = ttk.Button(btns, text=self._get('bbs_netx_btn'), command=self._netx)
-        self._btn_netx.grid(row=4, column=0, columnspan=2, sticky='we', padx=(0, 4), pady=(4, 0))
+        self._btn_netx.grid(row=5, column=0, columnspan=2, sticky='we', padx=(0, 4), pady=(4, 0))
         self._tips.append(attach_texts(self._btn_netx, self._get('bbs_netx_tip')))
+        # PRIO 158 (KOORDINATION>GUI-300): grid weekday x hour and the call window suggestion of the chosen partner
+        self._btn_reach = ttk.Button(btns, text=self._get('bbs_reach_btn'), command=self._reach)
+        self._btn_reach.grid(row=6, column=0, columnspan=2, sticky='we', padx=(0, 4), pady=(4, 0))
         btns.columnconfigure((0, 1), weight=1)
         self._row_menu = RowMenu(tree, (
             ('action', 'bbs_p_new', lambda _v: self._new(), '#iid'),
@@ -228,7 +254,8 @@ class BBSPartnerSettings(SettingsTab):
         ), self._get)
 
     def _build_editor(self, ed):
-        ed.columnconfigure((0, 1), weight=1, uniform='bbs_partner')
+        # C9 full fit (vps fonts): no uniform - the two columns take their own width, the rest shared
+        ed.columnconfigure((0, 1), weight=1)
         head = ttk.Frame(ed)
         head.grid(row=0, column=0, columnspan=2, sticky='we', pady=(0, 4))
         self._call_label = ttk.Label(head, font=('TkDefaultFont', 12, 'bold'))
@@ -271,15 +298,16 @@ class BBSPartnerSettings(SettingsTab):
         times.grid(row=2, column=0, sticky='nsew', padx=(0, 6), pady=(0, 6))
         row = self._entry(times, 0, 't_o_next_conn', 'conn_intervall', width=5)
         row = self._entry(times, row, 't_o_dead_conn', 'conn_timeout', width=5)
+        row = self._state_entries(times, row)
         self._check(times, row, 't_o_increment', 'bbs_lbl_t_o_increment')
 
         login = ttk.LabelFrame(ed, text=self._get('bbs_p_grp_login'), padding=(8, 4))
         login.grid(row=3, column=0, sticky='nsew', padx=(0, 6))
-        self._choice(login, 0, 'sf_pw_type', 'bbs_fwd_sf_pw', SF_PW_TYPES)
+        # C9 (BBS-251 full fit): the S&F password hint is in the tooltip of the choice, like the mode hint (R48) -
+        # the per state box made the left column up to 81 px too high (RU/UA, clam, +10 % fonts, 1280x720)
+        self._choice(login, 0, 'sf_pw_type', 'bbs_fwd_sf_pw', SF_PW_TYPES, more_tip='bbs_fwd_sf_pw_hint')
         self._pw_label = ttk.Label(login, wraplength=HINT_WRAP, justify='left')
         self._pw_label.grid(row=1, column=0, columnspan=2, sticky='w', pady=(2, 0))
-        ttk.Label(login, text=self._get('bbs_fwd_sf_pw_hint'), wraplength=HINT_WRAP, justify='left') \
-            .grid(row=2, column=0, columnspan=2, sticky='w', pady=(2, 0))
 
         fwd = ttk.LabelFrame(ed, text=self._get('bbs_p_grp_fwd'), padding=(8, 4))
         fwd.grid(row=1, column=1, rowspan=3, sticky='nsew')
@@ -305,9 +333,11 @@ class BBSPartnerSettings(SettingsTab):
         dialogs = ttk.Frame(fwd)
         dialogs.grid(row=row, column=0, columnspan=2, sticky='w')
         # R42 (DEV-GUI-2): one below the other - side by side they made the forward group 320-330 px in IT/RU
-        self._btn_sched = ttk.Button(dialogs, text=self._get('bbs_p_schedule'), command=self._open_schedule)
+        self._btn_sched = ttk.Button(dialogs, text=self._get('bbs_p_schedule'), command=self._open_schedule,
+                                     style=SMALL_BUTTON_STYLE)
         self._btn_sched.grid(row=0, column=0, sticky='w', pady=(0, 4))
-        self._btn_script = ttk.Button(dialogs, text=self._get('bbs_p_conn_script'), command=self._open_script)
+        self._btn_script = ttk.Button(dialogs, text=self._get('bbs_p_conn_script'), command=self._open_script,
+                                      style=SMALL_BUTTON_STYLE)
         self._btn_script.grid(row=1, column=0, columnspan=2, sticky='w')
         # R50 (BBS-84): the wait of one script step, under the script button - in the times group the left column
         # was 19 px too high (RU, error line shown, +10 % fonts, 1280x720); this group has room
@@ -343,6 +373,26 @@ class BBSPartnerSettings(SettingsTab):
             self._tip(entry, tip or key)
         return row + 1
 
+    def _state_entries(self, frame, row) -> int:
+        """ C9: the dead-connection timeout per state group - its label, then four small fields in one row with a
+            short label each (Login, Wait, RX, TX); empty = the timeout above. BBS-251 full fit (11 languages x 6
+            themes, +10 % fonts, 1280x720): one row (2x2 was up to 81 px too high in RU/UA, clam), no paddings,
+            RU/UA 'wait' short, the S&F hint in a tooltip - the tab keeps the height it had before C9. """
+        label = ttk.Label(frame, text=self._label('bbs_lbl_t_o_state'), wraplength=200, justify='left')
+        label.grid(row=row, column=0, columnspan=2, sticky='w', pady=(2, 0))
+        box = ttk.Frame(frame)
+        box.grid(row=row + 1, column=0, columnspan=2, sticky='w', padx=(2, 0))
+        for n, field in enumerate(pm.STATE_FIELDS):
+            short = 'bbs_lbl_' + field.replace('.', '_')
+            ttk.Label(box, text=self._get(short)).grid(row=0, column=2 * n, sticky='w', padx=(0 if not n else 3, 1))
+            var = tk.StringVar(self)
+            entry = ttk.Entry(box, textvariable=var, width=3, style=SMALL_ENTRY_STYLE)
+            entry.grid(row=0, column=2 * n + 1, sticky='w')
+            self._vars[field], self._widgets[field] = var, entry
+            self._labels[field] = (label, self._label('bbs_lbl_t_o_state'))
+            self._tip(entry, 't_o_state')
+        return row + 2
+
     def _spin(self, frame, row, key, label_key, low: int, high: int) -> int:
         """ a number in [low, high] (R50: t_o_script, minutes a connect script step waits); the text goes through
             the partner model like an entry, so a typed wrong value shows its error as before """
@@ -359,7 +409,7 @@ class BBSPartnerSettings(SettingsTab):
     def _check(self, frame, row, key, label_key, more_tip='') -> int:
         var = tk.BooleanVar(self)
         widget = ttk.Checkbutton(frame, text=self._get(label_key), variable=var, command=self._update_states,
-                                 style=WRAP_STYLE)
+                                 style=PARTNER_WRAP_STYLE)
         widget.grid(row=row, column=0, columnspan=2, sticky='w', pady=1)
         self._vars[key], self._widgets[key] = var, widget
         if more_tip:
@@ -386,7 +436,7 @@ class BBSPartnerSettings(SettingsTab):
 
     # ------------------------------------------------------------------ list
     def _row_values(self, row: dict) -> tuple:
-        return (row['call'], self._port_text(row['port_id']), row['fwd_mode'], state_text(row['state'], self._get))
+        return row['call'], row['fwd_mode'], state_text(row['state'], self._get)
 
     def _states(self) -> dict:
         return self._link.partner_states()      # bbs.partner_states: {} without an answer
@@ -768,6 +818,48 @@ class BBSPartnerSettings(SettingsTab):
 
     def suggest_closed(self):
         self._suggest_win = None
+
+    # ------------------------------------------------------------------ PRIO 158 reachability (GUI-300)
+    def _reach(self):
+        self.open_reach()
+
+    def open_reach(self, call: str = ''):
+        """ the dialog of call (default: the partner in the editor); one at a time - another partner closes the
+            open one. Returns the dialog, None without a partner """
+        call = str(call or self._call or '').upper()
+        if not call:
+            return None
+        win = self._reach_win
+        if win is not None and win.winfo_exists() and getattr(win, '_call', '') == call:
+            win.lift()
+            return win
+        if win is not None:
+            win.close()
+        self._reach_win = BBSReachDialog(self, self._link, self._get, call)
+        return self._reach_win
+
+    def reach_closed(self):
+        self._reach_win = None
+
+    def reach_may_apply(self) -> bool:
+        """ Take over writes the core's config: only while the settings window holds no unsaved input (it saves
+            its copy whole) """
+        changed = getattr(self._root_win, 'has_changes', None)
+        return not (callable(changed) and changed())
+
+    def reach_taken_over(self, call: str, window: dict):
+        """ the core took the suggestion over (conn_window, reach_window, reach_probe of call): the window's copy
+            and its 'unchanged' state get the same, so a later OK keeps them """
+        values = {'conn_window': dict(window), 'reach_window': dict(window), 'reach_probe': True}
+        entry = (self._pms_cfg.get('fwd_bbs_cfg') or {}).get(call)
+        if not isinstance(entry, dict):
+            return
+        entry.update(copy.deepcopy(values))
+        if call in self._base:
+            self._base[call] = copy.deepcopy(entry)
+        taken = getattr(self._root_win, 'reach_taken_over', None)
+        if callable(taken):
+            taken(call, values)
 
     def accept_suggestion(self, kind: str, call: str) -> bool:
         """ 'direct' only: a new partner in the editor, pre-filled by the model. Saving stays the sysop's click;

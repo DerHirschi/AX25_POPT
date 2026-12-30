@@ -20,13 +20,68 @@ def _bbs_themes(gui):
     return win._tab_list['general_settings'].open_themes()
 
 
+def _bbs_reach(gui):
+    """ PRIO 158 (KOORDINATION>GUI-300): BBS settings > partner tab > 'Reachability ...' of an invented partner (the
+        settings window stays, the driver closes only the dialog) """
+    win = _tm(gui).open_settings_window('pms_all_sett')
+    return win._tab_list['fwd_settings'].open_reach('MD2BBS')
+
+
+def _bbs_box_keys(gui):
+    """ KOORDINATION>BBS-262 b: BBS settings > Housekeeping > 'Exchange / reroute ...' (the settings window stays,
+        the driver closes only the dialog; the next open lifts it) """
+    win = _tm(gui).open_settings_window('pms_all_sett')
+    return win._tab_list['hk_settings'].open_box_keys()
+
+
+def _bbs_swap(gui):
+    """ PRIO 185 S3: BBS settings > Reject / Hold > 'SWAP rules ...' (the settings window stays, the driver closes
+        only the dialog) """
+    win = _tm(gui).open_settings_window('pms_all_sett')
+    return win._tab_list['reject_settings'].open_swap()
+
+
+def _bbs_netx(gui):
+    """ KOORDINATION>BBS-262 a: BBS settings > partner > 'NETX exchange ...' of a partner. The compare station has
+        no forward partner: the dialog opens for an invented call not in the config (it shows the old values and
+        writes nothing until OK), so the window's copy stays unchanged and closes without a question """
+    win = _tm(gui).open_settings_window('pms_all_sett')
+    tab = win._tab_list['fwd_settings']
+    if tab._netx_win is None:
+        from gui.bbs_gui.bbs_settings.guiBBS_Netx import BBSNetxDialog
+        tab._netx_win = BBSNetxDialog(tab, 'MD2GCB', tab._get)
+    return tab._netx_win
+
+
 def _fwd_q_dialog(method: str):
     """ KOORDINATION>GUI-281 (R80, BBS T4/T6): a dialog over a button of the forward queue window (the window stays,
         the driver closes only the dialog; the next open lifts it) """
     def open_it(gui):
         _tm(gui).open_window('pms_fwq_q')
-        return getattr(_tm(gui).BBS_fwd_q_list, method)()
+        win = _tm(gui).BBS_fwd_q_list
+        # GUI-297: the window this login may not open (viewer/operator remote) is not there - no dialog either
+        return getattr(win, method)() if win is not None else None
     return open_it
+
+
+def _dw_all_hints(gui):
+    """ KOORDINATION>DIREWOLF-65/68: Settings > Port, a new port of type DIREWOLF (nearly every check red), its line
+        "... show all" - the dialog with every hint of the Dire Wolf page (the settings window stays, the driver
+        closes only the dialog; the next open lifts it) """
+    win = _tm(gui).open_settings_window('all_sett')
+    win.show_tab('port')            # the pages are built when first shown
+    page = win.page('port')
+    tab = next((t for t in page._tab_list.values() if getattr(t, '_dw_view', None) is not None
+                and getattr(t, '_is_new', False)), None)
+    if tab is None:
+        page._new_port_btn_cmd()
+        tab = page._tab_list[max(page._tab_list)]
+        tab._type_var.set('DIREWOLF')
+        tab._on_type_change()
+    view = tab._dw_view
+    view._render_hints()
+    view._show_all_hints()
+    return view._hints_win
 
 
 def _dw_monitor(gui):
@@ -46,6 +101,40 @@ def _dw_monitor(gui):
     top.bind('<Destroy>', lambda e: view.stop() if e.widget is top else None, add='+')
     view.start()
     return top
+
+
+def _gpio_status(gui):
+    """ P182 (KOORDINATION>DIREWOLF-60): the frame "GPIO status" (full view) in a Toplevel of its own, asking over
+        the main window's client (local and remote GUI alike: ext.gpio_status, admin) """
+    import tkinter as tk
+    from gui.guiMain.gpio_status_view import GpioStatusFrame, gui_ask, gui_is_admin
+    top = tk.Toplevel(gui.main_win)
+    top.title('GPIO status')
+    view = GpioStatusFrame(top, gui_ask(gui), text=getattr(gui, '_getTabStr', None), is_admin=gui_is_admin(gui))
+    view.pack(fill='both', expand=True)
+    top.bind('<Destroy>', lambda e: view.stop() if e.widget is top else None, add='+')
+    view.start()
+    return top
+
+
+def _routing_neighbour_check(gui):
+    """ PRP-135 (R82): routing > configuration > node and links, button 'Neighbour check ...' - the dialog of
+        routing.reach and the quarantine / sysop PN (the window stays, the driver closes only the dialog) """
+    tm = _tm(gui)
+    tm.open_RoutingTab_win()
+    win = tm.routingTab_win
+    if not hasattr(win, 'show'):                # the module hidden: no window, no dialog
+        return None
+    win.show('config', 'config')
+    return win._tabs[('config', 'config')]._neighbour_check()
+
+
+def _guestbook(gui):
+    """ KOORDINATION>GUI-2-160 (R82): Settings > General > Guestbook > 'Entries ...' - the dialog of
+        guestbook.entries / guestbook.delete (the settings window stays, the driver closes only the dialog; until the
+        button is on the page it opens over the settings window) """
+    from gui.settings.guestbook_window import open_guestbook
+    return open_guestbook(_tm(gui).open_settings_window('all_sett'))
 
 
 WINDOWS = {
@@ -74,11 +163,19 @@ WINDOWS.update({key: (fnc, None) for key, fnc in MENU.items()})
 DIALOGS = {
     'bbs:wp_ask': _fwd_q_dialog('open_wp_ask'),
     'bbs:noroute_hints': _fwd_q_dialog('open_noroute_hints'),
+    'bbs:reach': _bbs_reach,
+    'window:dw_all_hints': _dw_all_hints,
+    'routing:neighbour_check': _routing_neighbour_check,
+    'bbs:box_keys': _bbs_box_keys,
+    'bbs:swap': _bbs_swap,
+    'bbs:netx': _bbs_netx,
+    'window:guestbook_entries': _guestbook,
 }
 WINDOWS.update({key: (fnc, None) for key, fnc in DIALOGS.items()})
 # panes of the main window that the remote GUI shows from the station (no window of the register)
 PANES = {
     'pane:dw_monitor': _dw_monitor,
+    'pane:gpio_status': _gpio_status,
 }
 WINDOWS.update({key: (fnc, None) for key, fnc in PANES.items()})
 
@@ -115,6 +212,11 @@ def all_keys(root: str) -> list:
 # live values that change between the two takes without a fault (path fragments of snap.snapshot)
 VOLATILE = {
     'window:PortStat': ('.!eventspanel.', '.!kpitiles.!labelframe'),     # event list, system tiles (CPU, log counts)
+    # KOORDINATION>SECURITY-234: the overview's newest audit records (5) and recent events - the comparison's own
+    # remote commands (net_command of the test client) land in the audit between the two takes. The full audit
+    # tab and every other tab stay compared.
+    'menu:security': ('.recent_lists.',),
+    'menu:block_list': ('.recent_lists.',),
 }
 
 # KOORDINATION>TESTWACHE-129 (register): every menu id of gui/gui_modules.OWNER['menu'] is either a window of the

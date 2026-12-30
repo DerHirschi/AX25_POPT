@@ -13,6 +13,7 @@ from unittest import mock
 from core.ui_port.plain import freeze
 
 import test_gui_footer_preview_r64 as _fp
+from tests.display_ok import display_ok
 
 REPLY = {'flag': 'E', 'typ': 'P', 'from_call': 'MD1HST', 'to_call': 'MD2ABC', 'to_bbs': 'MD2BBS',
          'subject': 'Runde', 'msg': 'Hallo'}
@@ -45,7 +46,7 @@ class Broken(Mirror):
         return super().get_CFG_by_key(key)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestFold(_fp.TestComposeWindow):
     for _n in [n for n in dir(_fp.TestComposeWindow) if n.startswith('test_')]:
         locals()[_n] = None                     # the parent's tests run in their own module

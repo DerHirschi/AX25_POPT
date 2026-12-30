@@ -197,10 +197,10 @@ class FlexNetL3:
             quality = (best_q + 9) // 10
             entry = peer.routes.get(node.call)
             reported = (entry.reported_quality if entry is not None else 0) // 10
-            if best is peer:
+            if best is peer or (best is not None and getattr(best, 'stab_quarantine', False)):
                 if not reported:
                     continue
-                quality = 0                 # he becomes our upstream: report 0
+                quality = 0                 # he becomes our upstream / B15: his ways are in quarantine - report 0
             else:
                 if quality:
                     quality += peer.quality // 10

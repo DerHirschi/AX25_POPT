@@ -1,0 +1,21 @@
+# PoPT CLI help (sd_card, cz) - lines <= 79 chars, see data/help/README.txt
+@short Šetření SD karet: méně častý zápis na disk
+@see DB_MAINT
+Nastavení › Databáze › SD karta. Šetřicí režim SD zapisuje na disk méně často,
+aby SD karta vydržela déle. Automaticky (výchozí): zapnuto na Raspberry Pi nebo
+když jsou data na SD kartě či USB disku. Řádek nahoře ukazuje stav tohoto
+startu, např. "Nyní: aktivní (rozpoznáno: mmcblk0)". Změny platí po restartu.
+Cena: při výpadku proudu chybí nejvýše hodnoty nastavených intervalů; databáze
+zůstane v pořádku.
+ Zapsat databázi zpět po (600 s, 30-3600): po takové době klidu jdou nové
+   stránky do souboru databáze.
+ Zapisovat statistiku každých (600 s, 60-3600): statistika, spojení a počasí
+   jdou do databáze jako jeden blok.
+ Automaticky ukládat každých (240 min, 10-1440): seznam MH, databáze uživatelů
+   a nastavení, jen při změně.
+ Zapisovat soubor doby běhu každých (1800 s, 600-7200): soubor doby běhu
+   oznámení.
+ Uchovat forwardové cesty BBS (3650 dní, 30-3650): vždy: starší naučené cesty
+   maže noční úloha.
+Intervaly platí jen při aktivním režimu. Pro velmi velké stanice je SSD nebo
+USB SSD na Pi lepší než SD karta.

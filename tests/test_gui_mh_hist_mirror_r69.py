@@ -9,6 +9,7 @@ from unittest import mock
 
 from gui.guiMH.mh_facade import ConnHistMirror
 import test_gui_mh_leak_r69 as world
+from tests.display_ok import display_ok
 
 
 class Core:
@@ -138,7 +139,7 @@ class TestMirror(unittest.TestCase):
         self.assertEqual(self.core.cancelled, [1])
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestWindowWithoutWaiting(world.MhWindowWorld, unittest.TestCase):
     HISTORY = 1200          # three pages of mh.conn_hist (HIST_MAX 500)
 

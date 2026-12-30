@@ -3,8 +3,9 @@ NETX S2 (bbs_netx.md 3.4, 6.4): the report store in the facade, for admin, also 
 SECURITY>BBS-105 after SECURITY>PLAN-PROTOKOLL-1: the reports hold calls, numbers and H addresses only - the
 positive list of POPT-STATUS; every answer paged well below the 256 KiB of fern_gui.md).
 
-    query   netrep.list   {offset, limit}        {'stations': [...], 'total', 'next', 'truncated', 'reader'}
-    query   netrep.get    {call, kind, period}   one report or None (kind status_m / status_w)
+    query   netrep.list   {offset, limit}        {'stations': [...], 'total', 'next', 'truncated', 'reader', 'netx'}
+    query   netrep.get    {call, kind, period}   one report or None (kind status_m / status_w / netx_routes /
+                                                 netx_links; a NETX run: data.complete, data.delta, data.base)
 
 Over the network (BBS-105 condition) the data of other stations goes through an address check of the VALUES on
 top of the facade's key redaction (leaks.redact_result): every comma separated part that looks like an IPv4 /
@@ -67,6 +68,14 @@ def _reader_state(core):
     return reader.state() if reader is not None else None
 
 
+def _netx_state(core):
+    """ the counts of the NETX reader (bbs_netx_reader.RESULTS) or None before the first NETX mail """
+    get_bbs = getattr(core, 'get_bbs', None)
+    bbs = get_bbs() if callable(get_bbs) else None
+    reader = getattr(bbs, '__dict__', {}).get('_netx_reader') if bbs is not None else None
+    return dict(reader.counts) if reader is not None else None
+
+
 @query('netrep.list', role='admin', local_only=False, slow=True, with_client=True,
        args={'offset': (int, 0), 'limit': (int, PAGE_MAX)})
 def _list(core, client, offset, limit):
@@ -74,6 +83,7 @@ def _list(core, client, offset, limit):
     from core.netrep.store import get_store
     out = get_store().list(offset, limit)
     out['reader'] = _reader_state(core)
+    out['netx'] = _netx_state(core)
     return _out(core, client, out)
 
 

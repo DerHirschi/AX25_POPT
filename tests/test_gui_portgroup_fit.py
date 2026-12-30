@@ -16,9 +16,10 @@ from tests.test_gui_portgroup_window import PORTS, FakeGroup
 
 SIZES = ((1280, 720), (1536, 810))
 from fit_themes import THEMES  # noqa: E402  built in + awdark/awlight where the host has awthemes (GUI-2-101)
+from tests.display_ok import display_ok
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestPortGroupFits(unittest.TestCase):
 
     @classmethod
@@ -61,7 +62,7 @@ class TestPortGroupFits(unittest.TestCase):
         theme0 = style.theme_use()
         rows = []
         try:
-            for theme in [t for t in THEMES if t in style.theme_names()]:
+            for theme in list(__import__('fit_themes').ready(style)):
                 style.theme_use(theme)
                 for lang in range(len(LANG_IND)):
                     self.lang = lang

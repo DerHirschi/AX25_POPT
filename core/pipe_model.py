@@ -84,7 +84,18 @@ def validate(cfg: dict) -> list:
             pass                                    # no address: the code uses 127.0.0.1 (PIPE_TCP_DEFAULT_ADDR)
         elif not host or not 0 < num < 65536 or (backend == 'tcp-server' and not check_ip_add_format(host)):
             errs.append(('pipe_be_address', 'pipe_err_addr', ()))
+    if call and validate_ax25Call(call):
+        errs += path_errors(cfg)            # CORE-264: every backend (a path beside tcp/serial too)
     return errs
+
+
+def path_errors(cfg: dict) -> list:
+    """ CORE-264 (E13.88): [(field, 'pipe_err_path', ('TX'|'RX',))] - the path rule of core/pipe/paths (a new path
+        outside data/pipe/<port>-<call>/ is refused, symlinks resolved; only a path stored before the start stays) """
+    from core.pipe.paths import check_cfg
+    return [(field, 'pipe_err_path', ('TX' if field.endswith('_tx') else 'RX',))
+            for field, _reason in check_cfg(cfg, cfg_key(cfg))]
+
 
 def warnings(cfg: dict) -> list:
     """ [(field, str_key, args)]: allowed, but the GUI shows it loudly (SECURITY>CORE-3 SOLL-4) """

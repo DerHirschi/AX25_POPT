@@ -27,6 +27,9 @@ from UserDB.sync import merge, uds1
 from uds1_hub_link import Clock, Station
 
 OPEN = bool(os.environ.get('POPT_FUNK_TW_P122_OPEN'))
+APRS_S3B = bool(os.environ.get('POPT_FUNK_TW_P122_S3B'))
+WHY_S3B = ('TW-P122b: APRS counts (MIN_SOURCES 3 / MIN_DAYS 2) only with P122 S3b (Security 761 MUSS 2, '
+           'KOORDINATION>TESTWACHE-138); POPT_FUNK_TW_P122_S3B=1 runs it')
 WHY = 'TW-P122 (DEV-UserDB, PRIO 122 in the build): blind tests, red until built; POPT_FUNK_TW_P122_OPEN=1 runs them'
 HOST = 'bbs.example.net:10093'
 BAD = ('10.0.0.5:10093', '172.16.1.1:10093', '127.0.0.1:10093', '169.254.1.1:10093', '100.64.0.1:10093',
@@ -133,6 +136,7 @@ class RuleI(unittest.TestCase):
         g = infra.last_heard('MD3BBS', src, days)
         self.assertRegex(g, r'^\d{6}$', 'infrastructure: YYMMDD')
 
+    @unittest.skipUnless(APRS_S3B, WHY_S3B)
     def test_aprs_thresholds(self):
         from UserDB.sync import infra
         self.assertEqual((infra.AprsSeen.MIN_SOURCES, infra.AprsSeen.MIN_DAYS), (3, 2))

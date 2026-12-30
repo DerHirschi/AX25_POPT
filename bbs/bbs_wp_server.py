@@ -24,7 +24,7 @@ import re
 import threading
 import time
 
-from bbs.bbs_wp import _CALL
+from bbs.bbs_wp import _CALL, ascii7
 
 ANSWER_MAX = 100
 LINES_MAX = 20
@@ -67,7 +67,8 @@ def parse_request(text) -> list:
 
 
 def _field(value, size: int, one_word: bool) -> str:
-    text = str(value or '').strip()
+    # KOORDINATION>BBS-290: 'Jürgen' -> 'Juergen', not 'Jrgen' (the answer is 7-bit); a CR is a blank first
+    text = ascii7(' '.join(str(value or '').split()))
     if one_word:
         text = text.split(' ')[0] if text else ''
     else:

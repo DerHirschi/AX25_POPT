@@ -5,7 +5,7 @@
 | Status | draft, content DEV-Core (CORE>DOKU-1, CORE>DOKU-4, CORE>DOKU-5), text DEV-Doku. Describes the new pipe tool (P3b, stages S0–S6): **merged in R39 (integration/2026-12-21-r39, f9087a03), `feature/core` 1aa2995f**. In the integration R39 (b76196e6 + 0f1ad176 with the S6 hooks of DEV-AX25) UI and connected pipes both use the new tool; `set_pipe` delegates to `PipeManager.attach_to_conn`. In R40 the old `AX25Pipe` (`ax25/ax25_util/ax25UI_Pipe.py`) and its ways in at port and connection were removed (SECURITY Härte R40 MUSS-3). The merged old behaviour (3d20a0b5) is summed up in section 7 |
 | Version | no version on the wire – document 2026-12-22, code `feature/core` cfb2c6b9 (= R39 0f1ad176 + 1aa2995f) |
 | Owner | DEV-Core |
-| Code | `core/pipe/` (`loop.py` `PipeLoop`, `buffers.py` `ByteQueue`, `runtime.py` `make_backend`/`UiPipe`/`ConnPipe`, `backends/{base,file_dev,tcp_server,tcp_client,serial_dev}.py`), `ax25/ax25_util/pipe_endpoint.py` (`ConnPipeEndpoint`, `UiPipeEndpoint`), `core/pipe_manager.py` (`PipeManager`, the only write path: `save`, `remove`, `start`, `stop`, `attach_to_conn`, `detach_from_conn`, `status`), `ax25/ax25_ports/ax25Port.py` (`add_ui_endpoint`, `_rx_ui_endpoints`, `_tx_ui_endpoints`), `ax25/ax25_l3/ax25Connection.py` (`set_pipe`, `set_app_bind`, `del_pipe_fm_conn`), `cfg/default_config.py` (`getNew_pipe_cfg`, `PIPE_TCP_DEFAULT_ADDR`), `core/pipe/lines.py` (`LineEnds`, line mode `text`), `core/pipe/paths.py` (path rule of S9), `core/pipe_model.py` (`validate`, `warnings`, `cfg_key`, `kind_of`), `core/pipe_ui_port.py` (S2 facade `pipe.cfgs` / `pipe.of` / `pipe.remove` / `pipe.detach` / `pipe.save` / `pipe.attach`). The old `ax25/ax25_util/ax25UI_Pipe.py` (`AX25Pipe`) is gone since R40 |
+| Code | `core/pipe/` (`loop.py` `PipeLoop`, `buffers.py` `ByteQueue`, `runtime.py` `make_backend`/`UiPipe`/`ConnPipe`, `backends/{base,file_dev,tcp_server,tcp_client,serial_dev}.py`), `ax25/ax25_util/pipe_endpoint.py` (`ConnPipeEndpoint`, `UiPipeEndpoint`), `core/pipe_manager.py` (`PipeManager`, the only write path: `save`, `remove`, `start`, `stop`, `attach_to_conn`, `detach_from_conn`, `status`), `ax25/ax25_ports/ax25Port.py` (`add_ui_endpoint`, `_rx_ui_endpoints`, `_tx_ui_endpoints`), `ax25/ax25_l3/ax25Connection.py` (`set_pipe`, `set_app_bind`, `del_pipe_fm_conn`), `cfg/default_config.py` (`getNew_pipe_cfg`, `PIPE_TCP_DEFAULT_ADDR`), `core/pipe/lines.py` (`LineEnds`, line mode `text`), `core/pipe/paths.py` (path rule of S9), `core/pipe_model.py` (`validate`, `warnings`, `cfg_key`, `kind_of`), `core/pipe_ui_port.py` (S2 facade `pipe.cfgs` / `pipe.of` / `pipe.status` / `pipe.remove` / `pipe.detach` / `pipe.save` / `pipe.attach`). The old `ax25/ax25_util/ax25UI_Pipe.py` (`AX25Pipe`) is gone since R40 |
 | Layer | AX.25 L2 on air (UI frames, or I frames of a normal connection); locally a file pair, a TCP socket (IPv4) or a serial device |
 | Tests | in 1aa2995f: `tests/test_ax25_pipe_endpoint.py`, `tests/test_pipe_s1_manager.py`, `tests/test_pipe_s2_file_backend.py`, `tests/test_pipe_s4_loop_tcp.py`, `tests/test_pipe_s5_serial.py`, `tests/test_pipe_s6_end_to_end.py`, `tests/test_pipe_review_s0_s5.py`, `tests/test_pipe_server_default.py`, `tests/test_cfg_pipe_defaults.py`, `tests/test_security_tcp.py` (service `pipe`); later: `tests/test_pipe_s8_runtime.py`, `tests/test_pipe_s9_security.py`, `tests/test_pipe_paths_s9.py`, `tests/test_ax25_pipe_allowlist_s9.py`, `tests/test_pipe_r40_haerte.py`, `tests/test_pipe_old_class_gone_r40.py` (old `AX25Pipe` gone), `tests/test_pipe_ui_port.py` (S2 facade), `tests/test_ax25_fwd_typed_pipe_r65.py` (pipe data never trigger the onward connect detection). Protocol tests by DEV-Testwache (`feature/proto-tests` 4beb6ca2): `tests/test_proto_pipe.py` (19 tests, all green since `feature/ax25` 71cb5d37, no expected failure any more; close after detach, see section 5; UI send and receive, connected pipe with back-pressure, limits of 3.4, tcp-client of 3.5). File back end, tcp-server, C text and status fields are covered by the DEV-Core tests above. Only PoPT's own tests; no test with foreign end points |
 
@@ -171,7 +171,16 @@ MaxFrame 0–7 (0 = value of the port), `pipe_parm_pid` 0–255, MaxPacDelay 1�
   its folder `data/pipe/<port>-<own call>/`. A relative TX/RX name lies in that folder; the folder is made (0700),
   new RX files get 0600. Anything else under `data/` (configuration, user DB, security …), `..`, NUL or a symlink
   out of the folder is refused (state `error`). An absolute path outside `data/`, or a relative one whose file
-  exists outside `data/`, is still used as an old setting, with a WARNING once per pipe and start. Files are
+  exists outside `data/`, is still used as an old setting, with a WARNING once per pipe and start. Old means:
+  the configuration file had that path for that pipe (key and field) when PoPT started (CORE-264). Every way
+  that stores a pipe refuses a new path outside the folder, the path resolved with its symlinks first:
+  `cfg.set` / `cfg.patch` / `cfg.set_many` (also from the remote GUI), `PipeManager.save`, `pipe.attach`,
+  `Main_CFG.set_pipe_CFG` and the station dialog (text `ptab_pipe_err_path`); this holds for every back end
+  (a path beside a tcp or serial back end too). `--import-cfg` brings no TX/RX path (they stay local); with
+  `--local` a path against the rule stays local too, even after "yes", and the console names the pipe
+  (CORE-266). `Main_CFG.set_CFG_by_key('pipe_cfgs', …)` (`--set-cfg`, PRP `SET_CONFIG`, the import) and the
+  PRP check before storing refuse such an area as well. The
+  same old path may be written again unchanged; any other outside path is new. Files are
   opened with `O_NOFOLLOW` where the system has it. Write errors set state `error`; the back end retries at the next
   poll or write. The RX file grows to at most `pipe_parm_rx_max_kib` (default 10 MiB). When it is full: state
   `error` 'RX file full'; a connected pipe disconnects, a UI pipe drops and counts. When the other program
@@ -215,7 +224,16 @@ MaxFrame 0–7 (0 = value of the port), `pipe_parm_pid` 0–255, MaxPacDelay 1�
 Fields of a row: `key`, `port`, `own_call`, `dest`, `kind`, `backend`, `target`, `state`, `rx_bytes`
 (air → back end), `tx_bytes` (back end → air), `waiting` (bytes queued for air), `dropped`, `client`,
 `last_error`, `since`, `conn_uid`. UI pipes add `ports`, `rx_frames`, `tx_frames`, `dropped_frames`. Connected
-pipes add `rnr` and `rx_pending`.
+pipes add `rnr` and `rx_pending`. In `last_error` every path is cut to its last part, for every client (an OSError
+text names the full path; SECURITY>CORE-177): `[Errno 2] No such file or directory: 'rx.fifo'`.
+
+**Facade `pipe.status(key='')`** (audit B27, R82; `key` at most 40 characters): these rows for the GUI and the
+remote GUI - role admin; like `ext.instance` open to a network admin (N172), shut for viewer and operator over the
+net. Only the fields above go out (allow list `STATUS_FIELDS`, plain types, texts at most 200 characters, at most
+200 rows). For a network client `target` and `last_error` go through the mask of the Direwolf log lines
+(`ext_ui_port.mask_line`: secrets always `***`, addresses `***` unless `gui.error_addresses_plain` or the standing
+gate of an admin on a safe transport); a client the registry does not know counts as remote. The local GUI gets the
+rows as `status()` gives them. Read only: nothing is started or changed.
 
 ## 5. Errors, edge cases, limits
 

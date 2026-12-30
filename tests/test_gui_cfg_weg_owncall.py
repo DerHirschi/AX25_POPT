@@ -11,6 +11,7 @@ from cfg.string_tab import STR_TABLE
 from core.security.own_calls import GUARD_RANGES, normalize_guard_cfg
 from gui.security.tab_rules import OC_TIMES, parse_ports
 from test_gui_security_owncall_fields import TestOwnCallFields
+from tests.display_ok import display_ok
 
 KEYS = ('sec_cfg_oc_startup', 'sec_cfg_oc_startup_tip', 'sec_cfg_oc_echo', 'sec_cfg_oc_echo_tip', 'sec_cfg_oc_count',
         'sec_cfg_oc_count_tip', 'sec_cfg_oc_foreign_ssid', 'sec_cfg_oc_foreign_ssid_tip', 'sec_cfg_oc_shared',
@@ -32,7 +33,7 @@ class TkFreeTest(unittest.TestCase):
             self.assertEqual(len({t.count('{}') for t in texts}), 1, key)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestGuardFields(TestOwnCallFields):
     def _collect(self, tab):
         with patch.object(tab, '_wl_store', return_value=True), patch.object(tab, '_px_store', return_value=True):

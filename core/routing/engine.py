@@ -56,6 +56,7 @@ from core.routing.link_fault import LinkFault
 from core.routing.axip_share import AxipShare, HINT_EN as AXIP_HINT
 from core.routing.flap_damp import FlapDamp
 from core.routing.stability import Stability
+from core.routing.reach import RoutingReach
 from core.routing.locks import LockSeen, build as build_locks
 from core.routing.inventory_feed import InventoryFeed
 from core.routing.debug_log import LOG as DEBUG_LOG, get as get_debug_log
@@ -142,6 +143,31 @@ def _incoming_alive(cir, key) -> bool:
             and (cir.my_id, cir.created) == key and cir.session is None)
 
 
+def _event_name(kind: str, arg) -> str:
+    """ PRP-120 (live 2.127.97: the part 'events' up to 2.5 s): an L4 event for the slow round log """
+    if kind == 'call':
+        method = arg[0] if isinstance(arg, tuple) else arg
+        return f'call:{method}'
+    return kind
+
+
+def _event_session(session, kind: str, arg):
+    """ the session an L4 event went to (cir_data: the circuit's, None when it was gone) """
+    if kind == 'cir_data':
+        return getattr(arg[0], 'session', None)
+    return session
+
+
+def _cli_cmd(session) -> str:
+    """ name of the last CLI command of an L4 session ('' without a CLI or before the first command) """
+    name = getattr(getattr(session, 'cli', None), 'last_cmd', '')
+    return name if isinstance(name, str) else ''
+
+
+def _cmd_text(name: str) -> str:
+    return f' (command {name})' if name else ''
+
+
 class RoutingEngine:
     def __init__(self, popt_handler):
         self.popt = popt_handler
@@ -172,6 +198,7 @@ class RoutingEngine:
         self.best.on_change = self.stability.best_changed
         self.db.stability = self.stability  # stage C/D in the choice (find_best) and the route table
         self.link_fault = LinkFault()     # PRIO 64 A1: disturbed L2 links count as quality 0 (params link_fault)
+        self.reach = RoutingReach()       # P181: N- and autorouting links count once they hear us (routing.reach)
         self._dx_factor_query = None      # DX mode (core/dx_mode, DEV-Core): port_id -> NODES interval factor
         self._guard_errors = set()       # (step, error) already logged by _guarded()
         self._l4_refused = {}            # blocked L4 caller -> last log (monotonic), accept_l4()
@@ -310,6 +337,7 @@ class RoutingEngine:
             self.axip_share.configure(routing.get('axip_share', {}))
             self.flap_damp.configure(routing.get('flap_damp', {}))
             self.stability.configure(routing.get('stability', {}))
+            self.reach.configure(routing.get('reach', {}))
             peers = self.links.build_peers(routing) if self.enabled else []
             if self.enabled:
                 peers = self.auto.merge(peers)
@@ -318,7 +346,9 @@ class RoutingEngine:
             for peer in self.db.peers:
                 if peer not in peers and peer.conn is not None:
                     self.links.disconnect(peer, 'link no longer in the config' if self.enabled else 'routing off')
+            self.reach.prime(peers)                 # P181: no checked link counts before its first 10 s round
             self.db.set_peers(peers)
+            self._guarded('stab_mark', self.stability.mark, peers)     # B15: quarantine by hand acts at once
             self._local_calls = frozenset(p.call for p in peers if p.internal)
             self._own_calls = frozenset(c for c in (norm_call(x) for x in (node_call, *self._local_calls)) if c)
             self.refresh_claim_map()
@@ -638,6 +668,20 @@ class RoutingEngine:
                 return True     # from the network behind the neighbour
         return out_peer.call in in_peer.no_transit_with or in_peer.call in out_peer.no_transit_with
 
+    def _axip_lost(self, peer) -> bool:
+        """ P181 / PRIO 44: axip_watch finding C blocks the AXIP address of this link (port key
+        parm_axip_watch_block, off by default): it answers only right after its own transmission """
+        query = getattr(self.get_port(peer.port_id), 'axip_unreachable', None)
+        if not callable(query):
+            return False            # no AXIP port: there is no finding C
+        axip = getattr(peer, 'axip', ('', 0)) or ('', 0)
+        try:
+            return bool(query(ip=str(axip[0] or ''), call=str(peer.call)))
+        except Exception as e:
+            log_throttled(logger, logging.WARNING, ('axip_lost', int(peer.port_id)),
+                          f'Routing: axip_watch query {peer.call} port {peer.port_id}: {e}')
+            return False            # one port's error must not stop the round; the proof itself still decides
+
     def get_port(self, port_id: int):
         try:
             return self.popt.port_manager.ax25_ports.get(int(port_id))
@@ -822,6 +866,9 @@ class RoutingEngine:
         for conn, pid, data, typ, km in self.auto.recheck():
             conn.l3_link = self
             if self.auto.add(conn.to_call_str, int(conn.port_id), typ, km, 'link') is not None:
+                mark = getattr(conn, 'hist_claimed', None)      # PRIO 118b: its CONN entry gets ROUTER
+                if callable(mark):
+                    mark()
                 self._link_up(conn)
                 if data:
                     self._handle(('rx', conn, pid, data))
@@ -875,6 +922,8 @@ class RoutingEngine:
     def heard_peer(self, port_ids, frame_conf: dict):
         """ port thread, every received frame (PRIO 112, linkprobe_lmin.md 3.5): notes the time for a link that
             measures only after reception. One dict lookup, no queue, no log; nothing to do without such links """
+        if self.reach.index:
+            self.reach.rx_l2(port_ids, frame_conf, self.is_own_call)     # P181: an answer of a checked link
         index = self.rx_gate_index
         if not index:
             return
@@ -919,6 +968,7 @@ class RoutingEngine:
         start = clock()
         deadline = start + CORE_BUDGET_S
         parts = {}
+        self._slow_event = (0.0, '', '', '')     # PRP-120: the slowest L4 event of this round (dispatch_sessions)
         dispatch = getattr(self, 'dispatch_sessions', None)     # test doubles of the engine have none
         if dispatch is not None:
             dispatch(deadline=deadline)     # L4 events of the worker first (sessions and services)
@@ -939,15 +989,19 @@ class RoutingEngine:
             parts['sessions'] = total - sum(parts.values())
             text = ', '.join(f'{k} {v:.2f}' for k, v in parts.items())
             what = f'; slowest session {slowest[1]} {slowest[2]} {slowest[0]:.2f} s' if slowest[1] else ''
+            what += _cmd_text(slowest[3]) if slowest[1] else ''
+            event = self._slow_event
+            if event[1]:
+                what += f'; slowest event {event[1]} {event[2]} {event[0]:.2f} s{_cmd_text(event[3])}'
             log_throttled(logger, logging.WARNING, ('routing_core_slow',),
                           f'Routing: core task {total:.2f} s ({text}){what}')
 
     def _sessions_cron(self, deadline: float) -> tuple:
         """ cron (and CLI cron) of the L4 sessions, round robin from where the last round stopped, until
-        deadline. (seconds, uid, part) of the slowest one. """
+        deadline. (seconds, uid, part, last CLI command) of the slowest one. """
         cm = getattr(self.popt, 'connection_manager', None)
         sessions = list(getattr(cm, 'l4_sessions', {}).values())
-        slowest = (0.0, '', '')
+        slowest = (0.0, '', '', '')
         if not sessions:
             return slowest
         first = getattr(self, '_cron_next', 0) % len(sessions)
@@ -974,7 +1028,7 @@ class RoutingEngine:
                     logger.exception(f'Routing: L4 session CLI cron error: {ex}')
             took = time.monotonic() - mark
             if took > slowest[0]:
-                slowest = (took, str(getattr(session, 'uid', '?')), part)
+                slowest = (took, str(getattr(session, 'uid', '?')), part, _cli_cmd(session))
         self._cron_next = first + done
         return slowest
 
@@ -1076,6 +1130,8 @@ class RoutingEngine:
         self.check.tick()
         self._guarded('status_beacon', self.status_beacon.tick)
         if second % 10 == 0:
+            self._guarded('reach', self.reach.update, self.db.peers, self.db.log_change, self.links.connect_on_demand,
+                          self._axip_lost)
             for peer in self.db.peers:
                 self.l3.brosrv10(peer)
             self._guarded('locks', self._locks)     # first-seen times of new locks (10 s resolution)
@@ -1087,7 +1143,9 @@ class RoutingEngine:
                 self.l3.obs_tick()
             self.db.minute_tick(self.params['l3_max_lt'])
             self._guarded('stability', self.stability.minute)      # PRIO 96 7.2 releases, 6.2 hold ends
-            self._guarded('best', self.best.update, self.db, self._best_peer, self.db.log_change)
+            self._guarded('stab_mark', self.stability.mark, self.db.peers)     # B15: the export filter of quarantine
+            self._guarded('stab_pn', self._stab_pn)          # B15 7.6: PN to the own sysop (switch, off)
+            self._guarded('best', self._best_update)
             self.db.drop_unreachable_nodes()         # lost nodes: _on_nodes_lost
             self.ip.minute_tick()
             self.traffic.minute_tick()
@@ -1200,6 +1258,7 @@ class RoutingEngine:
                 self.stat(f'rx_pid_{pid:02x}')
         elif kind == 'auto_link':
             _, conn, typ, km = event
+            self.reach.l2_link(conn.to_call_str, int(conn.port_id))    # its I frame acknowledged our UA
             if self.auto.add(conn.to_call_str, int(conn.port_id), typ, km, 'link') is not None:
                 self._link_up(conn)
         elif kind == 'auto_refused':
@@ -1301,7 +1360,27 @@ class RoutingEngine:
             if reason not in ('mode', 'off', 'own'):
                 self.auto.refuse(call, port_id, reason, km, 'nodes')
             return None
+        # P181: a stranger is heard first; with auto_mode strict it becomes a link only once it proved to hear us
+        self.reach.proofs.seen(call, port_id)
+        if self._names_us(bytes(conf.get('payload', b''))):
+            self.reach.nodes_named_us(call, port_id)
+        if self.reach.auto_mode_for(call, port_id) == 'strict':
+            ok, why = self.reach.proofs.state(call, port_id)
+            if not ok:
+                self.auto.refuse(call, port_id, why, km, 'nodes')
+                return None
         return self.auto.add(call, port_id, typ, km, 'nodes')
+
+    def _names_us(self, payload: bytes) -> bool:
+        """ P181: a NODES broadcast with an entry 'destination = us, best neighbour = us' (it heard us) """
+        if len(payload) < 7 or payload[0] != codec.NODES_SIGNATURE:
+            return False
+        try:
+            entries = codec.decode_nodes_entries(payload[7:])
+        except Exception:       # noqa: BLE001  a broken broadcast proves nothing
+            return False
+        return any(self.is_own_call(e.get('dest_call', '')) and self.is_own_call(e.get('best_neighbor_call', ''))
+                   for e in entries)
 
     def _set_peer_quality(self, call: str, port_id: int, quality: int):
         """TNN ROUTES L4 parameters (THENETMOD): QUAL=10..255 for a THENET link, out of range only
@@ -1480,6 +1559,7 @@ class RoutingEngine:
         at most L3_RTT_FAST_MAX times per L3_RTT_FAST_WINDOW and neighbour (review R25 SOLL-2)."""
         peer.rttstart = 0
         peer.rtt_time = 0
+        peer.rtt_echoes = 0                 # PRP-143: no echo on the new link yet
         now = _fast_clock()
         starts = [t for t in getattr(peer, 'rtt_fast_starts', []) if now - t < L3_RTT_FAST_WINDOW]
         if len(starts) < L3_RTT_FAST_MAX:
@@ -1654,6 +1734,7 @@ class RoutingEngine:
                         return count
                     session, kind, arg = self._sess_events.popleft()
                 count += 1
+                mark = time.monotonic()
                 try:
                     if kind == 'incoming':
                         self._new_incoming_session(*arg)
@@ -1681,6 +1762,11 @@ class RoutingEngine:
                 except Exception as ex:
                     what = 'disconnect' if kind == 'end' else kind
                     logger.error(f'Routing: L4 session {what} failed: {ex}', exc_info=True)
+                took = time.monotonic() - mark
+                if took > getattr(self, '_slow_event', (0.0,))[0]:
+                    target = _event_session(session, kind, arg)
+                    self._slow_event = (took, _event_name(kind, arg), str(getattr(target, 'uid', '') or '-'),
+                                        _cli_cmd(target))
 
     def _peer_port(self, call: str):
         """Port of the link the best route to `call` leaves on; None when the engine knows no such link.
@@ -1995,6 +2081,7 @@ class RoutingEngine:
             snap['locks'] = self._locks()
         if 'stability' in parts:
             snap['stability'] = self.stability.snapshot()      # PRIO 96 9.1 (read only)
+            snap['reach'] = self.reach.snapshot()              # P181 (read only)
 
     # PRIO 36: status icon of the main window (no logic in the GUI)
     PROBLEM_GRACE = 180     # s after start without any link up: still starting, no problem yet
@@ -2047,6 +2134,13 @@ class RoutingEngine:
                        f'routing config reloaded')
         self.load_config()
 
+    def _stab_pn(self):
+        """ worker, once a minute: the sysop PN events of the stability module to the BBS (7.6) """
+        events = self.stability.take_pn()
+        if events:
+            from core.routing import stab_pn
+            stab_pn.send(self.popt, events)
+
     def _guarded(self, name: str, fnc, *args):
         """Worker: an optional step of the second tick; its error must not stop the steps after
         it (minute tick, history, status). Each different error is logged once."""
@@ -2078,10 +2172,18 @@ class RoutingEngine:
         except Exception:       # a broken query must not stop the broadcasts: normal interval
             return 1
 
-    def _best_peer(self, dest: str) -> str:
-        """Worker (db.lock held): call of the best neighbour to dest, '' = not reachable."""
-        quality, peer = self.db.find_best(dest, DG | 2 | 4)
+    def _best_peer(self, dest: str, candidates=None) -> str:
+        """Worker (db.lock held): call of the best neighbour to dest, '' = not reachable. candidates: the peers
+        with a route to dest (RoutingDB.route_index), None = all"""
+        quality, peer = self.db.find_best(dest, DG | 2 | 4, candidates=candidates)
         return peer.call if quality and peer is not None else ''
+
+    def _best_update(self):
+        """ Worker, minute tick (db.lock held): the best way of every node for its history. PRP-138 (x50: 5 s under
+        the lock, the core thread's L4 events waited): the candidates of find_best come once from route_index() -
+        the same answers, without a walk over every link per node """
+        via = self.db.route_index()
+        self.best.update(self.db, lambda dest: self._best_peer(dest, via.get(dest, ())), self.db.log_change)
 
     def own_calls(self) -> frozenset:
         """Any thread, no lock: node call and the calls of the internal links (L/L+), upper case with SSID,

@@ -39,8 +39,9 @@ class FakeCfg:
 
 class _Watch:
     missing = []
+    unchanged = []          # KOORDINATION>CORE-249: the same bytes already (S4)
 
-    def __init__(self, _paths):
+    def __init__(self, _paths, _cfg=None):
         pass
 
     def not_written(self):

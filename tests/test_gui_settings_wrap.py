@@ -13,6 +13,7 @@ import os
 import unittest
 
 from gui.gui_classes.guiCL_flow import arrange
+from tests.display_ok import display_ok
 
 # EAX, DAMA slave, DAMA master, Acknowledge, UI gateway as measured at 1536x810 (width, height)
 SIZES = [(270, 174), (278, 148), (302, 266), (360, 84), (198, 56)]
@@ -47,7 +48,7 @@ class TestArrange(unittest.TestCase):
 class _Tk(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('no display (use xvfb-run)')
         import tkinter as tk
         try:
@@ -174,9 +175,17 @@ class TestPortTab(_Tk):
             self.assertGreaterEqual(tab._proto_flow.columns(), 2, width)
 
     def test_narrow_fewer_columns(self):
-        wide = self.check_fits(1536 - 216)._proto_flow.columns()
-        narrow = self.check_fits(760, 720, strict=False)._proto_flow.columns()
-        self.assertLess(narrow, wide)
+        # Windows fit (KOORDINATION>GUI-2-156): with a narrower font (Selawik / Segoe UI) 760 px still holds three
+        # columns - narrower in steps until the columns drop, never below the widest single group
+        tab = self.check_fits(1536 - 216)
+        wide = tab._proto_flow.columns()
+        floor = max(item.winfo_reqwidth() for item in tab._proto_flow._items)
+        self.assertGreater(wide, 1)
+        width, narrow = 760, wide
+        while narrow >= wide and width > floor:
+            narrow = self.check_fits(width, 720, strict=False)._proto_flow.columns()
+            width -= 40
+        self.assertLess(narrow, wide, width)
 
 
 class TestPageStackHosts(_Tk):

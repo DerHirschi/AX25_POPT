@@ -15,6 +15,7 @@ from unittest import mock
 import bbs.bbs_ui_port as bp
 from core.ui_port import wire
 from core.ui_port.queries import QUERIES, SNAPSHOTS
+from tests.display_ok import display_ok
 
 FACTORS = (1, 10, 20, 50)
 QUEUE_X1, NODES_X1 = 7000, 100
@@ -271,7 +272,7 @@ class Reader(unittest.TestCase):
         self.assertEqual(got, [QUEUE_X1])
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class Window(unittest.TestCase):
     """ the forward window over the facade (tests/bbs_facade_world.FacadeWorld, answers at once) """
     @classmethod

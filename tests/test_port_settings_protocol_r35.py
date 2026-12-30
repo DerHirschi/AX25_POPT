@@ -22,6 +22,7 @@ from cfg.default_config import getNew_port_cfg
 from cfg.schema import ax25 as schema
 from fnc.str_fnc import get_strTab
 from gui.settings.port_settings import model, protocol_model as pm
+from tests.display_ok import display_ok
 
 KEYS = tuple(key for key in getNew_port_cfg() if key.startswith(('parm_eax_', 'parm_dama_')))
 LANGS = range(11)
@@ -45,7 +46,7 @@ class TestSchema(unittest.TestCase):
         self.entries = {e['path'].rsplit('.', 1)[1]: e for e in schema.ENTRIES}
 
     def test_every_key_described(self):
-        self.assertEqual(len(KEYS), 22)
+        self.assertEqual(len(KEYS), 24)             # P181: + dama_max_km, dama_unknown_ok
         # DEV-AX25 groups (PRIO 50 'Acknowledge', PRIO 9 L3 (2) 'UI gateway'): tests/test_ax25_ack_p50.py,
         # tests/test_ax25_ui_gateway_p9.py
         self.assertEqual(set(KEYS), {key for field, key in pm.FIELDS
@@ -67,6 +68,9 @@ class TestSchema(unittest.TestCase):
             for key, limits in module.RANGES.items():
                 self.assertEqual(self.entries['parm_' + key]['range'], limits, key)
         self.assertEqual(EAX_LIMITS['parm_eax_burst_max_s'][2], 120.0)
+        # P181: the distance limit of the driver (dama_const, not in DAMA_SLAVE_RANGES yet)
+        from ax25.ax25_ports.dama_const import DAMA_SLAVE_MAX_KM_RANGE
+        self.assertEqual(self.entries['parm_dama_max_km']['range'], DAMA_SLAVE_MAX_KM_RANGE)
 
     def test_defaults_inside_the_limits(self):
         defaults = getNew_port_cfg()
@@ -151,7 +155,7 @@ class TestModel(unittest.TestCase):
                                 dama_lost_s='90.5', dama_back_s='0', dama_master=True, dama_tout_s='0.5',
                                 dama_max_prio='20', dama_idle_after_s='1200', dama_idle_poll_s='30',
                                 dama_pause_every_s='0', dama_n2='5', dama_max_poll_violations='3',
-                                dama_mc_rotation=False)
+                                dama_mc_rotation=False, dama_max_km='150', dama_unknown_ok=False)
         new, errors = model.collect(cfg, form)
         self.assertEqual(errors, [])
         expected = dict(parm_eax_mode='try', parm_eax_maxframe=63, parm_eax_fallback_tries=3, parm_eax_burst_max_s=2.5,
@@ -161,7 +165,7 @@ class TestModel(unittest.TestCase):
                         parm_dama_lost_s=90.5, parm_dama_back_s=0.0, parm_dama_master=True, parm_dama_tout_s=0.5,
                         parm_dama_max_prio=20, parm_dama_idle_after_s=1200.0, parm_dama_idle_poll_s=30.0,
                         parm_dama_pause_every_s=0.0, parm_dama_n2=5, parm_dama_max_poll_violations=3,
-                        parm_dama_mc_rotation=False)
+                        parm_dama_mc_rotation=False, parm_dama_max_km=150, parm_dama_unknown_ok=False)
         self.assertEqual({key: new[key] for key in KEYS}, expected)
         for key, value in expected.items():
             self.assertIs(type(new[key]), type(value), key)
@@ -172,13 +176,17 @@ class TestModel(unittest.TestCase):
         # the drivers take the values as they are
         self.assertEqual(dama_slave.dama_cfg_from_port(new)['dama_masters'], ['MD1ABC-3', 'MD2XYZ'])
         self.assertEqual(dama_master.dama_master_cfg_from_port(new)['dama_tout_s'], 0.5)
+        slave = dama_slave.dama_cfg_from_port(new)          # P181: the driver reads the two new keys as saved
+        self.assertEqual((slave['dama_max_km'], slave['dama_unknown_ok']), (150, False))
 
     def test_errors(self):
         cfg = port_cfg()
         for field, value, error in (('eax_maxframe', '64', 'tn_err_range'), ('eax_maxframe', '1.5', 'tn_err_number'),
                                     ('eax_burst_max_s', '0.4', 'tn_err_range'), ('eax_burst_max_s', 'x', 't2e_err_float'),
                                     ('dama_tout_s', '10.5', 'tn_err_range'), ('dama_n2', '', 'tn_err_number'),
-                                    ('dama_masters', 'MD1ABC TOOLONGCALL', 't2e_err_call')):
+                                    ('dama_masters', 'MD1ABC TOOLONGCALL', 't2e_err_call'),
+                                    ('dama_max_km', '20001', 'tn_err_range'), ('dama_max_km', '-1', 'tn_err_range'),
+                                    ('dama_max_km', '12.5', 'tn_err_number')):     # P181 counter-checks
             with self.subTest(field=field, value=value):
                 form = model.form_from_cfg(cfg)
                 form['protocol'][field] = value
@@ -231,7 +239,7 @@ class TestTexts(unittest.TestCase):
 class TestTab(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('no display (use xvfb-run)')
         import tkinter as tk
         try:

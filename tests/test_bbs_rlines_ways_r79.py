@@ -55,8 +55,9 @@ class WayTime(unittest.TestCase):
         self.db = make_memory_db(with_data=False)
 
     def last(self):
-        (row,) = [r for r in rows(self.db, 'fwdPaths')]
-        return str(row[-1])
+        # lastUpdate by name: fwdPaths has lastPN after it (PRIO 185 G)
+        (row,) = self.db._send_query('SELECT lastUpdate FROM fwdPaths;') or [(None,)]
+        return str(row[0])
 
     def test_time_of_the_r_line(self):
         learn(self.db, [FBB, DPB])

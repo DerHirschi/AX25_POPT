@@ -24,6 +24,7 @@ from datetime import datetime
 from cfg.constant import SQL_TIME_FORMAT
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
+from core.stat_batch import holding
 
 BW_BUCKET_SEC = 10
 BW_BUCKETS = 60
@@ -234,6 +235,8 @@ class PortStatistic:
             self._dropped = 0
 
     def _kick_writer(self):
+        if holding():
+            return                          # PRIO 164 S3: the StatBatch writes the rows (batch_flush)
         with self._kick_lock:
             self._wake.set()
             writer = self._writer
@@ -251,8 +254,9 @@ class PortStatistic:
                     return                  # stop_writer() (or a newer writer took over)
                 self._wake.clear()
             try:
-                self.uptime_beat()
-                self.flush_pending()
+                if not holding():           # the StatBatch took over meanwhile: it writes the rows
+                    self.uptime_beat()
+                    self.flush_pending()
             except Exception:   # never let the writer die: rows of later minutes still need it
                 logger.exception('PortStatistic: writer failed')
             if self._wake.wait(WRITER_IDLE_S):
@@ -296,6 +300,12 @@ class PortStatistic:
             except Exception:
                 log_throttled(logger, logging.WARNING, 'portstat_uptime', 'PortStatistic: run time not written',
                               exc_info=True)
+
+    def batch_flush(self) -> int:
+        """ PRIO 164 S3: the StatBatch's source (inside its one transaction): the run time row, then the queued
+        minute rows; rows written """
+        self.uptime_beat(force=True)
+        return self.flush_pending()
 
     def flush_pending(self) -> int:
         """ Write all queued minute rows (any thread, one at a time); returns the number written.

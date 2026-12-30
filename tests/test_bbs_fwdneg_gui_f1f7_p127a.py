@@ -164,7 +164,7 @@ class TestFitWithRuns(base.TestFit):
                     auth_tries={f'MD{n % 9 + 1}B{chr(65 + n)}': 99 for n in range(20)})
         bad = []
         try:
-            for theme in [t for t in base.FIT_THEMES if t in style.theme_names()]:
+            for theme in list(__import__('fit_themes').ready(style)):      # TESTWACHE-174: all 6
                 style.theme_use(theme)
                 for lang in sorted(LANG_IND.values()):
                     holder = ttk.Frame(self.root)

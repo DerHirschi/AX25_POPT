@@ -18,6 +18,7 @@ from core.ext_process import ext_ui_port
 from core.ext_process.port_link import sync_instance
 from gui.settings.port_settings import direwolf_model as dm
 from gui.settings.port_settings import model
+from tests.display_ok import display_ok
 
 CONF = "MYCALL MD1ABC\nKISSPORT 10095\nPTT GPIO 17\nPBEACON delay=1 every=30\n"
 
@@ -120,7 +121,8 @@ class TestModel(_Files):
         form['direwolf'].update(ready_timeout='10', extra_args='')
         _new, errors = model.collect(cfg, form, None, [])
         self.assertEqual({f for f, _k, _a in errors}, {'dw_exe', 'dw_conf'})
-        self.assertTrue(all(k == 'dw_err_text' for _f, k, _a in errors))
+        # KOORDINATION>DIREWOLF-65: the reason as a string key (the GUI language), not the core's English text
+        self.assertEqual({k for _f, k, _a in errors}, {'dw_why_abs', 'dw_why_missing'})
 
     def test_leaving_direwolf_clears_reference(self):
         cfg = port_cfg(1, 'KISSTCP', ('127.0.0.1', 10095), parm_ext_instance='dw-port1')
@@ -435,7 +437,7 @@ class FakePort:
 class TestTab(_Files):
     @classmethod
     def setUpClass(cls):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('no display (use xvfb-run)')
         import tkinter as tk
         try:
@@ -502,7 +504,10 @@ class TestTab(_Files):
         self.tab._dw_view._vars['exe'].set('relative/direwolf')
         self.assertFalse(self.tab.set_vars_to_cfg())
         self.assertEqual(self.setting, before)
-        self.assertTrue(any('exe' in line for line in self.tab.error_lines()))
+        # KOORDINATION>DIREWOLF-65: the field's label and the reason in the GUI language, not 'exe: ...'
+        get = self.tab._get
+        self.assertIn(f"{get('dw_exe')}: {get('dw_why_abs')}", self.tab.error_lines())
+        self.assertFalse(any('exe:' in line for line in self.tab.error_lines()))
 
     def test_status_refresh_and_stop(self):
         view = self.tab._dw_view

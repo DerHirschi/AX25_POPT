@@ -16,6 +16,7 @@ from cfg.popt_config import POPT_CFG
 from cfg.route_audit_cfg import CFG_KEY, DEFAULTS, LIMITS
 from cfg.string_tab_routing import STR_TABLE_ROUTING
 from gui.routing import audit_model as am
+from tests.display_ok import display_ok
 
 
 class FakeCfg:
@@ -71,7 +72,7 @@ class TestModel(unittest.TestCase):
         self.assertEqual(am.form(am.load(FakeCfg(None))), {k: str(DEFAULTS[k]) for k in am.KEYS})
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestTab(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

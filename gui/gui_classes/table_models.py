@@ -66,7 +66,8 @@ def connect_rows(rows, now=None) -> list:
         typ = str(row.get('typ', '') or '')
         values = (int(row.get('ch', 0) or 0), str(row.get('to_call', '')), str(row.get('my_call', '')),
                   int(row.get('port_id', 0) or 0), typ, shown)
-        icon = side_icon_key(CLI_TYP_DIGI if row.get('digi') else typ, bool(row.get('link')))
+        icon = side_icon_key(CLI_TYP_DIGI if row.get('digi') else typ, bool(row.get('link')),
+                             router=bool(row.get('router')))        # GUI-314: node interlink
         out.append((str(row.get('key')), values, icon, bool(row.get('bell'))))
     return out
 

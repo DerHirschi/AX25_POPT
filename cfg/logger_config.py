@@ -394,14 +394,16 @@ def setup_logging(app: str = 'popt') -> bool:
     this module did before CONFIG-86). The first call does it, every later one returns False and changes nothing
     (no second handler after a restart of the core in the same GUI). Called in the main thread before the first
     thread, so it needs no lock; app ('gui', 'core', 'wizard', 'test' ...) is kept in SETUP_APP. app 'remote' (PoPT.py
-    --remote) writes its main log as popt-remote<date>.log. """
+    --remote) writes its main log as popt-remote<date-time>-<pid>.log. """
     st = _st()
     if st.setup_app:
         return False
     st.setup_app = app or 'popt'
     # Data
     if not os.path.exists(CFG_data_path):
-        os.makedirs(CFG_data_path)
+        # KOORDINATION>GUI-317: two PoPT started at once in a new folder (two remote GUIs) - the other one may
+        # create it between the check and this line
+        os.makedirs(CFG_data_path, exist_ok=True)
         st.lg_msg.append(CFG_data_path)
     # Logging: logs hold calls and hosts - the folder 0700, every log file 0600, also those of older versions and
     # after a rotation (B-0481). Runs before the first handler opens a file; links are not followed
@@ -412,8 +414,12 @@ def setup_logging(app: str = 'popt') -> bool:
         st.lg_msg.append(CFG_logging_path)
     # R71 (KOORDINATION, owner exception for DEV-Logs): the remote GUI (PoPT.py --remote) runs next to a local PoPT
     # in the same folder - its own main log, so two processes never rotate one file
-    prefix = 'popt-remote' if st.setup_app == 'remote' else 'popt'
-    st.f_name = f"{CFG_logging_path}{prefix}{datetime.now().strftime('%y%m%d-%H%M')}.log"
+    # KOORDINATION>CORE-247 (DEV-GUI): two remote GUIs started in one minute shared one file - seconds and the
+    # pid in the name. The local name stays (one core per data folder; tools/station_eval.py reads it)
+    if st.setup_app == 'remote':
+        st.f_name = f"{CFG_logging_path}popt-remote{datetime.now().strftime('%y%m%d-%H%M%S')}-{os.getpid()}.log"
+    else:
+        st.f_name = f"{CFG_logging_path}popt{datetime.now().strftime('%y%m%d-%H%M')}.log"
 
     for name in ('matplotlib', 'chardet', 'aprslib', 'playsound', 'playsound3', 'gtts', 'urllib3', 'PIL'):
         logging.getLogger(name).setLevel(logging.WARNING)

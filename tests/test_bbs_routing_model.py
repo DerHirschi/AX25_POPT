@@ -147,7 +147,7 @@ class TestForwardUnchanged(unittest.TestCase):
 class TestNoTk(unittest.TestCase):
     def test_no_tk_import(self):
         self.assertNotIn('tkinter', getattr(rm, '__dict__', {}))
-        src = open(os.path.join(_HERE, 'gui', 'bbs_gui', 'bbs_settings', 'routing_model.py')).read()
+        src = open(os.path.join(_HERE, 'gui', 'bbs_gui', 'bbs_settings', 'routing_model.py'), encoding='utf-8').read()
         self.assertNotIn('import tkinter', src)
         self.assertNotIn('from gui', src)
 
