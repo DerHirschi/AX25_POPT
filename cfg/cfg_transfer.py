@@ -827,7 +827,8 @@ IMPORT_NEVER_SWITCHED_ON = {
     'converse': (('host_enabled',), ('tcp_listen',)),
     # own APRS bulletins (N128, SECURITY>RECHTE-27 MUSS 1): PoPT then sends by itself, user lines under the
     # user's call - switched on only locally; the sysop lines of a file arrive stopped (_bln_lines_stopped)
-    'aprs_ais': (('aprs_bln_tx_active',), ('aprs_bln_user_tx',)),
+    # D13.28: an APRS beacon of the file goes on air at once - switched on only where the same one is on here
+    'aprs_ais': (('aprs_bln_tx_active',), ('aprs_bln_user_tx',), ('aprs_beacons', '*', 'be_enabled')),
     # the file area (R73, SECURITY>KOORDINATION-593 S2): files of this computer for radio users, uploads onto its
     # disk, private folders - a file may switch them off, never on
     'ft_cfg': (('share_enabled',), ('share_upload_enabled',), ('share_private_enabled',), ('share_yapp_ri',),
@@ -908,6 +909,24 @@ def _bln_lines_stopped(old, new, kept):
             stopped = True
     if stopped:
         kept.append('aprs_ais.aprs_bln_tx.active')
+
+
+def _beacons_stopped(old, new, kept):
+    """ D13.28: a beacon of the file (beacon_tasks) arrives switched off unless the same entry (port, own call,
+    destination, type - _local_entry_id) is on here already; with the beacons switched on it would send at once.
+    kept gets the path when one was switched off. """
+    if not isinstance(new, list):
+        return
+    local_on = {_local_entry_id('beacon_tasks', item) for item in (old if isinstance(old, list) else [])
+                if isinstance(item, dict) and item.get('is_enabled') is True}
+    stopped = False
+    for item in new:
+        if isinstance(item, dict) and item.get('is_enabled') is True \
+                and _local_entry_id('beacon_tasks', item) not in local_on:
+            item['is_enabled'] = False
+            stopped = True
+    if stopped:
+        kept.append('beacon_tasks.is_enabled')
 
 
 def _limit_value(cfg, key, default, low, high) -> int:
@@ -1787,6 +1806,8 @@ def _build_section(cfg, name, payload, mode, stripped_paths, kept=None, weaker=N
         _converse_links_never_switched_on(old.get('converse'), new['converse'])
     if not local and 'aprs_ais' in new and 'aprs_ais' in payload:
         _bln_lines_stopped(old.get('aprs_ais'), new['aprs_ais'], kept if kept is not None else [])
+    if not local and 'beacon_tasks' in new and 'beacon_tasks' in payload:
+        _beacons_stopped(old.get('beacon_tasks'), new['beacon_tasks'], kept if kept is not None else [])
     if 'routing' in new and 'routing' in payload:
         _routing_import_rules(old.get('routing'), new['routing'])
     if name == 'stations':
