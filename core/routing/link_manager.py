@@ -397,6 +397,21 @@ class LinkManager:
             mark_disco(peer.conn, why)
             self._requests.append(('disconnect', peer.conn))
 
+    def reset(self, peer, why: str):
+        """K8 (interop, silent Xnet): a routing link reset (L3RTT timeout). Before, disconnect() only asked L2 for
+        an orderly end: with L3 frames still waiting, L2 sent the DISC after up to DISCO_FLUSH_S (300 s) without
+        progress, and the peer stayed up with its routes and nodes all that time - routing over a dead link.
+        Now the routes go at once (_link_down of this connection, worker thread) and L2 ends the link at once: the
+        second conn_disco() (hard end) sends the DISC now and drops the waiting frames. Without waiting data the
+        first call sends the DISC as before (nothing changes on the wire). A late L2 end of this connection finds
+        no peer any more; the new link waits until the old one has left the port (PRP-317)."""
+        conn = peer.conn
+        if conn is None:
+            return
+        mark_disco(conn, why)
+        self._requests.append(('reset', conn))
+        self.e._link_down(conn, '', f'own DISC: {why}' if why else 'own DISC')
+
     def l2_srtt10(self, peer) -> int:
         """L2 smoothed RTT in 10 ms (for THENET peers)."""
         try:
@@ -416,6 +431,10 @@ class LinkManager:
                     self._connect(obj)
                 elif action in ('disconnect', 'disconnect_conn'):
                     obj.conn_disco()            # why: mark_disco() before the request
+                elif action == 'reset':
+                    obj.conn_disco()
+                    if getattr(obj, '_await_disco', False):
+                        obj.conn_disco()        # K8: data waits - the second call ends the link now (hard)
                 elif action == 'measure':
                     self.e.lplus.connect(obj)
                 elif action == 'send_text':

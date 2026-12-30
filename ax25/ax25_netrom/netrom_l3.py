@@ -17,7 +17,6 @@ from ax25.ax25_netrom.l2_queue import count_l3_enqueue, l2_seq_mark
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from core.routing.debug_log import get as get_debug_log
-from core.routing.link_manager import mark_disco
 from core.routing.constants import (
     INP, TNN, THENET, NETROM, LEARN, HORIZON, DIRTY, DEFAULT_LT, LEARNQUAL, L3_RTT_TIME,
     L3_RTT_TIMEOUT, L3_RTT_DEFER_MAX, L3_RTT_ECHO_MAX, L3_RTT_FAST_TIME, DONT_CHANGE_QUAL, DG, VC, VC_FAR, HOST_MASK, rtt2qual, qual2rtt, is_netrom_class,
@@ -292,9 +291,9 @@ class NetRomL3:
                     peer.stats['timeouts'] += 1
                     self.db.log_change('rtt', f'{peer.call}: L3RTT timeout -> link reset')
                     link_axip = getattr(peer.conn, 'axip_add', None)        # NETROM-107: address of this link
-                    if peer.conn is not None:
-                        mark_disco(peer.conn, 'L3RTT timeout')     # NETROM-105: the reason of the down line
-                    self.e.links.disconnect(peer)
+                    # K8: routes gone and L2 ended at once, also with L3 frames still waiting (NETROM-105: the
+                    # reason of the down line)
+                    self.e.links.reset(peer, 'L3RTT timeout')
                     share = getattr(self.e, 'axip_share', None)
                     if share is not None:
                         share.anomaly(peer.call, peer.port_id, 'l3rtt_timeout', axip=link_axip)

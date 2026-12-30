@@ -829,6 +829,27 @@ Now (`link_manager.old_link_ending`):
 
 Tests: `tests/test_routing_relink_old_link_prp317.py`.
 
+### 3.26 Routing link reset: routes back and DISC at once (K8, R82; visible to the neighbour)
+
+Found in the TestBBS check with a silent Xnet: "deferral ends: no L2 progress for 180 s, link reset" was logged at
+11:25:38, but the DISC came at 11:30:59. L3 frames of the link still waited (611 bytes), and the reset only asked L2
+for an orderly end, which waits up to `DISCO_FLUSH_S` (300 s) without progress. The neighbour stayed up with its
+routes and nodes all that time: routing over a dead link. Against LinBPQ without waiting data the DISC came at once.
+
+Now a routing link reset (L3RTT timeout, also at the end of a deferral and at `L3_RTT_DEFER_MAX`;
+`link_manager.reset`):
+
+- The routes, the quality and the nodes over the neighbour go at once: the link's down handling runs in the same
+  second (down line "own DISC: L3RTT timeout"); the later end of the old L2 connection changes nothing.
+- L2 ends the link at once: when data waits, the second `conn_disco()` (hard end) sends the DISC now and drops the
+  waiting frames. Without waiting data one DISC as before - nothing changes on the wire. A silent neighbour that
+  does not answer the DISC is no longer the routing's matter (its routes are gone already).
+- The new link waits until the old connection has left the port (3.25).
+- Other ends (by sysop, link removed from the config, N- without L3 activity, port mode) stay orderly: user data
+  still goes out, the routes go when L2 reports the end.
+
+Tests: `tests/test_routing_l3rtt_reset_k8.py`.
+
 ## 4. States
 
 Same as TNN. PoPT-own state exists only for the fast measurement (count and phases per neighbour,
@@ -902,6 +923,7 @@ Same as TNN. PoPT-own state exists only for the fast measurement (count and phas
 | – | R42 | 3.6: IP over AX.25 fragmented to `ip.limits.ax25_mtu` (256), DF: ICMP 'fragmentation needed' (IP-RX1) | TNN, others: get fragments of at most 256 bytes; the end station reassembles |
 | – | R42 | 3.6: IP fragments to the own address are reassembled (IP-RX2); before, each one got ICMP 'protocol unreachable' | TNN, others: pings and datagrams over 256 bytes to PoPT are answered |
 | `POPT127` | R42 | 2.1: L3RTT `ident` random per neighbour instead of a memory address | TNN, XRouter, BPQ: echo the frame unchanged, nothing changes |
+| `POPT127` | R82 | 3.26: a routing link reset takes the routes back and sends the DISC at once, waiting L3 frames dropped (K8) | all: no routing over a dead link for up to 5 min |
 | `POPT127` | R82 | 3.25: a new link waits for the old L2 link of the neighbour to end, no connect under another SSID (PRP-317) | all: no half-open link after a link change |
 | `POPT127` | R82 | 3.24: switch per N- / N link: NODES broadcasts to `NODES` instead of the neighbour's call (K1, factory off) | Linux netromd: learns PoPT with the switch on; others unchanged |
 | `POPT127` | R82 | 3.22: N+ link without L3RTT echo but with classic NODES UI works as N- (no reset every 180 s) | BPQ without INP3: now learns us; TNN, XRouter: echo, unchanged |

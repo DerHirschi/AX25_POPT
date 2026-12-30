@@ -30,7 +30,7 @@ class NPlusWithoutL3rtt(RoutingSimBase):
         self.conn = self.peer.conn
         self.conn.vs = self.conn.vr = 0
         self.resets = []
-        self.a.links.disconnect = lambda peer: self.resets.append((self.a._sim_t // 100, peer.call))
+        self.a.links.reset = lambda peer, why='': self.resets.append((self.a._sim_t // 100, peer.call))
         # the link is up, the neighbour's type not known yet (no LEVEL3_V2.1 L3RTT, as after every link up)
         self.peer.soll_typ, self.peer.rtt_echoes = TNN, 0
         self.peer._apply_type(NETROM)

@@ -35,7 +35,7 @@ class PollsKeepTheLink(RoutingSimBase):
         self.conn.vs = self.conn.vr = 0
         self.conn.rx_frame_count = 0
         self.resets = []
-        self.a.links.disconnect = lambda peer: self.resets.append(self.a._sim_t // 100)
+        self.a.links.reset = lambda peer, why='': self.resets.append(self.a._sim_t // 100)
         self.peer.soll_typ, self.peer.rtt_echoes = TNN, 0
         self.peer._apply_type(NETROM)
 

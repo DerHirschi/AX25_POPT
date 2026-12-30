@@ -22,7 +22,7 @@ class TestL3rttL2Alive(RoutingSimBase):
         self.conn = self.peer.conn
         self.conn.vs = self.conn.vr = 0             # the fake link gets L2 sequence variables
         self.resets = []
-        self.a.links.disconnect = lambda peer: self.resets.append((self.a._sim_t // 100, peer.call))
+        self.a.links.reset = lambda peer, why='': self.resets.append((self.a._sim_t // 100, peer.call))
         self.start = None
 
     def _measure(self):
