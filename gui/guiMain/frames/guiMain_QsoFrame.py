@@ -256,6 +256,14 @@ class QsoFrame(ttk.Frame):
 
     def _ansi_segments(self, conn, ch_var, text: str):
         """[(text, style)] for RX text; plain text with one segment when ANSI is off for the channel."""
+        bound, uid = str(getattr(ch_var, 'ansi_uid', '') or ''), str(getattr(conn, 'uid', '') or '')
+        if bound and uid and bound != uid:              # R82 (CORE>GUI-2-14): another connection - starts off
+            ch_var.ansi_opt, ch_var.ansi_uid = False, ''
+            if getattr(self._gui_root, 'channel_index', None) == conn.ch_index:
+                for side in (getattr(self._gui_root, 'tabbed_sideFrame', None),
+                             getattr(self._gui_root, 'tabbed_sideFrame2', None)):
+                    if hasattr(side, 'show_channel_checks'):
+                        side.show_channel_checks()
         if not getattr(ch_var, 'ansi_opt', False):
             self._ansi_dec.pop(conn.ch_index, None)
             return [(tk_filter_bad_chars(text), None)]

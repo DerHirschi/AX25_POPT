@@ -25,7 +25,7 @@ from gui.prp.guiPRP_control import PRP_ControlFrame
 from gui.routing.status_view import RoutingStatusView
 from gui.guiMain.chan_mine import chan_mine_of, disco_all_keys, net_operator
 from gui.guiMain.chan_refusal import chan_call
-from gui.guiMain.ui_access import (channel_row, channel_state, core_call, core_call_then, core_query,
+from gui.guiMain.ui_access import (channel_row, channel_state, conn_ref, core_call, core_call_then, core_query,
                                    core_query_async, gui_cfg_merge, snapshot)
 from gui.bbs_gui.bbs_status_view import BBSStatusView
 from gui.boxmail.hook import tick as boxmail_tick
@@ -976,7 +976,10 @@ class SideTabbedFrame:
         if not self._root_class.channel_index:
             self._ansi_var.set(False)
             return
-        self._root_class.get_ch_var().ansi_opt = bool(self._ansi_var.get())
+        ch_vars = self._root_class.get_ch_var()
+        ch_vars.ansi_opt = bool(self._ansi_var.get())
+        # R82 (CORE>GUI-2-14): the switch belongs to the connection shown now - a new one starts off
+        ch_vars.ansi_uid = str(conn_ref(self._root_class, self._root_class.channel_index).get('uid') or '')
         qso_frame = getattr(self._root_class, 'qso_frame', None)
         if qso_frame is not None and hasattr(qso_frame, 'reset_ansi'):
             qso_frame.reset_ansi(self._root_class.channel_index)       # no half sequence from before

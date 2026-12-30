@@ -53,6 +53,7 @@ from gui.guiMain.frames.ax25_details import DETAILS_ENABLED_KEY
 from gui.xft_emoji_guard import apply as xft_guard
 from gui.guiMain.core_boot import CoreBoot
 from gui.guiMain.chan_refusal import chan_call
+from gui.guiMain.ui_access import conn_ref
 from gui.guiMain.ui_access import busy_channels, channel_snap, channel_state, core_call, core_call_then, core_query, \
     gui_cfg_set, mirror_of, note_main_client
 
@@ -1027,6 +1028,40 @@ class PoPT_GUI_Main(GuiAlarmMixin):
 
     def sysMsg_to_qso(self, data: str, ch_index):
         self._GuiTasker.add_tasker_q(self.qso_frame.sysMsg_to_qso_task, (data, ch_index))
+
+    def set_peer_ansi(self, ch_id=None, uid='', gen=None):
+        """ R82 (CORE>GUI-2-14, cli_station_ident_login.md 2.5): UI event peer_ansi - the peer of the channel shows
+        ANSI (A in its {..}, user DB 'yes'): the channel's ANSI display goes on, once per connection. Only while
+        uid / gen still name the connection on the channel (P151; a snapshot without the connection yet does not
+        refuse - the RX path checks the uid, QsoFrame._ansi_segments). The sysop may switch it off again; a new
+        connection starts off. True when switched on. """
+        try:
+            ch_id = int(ch_id or 0)
+        except (TypeError, ValueError):
+            return False
+        uid = str(uid or '')
+        if not ch_id or not uid:
+            return False
+        ref = conn_ref(self, ch_id)
+        if ref.get('uid') and ref['uid'] != uid:
+            return False
+        try:
+            if gen is not None and ref.get('gen') and int(gen) != int(ref['gen']):
+                return False
+        except (TypeError, ValueError):
+            return False
+        ch_vars = self.get_ch_var(ch_index=ch_id)
+        if getattr(ch_vars, 'ansi_uid', '') == uid:
+            return False                            # this connection had it already (switched off by hand: off)
+        ch_vars.ansi_opt, ch_vars.ansi_uid = True, uid
+        qso = getattr(self, 'qso_frame', None)
+        if qso is not None and hasattr(qso, 'reset_ansi'):
+            qso.reset_ansi(ch_id)
+        if int(self.channel_index or 0) == ch_id:
+            for side in (getattr(self, 'tabbed_sideFrame', None), getattr(self, 'tabbed_sideFrame2', None)):
+                if hasattr(side, 'show_channel_checks'):
+                    side.show_channel_checks()
+        return True
 
     def see_end_qso_win(self):
         self.qso_frame.see_end_qso_win()
