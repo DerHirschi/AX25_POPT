@@ -71,6 +71,7 @@ KNOWN_ROLE = {
     'window:pms_signatures',
     ),
 }
+KNOWN_ROLE['x1'] = KNOWN_ROLE['x10'] = KNOWN_ROLE['klein']       # GCV-20 holds in every form (31.12.)
 # known findings whose press raises in the remote GUI (the part of the error text that must be in it)
 KNOWN_ERRORS = {'noapply_page_stat_settings': "KeyError('digi_cfg')"}      # GCV-18, with station texts
 # known findings that do not show in every run (timing): absent is no 'fixed' - they leave KNOWN by hand
@@ -344,7 +345,8 @@ class ValuesCase(CompareCase):
             new = [t for p, t in diffs if t.startswith('shows default') and p not in masked and not known(key, p)]
             if key in KNOWN_ROLE.get(FORM, ()):
                 print(f'GCV {key} known (GCV-20, {self.ROLE}): {len(new)} factory values', file=sys.stderr)
-                self.assertNotEqual([], new, f'{key}: {self.ROLE} fixed - take it out of KNOWN_ROLE')
+                if not known(key, '*'):     # a window-wide KNOWN of this form (GCV-12 x10) hides the values
+                    self.assertNotEqual([], new, f'{key}: {self.ROLE} fixed - take it out of KNOWN_ROLE')
                 new = []
             for what, items in admin_fields(self.ROLE, key, local, remote).items():
                 if what == 'admin_leak':
