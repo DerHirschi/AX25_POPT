@@ -991,7 +991,8 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
         self.assertFalse({'dx_alarm_hist', 'dx_alarm_perma_hist', 'last_alive'} & set(doc['sections']['general']['mh_cfg']))
         self.assertNotIn('rx_dir', doc['sections']['general']['ft_cfg'])
         self.dst.set_CFG_MH(dict(self.dst.get_CFG_MH(), dx_alarm_hist=['MD7LOC'], last_alive=99))
-        self.dst.set_ft_cfg(dict(self.dst.get_ft_cfg(), rx_dir='dst_dir'))
+        dst_dir = os.path.join(self._tmp.name, 'dst_dir')     # R83 (cfg/dir_rule): outside the PoPT folder
+        self.dst.set_ft_cfg(dict(self.dst.get_ft_cfg(), rx_dir=dst_dir))
         doc = T.loads_export(T.dumps_export(doc))
         doc['sections']['general']['mh_cfg']['last_alive'] = 0          # a hand-made file
         doc['sections']['general']['ft_cfg']['rx_dir'] = 'foreign_dir'
@@ -1001,7 +1002,7 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
                 got = self.dst.get_CFG_MH()
                 self.assertEqual((got['dx_alarm_hist'], got['last_alive'], got['parm_distance_alarm']),
                                  (['MD7LOC'], 99, 77))
-                self.assertEqual(self.dst.get_ft_cfg()['rx_dir'], 'dst_dir')
+                self.assertEqual(self.dst.get_ft_cfg()['rx_dir'], dst_dir)
                 self.assertIn('ft_cfg.rx_dir', result['kept_local'])
         os.chdir(self._tmp.name)
 

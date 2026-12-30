@@ -23,6 +23,7 @@ from cfg.constant import VER, CFG_data_path, CFG_MAIN_data_file, MAX_PORTS, DEF_
 from cfg.cfg_fnc import load_fm_pickle_file, get_all_stat_CFGs, del_user_data, write_file_atomic, \
     CFG_SECRET_MODE, keep_bad_copy, secure_cfg_files, save_station_CFG_to_file, is_safe_call_dirname, \
     load_all_port_cfg_fm_file, save_all_port_cfg_to_file
+from cfg.dir_rule import DIR_FIELDS, area_refusal as dir_refusal, note_set as dir_note_set
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger, getNew_logging_cfg, apply_logging_cfg
 from cfg.units import getNew_unit_cfg, normalize_unit_cfg
@@ -200,17 +201,16 @@ def _normalize_alias_cfg(raw) -> dict:
 
 
 
-def _dir_kept(area: str, old, new: dict) -> dict:
-    """ R83 (cfg/dir_rule): new with its target folder; one the rule refuses (inside the PoPT folder or data/) is
-        replaced by the stored one (the import with --local, a caller without the check before) - logged """
-    from cfg.dir_rule import DIR_FIELDS, area_refusal
-    reason = area_refusal(area, new, old)
+def _dir_kept(area: str, old, new: dict) -> tuple:
+    """ R83 (cfg/dir_rule): (new with its target folder, '') - or, for a folder the rule refuses (inside the PoPT
+        folder or data/: the import with --local, a caller without the check before), (new with the stored folder,
+        the reason). Pure: the setter logs it (log_throttled, a no-op on the GUI's transaction copy) """
+    reason = dir_refusal(area, new, old)
     if not reason:
-        return new
+        return new, ''
     field = DIR_FIELDS[area][0]
-    kept = old.get(field, '') if isinstance(old, dict) else ''
-    logger.warning(f'Config: {area}.{reason} - the stored folder stays')
-    return dict(new, **{field: kept})
+    return dict(new, **{field: old.get(field, '') if isinstance(old, dict) else ''}), reason
+
 
 class Main_CFG:
     def __init__(self):
@@ -674,7 +674,10 @@ class Main_CFG:
     def set_ft_cfg(self, ft_cfg: dict):
         """ Normalized and stored; call request_save() afterwards to have it on disk soon. A target folder the
             folder rule refuses (cfg/dir_rule: inside the PoPT folder or data/) keeps the stored one """
-        self._config['ft_cfg'] = _dir_kept('ft_cfg', self._config.get('ft_cfg'), normalize_ft_cfg(ft_cfg))
+        self._config['ft_cfg'], refused = _dir_kept('ft_cfg', self._config.get('ft_cfg'), normalize_ft_cfg(ft_cfg))
+        if refused:
+            log_throttled(logger, logging.WARNING, 'cfg_dir_kept_ft',
+                          f'Config: ft_cfg.{refused} - the stored folder stays')
 
     # Database (PLAN_DATEN S1, cfg/db_cfg.py)
     def get_db_cfg(self) -> dict:
@@ -694,8 +697,11 @@ class Main_CFG:
     @_locked
     def set_db_maint_cfg(self, maint_cfg: dict):
         """ Normalized and stored; a backup folder the folder rule refuses (cfg/dir_rule) keeps the stored one """
-        self._config['db_maint_cfg'] = _dir_kept('db_maint_cfg', self._config.get('db_maint_cfg'),
-                                                 normalize_db_maint_cfg(maint_cfg))
+        self._config['db_maint_cfg'], refused = _dir_kept('db_maint_cfg', self._config.get('db_maint_cfg'),
+                                                          normalize_db_maint_cfg(maint_cfg))
+        if refused:
+            log_throttled(logger, logging.WARNING, 'cfg_dir_kept_db',
+                          f'Config: db_maint_cfg.{refused} - the stored folder stays')
 
     # Web interface (cfg/web_cfg.py, PLAN_WEB §3.9)
     def get_web_cfg(self) -> dict:
@@ -1231,12 +1237,11 @@ class Main_CFG:
             reason = area_refusal(data)
             if reason:
                 raise ValueError(f'pipe_cfgs not stored: {reason}')
-        from cfg.dir_rule import DIR_FIELDS, area_refusal as dir_refusal, note_set
         if cfg_key in DIR_FIELDS:       # R83: rx_dir / backup_dir never inside the PoPT folder or data/
             reason = dir_refusal(cfg_key, data, self._config.get(cfg_key))
             if reason:
                 raise ValueError(f'{cfg_key} not stored: {reason}')
-            note_set(cfg_key, self._config.get(cfg_key), data)
+            dir_note_set(cfg_key, self._config.get(cfg_key), data)     # a no-op on the GUI's copy (cfg_mirror)
         self._config[cfg_key] = data
 
     ####################

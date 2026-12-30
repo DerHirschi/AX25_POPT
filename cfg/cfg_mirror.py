@@ -733,7 +733,8 @@ class CfgMirror:
 TX_NOOP_FUNCS = frozenset(('apply_logging_cfg', 'del_user_data', 'save_station_CFG_to_file',
                            'save_all_port_cfg_to_file', 'write_file_atomic', 'del_port_data',
                            'log_throttled',      # R77 set_ext_process_cfg: the core logs it when it applies
-                           '_audit_station_info'))   # P159: the core audits when it applies, not the GUI's copy
+                           '_audit_station_info',    # P159: the core audits when it applies, not the GUI's copy
+                           'dir_note_set'))          # R83 cfg/dir_rule: log + audit of a folder outside, the core's
 # Main_CFG methods that save or reach the runtime files: no-ops on the copy
 TX_NOOP_METHODS = frozenset(('request_save', 'save_MAIN_CFG_to_file', 'save_PORT_CFG_to_file',
                              '_request_runtime_saves', '_request_port_saves', '_save_runtime_now'))
