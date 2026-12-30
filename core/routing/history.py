@@ -58,7 +58,7 @@ RECENT_RTT = 40            # last round trips per link in memory (statistics, sp
 RECENT_HOURS = 24           # closed hours kept in memory (CLI ROUTING FLAP, no file I/O in the worker)
 COUNT_ONLY = frozenset(('route+', 'route-', 'l4'))
 NEIGHBOUR_KINDS = ('l_try', 'l_up', 'l_up_out', 'l_down', 'l_flap')    # per link in the hour record (B14)
-LINK_KINDS = frozenset(('link', 'rtt', 'type', 'clear'))   # text starts with the link call
+LINK_KINDS = frozenset(('link', 'rtt', 'type', 'clear'))   # text names the link call (link_of)
 
 
 BEST_MIN_GAP = 600.0        # s: at most one 'best' event per destination in this time (route audit E2)
@@ -150,13 +150,26 @@ def hour_start(ts: float) -> float:
     return time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, lt.tm_hour, 0, 0, 0, 0, -1))
 
 
+def is_link_key(key) -> bool:
+    """A link call as the hour records count it: no lower case, no ',' ':' or blank. Not one: the first word of a
+    text that does not start with a call ('routes' of a 'clear' before R83, a lock of several calls 'MD1AAA,', an
+    AXIP address 'ip:port') - such keys of older files are left out when they are read (history_stats)."""
+    return isinstance(key, str) and bool(key) and key == key.upper() and not any(c in key for c in ',: ')
+
+
 def link_of(kind: str, text: str) -> str:
-    """Link call of a change log entry (formats of engine/link_manager/routing_db)."""
+    """Link call of a change log entry (formats of engine/link_manager/routing_db); '' = no single link."""
     if kind in ('route+', 'route-'):
         return text.split(' via ', 1)[1].strip() if ' via ' in text else ''
-    if kind in LINK_KINDS:
-        return text.split(' ', 1)[0].rstrip(':')
-    return ''
+    if kind == 'clear':
+        # 'routes via <call> dropped' (routing_db): before, the first word 'routes' was counted as a link
+        rest = text.split(' via ', 1)[1].split() if ' via ' in text else []
+        link = rest[0] if rest else ''
+    elif kind in LINK_KINDS:
+        link = text.split(' ', 1)[0].rstrip(':')
+    else:
+        return ''
+    return link if is_link_key(link) else ''
 
 
 def rtt_class(rtt: int) -> int:
