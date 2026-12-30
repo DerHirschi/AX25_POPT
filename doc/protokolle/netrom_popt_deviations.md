@@ -797,6 +797,29 @@ Not part of this section: when the first broadcast after a start or a port rebui
 
 Tests: `tests/test_routing_bcast_nodes_k1.py`.
 
+### 3.25 New link only after the old one has ended (PRP-317, R82; visible to the neighbour)
+
+Found in the routing hunt (two real instances over AXIP, fault proxy in between, CPU load): after a runtime change
+of a link (type N+ / N-, any config reload that rebuilds the peer) the old L2 link was still ending - its DISC not
+answered yet under loss and load - when the link manager connected again. The port then took the next free SSID
+(own station call, R46 L1), and the new link ran as `<node>-1 > <neighbour>`. The neighbour does not know that call
+as its link: it took the connect as a user connect to its node CLI. Its own connects under the right call were ended
+here as a "second L2 link, the old one stays", every 30 s, for minutes (in the hunt up to about 4 min), while our
+side showed the link as up.
+
+Now (`link_manager.old_link_ending`):
+
+- Before a connect try the link manager looks for an L2 link between our node call and the neighbour's call in the
+  port that is not the peer's own link (either direction). While there is one, the link waits a second at a time;
+  no try is counted, no pause starts.
+- `_connect` checks it again in the core thread; if the old link came back meanwhile, the try is taken back
+  (`link_port_wait`).
+- A connection under another SSID (a user connect) does not hold the link.
+- At most `OLD_LINK_WAIT_S` (120 s; AX.25 ends an unanswered DISC long before): then the link connects as before,
+  with the warning "the old L2 link did not end within 120 s".
+
+Tests: `tests/test_routing_relink_old_link_prp317.py`.
+
 ## 4. States
 
 Same as TNN. PoPT-own state exists only for the fast measurement (count and phases per neighbour,
@@ -870,6 +893,7 @@ Same as TNN. PoPT-own state exists only for the fast measurement (count and phas
 | – | R42 | 3.6: IP over AX.25 fragmented to `ip.limits.ax25_mtu` (256), DF: ICMP 'fragmentation needed' (IP-RX1) | TNN, others: get fragments of at most 256 bytes; the end station reassembles |
 | – | R42 | 3.6: IP fragments to the own address are reassembled (IP-RX2); before, each one got ICMP 'protocol unreachable' | TNN, others: pings and datagrams over 256 bytes to PoPT are answered |
 | `POPT127` | R42 | 2.1: L3RTT `ident` random per neighbour instead of a memory address | TNN, XRouter, BPQ: echo the frame unchanged, nothing changes |
+| `POPT127` | R82 | 3.25: a new link waits for the old L2 link of the neighbour to end, no connect under another SSID (PRP-317) | all: no half-open link after a link change |
 | `POPT127` | R82 | 3.24: switch per N- / N link: NODES broadcasts to `NODES` instead of the neighbour's call (K1, factory off) | Linux netromd: learns PoPT with the switch on; others unchanged |
 | `POPT127` | R82 | 3.22: N+ link without L3RTT echo but with classic NODES UI works as N- (no reset every 180 s) | BPQ without INP3: now learns us; TNN, XRouter: echo, unchanged |
 

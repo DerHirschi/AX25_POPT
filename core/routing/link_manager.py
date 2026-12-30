@@ -24,6 +24,7 @@ from core.routing.routing_db import Peer
 from ax25.ax25_netrom.codec import norm_call
 
 DLOG = get_debug_log('link')
+OLD_LINK_WAIT_S = 120     # PRP-317: longest wait for the old L2 link of a neighbour to end
 
 RECONNECT_MIN = 30
 LOCAL_ROUTE_QUALITY = 10     # TNN (LOCAL_ROUTEFIX): quality of a local route
@@ -263,6 +264,8 @@ class LinkManager:
                 continue
             if not self.port_ready(peer):
                 continue
+            if self.old_link_ending(peer):
+                continue            # PRP-317: wait (no try) until the old L2 link of this neighbour has ended
             peer.connect_tries += 1
             _count_try(self.e, peer)
             delay = self.retry_pause(peer.connect_tries, peer.port_id)
@@ -289,6 +292,39 @@ class LinkManager:
             DLOG.info('%s port %s: port runs again, link set up', peer.call, peer.port_id)
         peer.port_wait = not up
         return up
+
+    def old_link_ending(self, peer) -> bool:
+        """PRP-317 (routing hunt: N+ / N- switch under load): an L2 link between our node call and this neighbour
+        is still in the port although the peer has none any more - the old link of a type switch or reload, its
+        DISC not answered yet. A connect now got the next free SSID (port: R46 L1, own station call), the neighbour
+        took that as a user connect to its node, not as its link, and every connect of its own was ended here as a
+        'second L2 link': a half-open link for minutes. Now the link waits, without a try, until the old one ends;
+        at most OLD_LINK_WAIT_S (AX.25 ends an unanswered DISC long before), then it connects as before."""
+        if getattr(getattr(self.e, 'popt', None), 'port_manager', None) is None:
+            return False                # no port manager (simulations)
+        conns = getattr(self.e.get_port(peer.port_id), 'connections', None)
+        if not isinstance(conns, dict):
+            return False
+        pair = {norm_call(self.e.node_call), norm_call(peer.call)}
+        for conn in list(conns.values()):
+            if conn is peer.conn:
+                continue
+            if {norm_call(getattr(conn, 'my_call_str', '')), norm_call(getattr(conn, 'to_call_str', ''))} == pair:
+                now = time.time()
+                since = getattr(peer, 'old_link_wait', 0.0)
+                if not since:
+                    peer.old_link_wait = now
+                    DLOG.info('%s port %s: old L2 link still ending, new link waits for it', peer.call, peer.port_id)
+                    return True
+                if now - since < OLD_LINK_WAIT_S:
+                    return True
+                logger.warning(f'Routing: link {peer.call} port {peer.port_id}: the old L2 link did not end within '
+                               f'{OLD_LINK_WAIT_S} s, new link set up anyway')
+                return False
+        if getattr(peer, 'old_link_wait', 0.0):
+            peer.old_link_wait = 0.0
+            DLOG.info('%s port %s: old L2 link ended, link set up', peer.call, peer.port_id)
+        return False
 
     def retry_pause(self, tries: int, port_id=None) -> int:
         """Pause (s) after connect try number `tries` (failed tries in a row + this one). First
@@ -376,6 +412,11 @@ class LinkManager:
                 self.e.get_port(peer.port_id) is None:
             # the port went away between tick() and now (restart): no failed try, the link waits for the port
             DLOG.info('connect %s port %s: port not running, link waits for it', peer.call, peer.port_id)
+            self.e.post('link_port_wait', peer)
+            return
+        if self.old_link_ending(peer):
+            # PRP-317: the old link is still there (it came back between tick() and now): no connect under another
+            # SSID, the try does not count, the link is set up once the old one has ended
             self.e.post('link_port_wait', peer)
             return
         cm = self.e.popt.connection_manager
