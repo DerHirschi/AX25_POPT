@@ -14,13 +14,14 @@ Neu:
   BBS, Converse …), mit Zeit, Port, Kanal, Rufzeichen und Ergebnis. Filter „nur BBS“, Ergebnis und Text; Quelle
   „seit dem Start“ (live) oder eine Logdatei eines früheren Tags, seitenweise von hinten gelesen. Nur für Admins,
   auch in der Fern-GUI.
-- Stationstext-Variante im Seitenrahmen (PRIO 184): Im Reiter Global wählt ein Feld „Variante“ die aktive
-  Stationstext-Variante (C-, Bye-, Info-, News-Text) oder Auto, wie TEXT VAR. Es zeigt auch, wer sie gesetzt hat
-  (CLI, GUI, AFK).
-- AFK-Variante (PRIO 184): Unter Einstellungen › Station › Texte › Ports & Zeitplan lässt sich eine Variante „AFK“
-  mit einer Zeit (5–720 Minuten, Vorgabe 30) wählen. Wird so lange in keinem PoPT-Fenster eine Taste oder die Maus
-  benutzt (auch in der Fern-GUI), setzt PoPT diese Variante; bei der nächsten Eingabe gilt wieder Auto. Eine von
-  Hand gesetzte Variante bleibt. Ohne GUI gibt es kein AFK. Ab Werk aus.
+- Stationstext-Variante im Seitenrahmen (PRIO 184): Im Reiter Global schaltet der Menüknopf „Text“ die aktive
+  Stationstext-Variante (C-, Bye-, Info-, News-Text) oder Auto, wie TEXT VAR; die aktive hat einen Haken. Mit
+  mehreren eigenen Stationen hat jede ein Untermenü. Der Tooltip zeigt, wer sie gesetzt hat (CLI, GUI, AFK).
+  Fern-GUI ab Operator.
+- AFK-Variante (PRIO 184): Unter Einstellungen › Station › Texte › Ports & Zeitplan lässt sich eine der Varianten
+  für AFK mit einer Zeit (5–720 Minuten, Vorgabe 30) wählen. Wird so lange in keinem PoPT-Fenster eine Taste oder
+  die Maus benutzt (auch in der Fern-GUI), setzt PoPT diese Variante; bei der nächsten Eingabe gilt wieder die
+  Variante von vorher. DX-Modus und Automation haben Vorrang. Ohne GUI gibt es kein AFK. Ab Werk aus.
 - Plot-Export nach Zeitplan (PRIO 184): Netzwerk › Plot-Export legt Aufgaben an, die nach Zeitplan einen Plot als PNG
   oder SVG nach data/plots/<Name>/ schreiben: Port-Statistik, MH-Routen oder Forward-Pfade, über einen Tag, eine
   Woche oder einen Monat. Es bleiben nur die neuesten Dateien (Vorgabe 14), wegen der SD-Karten. Das läuft auch ohne
