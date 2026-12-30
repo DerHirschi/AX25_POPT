@@ -1275,6 +1275,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "core.statistics.sched_provider"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "core.statistics.stats_ui_port"
     },
     {
