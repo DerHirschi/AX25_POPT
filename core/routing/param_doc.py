@@ -727,8 +727,10 @@ DOC = {
          'per port then goes to NODES. Off by default.'),
         effect=('Ein: Der Nachbar lernt PoPT aus den Rundsprüchen.',
                 'On: the neighbour learns PoPT from the broadcasts.'),
-        advice=('Einschalten, wenn der Nachbar PoPT nicht in seiner Knotenliste führt.',
-                'Switch it on when the neighbour does not list PoPT among its nodes.'),
+        advice=('Einschalten, wenn der Nachbar PoPT nicht in seiner Knotenliste führt. Auf einem KISS-Port lernen '
+                'dann alle NET/ROM-Stationen auf der Frequenz aus den Rundsprüchen, nicht nur dieser Nachbar.',
+                'Switch it on when the neighbour does not list PoPT among its nodes. On a KISS port every NET/ROM '
+                'station on the frequency then learns from the broadcasts, not only this neighbour.'),
         gui=_LINKDLG),
 
     # ---------------------------------------------------------------- autorouting

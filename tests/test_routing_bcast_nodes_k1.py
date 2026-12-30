@@ -4,12 +4,14 @@ minute broadcast and the immediate answer to a first NODES UI go to 'NODES' inst
 (netromd evaluates only frames to NODES); a KISS port sends one broadcast to NODES once a N- neighbour on it has
 the switch. Factory False: everything as before (counter-check). Spec: doc/protokolle/netrom_popt_deviations.md 3.24.
 """
+import types
 import unittest
 from unittest import mock
 
 from ax25.ax25_netrom import codec
 from core.routing import config as rcfg
 from core.routing.constants import THENET
+from core.routing.engine import RoutingEngine
 from core.routing.routing_db import Peer
 from tests.test_routing_sim import RoutingSimBase
 
@@ -82,6 +84,44 @@ class Targets(RoutingSimBase):
             self.peer.bcast_nodes, self.peer.obscnt = switch, 0
             self.a.l3.rx_ui_broadcast(self.peer, frame)
             self.assertIn(('BBB', want), self.sent, switch)
+
+
+
+class WireFrame(RoutingSimBase):
+    """ SECURITY>PRP-113: what send_nodes_ui hands to the port - AXIP only to the neighbour's address with the
+    switch too, and without the switch the frame stays byte-identical (destination the call, same payload) """
+
+    def setUp(self):
+        super().setUp()
+        self.peer = self.a.db.find_peer('BBB')
+        self.calls = []
+        self.a.send_nodes_ui = types.MethodType(RoutingEngine.send_nodes_ui, self.a)    # the sim wires it away
+        port = mock.Mock()
+        port.send_UI_frame.side_effect = lambda **kw: self.calls.append(kw)
+        for target, value in ((self.a, 'get_port'), (self.a.links, 'is_axip_port'), (self.a.links, 'resolve_axip')):
+            ret = {'get_port': port, 'is_axip_port': True, 'resolve_axip': ('192.0.2.7', 10093)}[value]
+            patcher = mock.patch.object(target, value, return_value=ret)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def send(self, switch):
+        self.calls.clear()
+        self.peer.bcast_nodes = switch
+        self.a.l3._send_bake(self.peer, with_nodes=False)
+        self.assertEqual(len(self.calls), 1, self.calls)
+        return self.calls[0]
+
+    def test_axip_address_is_the_neighbours_with_and_without_the_switch(self):
+        for switch in (False, True):
+            self.assertEqual(self.send(switch)['axip_add'], ('192.0.2.7', 10093), switch)
+
+    def test_without_the_switch_byte_identical(self):
+        off, on = self.send(False), self.send(True)
+        self.assertEqual(off['add_str'], 'BBB')
+        self.assertEqual(on['add_str'], codec.NODES_CALL)
+        self.assertEqual(off['text'], on['text'], 'the payload does not change, only the destination')
+        rest = [{k: v for k, v in kw.items() if k != 'add_str'} for kw in (off, on)]
+        self.assertEqual(rest[0], rest[1])
 
 
 if __name__ == '__main__':
