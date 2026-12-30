@@ -253,6 +253,13 @@ class GeneralSettings(SettingsTab):
             ttk.Spinbox(frame, from_=low, to=high, width=7,
                         textvariable=self._var(field, form[field])).grid(row=row, column=1, sticky='w', pady=2)
         self._hint(frame, len(model.GUESTBOOK_FIELDS) + 1, 'cfg_gen_gb_hint')
+        # GUI-2-160 / GUI-2-164 (R82): the stored entries - delete, keep for good, add an own entry
+        ttk.Button(frame, text=self._get('gbw_open'), command=self._open_guestbook).grid(
+            row=len(model.GUESTBOOK_FIELDS) + 2, column=0, columnspan=2, sticky='w', pady=(4, 2))
+
+    def _open_guestbook(self):
+        from gui.settings.guestbook_window import open_guestbook
+        return open_guestbook(self.winfo_toplevel())
 
     def _build_autosave(self, parent, form):
         frame = self._group(parent, 0, 'cfg_gen_autosave')

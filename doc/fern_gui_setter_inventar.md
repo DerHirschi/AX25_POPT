@@ -76,7 +76,9 @@ Laufzustand, Neuladen der gespeicherten Konfig, eigene Daten (Mails, Dateien). F
 | `ft.private_discard` | deletes a file of a private folder |
 | `ft.upload_discard` | deletes a quarantined upload |
 | `gpio.reinit` | applies the stored pin config |
+| `guestbook.add` | an own entry of the sysop in the CLI guestbook (data, no setting; own calls only; audit line, R82) |
 | `guestbook.delete` | deletes entries of the CLI guestbook (data, no setting; audit line of its own, R82) |
+| `guestbook.pin` | keeps CLI guestbook entries for good or no longer (data, at most 50; audit line, R82) |
 | `mcast.del_channel` | running MCast state |
 | `mcast.del_member` | running MCast state |
 | `mcast.move_member` | running MCast state |
