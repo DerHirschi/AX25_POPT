@@ -513,7 +513,6 @@ FORMS_MISSING = [
     (f'{T[:-1]} @:MD2AAA.#TS1.DEU.EU #:5 $:5_MD2AAA', 'MD2AAA', '5', '5_MD2AAA', ['TS1', 'DEU', 'EU']),
 ]
 LOWER = f'r:{T[2:-1]}z @:MD2LOW.#TS1.DEU.EU #:5 $:5_MD2LOW'
-K3 = 'POPT_FUNK_RLINES_K3'     # held back until the fix: lower case r: in the receive parser (spec 3.15.1)
 
 
 class FixedForms(unittest.TestCase):
@@ -552,7 +551,6 @@ class FixedForms(unittest.TestCase):
         """ spec 3.15.1: way table and path check read R: lines in any case """
         self.assertEqual(parse_r_line(LOWER), ('MD2LOW', 'MD2LOW.#TS1.DEU.EU', TS))
 
-    @unittest.skipUnless(os.environ.get(K3), f'{K3}: held back until the receive parser reads r: (K3, DEV-BBS)')
     def test_lower_case_r_receive_and_forward(self):
         self.assertEqual(check_line(LOWER), [])
         got = receive(mail([LOWER, WAY[1]]))

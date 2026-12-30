@@ -13,7 +13,7 @@ from bbs.bbs_rx_error_store import save_rx_error
 from bbs.bbs_service_mail import service_kind
 from bbs.bbs_sysop_text import spn
 from bbs.bbs_fnc import parse_forward_header, parse_fwd_paths, parse_path_line, decode_bin_mail, generate_sid, \
-    split_fwd_message, prefer_head_value, fs_answer, parse_fs_line
+    split_fwd_message, prefer_head_value, fs_answer, parse_fs_line, is_stamp
 from bbs import bbs_fwd_pw
 from bbs import bbs_fwd_w0rli as w0rli
 from cli.cliStationIdent import get_station_id_obj
@@ -198,7 +198,7 @@ def parse_rx_mail(headers: dict, msg: bytes, log_tag: str):
             BBS_LOG.debug(logTag + f"Empty Stamp-Line: {raw_stamps}")
             raw_stamps = raw_stamps[1:]
             continue
-        if not stamp_line.startswith(STAMP):
+        if not is_stamp(stamp_line):
             BBS_LOG.debug(logTag + f"No Flag found in Stamp-Line: {stamp_line}")
             tr = False
             for msg_h in MSG_HEADER_ALL:
@@ -375,7 +375,8 @@ def proposal_bbs(head_bbs: str, prop_bbs: str, log_tag: str = '') -> str:
         return prop
     if head.startswith(prop + '.'):
         return head
-    BBS_LOG.warning(log_tag + f"To: @BBS {head} != proposal {prop}, using the proposal")
+    # K2 (KOORDINATION>BBS-284): the specified way (3.4), a partner's head - INFO, not WARNING (38 x in the corpus)
+    BBS_LOG.info(log_tag + f"To: @BBS {head} != proposal {prop}, using the proposal")
     return prop
 
 

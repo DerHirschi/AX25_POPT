@@ -15,7 +15,7 @@ from fnc.lzhuf import LZHUF_Comp, LzhufError, MAX_OUT_MAIL, MAX_S_MAIL
 from fnc.sql_fnc import convert_sql_list
 from fnc.str_fnc import find_eol
 from bbs.bbs_path import (parse_path_line, parse_path_timestamp, parse_path_host,   # noqa: F401 (old names)
-                          parse_path_bid, parse_path_mid)
+                          parse_path_bid, parse_path_mid, is_stamp)
 
 
 class FBB_LZHUF(LZHUF_Comp):
@@ -93,8 +93,7 @@ def title_extra_at(lines) -> bool:
         lines: the lines of a mail (bytes or str), line 0 the title """
     if len(lines) < 3:
         return False
-    stamp = STAMP if isinstance(lines[1], (bytes, bytearray)) else STAMP.decode()
-    return bool(lines[1].strip()) and not lines[1].startswith(stamp) and lines[2].startswith(stamp) \
+    return bool(lines[1].strip()) and not is_stamp(lines[1]) and is_stamp(lines[2]) \
         and parse_r_line(lines[2]) is not None
 
 
@@ -122,7 +121,7 @@ def split_fwd_message(msg: bytes, eol: bytes) -> dict:
     stamps = []
     while i < n:
         line = lines[i]
-        if line.startswith(STAMP):
+        if is_stamp(line):
             stamps.append(line)
             i += 1
             continue
@@ -130,7 +129,7 @@ def split_fwd_message(msg: bytes, eol: bytes) -> dict:
             j = i
             while j < n and not lines[j].strip():
                 j += 1
-            if j < n and lines[j].startswith(STAMP):
+            if j < n and is_stamp(lines[j]):
                 i = j
                 continue
         break
@@ -282,7 +281,7 @@ def display_body(header, msg, subject=None) -> bytes:
         return msg
     lines = header.split(CR)
     title = _as_bytes(subject).strip() if subject is not None else None
-    if lines[0].startswith(STAMP) or (title is not None and lines[0].strip() != title):
+    if is_stamp(lines[0]) or (title is not None and lines[0].strip() != title):
         header = CR + header                # no title line: an empty one keeps the text
     return split_fwd_message(header, CR)['body'].rstrip(CR)
 
@@ -320,6 +319,14 @@ def fallback_bid(mid, bbs_call: str) -> str:
     BBS_LOG.error(f"No BID for MID {mid}: BID table gave none and the old form is longer than {BID_MAX}; "
                   f"the mail is not forwarded")
     return ''
+
+
+def _plain(line) -> str:
+    """ an R: line for a comparison: ASCII only - a way stored before K1 (ASCII, KOORDINATION>BBS-284) still
+        matches its header line """
+    if isinstance(line, str):
+        line = line.encode('latin-1', 'replace')
+    return bytes(line).decode('ASCII', 'ignore').strip()
 
 
 def build_msg_header(msg_struc: dict, fwd_bbs_address: str, new_bid=None):
@@ -377,7 +384,7 @@ def build_msg_header(msg_struc: dict, fwd_bbs_address: str, new_bid=None):
         for line in old_path:
             if not line:
                 continue
-            new_header += line.encode('ASCII', 'ignore') + CR + LF
+            new_header += line.encode('latin-1', 'replace') + CR + LF      # K1: as received
         new_header += CR + LF
         new_header += MSG_H_FROM[0] + SP + from_address.encode('ASCII', 'ignore') + CR + LF
         new_header += MSG_H_TO[1]   + SP + to_address.encode('ASCII', 'ignore') + CR + LF
@@ -401,7 +408,7 @@ def build_msg_header(msg_struc: dict, fwd_bbs_address: str, new_bid=None):
         # that came with that R: block (line 2 is the top R: line of its stored way), never guessed from a header
         # of a mail written here (a quoted R: line in line 2 would become a way)
         top = 2 if title_extra_at(header_lines) and received_top \
-            and header_lines[2].decode('ASCII', 'ignore').strip() == received_top else 1
+            and _plain(header_lines[2]) == _plain(received_top) else 1
         new_header = b''.join([line + eol for line in header_lines[:top]])
         new_header += stamp.encode('ASCII', 'ignore') + eol
         new_header += b''.join([line + eol for line in header_lines[top:]])
@@ -444,7 +451,7 @@ def parse_fwd_paths(path_list: list):
     return [(address, ts) for _call, address, ts in r_hops(path_list, R_HOPS_MAX)]
 
 def parse_header_timestamp(path_str: str):
-    if path_str[:2] != 'R:':
+    if not is_stamp(path_str):
         logger.debug(f"TS-Parser R not FOUND: {path_str}")
         return ''
     path_str = path_str[2:].split(' ')[0]

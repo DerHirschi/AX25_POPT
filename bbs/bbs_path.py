@@ -11,6 +11,14 @@ from bbs.bbs_constant import STAMP, MSG_ID, STAMP_BID, STAMP_MSG_NUM
 logger = logging.getLogger('PoPT')
 
 
+def is_stamp(line) -> bool:
+    """ an R: line, in any case (spec bbs_forward 3.15.1; KOORDINATION>BBS-285 K3: 'r:' of some boxes) """
+    head = line[:2]
+    if isinstance(head, (bytes, bytearray)):
+        return bytes(head).upper() == STAMP
+    return str(head).upper() == STAMP.decode()
+
+
 def parse_path_line(path_line: bytes):
     """
     R:231004/1739Z @:MD2BBS.#SAW.SAA.DEU.EU #:18122 [Salzwedel] $:2620_KE2BBS
@@ -22,9 +30,11 @@ def parse_path_line(path_line: bytes):
     R:230303/1327Z @:NL3PRC.NH.NLD.EU       #:4448 [Den Helder JO22JX]  $:14786_GY3SAL
     R:230303/1323Z @:GY1BBS.ZL.NLD.EU       #:328 [ST ANNALAND] FBB7.01.35 alpha   # No BID ???
     """
-    if not path_line.startswith(STAMP):
+    if not is_stamp(path_line):
         return {}
-    path_str    = path_line.decode('ASCII', 'ignore')
+    # K1 (KOORDINATION>BBS-284): the line as received, byte for byte (latin-1 is lossless) - it goes on in the
+    # forward and to the stored way; the BID, number and host parts below are read as before
+    path_str    = path_line.decode('latin-1')
     # R: lines come from foreign boxes in many forms (aligned with several blanks, without '#:' or '$:', cut off):
     # each part is found by its marker, not by its position (KOORDINATION>BBS-80, DEV-GUI E8)
     path_data   = path_line.split()
@@ -66,9 +76,9 @@ def parse_path_line(path_line: bytes):
 
 
 def parse_path_timestamp(path_line: bytes):
-    if not path_line.startswith(STAMP):
+    if not is_stamp(path_line):
         return ""
-    path_line   = path_line.replace(STAMP, b'')
+    path_line   = path_line[2:]
     path_str    = path_line.decode('ASCII', 'ignore')
     dt_year     = str(datetime.now().year)
     return (

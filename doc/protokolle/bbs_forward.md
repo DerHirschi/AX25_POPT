@@ -1143,7 +1143,15 @@ lines with one parser, `bbs_fnc.r_hops` on `bbs_net_data.parse_r_line`:
   seen within `window_days`, one suggestion per destination (the newest path, the count, the boxes), risk low.
   The table is never pruned (no age limit): open retention question, PRIO 164.
 
-Tests: `tests/test_tw_r_lines_fwd_paths_r79.py` (R1-R9, DEV-Testwache), `tests/test_bbs_rlines_ways_r79.py`.
+- the receive parser (`split_fwd_message`, `parse_path_line`, the stamp check of the forward) reads `R:` in any
+  case too (`bbs_path.is_stamp`, KOORDINATION>BBS-285 K3): an `r:` line is no title extra line, its hop is in the
+  way, and the own R: line goes above it;
+- an R: line is kept **byte for byte** (KOORDINATION>BBS-284 K1): the stored way and the forwarded line are the
+  received bytes (Latin-1 lossless), a sign outside ASCII is never dropped; BID, number and host are read as
+  before (ASCII).
+
+Tests: `tests/test_tw_r_lines_fwd_paths_r79.py` (R1-R9, DEV-Testwache), `tests/test_bbs_rlines_ways_r79.py`,
+`tests/test_bbs_rlines_korpus_r82.py` (DEV-TestBBS), `tests/test_bbs_rlines_k123_r82.py`.
 
 ### 3.16 Order of the PN route choice: the direct partner before H rules (KOORDINATION, R68, spec first)
 

@@ -60,7 +60,8 @@ class TestProposalBbs(unittest.TestCase):
         with mock.patch('bbs.bbs_fwd_connection.BBS_LOG') as log:
             logging.disable(logging.NOTSET)
             proposal_bbs('WW', 'DEU', 'T ')
-        self.assertIn('using the proposal', log.warning.call_args[0][0])
+        self.assertIn('using the proposal', log.info.call_args[0][0])      # K2 (KOORDINATION>BBS-284): INFO
+        log.warning.assert_not_called()
 
 
 class TestParseWithoutFromTo(unittest.TestCase):
