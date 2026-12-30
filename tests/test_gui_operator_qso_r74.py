@@ -241,6 +241,7 @@ class TestReaderReopens(unittest.TestCase):
                 mock.patch.object(ust, 'busy_channels', return_value=[2]):
             main.chan_mine = SimpleNamespace(version=0, refresh=lambda: None)
             reader._qso_started = True
+            reader._hist_state = ust.H_DONE             # A12: a reader already running has its history index
             reader.qso_seq = {2: 0}
             self.assertEqual(reader.qso_entries(), {})
             self.assertEqual(reader.closed, {2: 0})

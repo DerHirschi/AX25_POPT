@@ -191,7 +191,8 @@ class TestQsoWindow(unittest.TestCase):
                          (2, 'U-1', 'MD1XYZ', 'MD1XYZ', 'MD2ABC', 'CP437', False))
         self.assertEqual(self.got[0][2], b'\x81ber\r')                    # bytes: the window decodes them
         self.assertIs(self.got[1][1], rx_view)                            # same connection: same view (ANSI)
-        self.assertEqual(self.got[2][1], ('*** Connected', 5))
+        self.assertEqual(self.got[2][1][:2], ('*** Connected', 5))
+        self.assertIsInstance(self.got[2][1][2], float)                  # A12: the time the core gave the line
         self.assertEqual(self.got[3][1:], ('PRP', 5, TAG_QSO_PRP_STATUS_RX))
         self.assertEqual([c[0][2] for c in box.call_args_list], ['RX', 'TX'])
 
