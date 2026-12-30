@@ -2,9 +2,15 @@
 @short Guestbook: the newest entries
 @syntax GUEST [n]
 @syntax GUEST DEL <nr>
+@syntax GUEST PIN <nr>
+@syntax GUEST UNPIN <nr>
 @see SHOUT
 Shows the newest n entries of the guestbook (default 10, max. 50), newest
 first, with number, date, call and text. The guestbook is off by default;
-the sysop switches it on.
+the sysop switches it on. Node and mailbox show the same guestbook; in the
+mailbox from GU on (G stays GAME).
 @sysop
 GUEST DEL <nr> deletes an entry (only after the sysop login SYS).
+GUEST PIN <nr> keeps an entry for good (marked * after the number in the
+list, at most 50, not counted on the entries kept); GUEST UNPIN <nr> lets
+it go again. Both only after SYS, with an audit line.
