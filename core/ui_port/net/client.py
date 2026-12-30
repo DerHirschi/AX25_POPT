@@ -933,13 +933,17 @@ class NetClient(UiClient):
         self._sendq.put(lambda: self._send_query(gen, ticket, name, body, probe))
         return ticket
 
+    def _is_small(self, name, body, probe: bool) -> bool:
+        """ PRIO 200 (hunt R82): the core's slow list counts for the names this process does not know """
+        return _is_small(name, body, probe, self.slow_names if self._slow_listed else None)
+
     def _send_query(self, gen, ticket, name, body, probe: bool = False, attempt: int = 0, again: bool = False,
                     old_job=None):
         """ probe: a name outside the login's list (P176) - a refusal of the core is kept as its answer;
         old_job: the job id the ticket hangs on - a slow query asked again after its result transfer was gone
         (WEB-151): the ticket moves to the new job (AsyncTickets.rebind_job), the old one hits no ticket any more """
         try:
-            status, answer = self._ctl_request(gen, 'query', body, small=_is_small(name, body, probe))
+            status, answer = self._ctl_request(gen, 'query', body, small=self._is_small(name, body, probe))
         except Lost:
             self._tickets.answer(ticket, False, NO_CONNECTION, None)
             return
@@ -1724,11 +1728,16 @@ class _CtlLock:
         return False
 
 
-def _is_small(name, body, probe: bool) -> bool:
-    """ PRIO 200: a query that goes before the parts of large results - a known name (the registry), not slow, no
-    reveal, no probe of an unknown one """
-    q = queries.QUERIES.get(name) if isinstance(name, str) else None
-    return q is not None and not q.slow and not probe and not (isinstance(body, dict) and body.get('reveal'))
+def _is_small(name, body, probe: bool, slow_names=None) -> bool:
+    """ PRIO 200: a query that goes before the parts of large results - not slow, no reveal, no probe of an unknown
+    one. Slow from the registry; a name it does not know (the remote GUI has no area modules) from the core's list
+    of slow queries (slow_names, GUI-2-124) - without that list it is never small (fail closed: as slow) """
+    if not isinstance(name, str) or probe or (isinstance(body, dict) and body.get('reveal')):
+        return False
+    q = queries.QUERIES.get(name)
+    if q is not None:
+        return not q.slow
+    return isinstance(slow_names, frozenset) and name not in slow_names
 
 
 def _no_done(ok, error, result):

@@ -232,8 +232,10 @@ class SlowLine(unittest.TestCase):
 
 
 class SenderFlag(unittest.TestCase):
-    def sent_small(self, name, body, probe=False):
+    def sent_small(self, name, body, probe=False, slow_names=None):
         c = client(LinkCtl(part_s=0.0))
+        if slow_names is not None:
+            c._slow_listed, c.slow_names = True, frozenset(slow_names)
         seen = {}
 
         def spy(gen, way, b, sent_matters=False, small=False, part=False):
@@ -252,6 +254,23 @@ class SenderFlag(unittest.TestCase):
         slow = next((n for n, q in queries.QUERIES.items() if q.slow), None)
         if slow is not None:
             self.assertFalse(self.sent_small(slow, {'name': slow}))
+
+    def test_remote_gui_names_from_the_cores_slow_list(self):
+        """ hunt R82: the remote GUI has no area modules - most names are not in its registry (mh.alarm_cfg,
+        routing.health there). The core's slow list decides for them; without it never small (fail closed) """
+        name = 'md.remote_only'
+        self.assertNotIn(name, queries.QUERIES)
+        self.assertTrue(self.sent_small(name, {'name': name}, slow_names=['bbs.msg_list']))
+        self.assertFalse(self.sent_small(name, {'name': name}, slow_names=[name]), 'slow at the core')
+        self.assertFalse(self.sent_small(name, {'name': name}), 'no slow list: as slow')
+        self.assertFalse(self.sent_small(name, {'name': name, 'reveal': True}, slow_names=[]))
+        self.assertFalse(self.sent_small(name, {'name': name}, probe=True, slow_names=[]))
+
+    def test_registry_wins_over_the_list(self):
+        slow = next((n for n, q in queries.QUERIES.items() if q.slow), None)
+        if slow is not None:
+            self.assertFalse(self.sent_small(slow, {'name': slow}, slow_names=[]))
+        self.assertTrue(self.sent_small('routing.health', {'name': 'routing.health'}, slow_names=['routing.health']))
 
 
 class Reserve(unittest.TestCase):
