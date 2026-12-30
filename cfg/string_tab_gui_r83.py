@@ -156,31 +156,6 @@ _FULL_P184_VARIANT = {
 }
 
 
-# PRIO 184 (rest e): the scheduler task type PLOT and the reasons of its runs (planner window, history)
-_FULL_P184_PLOT_PLANNER = {
-    'pl_kind_PLOT': ('Plot-Export', 'Plot export', 'Plot-export', 'Export de graphique', 'Export grafu',
-                     'Eksport wykresu', 'Exportar gráfico', 'Esporta grafico', 'Экспорт графика',
-                     'Експорт графіка', 'Exportar gráfico'),
-    'pl_rs_no_matplotlib': ('matplotlib fehlt', 'matplotlib missing', 'matplotlib ontbreekt', 'matplotlib absent',
-                            'chybí matplotlib', 'brak matplotlib', 'matplotlib em falta', 'manca matplotlib',
-                            'нет matplotlib', 'немає matplotlib', 'falta matplotlib'),
-    'pl_rs_plot_busy': ('anderer Plot läuft noch', 'another plot still running', 'andere plot loopt nog',
-                        'un autre graphique est en cours', 'jiný graf ještě běží', 'inny wykres jeszcze trwa',
-                        'outro gráfico ainda a correr', 'un altro grafico è in corso', 'другой график ещё идёт',
-                        'інший графік ще триває', 'otro gráfico aún en curso'),
-    'pl_rs_no_data': ('keine Daten im Zeitraum', 'no data in the period', 'geen gegevens in de periode',
-                      'aucune donnée sur la période', 'žádná data v období', 'brak danych w okresie',
-                      'sem dados no período', 'nessun dato nel periodo', 'нет данных за период',
-                      'немає даних за період', 'sin datos en el periodo'),
-    'pl_rs_write': ('Datei nicht geschrieben', 'file not written', 'bestand niet geschreven', 'fichier non écrit',
-                    'soubor nezapsán', 'plik nie zapisany', 'ficheiro não escrito', 'file non scritto',
-                    'файл не записан', 'файл не записано', 'archivo no escrito'),
-    'pl_rs_draw': ('nicht gezeichnet', 'not drawn', 'niet getekend', 'non dessiné', 'nevykresleno',
-                   'nie narysowano', 'não desenhado', 'non disegnato', 'не нарисован', 'не намальовано',
-                   'no dibujado'),
-}
-
-
 # PRIO 184 (rest e): the window 'Plot export' (menu Network, after the planner) - gui/plot_export
 _FULL_P184_PLOT_WIN = {
     'pe_win_title': ('Plot-Export', 'Plot export', 'Plot-export', 'Export de graphiques', 'Export grafů',
@@ -312,6 +287,5 @@ _FULL_P184_PLOT_WIN = {
 
 
 STR_TABLE_GUI_R83 = {}
-for _part in (_FULL_P184_WRAP, _FULL_P184_DATE, _FULL_P184_CMDLOG, _FULL_P184_VARIANT, _FULL_P184_PLOT_PLANNER,
-              _FULL_P184_PLOT_WIN):
+for _part in (_FULL_P184_WRAP, _FULL_P184_DATE, _FULL_P184_CMDLOG, _FULL_P184_VARIANT, _FULL_P184_PLOT_WIN):
     STR_TABLE_GUI_R83.update(_part)
