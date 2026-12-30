@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -17,9 +18,14 @@ SCRIPTS = os.path.join(os.path.dirname(HERE), 'doc', 'Scripts')
 INSTALL = os.path.join(SCRIPTS, 'install_popt.sh')
 UPDATE = os.path.join(SCRIPTS, 'update_popt.sh')
 
+# install_popt.sh / update_popt.sh are Linux scripts (apt, systemd units, XDG desktop entries): on macOS or
+# Windows their dry run takes other ways and the expected names do not come (KOORDINATION>CORE-253, Mac test host)
+LINUX_ONLY = unittest.skipUnless(sys.platform.startswith('linux'), 'install_popt.sh is Linux only (systemd, apt)')
+
 NAMES = re.compile(r'(/opt/popt[\w-]*|/etc/systemd/system/[\w.-]+|systemd/user/[\w.-]+|[\w-]+\.desktop)')
 
 
+@LINUX_ONLY
 class TestInstance(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -170,6 +176,7 @@ class TestInstance(unittest.TestCase):
         self.assertEqual(en.replace('INST_LANG=en', 'INST_LANG=de', 1), de)
 
 
+@LINUX_ONLY
 class TestUpdateInstance(unittest.TestCase):
     def setUp(self):
         self.text = open(UPDATE, encoding='utf-8').read()
