@@ -53,6 +53,10 @@ KNOWN = {
         ('klein', 'x1', 'x10'),
         'GCV-2 (30.12.): routing > configuration > AXIP sharing - remote the factory values (switches, anomalies, '
         'window, recheck 1-3), the other sub tabs show the core'),
+    ('rpage:config.config', '.!notebook.!frame6.!labelframe3.!spinbox2'): (
+        ('klein', 'x1', 'x10'),
+        'GCV-10 (30.12.): routing > configuration > audit, APRS "share pct" - remote the factory value 50 instead of '
+        'the core\'s 64 (route_audit p2_share_pct, sub word share)'),
     ('settings:ft_settings', '.!notebook.!frame3.!frame5.!spinbox'): (
         ('klein', 'x1', 'x10'),
         'GCV-6 (30.12.): settings > file transfer > share, "upload total" - remote the factory '
