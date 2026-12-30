@@ -24,10 +24,15 @@ def page_cls():
 
 
 def warnings_on(page):
-    """ plain text allowed in both areas (warning lines) and a run state in every area """
+    """ plain text allowed in both areas (warning lines) and a run state in every area; System-Web (W3-2): on the
+    network without TLS, level public - both red warnings under web.sys.net, the longest form """
     from cfg.web_cfg import AREAS
     for area in AREAS:
-        page._vars[area]['allow_plain'].set(True)
+        if 'allow_plain' in page._vars[area]:          # System-Web has no such row since W3-2
+            page._vars[area]['allow_plain'].set(True)
+        if area == 'sys':
+            page._vars[area]['host'].set('0.0.0.0')
+            page._vars[area]['net'].set('public')
         page._update_hints(area)
         page._run_labels[area].configure(text='Running: listening on 192.0.2.10:10093.')
 
@@ -46,7 +51,8 @@ SYSWEB_TITLE = ('System-Web (Sysop-Zugang)', 'System web (sysop access)', 'Syste
                 'Системний веб (доступ сисопа)', 'Web del sistema (acceso sysop)')
 
 
-TRACK = Tracker('Settings > Web (System-Web TLS fields and the remote GUI files button, W3-1)')
+TRACK = Tracker('Settings > Web (System-Web TLS fields, the remote GUI files button, web.sys.net and its '
+                'warnings, W3-1/W3-2)')
 
 
 def ttk_theme(widget) -> str:

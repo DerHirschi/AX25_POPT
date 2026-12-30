@@ -36,6 +36,19 @@ _CALL_CHARS = frozenset('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/')
 ROLE_SYSOP = 'sysop'
 
 
+
+def _loopback_or_private(ip) -> bool:
+    """ W3-2: loopback or a private source (core.security.private_source); any error: public (fail closed) """
+    try:
+        from web.web_cfg import is_loopback
+        if is_loopback(ip):
+            return True
+        from core.security.private_source import is_private_source
+        return is_private_source(ip) is True
+    except Exception:       # noqa: BLE001 - fail closed: counted as public (the audit line is written)
+        return False
+
+
 class SysApi:
     bridge = None       # W1 (PRIO 100): set by install_bridge; the login and logout run without it too
 
@@ -50,6 +63,9 @@ class SysApi:
         # change (GUI, console --set-password/--set-rights, import) counts. One UserDB lookup per request.
         listener.recheck_every = 0.0
         listener.refuse_proxy_headers = True             # stage A: no reverse proxy in front (SECURITY>WEB-15)
+        # PRIO 100 W3-2 (KOORDINATION 30.12. question 1): web.sys.net - home: private sources only; public without
+        # TLS: every source, a second red warning (GUI) and an audit line sysweb_plain_public at each such login
+        # (the listener sets private_only / plain_public itself from its config, web/server.py)
         app = listener.app
         app.route('POST', '/api/login', self.login)
         app.route('POST', '/api/logout', self.logout)
@@ -81,6 +97,15 @@ class SysApi:
         except Exception:       # noqa: BLE001 - only a hint (the helper logs its own failure)
             return False
 
+    def _audit_plain_public(self, call, ip):
+        """ W3-2: a login without TLS from a public source (net 'public') - one audit line, never the password """
+        if not getattr(self.listener, 'plain_public', False) or _loopback_or_private(ip):
+            return
+        try:
+            self.listener.security.audit('sysweb_plain_public', str(call or '')[:12], ip)
+        except Exception as ex:     # noqa: BLE001 - the audit never fails the login
+            logger.warning(f'SYS-Web: audit of a plain public login failed ({type(ex).__name__})')
+
     def login(self, req):
         if is_remote_locked():          # remote lock (KOORDINATION>SECURITY-43 5): no sysop login, nothing checked
             remote_lock_refused('SYS-Web login', req.ip)
@@ -97,6 +122,7 @@ class SysApi:
             bridge.close(req.session, req.ip)           # W1: the old session's facade login ends with it
         token, sess = self.listener.sessions.rotate(req.cookie, account.call, ROLE_SYSOP, req.ip)
         self.listener.security.audit('login', account.call, req.ip)
+        self._audit_plain_public(account.call, req.ip)
         sess.data['pwfp'] = _pw_fingerprint(account.pw_hash)
         sess.data['gui_role'] = account.role
         sess.data['rlock_gen'] = lock_generation()

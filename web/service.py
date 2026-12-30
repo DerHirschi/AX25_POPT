@@ -37,13 +37,16 @@ SYS_AVAILABLE = True            # System-Web stage A (read only); False would gr
 SYS_NOT_BUILT = 'System-Web comes with W4 (after C2)'
 SYS_STAGE = 'A'                 # System-Web stage: 'A' read only, this computer only; 'B' after DEV-Security
 SYS_STAGE_A = SYS_STAGE == 'A'
-SYS_LOOPBACK_ONLY = 'System-Web stage A (read only) is for this computer only: loopback host'
+SYS_LOOPBACK_ONLY = 'System-Web is for this computer only (loopback host) while web.sys.net is off'
 # greyed out in the GUI while stage A (gui/settings/web_model.SYS_STAGE_A_FIXED): old values are ignored and
 # cleared once with a note - else a System-Web with an old behind_proxy could never start again (KOORDINATION>WEB-17)
 # PRIO 100 W3-1 (PLAN_P100_W2W3_R83): TLS is free - System-Web on this computer may run with tls_cert / tls_key
 # (the listener's own checks: TLS 1.2 at least, the key not readable by others); proxy and allowed hosts follow
 # with W3-3, the net (a host outside loopback) with W3-2 (web.sys.net)
+# PRIO 100 W3-2: with web.sys.net on (home or public) allowed_hosts is free (the Host check of a listener outside
+# loopback needs the names it is reached by); off: as before. behind_proxy stays fixed until W3-3.
 SYS_STAGE_A_IGNORED = ('behind_proxy', 'allowed_hosts')
+SYS_NET_IGNORED = ('behind_proxy',)
 FACADE_QUERIES = ('bbs_web_in_page', 'bbs_web_in_count', 'bbs_web_in_get', 'bbs_web_out_page', 'bbs_web_rubrics')
 
 
@@ -249,7 +252,8 @@ class WebService:
         if area == 'sys' and SYS_STAGE_A:
             # user decision 22.12. (F5): stage A without C2 only on this computer - also not with TLS, and not
             # through a reverse proxy on this computer that forwards to the loopback port (SECURITY>WEB-15)
-            if not _is_loopback(area_cfg.get('host')):
+            from web.web_cfg import sys_net
+            if not _is_loopback(area_cfg.get('host')) and sys_net(area_cfg) == 'off':
                 self.problems[area] = SYS_LOOPBACK_ONLY
                 logger.warning(f'Web {area}: not started: {SYS_LOOPBACK_ONLY}')
                 return
@@ -314,16 +318,22 @@ class WebService:
         self._install_mail(listener, api)
 
     def _stage_a_cfg(self, area_cfg: dict) -> dict:
-        """ System-Web stage A: proxy, allowed hosts and TLS have no place on this computer only - old values
-        are ignored (the listener never sees them) and cleared once in the config, with a note """
+        """ System-Web: behind_proxy has no place yet (W3-3) - an old value is ignored (the listener never sees it)
+        and cleared once in the config, with a note. allowed_hosts (W3-2 review): with web.sys.net off the
+        listener does not take it, but it stays in the config - switching the net on again finds it there """
         from cfg.web_cfg import getNew_web_area_cfg
+        from web.web_cfg import sys_net
         default = getNew_web_area_cfg('sys')
-        old = sorted(key for key in SYS_STAGE_A_IGNORED if area_cfg.get(key) and area_cfg.get(key) != default[key])
+        old = sorted(key for key in SYS_NET_IGNORED if area_cfg.get(key) and area_cfg.get(key) != default[key])
+        listener_cfg = dict(area_cfg)
+        if sys_net(area_cfg) == 'off':
+            listener_cfg.update({key: default[key] for key in SYS_STAGE_A_IGNORED if key not in SYS_NET_IGNORED})
         if not old:
-            return area_cfg
+            return listener_cfg
         clean = dict(area_cfg)
-        clean.update({key: default[key] for key in SYS_STAGE_A_IGNORED})
-        logger.warning(f"Web sys: stage A runs on this computer only - old {', '.join(old)} ignored and cleared")
+        clean.update({key: default[key] for key in SYS_NET_IGNORED})
+        listener_cfg.update({key: default[key] for key in SYS_NET_IGNORED})
+        logger.warning(f"Web sys: no reverse proxy before W3-3 - old {', '.join(old)} ignored and cleared")
         try:                            # also in the monitor, not only in the log (KOORDINATION>WEB-18)
             from cfg import cfg_notices
             cfg_notices.add('web_note_stage_a_cleared', ', '.join(old))
@@ -333,10 +343,10 @@ class WebService:
         self._cfg['sys'] = clean        # apply() sees no change from the cleared config
         if self._clear_cfg is not None:
             try:
-                self._clear_cfg('sys', {key: default[key] for key in SYS_STAGE_A_IGNORED})
+                self._clear_cfg('sys', {key: default[key] for key in SYS_NET_IGNORED})
             except Exception as ex:     # noqa: BLE001 - ignored anyway; next start clears again
                 logger.error(f'Web sys: old stage A values not cleared in the config ({ex.__class__.__name__})')
-        return clean
+        return listener_cfg
 
     def stop(self):
         with self._lock:
@@ -378,11 +388,28 @@ class WebService:
                     self._start_area(area)
             return dict(self.problems)
 
+    def _audit_net(self, before: dict, after: dict, who: str = ''):
+        """ PRIO 100 W3-2 (review): web.sys.net changed (off / home / public) - one audit line sysweb_net_<new> """
+        from web.web_cfg import sys_net
+        was, now = sys_net(before), sys_net(after)
+        if was == now:
+            return
+        try:
+            get_security = self._get_security
+            if get_security is None:
+                from core.security import get_security
+            get_security().audit('web', f'sysweb_net_{now}', call=str(who or ''), area='sys', was=was)
+        except Exception as ex:     # noqa: BLE001 - the switch holds; the audit is best effort
+            log_throttled(logger, logging.ERROR, ('web_audit', 'net', ex.__class__.__name__),
+                          f'Web: switch web.sys.net not audited ({ex.__class__.__name__})')
+
     def _audit_switches(self, old: dict, new: dict, who: str = ''):
         """ C5 (SECURITY>WEB-16): switching an area on/off and allow_plain (web_plain) goes into the security
         audit, as DEV-Converse does. The switch holds anyway; a failing audit is one throttled ERROR line. """
         for area in AREAS + (GUI_AREA,):
             before, after = _area_cfg(old, area), _area_cfg(new, area)
+            if area == 'sys':
+                self._audit_net(before, after, who)
             for key, name in AUDIT_SWITCHES:
                 was, now = before.get(key) is True, after.get(key) is True
                 if was == now:

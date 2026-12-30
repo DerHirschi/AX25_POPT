@@ -83,9 +83,14 @@ class TestText(unittest.TestCase):
 
 class TestPages(unittest.TestCase):
     def test_plain_warning_and_map_hint_in_french(self):
-        tag, text = wm.plain_warning('sys', {'allow_plain': True}, 3)
+        # PRIO 100 W3-2: System-Web warns under web.sys.net (allow_plain has no effect there)
+        tag, text = wm.plain_warning('sys', {'net': 'home', 'host': '192.0.2.5'}, 3)
         self.assertEqual(tag, 'down')
-        self.assertTrue(text.startswith('ATTENTION'))
+        self.assertTrue(text.startswith('AVERTISSEMENT'))
+        self.assertIsNone(wm.plain_warning('sys', {'allow_plain': True}, 3))
+        tag, text = wm.plain_warning('bbs', {'allow_plain': True}, 3)
+        self.assertEqual(tag, 'wait')
+        self.assertIn('TLS', text)
         tag, text = wm.map_source_hint('folder', 10, lambda mode: {'exists': True, 'usable': True,
                                                                     'zoom': (1, 9)})
         self.assertEqual(text, 'carpeta data/map_tiles_web encontrado, zoom 1-9.')

@@ -40,7 +40,7 @@ from web.app import App, Request, Response, error_response, json_response, REASO
 from web.security_hook import WebSecurity
 from web.session import SessionStore, ip_group
 from web.static_files import load_area
-from web.web_cfg import clean_area_cfg, is_loopback, start_problem, uses_tls
+from web.web_cfg import clean_area_cfg, is_loopback, start_problem, sys_net, sys_plain, uses_tls
 
 METHODS = ('GET', 'HEAD', 'POST', 'DELETE')
 POLL_POSTS = frozenset(('/api/ui/query',))     # POST reads that may say X-Poll (System-Web W1, PRIO 100)
@@ -199,6 +199,8 @@ class AreaHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
             return False                    # security switched off at run time: no service (R18 S4)
         if not self.listener.security.admit(peer):
             return False
+        if not self.listener.source_ok(peer):
+            return False                    # PRIO 100 W3-2: System-Web 'home' takes private sources only
         cfg = self.listener.cfg
         if cfg['behind_proxy'] and not self.listener.security.is_trusted_proxy(peer):
             # behind a proxy only the proxy may connect - nobody past it in clear text (R18 S6)
@@ -676,6 +678,11 @@ class WebListener:
         self.account_check = None          # callable(user, session data) -> bool, set by the area API (W-N5)
         self.recheck_every = SESSION_RECHECK  # seconds between two account checks of a session; 0 = every request
         self.refuse_proxy_headers = False   # True (System-Web stage A): a request with a proxy header -> 400
+        # PRIO 100 W3-2: the source filter of System-Web from its own config (web.sys.net), not from an area API -
+        # a listener without SysApi keeps it too; 'home': a public source is refused, 'public' without TLS: warned
+        net = sys_net(self.cfg) if area == 'sys' else 'off'
+        self.private_only = net == 'home'
+        self.plain_public = net == 'public' and sys_plain(self.cfg)
         self.host_status = 400              # answer to a Host header not on the list (gui listener: 403)
         self.chunked_status = 501           # answer to Transfer-Encoding (gui listener: 411, fern_gui.md §2)
         self._recheck_now = {}             # user -> monotonic time until every request rechecks (B10)
@@ -740,7 +747,11 @@ class WebListener:
             logger.error(f'Web {self.security.service}: not started: {problem}')
             return problem
         host, port = self.address
-        if not self.ssl_ctx and not is_loopback(host) and self.cfg['allow_plain']:
+        if self.area == 'sys' and not self.ssl_ctx and not is_loopback(host) and sys_net(self.cfg) != 'off':
+            logger.warning(f'Web {self.security.service}: !!! SYSTEM-WEB WITHOUT TLS on the network '
+                           f'(web.sys.net {sys_net(self.cfg)}): the SYSOP password and session go over the net in '
+                           f'clear text - anyone on the path can take over the station !!!')
+        elif not self.ssl_ctx and not is_loopback(host) and self.cfg['allow_plain']:
             if self.area == 'sys':
                 logger.warning(f'Web {self.security.service}: !!! SYSTEM-WEB WITHOUT TLS outside loopback '
                                f'(allow_plain): the SYSOP password and session go over the net in clear text - '
@@ -824,6 +835,28 @@ class WebListener:
                                f'new connections are refused until it is on again')
 
     # ------------------------------------------------------------------ checks
+    def source_ok(self, peer: str) -> bool:
+        """ PRIO 100 W3-2: loopback always; with private_only only private sources (core.security.private_source,
+        fail closed); plain_public: a public source gets in with a warning in the log (the audit at its login) """
+        if not (self.private_only or self.plain_public) or _loopback_host(peer):
+            return True
+        try:
+            from core.security.private_source import is_private_source
+            private = is_private_source(peer) is True
+        except Exception:       # noqa: BLE001 - no helper or any error: no private source (fail closed)
+            private = False
+        if private:
+            return True
+        if self.private_only:
+            log_throttled(logger, logging.WARNING, ('web_not_private', self.area),
+                          f'Web {self.area}: connection from the public address {mask_host(peer)} refused '
+                          f'(web.sys.net: home network only)')
+            return False
+        log_throttled(logger, logging.WARNING, ('web_plain_public', self.area),
+                      f'Web {self.area}: connection without TLS from the public address {mask_host(peer)} - password '
+                      f'and contents in clear text')
+        return True
+
     def _make_allowed_hosts(self, port: int) -> set:
         hosts = {f'{name}:{port}' for name in _host_names(self.cfg['host'])}
         for entry in self.cfg['allowed_hosts']:

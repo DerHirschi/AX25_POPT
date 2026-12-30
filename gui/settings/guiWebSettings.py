@@ -116,6 +116,11 @@ class WebSettings(SettingsTab):
         limits.grid(row=0, column=1, sticky='nsew')
         rows = {id(conn): 0, id(limits): 0, id(funcs): 0}
         for field in wm.fields(area):
+            if area == 'sys' and field['key'] in wm.SYS_NO_EFFECT:
+                # W3-2: allow_plain has no effect for System-Web (web.sys.net decides) - no row (WEB-74: its row
+                # goes to web.sys.net), the value is kept as it is
+                self._vars[area][field['key']] = tk.BooleanVar(self, value=self._form[area][field['key']])
+                continue
             if field['key'] in FUNC_KEYS or (funcs is not None and field['key'] in FUNC_NUMBER_KEYS):
                 frame = funcs
             elif field['type'] in ('int', 'float') and field['key'] != 'port':
@@ -200,10 +205,10 @@ class WebSettings(SettingsTab):
         self._widgets[area][key] = widget
         self._tooltips.append(Tooltip(widget, wm.text_of(field['help'], self._lang)))
         row += 1
-        if key == 'allow_plain':
+        if key == ('net' if area == 'sys' else 'allow_plain'):   # W3-2: the System-Web warning under web.sys.net
             plain = ttk.Label(frame, wraplength=WRAP, justify='left')
             plain.grid(row=row, column=0, columnspan=3, sticky='w', padx=(20, 0), pady=(0, 4))
-            plain.grid_remove()                     # shown only while allow_plain is on
+            plain.grid_remove()                     # shown only while allow_plain (System-Web: net, no TLS) is on
             self._plain_labels[area] = plain
             row += 1
         if key == 'map_tiles':
@@ -246,7 +251,7 @@ class WebSettings(SettingsTab):
             return False
 
     def _confirm_plain(self, area) -> bool:
-        warning = wm.plain_warning(area, {'allow_plain': True}, self._lang)[1]
+        warning = (wm.plain_warning(area, {'allow_plain': True}, self._lang) or ('', ''))[1]   # sys: None (W3-2)
         try:
             return bool(messagebox.askyesno(self._get('web_plain_confirm_title'),
                                             self._get('web_plain_confirm').format(warning),
@@ -296,6 +301,8 @@ class WebSettings(SettingsTab):
                 label.grid_remove()
         if 'map_tiles' in form_area:
             self._update_map_hint(form_area['map_tiles'])
+        if area == 'sys':
+            self._sys_fixed_now(form_area)
         if area == 'sys' and not wm.sys_available():
             show_state(self._start_labels[area], 'wait', self._get('web_sys_w4'))
             return
@@ -613,11 +620,21 @@ class WebSettings(SettingsTab):
         """ A29: TLS, proxy and allowed hosts do nothing while the System-Web is for this computer only """
         if not wm.sys_stage_a():
             return
-        for key in wm.SYS_STAGE_A_FIXED:
-            for widget in (self._widgets['sys'].get(key), self._browse_buttons.get(('sys', key))):
-                if widget is not None:
-                    widget.state(['disabled'])
-                    self._tooltips.append(Tooltip(widget, self._get('web_sys_stage_a')))
+        for key in wm.SYS_STAGE_A_FIXED + wm.SYS_NO_EFFECT:  # greyed (allowed_hosts while net off): the note says why
+            widget = self._widgets['sys'].get(key)
+            if widget is not None:
+                self._tooltips.append(Tooltip(widget, self._get('web_sys_stage_a')))
+        self._sys_fixed_now(self._form_now()['sys'])
+
+    def _sys_fixed_now(self, form_area):
+        """ W3-2: allowed_hosts is free while web.sys.net is on (home or public), else greyed as in stage A """
+        if not wm.sys_stage_a():
+            return
+        fixed = wm.sys_fixed(form_area)
+        for key in set(wm.SYS_STAGE_A_FIXED + wm.SYS_NO_EFFECT):
+            widget = self._widgets['sys'].get(key)
+            if widget is not None:
+                widget.state(['disabled'] if key in fixed else ['!disabled'])
 
     def _show_run_state(self, status):
         form = self._form_now()

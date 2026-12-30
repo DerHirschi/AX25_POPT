@@ -1271,12 +1271,19 @@
     $('menu').hidden = !on; $('logout').hidden = !on; $('who').hidden = !on;
     if (!on) { $('health').hidden = true; }
   }
+  function plainNet() {
+    // PRIO 100 W3-2: plain http to an address outside loopback (web.sys.net home or public, no TLS)
+    var h = String(location.hostname || '').replace(/^\[|\]$/g, '').toLowerCase();
+    var loop = h === 'localhost' || h === '::1' || /^127\./.test(h);
+    return location.protocol === 'http:' && !loop;
+  }
   function showLogin(text) {
     if (timer) { clearTimeout(timer); timer = null; }
     uiStop();
     Object.keys(cache).forEach(function (k) { delete cache[k]; });
     shellOn(false);
     $('pw-short').hidden = true;
+    $('plain-warn').hidden = !plainNet();   // W3-2: the login warning outside loopback without TLS
     sudoOff();                     // the form sits outside the shell: hide it with the shell
     $('who').textContent = ''; $('role').textContent = '';
     status(text || '');

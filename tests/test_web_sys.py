@@ -769,28 +769,33 @@ class TestSysNoProxy(unittest.TestCase):
         return svc, svc.start()['sys']
 
     def test_old_proxy_values_ignored_and_cleared(self):
-        """ KOORDINATION>WEB-17: behind_proxy / allowed_hosts are greyed out in stage A; old values no
-        longer keep the System-Web from starting (no way out in the GUI) - they are ignored (the listener never
-        sees them, proxy headers stay refused) and cleared once in the config, with a WARNING line. PRIO 100 W3-1:
-        TLS is free now - kept, never cleared (tests/test_web_sys_tls_w31) """
-        for old in ({'behind_proxy': True}, {'allowed_hosts': ['sys.example.org']}):
-            with self.subTest(old=old):
-                with self.assertLogs('PoPT', level='WARNING') as logs:
-                    svc, problem = self.start(**old)
-                self.assertEqual(problem, '')
-                listener = svc.listeners['sys']
-                self.assertTrue(listener.refuse_proxy_headers)
-                for key in old:
-                    self.assertFalse(listener.cfg.get(key), key)
-                self.assertTrue(any('ignored and cleared' in ln and sorted(old)[0] in ln for ln in logs.output))
-                self.assertEqual(self.notes, [('web_note_stage_a_cleared', (', '.join(sorted(old)),))])
-                self.assertEqual(len(self.cleared), 1)
-                area, values = self.cleared[0]
-                self.assertEqual((area, values['behind_proxy'], values['allowed_hosts']), ('sys', False, []))
-                self.assertNotIn('tls_cert', values)
-                svc.apply()                                             # same config: no second note, no restart
-                self.assertIs(svc.listeners.get('sys'), listener)
-                svc.stop()
+        """ KOORDINATION>WEB-17: behind_proxy is greyed out (no proxy before W3-3); an old value no longer keeps the
+        System-Web from starting - ignored (the listener never sees it, proxy headers stay refused) and cleared once
+        in the config, with a WARNING line. PRIO 100 W3-1: TLS is free - kept, never cleared. W3-2 (review):
+        allowed_hosts with web.sys.net off is not taken by the listener but stays in the config (no note) """
+        with self.assertLogs('PoPT', level='WARNING') as logs:
+            svc, problem = self.start(behind_proxy=True)
+        self.assertEqual(problem, '')
+        listener = svc.listeners['sys']
+        self.assertTrue(listener.refuse_proxy_headers)
+        self.assertFalse(listener.cfg.get('behind_proxy'))
+        self.assertTrue(any('ignored and cleared' in ln and 'behind_proxy' in ln for ln in logs.output))
+        self.assertEqual(self.notes, [('web_note_stage_a_cleared', ('behind_proxy',))])
+        self.assertEqual(self.cleared, [('sys', {'behind_proxy': False})])
+        svc.apply()                                             # same config: no second note, no restart
+        self.assertIs(svc.listeners.get('sys'), listener)
+        svc.stop()
+
+    def test_allowed_hosts_ignored_while_net_off_but_kept(self):
+        svc, problem = self.start(allowed_hosts=['sys.example.org'])
+        self.assertEqual(problem, '')
+        listener = svc.listeners['sys']
+        self.assertEqual(listener.cfg.get('allowed_hosts'), [])
+        self.assertEqual(self.cleared, [])
+        self.assertNotIn('allowed_hosts', repr(self.notes))     # (a note of an earlier test may still arrive)
+        svc.apply()                                             # same config: no restart
+        self.assertIs(svc.listeners.get('sys'), listener)
+        svc.stop()
 
     def test_cleared_note_in_every_language(self):
         from fnc.str_fnc import get_strTab

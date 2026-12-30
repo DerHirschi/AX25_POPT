@@ -139,7 +139,8 @@ class TestPlain(unittest.TestCase):
 
     def test_lasting_warning_red_for_system_web(self):
         self.assertIsNone(wm.plain_warning('sys', {'allow_plain': False}, DE))
-        tag, text = wm.plain_warning('sys', {'allow_plain': True}, DE)
+        self.assertIsNone(wm.plain_warning('sys', {'allow_plain': True}, DE))      # W3-2: no effect for sys
+        tag, text = wm.plain_warning('sys', {'net': 'home', 'host': '0.0.0.0'}, DE)
         self.assertEqual(tag, 'down')
         self.assertTrue(text.startswith('WARNUNG'))
         self.assertEqual(wm.plain_warning('bbs', {'allow_plain': True}, EN)[0], 'wait')
@@ -323,26 +324,45 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
         self.assertFalse(self.tab.has_changes())
         self.assertFalse(self.tab.save_config())
 
-    def test_system_web_plain_asks_and_no_reverts(self):
-        var = self.tab._vars['sys']['allow_plain']
-        var.set(True)
-        with patch('gui.settings.guiWebSettings.messagebox.askyesno', return_value=False) as ask:
-            self.tab._on_bool('sys', 'allow_plain')
-        ask.assert_called_once()
-        self.assertFalse(var.get())
-        self.assertEqual(self.tab._plain_labels['sys'].cget('text'), '')
-        self.assertFalse(self.tab._plain_labels['sys'].winfo_ismapped())
+    def net_field(self):
+        return next(f for f in wm.fields('sys') if f['key'] == 'net')
 
-    def test_system_web_plain_yes_saves_and_warns(self):
-        var = self.tab._vars['sys']['allow_plain']
-        var.set(True)
-        with patch('gui.settings.guiWebSettings.messagebox.askyesno', return_value=True):
-            self.tab._on_bool('sys', 'allow_plain')
+    def choose_net(self, value, answer):
+        field = self.net_field()
+        names = dict(wm.choice_names(field, self.tab._lang))
+        shown = tk.StringVar(self.tab, value=names[value])
+        with patch('gui.settings.guiWebSettings.messagebox.askyesno', return_value=answer) as ask:
+            self.tab._on_choice('sys', field, self.tab._vars['sys']['net'], shown)
+        return ask
+
+    def test_system_web_net_asks_and_no_reverts(self):
+        # PRIO 100 W3-2: System-Web has no allow_plain row any more - web.sys.net decides, widening asks
+        self.assertNotIn('allow_plain', self.tab._widgets['sys'])      # the value is kept, no row
+        self.tab._vars['sys']['host'].set('0.0.0.0')
+        ask = self.choose_net('home', False)
+        ask.assert_called_once()
+        self.assertEqual(self.tab._vars['sys']['net'].get(), 'off')
+        self.assertEqual(self.tab._plain_labels['sys'].cget('text'), '')
+        self.assertFalse(self.tab._widgets['sys']['allowed_hosts'].instate(['!disabled']))
+
+    def test_system_web_net_yes_saves_and_warns(self):
+        self.tab._vars['sys']['host'].set('0.0.0.0')
+        self.choose_net('public', True)
+        self.assertEqual(self.tab._vars['sys']['net'].get(), 'public')
         self.assertIn('✕', self.tab._plain_labels['sys'].cget('text'))
+        from fnc.str_fnc import get_strTab
+        if wm.sys_available():                                  # else the start line names the missing W4
+            self.tab._vars['sys']['enabled'].set(True)
+            self.tab._update_hints('sys')
+            self.assertIn(get_strTab('web_sys_net_public', self.tab._lang),
+                          self.tab._start_labels['sys'].cget('text'))
+        self.assertTrue(self.tab._widgets['sys']['allowed_hosts'].instate(['!disabled']))
+        ask = self.choose_net('home', True)                     # narrower: no question
+        self.assertFalse(ask.called)
         self.assertTrue(self.tab.has_changes())
         self.assertTrue(self.tab.save_config())
-        self.assertTrue(self.cfg.get_web_cfg()['sys']['allow_plain'])
-        self.assertFalse(self.cfg.get_web_cfg()['bbs']['allow_plain'])
+        self.assertEqual(self.cfg.get_web_cfg()['sys']['net'], 'home')
+        self.assertFalse(self.cfg.get_web_cfg()['sys']['allow_plain'])
         self.assertFalse(self.tab.has_changes())
 
     def test_bbs_plain_needs_no_confirmation(self):

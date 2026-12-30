@@ -10,8 +10,8 @@ POST /api/sudo         {"password": "..."}            -> {"ok": true} | 401 | 42
 Checks, in this order; each one stops (sketch §4):
  1  switch web.sys.sys_actions on (GUI only, off by default) and ACT_STAGE 'B' in the code, else 404.
     (web/service.SYS_STAGE stays 'A': this computer only, no TLS, no proxy - stage B acts inside that, §10.1)
- 2  the peer is loopback or the listener speaks TLS (PRIO 100 W3-1; proxy headers are refused before, stage A
-    W-15), else 403
+ 2  the peer is loopback, or web.sys.net is on (PRIO 100 W3-2: home - the connection came from a private source -
+    or public; TLS alone opens nothing); proxy headers are refused before (stage A W-15), else 403
  3  remote lock: 403 and the session ends (as every SYS-Web request)
  4  Origin and CSRF (server.py), and X-Act: 1 - no plain form post, else 403 'act'
  5  the account fresh from the UserDB (blocked, role, password of the login), not a cache, else 401
@@ -197,10 +197,13 @@ class ActionGate:
             return self._answer(403, 'sudo')
         return self._target(req, name, action)
 
-    def _tls(self) -> bool:
-        """ W3-1: the listener of System-Web speaks TLS (its ssl context is set); any error: no """
+    def _net_on(self) -> bool:
+        """ W3-2 (review W3-1 B1): a peer outside loopback passes check 2 only while web.sys.net is on (home or
+        public) - its source filter (home: private sources only) ran at the connection; TLS alone opens nothing.
+        Any error: no """
         try:
-            return getattr(self.api.listener, 'ssl_ctx', None) is not None
+            from web.web_cfg import sys_net
+            return sys_net(self.api.listener.cfg) != 'off'
         except Exception:       # noqa: BLE001 - fail closed
             return False
 
@@ -210,7 +213,7 @@ class ActionGate:
         one budget and one audit with the actions """
         if not self._on():                                                         # 1
             return error_response(404)
-        if not (is_loopback(req.ip) or self._tls()):                               # 2
+        if not (is_loopback(req.ip) or self._net_on()):                            # 2
             return self._answer(403, 'local')
         refused = self.api._locked_out(req, 'SYS-Web action')                      # 3
         if refused is not None:
@@ -301,7 +304,7 @@ class ActionGate:
             login_fail to the security system). Only with the switch on; the session stays either way. """
         if not self._on() or not self.registry.names():
             return error_response(404)
-        if not (is_loopback(req.ip) or self._tls()):
+        if not (is_loopback(req.ip) or self._net_on()):
             return self._answer(403, 'local')
         refused = self.api._locked_out(req, 'SYS-Web sudo')
         if refused is not None:

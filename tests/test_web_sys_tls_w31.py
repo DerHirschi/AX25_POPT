@@ -2,11 +2,11 @@
 PRIO 100 W3-1 (berichte/PLAN_P100_W2W3_R83.md W3-1): TLS for System-Web.
 
 - stage A keeps TLS now (tls_cert / tls_key no longer ignored and cleared); proxy and allowed hosts still are; a host
-  outside loopback still does not start (the net: W3-2);
+  outside loopback does not start while web.sys.net is off (W3-2);
 - with the certificate of the fixture: the login over HTTPS works, the cookie is __Host- and Secure; TLS 1.0 / 1.1
   are refused (the listener: TLS 1.2 at least); a key readable by others keeps System-Web from starting;
-- ActionGate check 2 'loopback or TLS': a peer outside loopback passes check 2 only on a TLS listener (the actions
-  and the facade bridge's call / step_up), the sudo way the same;
+- ActionGate check 2: W3-1 had 'loopback or TLS'; since W3-2 (review W3-1 B1) 'loopback or web.sys.net on' - TLS
+  alone opens nothing (tests/test_web_sys_net_w32.py); kept here: the old TLS rows with the switch;
 - addresses plain (user decision, KOORDINATION 30.12.): only for an admin on a TLS listener; without TLS and for
   every other role the archive views stay masked;
 - the GUI takes the remote GUI's files (web_model.gui_tls_files), never a redacted value.
@@ -157,8 +157,8 @@ class TestTlsService(unittest.TestCase):
 
 
 class _Api:
-    def __init__(self, tls):
-        self.listener = SimpleNamespace(ssl_ctx=object() if tls else None, security=FakeSec(),
+    def __init__(self, tls, net='home'):
+        self.listener = SimpleNamespace(ssl_ctx=object() if tls else None, security=FakeSec(), cfg={'net': net},
                                         sessions=SimpleNamespace(drop=lambda c: None))
 
     def _locked_out(self, req, what):
@@ -173,11 +173,13 @@ class TestCheckTwo(unittest.TestCase):
         sess = SimpleNamespace(user='MD1SYS', data={'gui_role': 'admin'})
         return SimpleNamespace(ip=ip, session=sess, headers={'X-Act': '1'}, cookie='c', json=lambda: {})
 
-    def test_loopback_or_tls(self):
-        for tls, ip, ok in ((False, '127.0.0.1', True), (False, '192.0.2.5', False), (True, '192.0.2.5', True),
-                            (True, '127.0.0.1', True)):
-            with self.subTest(tls=tls, ip=ip):
-                gate = ActionGate(_Api(tls), ActionRegistry(), lambda: True)
+    def test_loopback_or_the_net_switch(self):
+        # W3-2: the switch decides, TLS or not (TLS without the switch: tests/test_web_sys_net_w32.py)
+        for tls, net, ip, ok in ((False, 'off', '127.0.0.1', True), (False, 'off', '192.0.2.5', False),
+                                 (True, 'off', '192.0.2.5', False), (True, 'home', '192.0.2.5', True),
+                                 (False, 'public', '192.0.2.5', True), (True, 'off', '127.0.0.1', True)):
+            with self.subTest(tls=tls, net=net, ip=ip):
+                gate = ActionGate(_Api(tls, net), ActionRegistry(), lambda: True)
                 got = gate.admit(self.req(ip), 'ui:x', 'admin')
                 if ok:
                     self.assertIsNone(got)
@@ -185,18 +187,18 @@ class TestCheckTwo(unittest.TestCase):
                     self.assertEqual((got.status, json.loads(got.body)['key']), (403, 'local'))
 
     def test_sudo_the_same(self):
-        for tls, ok in ((False, False), (True, True)):
-            gate = ActionGate(_Api(tls), ActionRegistry(), lambda: True)
+        for tls, net, ok in ((False, 'off', False), (True, 'off', False), (True, 'home', True)):
+            gate = ActionGate(_Api(tls, net), ActionRegistry(), lambda: True)
             with mock.patch.object(gate.registry, 'names', return_value=['x']):
                 got = gate.sudo(self.req('192.0.2.5'))
             refused = got.status == 403 and json.loads(got.body).get('key') == 'local'
             self.assertEqual(refused, not ok, tls)
 
-    def test_a_tls_check_that_fails_is_no_tls(self):
+    def test_a_net_check_that_fails_is_off(self):
         api = _Api(True)
-        api.listener = SimpleNamespace()                        # no ssl_ctx at all
+        api.listener = SimpleNamespace()                        # no cfg at all
         gate = ActionGate(api, ActionRegistry(), lambda: True)
-        self.assertFalse(gate._tls())
+        self.assertFalse(gate._net_on())
 
 
 class TestPlainForAdminWithTls(unittest.TestCase):

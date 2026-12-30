@@ -126,6 +126,7 @@ svg.spark.cell { width: 8rem; height: 18px; }
 .acts { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; padding: .45rem .8rem;
   border-top: 1px solid var(--line); }
 .acts[hidden] { display: none; }
+.pill[hidden] { display: none; }   /* W3-2 review: .pill's inline-flex beats the [hidden] of the browser */
 .acts label { font-size: .88rem; }
 .sys th.sel, .sys td.sel { width: 1.6rem; padding-right: 0; }
 .sys th.act, .sys td.act { width: 1%; padding-left: .2rem; text-align: right; }

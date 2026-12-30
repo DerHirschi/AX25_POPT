@@ -778,12 +778,12 @@ _DE_EN = {
         'Set up the login: {} (role and own password).',
     ),
     'web_note_stage_a_cleared': (
-        'System-Web: Stufe A läuft nur auf diesem Rechner – die alten Werte {} wurden ignoriert und gelöscht.',
-        'System web: stage A runs on this computer only – the old values {} were ignored and cleared.',
+        'System-Web: noch kein Reverse-Proxy (folgt später) – der alte Wert {} wurde ignoriert und gelöscht.',
+        'System web: no reverse proxy yet (follows later) – the old value {} was ignored and cleared.',
     ),
     'web_sys_stage_a': (
-        'Nur dieser Rechner (127.0.0.1), mit TLS oder ohne. Proxy und erlaubte Hosts wirken erst, wenn System-Web ins Netz darf.',
-        'This computer only (127.0.0.1), with TLS or without. Proxy and allowed hosts take effect only once System-Web may go on the network.',
+        'Wer System-Web erreicht, entscheidet „Aus dem Netz“ (TLS oder ohne). Erlaubte Hosts nur damit; „Ohne TLS erlauben“ wirkt hier nicht; Proxy folgt später.',
+        'Who reaches System-Web is decided by "From the network" (with TLS or without). Allowed hosts only with it; "Allow without TLS" has no effect here; proxy follows later.',
     ),
     # PRIO 100 W3-1: System-Web takes the TLS files of the remote GUI (sketch §12.4)
     'web_sys_tls_from_gui': (
@@ -978,6 +978,17 @@ _DE_EN = {
     ),
     'svc_router_neighbour_lost': ('Gelb: ein Nachbar-Link ist weggefallen', 'Yellow: a neighbour link was lost'),
     'svc_router_problem': ('Gelb: {}', 'Yellow: {}'),
+    # PRIO 100 W3-2: System-Web and web.sys.net (who reaches it)
+    'web_hint_sys_net': ('Startet so nicht: Eine Adresse außerhalb von 127.0.0.1 braucht „Aus dem Netz“ '
+                         '(Heimnetz oder auch öffentlich).',
+                         'Will not start like this: an address outside 127.0.0.1 needs "From the network" '
+                         '(home network or public too).'),
+    'web_sys_net_plain': ('WARNUNG: ohne TLS gehen Sysop-Passwort und Inhalte im Klartext durchs Netz. Geheimnisse '
+                          'zeigt die Seite nie.',
+                          'WARNING: without TLS the sysop password and contents cross the network in clear text. The '
+                          'page never shows secrets.'),
+    'web_sys_net_public': ('ZWEITE WARNUNG: auch aus dem Internet, ohne TLS – jede Anmeldung von dort steht im Audit.',
+                           'SECOND WARNING: from the internet too, without TLS – every login from there is audited.'),
     'web_hint_needs_tls': ('Startet so nicht: Adresse außerhalb von 127.0.0.1 braucht TLS-Zertifikat und '
                            '-Schlüssel (oder „Ohne TLS erlauben“).',
                            'Will not start like this: an address outside 127.0.0.1 needs a TLS certificate and '
@@ -3974,26 +3985,26 @@ _TR_MON = {
         'Configurar el acceso: {} (rol y contraseña propia).',
     ),
     'web_note_stage_a_cleared': (
-        'Systeem-web: fase A draait alleen op deze computer – de oude waarden {} zijn genegeerd en gewist.',
-        'Web système : l’étape A ne fonctionne que sur cet ordinateur – les anciennes valeurs {} ont été ignorées et effacées.',
-        'Systémový web: fáze A běží jen na tomto počítači – staré hodnoty {} byly ignorovány a smazány.',
-        'Web systemowy: etap A działa tylko na tym komputerze – stare wartości {} zostały pominięte i usunięte.',
-        'Web do sistema: a fase A só funciona neste computador – os valores antigos {} foram ignorados e apagados.',
-        'Web di sistema: la fase A funziona solo su questo computer – i vecchi valori {} sono stati ignorati e cancellati.',
-        'Системный веб: этап A работает только на этом компьютере – старые значения {} проигнорированы и удалены.',
-        'Системний веб: етап A працює лише на цьому комп’ютері – старі значення {} проігноровано й видалено.',
-        'Web del sistema: la fase A solo funciona en este ordenador – los valores antiguos {} se ignoraron y borraron.',
+        'Systeem-web: nog geen reverse proxy (volgt later) – de oude waarde {} is genegeerd en gewist.',
+        'Web système : pas encore de proxy inverse (plus tard) – l’ancienne valeur {} a été ignorée et effacée.',
+        'Systémový web: zatím bez reverzní proxy (přijde později) – stará hodnota {} byla ignorována a smazána.',
+        'Web systemowy: jeszcze bez odwrotnego proxy (później) – stara wartość {} została pominięta i usunięta.',
+        'Web do sistema: ainda sem proxy reverso (vem depois) – o valor antigo {} foi ignorado e apagado.',
+        'Web di sistema: ancora nessun reverse proxy (più avanti) – il vecchio valore {} è stato ignorato e cancellato.',
+        'Системный веб: пока без обратного прокси (позже) – старое значение {} проигнорировано и удалено.',
+        'Системний веб: поки без зворотного проксі (згодом) – старе значення {} проігноровано й видалено.',
+        'Web del sistema: aún sin proxy inverso (más adelante) – el valor antiguo {} se ignoró y borró.',
     ),
     'web_sys_stage_a': (
-        'Alleen deze computer (127.0.0.1), met of zonder TLS. Proxy en toegestane hosts werken pas als System-Web het netwerk op mag.',
-        'Cet ordinateur seulement (127.0.0.1), avec ou sans TLS. Proxy et hôtes autorisés n’agissent que lorsque System-Web peut aller sur le réseau.',
-        'Jen tento počítač (127.0.0.1), s TLS nebo bez. Proxy a povolené hosty platí, až System-Web smí do sítě.',
-        'Tylko ten komputer (127.0.0.1), z TLS lub bez. Proxy i dozwolone hosty działają dopiero, gdy System-Web może wyjść do sieci.',
-        'Só este computador (127.0.0.1), com ou sem TLS. Proxy e hosts permitidos só valem quando o System-Web puder ir para a rede.',
-        'Solo questo computer (127.0.0.1), con o senza TLS. Proxy e host ammessi valgono solo quando System-Web può andare in rete.',
-        'Только этот компьютер (127.0.0.1), с TLS или без. Прокси и разрешённые хосты действуют, только когда System-Web может выйти в сеть.',
-        'Лише цей комп’ютер (127.0.0.1), з TLS або без. Проксі та дозволені хости діють, лише коли System-Web може вийти в мережу.',
-        'Solo este ordenador (127.0.0.1), con o sin TLS. Proxy y hosts permitidos valen solo cuando System-Web pueda salir a la red.',
+        'Wie System-Web bereikt, bepaalt "Vanuit het netwerk" (met TLS of zonder). Toegestane hosts alleen daarmee; "Toestaan zonder TLS" werkt hier niet; proxy volgt later.',
+        'Qui atteint System-Web dépend de « Depuis le réseau » (avec TLS ou sans). Hôtes autorisés seulement avec lui ; « Autoriser sans TLS » n’agit pas ici ; le proxy suivra.',
+        'Kdo dosáhne na System-Web, určuje „Ze sítě“ (s TLS nebo bez). Povolené hosty jen s tím; „Povolit bez TLS“ zde neplatí; proxy přijde později.',
+        'Kto dociera do System-Web, decyduje „Z sieci” (z TLS lub bez). Dozwolone hosty tylko z tym; „Zezwól bez TLS” tu nie działa; proxy później.',
+        'Quem chega ao System-Web decide "A partir da rede" (com TLS ou sem). Hosts permitidos só com isso; "Permitir sem TLS" não vale aqui; o proxy vem depois.',
+        'Chi raggiunge System-Web lo decide "Dalla rete" (con TLS o senza). Host ammessi solo con esso; "Consenti senza TLS" qui non vale; il proxy segue.',
+        'Кто достигает System-Web, решает «Из сети» (с TLS или без). Разрешённые хосты только с ним; «Разрешить без TLS» здесь не действует; прокси позже.',
+        'Хто досягає System-Web, вирішує «З мережі» (з TLS або без). Дозволені хости лише з ним; «Дозволити без TLS» тут не діє; проксі згодом.',
+        'Quién llega a System-Web lo decide "Desde la red" (con TLS o sin). Hosts permitidos solo con ello; "Permitir sin TLS" no vale aquí; el proxy vendrá.',
     ),
     'web_sys_tls_from_gui': (
         'Bestanden van de remote GUI gebruiken',
@@ -4514,6 +4525,46 @@ _TR_MON = {
     'svc_icon_web_problem': ('Niet gestart – {}: {}', 'Non démarré – {} : {}', 'Nespuštěno – {}: {}',
                              'Nie uruchomiono – {}: {}', 'Não iniciado – {}: {}', 'Non avviato – {}: {}',
                              'Не запущено – {}: {}', 'Не запущено – {}: {}', 'No iniciado – {}: {}'),
+    'web_hint_sys_net': (
+        'Start zo niet: een adres buiten 127.0.0.1 heeft "Vanuit het netwerk" nodig (thuisnetwerk of ook publiek).',
+        'Ne démarre pas ainsi : une adresse hors de 127.0.0.1 exige « Depuis le réseau » (réseau domestique ou public '
+        'aussi).',
+        'Takto se nespustí: adresa mimo 127.0.0.1 potřebuje „Ze sítě“ (domácí síť nebo i veřejné).',
+        'Tak się nie uruchomi: adres spoza 127.0.0.1 wymaga „Z sieci” (sieć domowa lub także publiczne).',
+        'Assim não arranca: um endereço fora de 127.0.0.1 precisa de "A partir da rede" (rede doméstica ou também '
+        'público).',
+        'Così non si avvia: un indirizzo fuori da 127.0.0.1 richiede "Dalla rete" (rete domestica o anche pubblici).',
+        'Так не запустится: адресу вне 127.0.0.1 нужно «Из сети» (домашняя сеть или и публичные).',
+        'Так не запуститься: адресі поза 127.0.0.1 потрібно «З мережі» (домашня мережа або і публічні).',
+        'Así no arranca: una dirección fuera de 127.0.0.1 necesita "Desde la red" (red doméstica o también públicas).',
+    ),
+    'web_sys_net_plain': (
+        'WAARSCHUWING: zonder TLS gaan sysop-wachtwoord en inhoud in klare tekst over het netwerk. De pagina toont '
+        'nooit geheimen.',
+        'AVERTISSEMENT : sans TLS, mot de passe sysop et contenu traversent le réseau en clair. La page ne montre '
+        'jamais de secrets.',
+        'VAROVÁNÍ: bez TLS jdou heslo sysopa a obsah sítí nešifrovaně. Stránka nikdy neukáže tajemství.',
+        'OSTRZEŻENIE: bez TLS hasło sysopa i treść idą przez sieć jawnym tekstem. Strona nie pokazuje sekretów.',
+        'AVISO: sem TLS a senha do sysop e o conteúdo passam pela rede em texto claro. A página nunca mostra '
+        'segredos.',
+        'AVVISO: senza TLS password del sysop e contenuti passano in rete in chiaro. La pagina non mostra mai '
+        'segreti.',
+        'ВНИМАНИЕ: без TLS пароль сисопа и содержимое идут по сети открытым текстом. Секреты страница не показывает.',
+        'УВАГА: без TLS пароль сисопа і вміст ідуть мережею відкритим текстом. Секретів сторінка не показує.',
+        'AVISO: sin TLS la contraseña del sysop y el contenido pasan por la red en claro. La página nunca muestra '
+        'secretos.',
+    ),
+    'web_sys_net_public': (
+        'TWEEDE WAARSCHUWING: ook vanaf internet, zonder TLS – elke aanmelding vandaar staat in de audit.',
+        'DEUXIÈME AVERTISSEMENT : depuis Internet aussi, sans TLS – chaque connexion de là est auditée.',
+        'DRUHÉ VAROVÁNÍ: i z internetu, bez TLS – každé přihlášení odtud je v auditu.',
+        'DRUGIE OSTRZEŻENIE: także z internetu, bez TLS – każde logowanie stamtąd jest w audycie.',
+        'SEGUNDO AVISO: também da internet, sem TLS – cada login de lá fica na auditoria.',
+        'SECONDO AVVISO: anche da internet, senza TLS – ogni accesso da lì è nell’audit.',
+        'ВТОРОЕ ПРЕДУПРЕЖДЕНИЕ: и из интернета, без TLS – каждый вход оттуда в аудите.',
+        'ДРУГЕ ПОПЕРЕДЖЕННЯ: і з інтернету, без TLS – кожен вхід звідти в аудиті.',
+        'SEGUNDO AVISO: también desde internet, sin TLS – cada inicio de sesión desde allí queda auditado.',
+    ),
     'web_hint_needs_tls': (
         'Start zo niet: een adres buiten 127.0.0.1 heeft een TLS-certificaat en -sleutel nodig (of "Zonder TLS '
         'toestaan").',

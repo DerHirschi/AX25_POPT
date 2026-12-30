@@ -126,6 +126,21 @@ def _entries():
                        'Every action with role, rate limit, checks and audit. From this computer only. Can only '
                        'be set locally: an import or remote access never switches this on.'),
                  type='bool', remote=False, restart=True, owner='DEV-Web'))
+    # PRIO 100 W3-2 (KOORDINATION 30.12. question 1): who reaches System-Web; set only at this computer
+    nets = {'off': ('Aus (nur dieser Rechner)', 'Off (this computer only)'),
+            'home': ('Heimnetz (private Adressen)', 'Home network (private addresses)'),
+            'public': ('Auch öffentliche Adressen', 'Public addresses too')}
+    ret.append(P('web.sys.net', group='web.sys', label=('Aus dem Netz', 'From the network'),
+                 help=('Wer System-Web erreicht. Aus: nur dieser Rechner (127.0.0.1). Heimnetz: auch private '
+                       'Adressen (10/8, 172.16/12, 192.168/16, fc00::/7). Auch öffentlich: jede Adresse. Ohne TLS '
+                       'gehen Sysop-Passwort und Inhalte im Klartext durchs Netz, Geheimnisse zeigt die Seite dann '
+                       'nie. Nur an diesem Rechner setzbar: Fernzugriff und Import ändern es nie.',
+                       'Who reaches the system web. Off: this computer only (127.0.0.1). Home network: private '
+                       'addresses too (10/8, 172.16/12, 192.168/16, fc00::/7). Public too: every address. Without '
+                       'TLS the sysop password and the contents cross the network in clear text; the page then '
+                       'never shows secrets. Set only at this computer: remote access and import never change it.'),
+                 type='choice', choices=tuple((v, nets[v]) for v in CHOICES['net']), remote=False,
+                 restart=True, owner='DEV-Web'))
     for key, label, help_txt in _BBS_FIELDS:
         ret.append(P(f'web.bbs.{key}', group='web.bbs', label=label, help=help_txt, type='bool',
                      remote=False, restart=True, owner='DEV-Web'))

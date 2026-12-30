@@ -53,11 +53,13 @@ class TestWebCfg(unittest.TestCase):
             cfg = clean_area_cfg(area, {'host': '192.0.2.10'})
             self.assertFalse(cfg['allow_plain'])
             self.assertTrue(start_problem(area, cfg))
-            # own switch per area (N51, KOORDINATION): only this area's switch counts
-            self.assertEqual(start_problem(area, dict(cfg, allow_plain=True)), '')
+            # own switch per area (N51, KOORDINATION): only this area's switch counts; System-Web (PRIO 100
+            # W3-2): web.sys.net decides, allow_plain has no effect there
+            self.assertEqual(start_problem(area, dict(cfg, allow_plain=True)) == '', area != 'sys', area)
         web = clean_web_cfg({'bbs': {'host': '192.0.2.10', 'allow_plain': True}, 'sys': {'host': '192.0.2.10'}})
         self.assertEqual(start_problem('bbs', web['bbs']), '')
-        self.assertIn('TLS', start_problem('sys', web['sys']))
+        self.assertIn('web.sys.net', start_problem('sys', web['sys']))
+        self.assertEqual(start_problem('sys', dict(web['sys'], net='home')), '')
 
     def test_start_needs_real_security(self):
         self.assertEqual(start_problem('bbs', clean_area_cfg('bbs', {}), security_active=False),
@@ -82,7 +84,9 @@ class TestWebCfg(unittest.TestCase):
         self.assertEqual(start_problem('bbs', dict(bbs, tls_cert='c.pem', tls_key='k.pem')), '')
         sys_ = clean_area_cfg('sys', {'host': '0.0.0.0', 'behind_proxy': True})
         self.assertTrue(start_problem('sys', sys_, proxy_support=True))
-        self.assertEqual(start_problem('sys', dict(sys_, tls_cert='c.pem', tls_key='k.pem'), proxy_support=True), '')
+        self.assertTrue(start_problem('sys', dict(sys_, tls_cert='c.pem', tls_key='k.pem'), proxy_support=True))
+        self.assertEqual(start_problem('sys', dict(sys_, tls_cert='c.pem', tls_key='k.pem', net='home'),
+                                       proxy_support=True), '')   # W3-2: TLS alone does not open it
         self.assertEqual(start_problem('sys', clean_area_cfg('sys', {})), '')
 
 
