@@ -104,6 +104,25 @@ class TestUnits(unittest.TestCase):
         self.assertEqual((cw.PORT_MIN, cw.PORT_MAX), RANGES['port'])
         self.assertEqual(self.audit, [])
 
+    def test_browser_blocked_port_refused(self):
+        """ E11.89 (handbook: stored only if the listener could start so): --web bbs|sys on --web-port N alone
+            (set_web_listener) stored a port browsers block; the start only said 'not started' """
+        for area, port in (('bbs', 10080), ('sys', 6667), ('bbs', None)):
+            with self.subTest(area=area, port=port):
+                cfg = FakeCfg()
+                if port is None:
+                    cfg.web['bbs']['port'] = 10080                # stored before: 'on' alone is checked too
+                self.assertEqual(self.run_web(cfg, area, 'on', port=port), 2)
+                self.assertIn('blocked by browsers', self.out[-1])
+                self.assertIn('nothing changed', self.out[-1])
+                self.assertEqual(cfg.calls, [])
+        cfg = FakeCfg()
+        cfg.web['bbs']['port'] = 10080
+        self.assertEqual(self.run_web(cfg, 'bbs', 'off'), 0)            # off: as before
+        self.assertEqual(self.run_web(cfg, 'bbs', 'on', port=10094), 0)  # counter-check: another port
+        self.assertEqual(cfg.calls, [('bbs', False, None), ('bbs', True, 10094)])
+        self.assertEqual(self.audit[-1][1]['port'], 10094)
+
     def test_not_written_rc2(self):
         cfg = FakeCfg()
         with mock.patch.object(cfg, 'flush_saves', return_value=False):

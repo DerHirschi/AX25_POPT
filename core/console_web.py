@@ -223,6 +223,24 @@ def _key_note(key: str) -> str:
     return ''
 
 
+def _key_refusal(which: str, area: dict) -> str:
+    """ E11.04 (handbook: stored only if the listener could start so): the remote GUI and the System-Web do not
+        start with a TLS key that group/others may read (gui_listener.start, web.server) - refused here the same
+        way; the BBS web only warns at its start (the note below). A key that cannot be read: start_problem's. """
+    if which not in (GUI_AREA, 'sys'):
+        return ''
+    from web.web_cfg import uses_tls
+    if not uses_tls(area):
+        return ''
+    from web.server import key_open_to_others
+    try:
+        if key_open_to_others(area.get('tls_key', '')):
+            return 'TLS key file is readable for group/others (chmod 600)'
+    except OSError as ex:
+        return f'TLS key file: {type(ex).__name__}'
+    return ''
+
+
 def tls_folder_notes(paths, name: str = os.name) -> list:
     """ a folder of a TLS file anyone may write to without the sticky bit: the file could be swapped (review
         DEV-Security NIT, like direwolf.exe_write_risk). The link and its target are both checked. POSIX only. """
@@ -337,7 +355,7 @@ def run_web(cfg, which: str, switch: str, port=None, out=print, login_exists=sys
         new_web = _new_area(cfg, which, enabled, port, host, tls_paths, step_up, remote_system, secrets_plain)
         if enabled:
             from web.web_cfg import gui_plain, start_problem
-            problem = start_problem(which, new_web[which], proxy_support=True)
+            problem = start_problem(which, new_web[which], proxy_support=True) or _key_refusal(which, new_web[which])
             if problem:
                 out(f"--web {which}: the listener would not start ({problem}), nothing changed")
                 return EXIT_ERROR
@@ -351,6 +369,18 @@ def run_web(cfg, which: str, switch: str, port=None, out=print, login_exists=sys
             from web.web_cfg import gui_plain
             if gui_plain(new_web[which]):
                 later_note = GUI_PLAIN
+    elif enabled:
+        # E11.89: --web sys|bbs on [--web-port N] alone (set_web_listener) was not checked - a port browsers block
+        # (10080, 6667 ...) was stored and only the start said 'not started'; the area as it would be stored.
+        # Only port and key: a stored System-Web host outside loopback keeps its note below (SYS_NOT_LOCAL)
+        from web.web_cfg import BROWSER_BLOCKED_PORTS
+        would_be = _new_area(cfg, which, enabled, port, None, None)[which]
+        problem = _key_refusal(which, would_be)
+        if would_be.get('port') in BROWSER_BLOCKED_PORTS:
+            problem = f"port {would_be.get('port')} is blocked by browsers"
+        if problem:
+            out(f"--web {which}: the listener would not start ({problem}), nothing changed")
+            return EXIT_ERROR
     if which == GUI_AREA and not enabled and GUI_AREA not in cfg.get_web_cfg() and port is None \
             and host is None and tls_paths is None and step_up is None and remote_system is None \
             and secrets_plain is None:

@@ -96,6 +96,28 @@ class TestGuiArea(unittest.TestCase):
         self.assertEqual(self.audit[0][0], ('gui', 'enabled'))
         self.assertEqual(self.audit[0][1]['port'], 10093)
 
+    @unittest.skipUnless(os.name == 'posix', 'mode bits: POSIX only (the listener checks them there only)')
+    def test_key_readable_by_others_refused(self):
+        """ E11.04 (handbook: stored only if the listener could start so): the listener refuses a key that
+            group/others may read - so does --web gui on, nothing stored; the BBS web only notes it """
+        os.chmod(self.key, 0o644)
+        cfg = FakeCfg()
+        self.assertEqual(self.run_web(cfg, 'gui', 'on', port=10093, tls=f'{self.cert},{self.key}'), 2)
+        self.assertIn('readable for group/others', self.out[-1])
+        self.assertIn('nothing changed', self.out[-1])
+        self.assertEqual(cfg.stored, [])
+        cfg.web[GUI_AREA] = dict(cfg.get_web_cfg().get(GUI_AREA) or {}, tls_cert=self.cert, tls_key=self.key)
+        self.out.clear()
+        self.assertEqual(self.run_web(cfg, 'gui', 'on', port=10093), 2)      # the stored key: the same
+        self.assertIn('readable for group/others', self.out[-1])
+        self.assertEqual(self.run_web(cfg, 'gui', 'off'), 0)                    # off: stored as given
+        os.chmod(self.key, 0o600)                                               # counter-check
+        cfg = FakeCfg()
+        self.assertEqual(self.run_web(cfg, 'gui', 'on', port=10093, tls=f'{self.cert},{self.key}'), 0, self.out)
+        bbs = FakeCfg()
+        os.chmod(self.key, 0o644)
+        self.assertEqual(self.run_web(bbs, 'bbs', 'on', host='0.0.0.0', tls=f'{self.cert},{self.key}'), 0)
+
     def test_other_host_without_tls_warns(self):
         """ N199: another host without TLS is stored (home network), with the clear text warning (SOLL A) """
         cfg = FakeCfg()
