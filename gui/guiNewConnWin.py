@@ -361,7 +361,10 @@ class NewConnWin(PoPTToplevel):
             self.update_idletasks()
             want_w = min(WIN_MAX[0], max(WIN_SIZE[0], self.winfo_reqwidth() + FIT_RESERVE))
             want_h = min(WIN_MAX[1], max(WIN_SIZE[1], self.winfo_reqheight()))
-            if (want_w, want_h) != WIN_SIZE:
+            # R83 (TESTWACHE Win desktop): compared with the window as it is, not with WIN_SIZE - on Windows the
+            # menu bar (built after the size was set) takes its height from the 840x320: the window was 840x300
+            # and the help button cut by 14 px
+            if (want_w, want_h) != (self.winfo_width(), self.winfo_height()):
                 self.geometry(f'{want_w}x{want_h}')
         except tk.TclError:
             pass

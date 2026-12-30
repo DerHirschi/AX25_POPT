@@ -292,6 +292,10 @@ def fit_report(top, sizes=SIZES) -> list:
     finally:
         try:
             top.geometry(old)
+            # R83 (TESTWACHE Win desktop, m5): the old size applied before the caller measures - Windows delivers
+            # it with the window events; without them overflow() saw the widgets still laid out at the last SIZES
+            # (1536x810) in a window of the old geometry: a button 376x164 px "out" of the 1140x640 window
+            settle(top)
         except tk.TclError:
             pass                        # window closed meanwhile
     return rows
@@ -364,6 +368,7 @@ def tree_report(top, sizes=SIZES) -> list:
     finally:
         try:
             top.geometry(old)
+            settle(top)                 # R83: the old size applied before the caller measures (see fit_report)
         except tk.TclError:
             pass                        # window closed meanwhile
     return rows
@@ -420,6 +425,7 @@ def scroll_report(top, sizes=SIZES) -> list:
     finally:
         try:
             top.geometry(old)
+            settle(top)                 # R83: the old size applied before the caller measures (see fit_report)
         except tk.TclError:
             pass                        # window closed meanwhile
     return rows
