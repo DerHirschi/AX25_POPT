@@ -360,9 +360,11 @@ AUDIT_REDACT = {
     # R82 GUI-2-172: 'pinned' a switch whose name holds 'pin' - kept as a bool (AUDIT_SWITCH); SECURITY>GUI-2-33:
     # never the entry's text (up to 4096 raw characters before clean_text), only its length (AUDIT_LENGTH)
     'guestbook.add': ('pinned', 'text'),
+    # R83 (DEV-Web review W2-1): the Priv login text sent to the peer node may hold its password (e.g. 'SYS <pw>')
+    'chan.priv_login': ('login_cmd',),
 }
 AUDIT_LENGTH = {'prp.shell_client_send': ('line',),     # '<key>_len': the length of a redacted text
-                'guestbook.add': ('text',)}
+                'guestbook.add': ('text',), 'chan.priv_login': ('login_cmd',)}
 # R80 (PRP_GPIO.md, SECURITY>CORE-163): per switching the audit names the pin - 'pin' here is a GPIO number, no PIN
 # code (SECRET_KEY would make it '***'). Only this entry: each new one needs a reading of DEV-Security (a test holds it)
 AUDIT_PLAIN = {'prp.gpio_client_send': ('pin',)}
