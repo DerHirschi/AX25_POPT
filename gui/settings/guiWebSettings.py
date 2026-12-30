@@ -29,6 +29,9 @@ WRAP = 480                       # px: room for 10 % wider fonts at 1280x720 (us
 # BBS web: what the web page offers, on an inner tab of its own, so the connection fits at 1280x720 with 10 %
 # wider fonts and the plain text warning shown (user 22.12., settings without scroll bars)
 FUNC_KEYS = ('reg_radio', 'reg_approve', 'aprs_map', 'converse', 'send', 'send_bulletins', 'map_tiles')
+# KOORDINATION>BBS-286 F8 (Mac aqua, +10 %: the limits column 30 px too high): the age of the map points goes with
+# the map on the functions tab (a number field, so not in FUNC_KEYS: those are the switches and the choice)
+FUNC_NUMBER_KEYS = ('map_max_age_min',)
 APPLY_POLL_MS = 100              # check of the account worker (WEB-8)
 SYS_NOTE_WRAP = 370              # px: System-Web note in the limits column (2/5 of the page at 1280x720)
 FIELD_PADY = 1                   # px above/below a field row (GUI-2>WEB-2: the other ttk themes need the height)
@@ -112,7 +115,7 @@ class WebSettings(SettingsTab):
         limits.grid(row=0, column=1, sticky='nsew')
         rows = {id(conn): 0, id(limits): 0, id(funcs): 0}
         for field in wm.fields(area):
-            if field['key'] in FUNC_KEYS:
+            if field['key'] in FUNC_KEYS or (funcs is not None and field['key'] in FUNC_NUMBER_KEYS):
                 frame = funcs
             elif field['type'] in ('int', 'float') and field['key'] != 'port':
                 frame = limits
@@ -122,12 +125,16 @@ class WebSettings(SettingsTab):
         # the two state lines in the shorter column (GUI-2>WEB-2, measured on ws/ws2/vps at +10 %): BBS-Web - the
         # limits (about 100 px free, the connection column was the tallest); System-Web - the connection column
         # (its limits column holds the stage A note)
+        # BBS-286 F8: the run state ('listening on ...') of the BBS web under the connection fields - the limits
+        # column was the tallest in every theme (Linux classic 410 / 390 px, Mac aqua 387 / 294 px)
         state, wrap = (limits, SYS_NOTE_WRAP) if area == 'bbs' else (conn, WRAP)
         start = ttk.Label(state, wraplength=wrap, justify='left')
         start.grid(row=rows[id(state)], column=0, columnspan=3, sticky='w', pady=(4, 0))
         self._start_labels[area] = start
-        run = ttk.Label(state, wraplength=wrap, justify='left')     # what the server really does (WEB-7)
-        run.grid(row=rows[id(state)] + 1, column=0, columnspan=3, sticky='w', pady=(2, 0))
+        run_in = conn if area == 'bbs' else state
+        run = ttk.Label(run_in, wraplength=WRAP if area == 'bbs' else wrap, justify='left')   # what the server does
+        run.grid(row=rows[id(run_in)] + (0 if area == 'bbs' else 1), column=0, columnspan=3, sticky='w',
+                 pady=(4 if area == 'bbs' else 2, 0))                                      # (WEB-7)
         self._run_labels[area] = run
         if area == 'sys':
             # gap audit R42 A29/A27: where the login is set up, and what stage A means - in the limits column; the
