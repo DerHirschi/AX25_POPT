@@ -1142,7 +1142,7 @@ class RoutingEngine:
             self._guarded('stability', self.stability.minute)      # PRIO 96 7.2 releases, 6.2 hold ends
             self._guarded('stab_mark', self.stability.mark, self.db.peers)     # B15: the export filter of quarantine
             self._guarded('stab_pn', self._stab_pn)          # B15 7.6: PN to the own sysop (switch, off)
-            self._guarded('best', self.best.update, self.db, self._best_peer, self.db.log_change)
+            self._guarded('best', self._best_update)
             self.db.drop_unreachable_nodes()         # lost nodes: _on_nodes_lost
             self.ip.minute_tick()
             self.traffic.minute_tick()
@@ -2168,10 +2168,18 @@ class RoutingEngine:
         except Exception:       # a broken query must not stop the broadcasts: normal interval
             return 1
 
-    def _best_peer(self, dest: str) -> str:
-        """Worker (db.lock held): call of the best neighbour to dest, '' = not reachable."""
-        quality, peer = self.db.find_best(dest, DG | 2 | 4)
+    def _best_peer(self, dest: str, candidates=None) -> str:
+        """Worker (db.lock held): call of the best neighbour to dest, '' = not reachable. candidates: the peers
+        with a route to dest (RoutingDB.route_index), None = all"""
+        quality, peer = self.db.find_best(dest, DG | 2 | 4, candidates=candidates)
         return peer.call if quality and peer is not None else ''
+
+    def _best_update(self):
+        """ Worker, minute tick (db.lock held): the best way of every node for its history. PRP-138 (x50: 5 s under
+        the lock, the core thread's L4 events waited): the candidates of find_best come once from route_index() -
+        the same answers, without a walk over every link per node """
+        via = self.db.route_index()
+        self.best.update(self.db, lambda dest: self._best_peer(dest, via.get(dest, ())), self.db.log_change)
 
     def own_calls(self) -> frozenset:
         """Any thread, no lock: node call and the calls of the internal links (L/L+), upper case with SSID,

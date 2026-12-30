@@ -646,17 +646,22 @@ class RoutingDB:
         self.drop_unreachable_nodes()
 
     def drop_unreachable_nodes(self) -> list[str]:
+        """ PRP-138 (x50: 1.5 s under the lock in the worker's minute tick): the peers with a route to a node come
+        once from route_index() - only they can hold or lose its route; the same nodes dropped as with a walk over
+        every link per node """
         dropped = []
+        via = self.route_index()
         for call in list(self.nodes):
+            peers = via.get(call, ())
             alive = False
-            for peer in self.peers:
+            for peer in peers:
                 entry = peer.routes.get(call)
                 if entry and (entry.quality or entry.reported_quality):
                     alive = True
                     break
             if not alive:
                 del self.nodes[call]
-                for peer in self.peers:
+                for peer in peers:
                     peer.routes.pop(call, None)
                 dropped.append(call)
                 self.log_change('node-', call)
