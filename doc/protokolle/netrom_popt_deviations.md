@@ -734,13 +734,13 @@ Not changed:
 - Configured `N` and `N-` links: unchanged (`N` gets no L3RTT under `L4NOBAKE`; UI NODES of a `N` neighbour make it
   N- as TNN-CB's THENETMOD does).
 
-Answer to a NODES UI addressed to the neighbour (interop R82 finding L2, deliberate): on the first UI broadcast
-of a N- neighbour (`obscnt` 0, after `OBC_BRO` minutes of silence or a new link) PoPT answers at once with a NODES
-header addressed to the neighbour's call instead of `NODES` (`rx_ui_broadcast`, TNN-CB THENETMOD `bcast()` to
-CALL), so the link becomes usable before the next minute broadcast; on AXIP ports the minute broadcast of a N-
-neighbour goes to its call too (`_send_bake`, TNN `bcastAXIP`). BPQ takes both. The AX.25 response bit on these
-UI frames is PoPT's default for every UI frame it sends (`send_UI_frame` `cmd_poll=(False, False)`), not special
-to NODES.
+Answer to a NODES UI addressed to the neighbour (interop R82 finding L2): on the first UI broadcast of a N-
+neighbour (`obscnt` 0, after `OBC_BRO` minutes of silence or a new link) PoPT answers at once with a NODES header
+addressed to the neighbour's call instead of `NODES` (`rx_ui_broadcast`), so the link becomes usable before the
+next minute broadcast; on AXIP ports the minute broadcast of a N- neighbour goes to its call too (`_send_bake`).
+BPQ takes both. Which address TNN uses is to be shown from the TNN manual and captures (open, interop finding K1).
+The AX.25 response bit on these UI frames is PoPT's default for every UI frame it sends (`send_UI_frame`
+`cmd_poll=(False, False)`), not special to NODES.
 
 Tests: `tests/test_routing_nplus_no_l3rtt_prp143.py` (the course of the capture with made-up calls).
 
