@@ -23,7 +23,7 @@ _RE = re.compile(r'^\s*(?:re|aw)\s*(?:\^\s*(\d{1,6})|\[\s*(\d{1,6})\s*\]|\(\s*(\
                  re.IGNORECASE)
 
 
-_CTRL = {i for i in range(32)} | {0x7F}    # = bbs.bbs_submit._CTRL (what a new subject may not hold)
+CTRL = frozenset(range(32)) | {0x7F}     # what a new subject may not hold (bbs_submit uses this set)
 
 
 def clean_subject(subject) -> str:
@@ -31,7 +31,7 @@ def clean_subject(subject) -> str:
         a new subject with one is refused (KOORDINATION>BBS-282/289), the answer must still go """
     if isinstance(subject, (bytes, bytearray)):
         subject = bytes(subject).decode('latin-1')
-    return ''.join(' ' if ord(c) in _CTRL else c for c in str(subject or ''))
+    return ''.join(' ' if ord(c) in CTRL else c for c in str(subject or ''))
 
 
 def _text(subject) -> str:

@@ -16,6 +16,7 @@ import re
 
 from bbs.bbs_constant import CNTRL_Z, CR, LF
 from bbs.bbs_service_mail import is_service_address
+from bbs.bbs_subject import CTRL as _CTRL     # one set for new and reply subjects (SECURITY>BBS-148)
 from fnc.ax25_fnc import validate_ax25Call
 
 SUBJECT_MAX = 79
@@ -23,7 +24,6 @@ ADDRESS_MAX = 40                # SECURITY>BBS-10 MUSS-2: the whole hierarchical
 # strict ASCII on top of validate_ax25Call (that one lets non-ASCII capitals through and raises on 'A-1-2')
 CALL_RE = re.compile(r'[A-Z0-9]{2,6}(-(1[0-5]|[0-9]))?')
 ADDRESS_RE = re.compile(r'[A-Z0-9.#-]{1,%d}' % ADDRESS_MAX)
-_CTRL = {i for i in range(32)} | {0x7F}
 WEB_MAX_BYTES = 32768           # WEB>BBS-6 b): the web passes this, the prompt None (no limit, as before)
 
 ROUTE_LOCAL, ROUTE_FWD = 'local', 'fwd'
