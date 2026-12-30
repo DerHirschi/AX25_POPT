@@ -293,34 +293,57 @@ class LinkManager:
         peer.port_wait = not up
         return up
 
+    def pair_in_port(self, peer, own_call: str, skip=None) -> bool:
+        """PRP-317: an L2 link between own_call and the neighbour's call (either direction, digis aside) is in the
+        neighbour's port; skip: a connection that does not count (the peer's own link)"""
+        if getattr(getattr(self.e, 'popt', None), 'port_manager', None) is None:
+            return False                # no port manager (simulations)
+        conns = getattr(self.e.get_port(peer.port_id), 'connections', None)
+        if not isinstance(conns, dict):
+            return False
+        pair = {norm_call(own_call), norm_call(peer.call)}
+        for conn in list(conns.values()):
+            if conn is skip:
+                continue
+            if {norm_call(getattr(conn, 'my_call_str', '')), norm_call(getattr(conn, 'to_call_str', ''))} == pair:
+                return True
+        return False
+
+    @staticmethod
+    def wrong_ssid(conn, own_call: str, what: str) -> bool:
+        """PRP-317 (KOORDINATION): a routing link is never set up under another call than the one asked for (the
+        port takes the next free SSID when the address is in use, R46 L1). True: conn ended at once, a warning."""
+        got = norm_call(getattr(conn, 'my_call_str', '') or '')
+        if not got or got == norm_call(own_call):
+            return False
+        logger.warning(f'Routing: {what} {getattr(conn, "to_call_str", "")}: the port set it up as {got} instead '
+                       f'of {norm_call(own_call)} (address in use) - ended at once')
+        try:
+            conn.conn_disco()
+        except Exception as ex:     # noqa: BLE001  the try counts as failed in any case
+            logger.warning(f'Routing: ending the {got} connection failed: {ex}')
+        return True
+
     def old_link_ending(self, peer) -> bool:
         """PRP-317 (routing hunt: N+ / N- switch under load): an L2 link between our node call and this neighbour
         is still in the port although the peer has none any more - the old link of a type switch or reload, its
         DISC not answered yet. A connect now got the next free SSID (port: R46 L1, own station call), the neighbour
         took that as a user connect to its node, not as its link, and every connect of its own was ended here as a
         'second L2 link': a half-open link for minutes. Now the link waits, without a try, until the old one ends;
-        at most OLD_LINK_WAIT_S (AX.25 ends an unanswered DISC long before), then it connects as before."""
-        if getattr(getattr(self.e, 'popt', None), 'port_manager', None) is None:
-            return False                # no port manager (simulations)
-        conns = getattr(self.e.get_port(peer.port_id), 'connections', None)
-        if not isinstance(conns, dict):
+        at most OLD_LINK_WAIT_S (AX.25 ends an unanswered DISC long before), then it tries as before - and a link
+        the port sets up under another SSID is ended at once (wrong_ssid) and counts as a failed try."""
+        if self.pair_in_port(peer, self.e.node_call, skip=peer.conn):
+            now = time.time()
+            since = getattr(peer, 'old_link_wait', 0.0)
+            if not since:
+                peer.old_link_wait = now
+                DLOG.info('%s port %s: old L2 link still ending, new link waits for it', peer.call, peer.port_id)
+                return True
+            if now - since < OLD_LINK_WAIT_S:
+                return True
+            logger.warning(f'Routing: link {peer.call} port {peer.port_id}: the old L2 link did not end within '
+                           f'{OLD_LINK_WAIT_S} s, new link tried anyway')
             return False
-        pair = {norm_call(self.e.node_call), norm_call(peer.call)}
-        for conn in list(conns.values()):
-            if conn is peer.conn:
-                continue
-            if {norm_call(getattr(conn, 'my_call_str', '')), norm_call(getattr(conn, 'to_call_str', ''))} == pair:
-                now = time.time()
-                since = getattr(peer, 'old_link_wait', 0.0)
-                if not since:
-                    peer.old_link_wait = now
-                    DLOG.info('%s port %s: old L2 link still ending, new link waits for it', peer.call, peer.port_id)
-                    return True
-                if now - since < OLD_LINK_WAIT_S:
-                    return True
-                logger.warning(f'Routing: link {peer.call} port {peer.port_id}: the old L2 link did not end within '
-                               f'{OLD_LINK_WAIT_S} s, new link set up anyway')
-                return False
         if getattr(peer, 'old_link_wait', 0.0):
             peer.old_link_wait = 0.0
             DLOG.info('%s port %s: old L2 link ended, link set up', peer.call, peer.port_id)
@@ -428,6 +451,11 @@ class LinkManager:
         if not conn:
             peer.last_error = str(msg).strip()
             DLOG.info('connect %s port %s refused: %s', peer.call, peer.port_id, peer.last_error)
+            self.e.post('link_failed', peer, peer.last_error)
+            return
+        if self.wrong_ssid(conn, node_call, 'link'):
+            # a failed try (pause from 30 s): never a link under another SSID, and no new connect every second
+            peer.last_error = 'address in use (old link still there)'
             self.e.post('link_failed', peer, peer.last_error)
             return
         conn.set_l3_link(self.e)

@@ -815,8 +815,17 @@ Now (`link_manager.old_link_ending`):
 - `_connect` checks it again in the core thread; if the old link came back meanwhile, the try is taken back
   (`link_port_wait`).
 - A connection under another SSID (a user connect) does not hold the link.
-- At most `OLD_LINK_WAIT_S` (120 s; AX.25 ends an unanswered DISC long before): then the link connects as before,
+- At most `OLD_LINK_WAIT_S` (120 s; AX.25 ends an unanswered DISC long before): then the link tries as before,
   with the warning "the old L2 link did not end within 120 s".
+- Never under another SSID (coordination): a connection the port sets up under another call than the node call
+  is ended at once (`link_manager.wrong_ssid`, warning "set it up as ... instead of ..."); it counts as a failed
+  try, so the next one follows after the usual pause, not every second.
+- The L+ test connect (our call with the test SSID, `local_measure.connect`) has the same lock: while its last test
+  connect is still in the port this round is skipped (`setup_failed`, no change of the reach), and a connection
+  under another SSID is ended at once.
+- Not affected: downlinks of users (their own call, R46 L1 never changes it), NODES answers (UI frames). Auto
+  links run through the same link manager. Whether the port should choose another SSID for node links at all is
+  a question for the port side (DEV-AX25, R83).
 
 Tests: `tests/test_routing_relink_old_link_prp317.py`.
 

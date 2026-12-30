@@ -4,7 +4,9 @@ the old L2 link was still ending (its DISC not answered yet) when the link manag
 took the next free SSID (R46 L1: own station call), so the new link ran as MD1NOD-1 > MD2NOD; the neighbour took
 that as a user connect to its node, not as its link, and every connect of its own was ended here as a 'second L2
 link' - a half-open link for minutes. Now the link waits, without a try, until the old link has left the port (at
-most OLD_LINK_WAIT_S), and _connect checks it again. Invented calls. Spec: doc/protokolle/netrom_popt_deviations.md.
+most OLD_LINK_WAIT_S), and _connect checks it again. KOORDINATION: a routing link is never set up under another
+SSID - a connection the port builds under another call is ended at once (link and L+ test connect).
+Invented calls. Spec: doc/protokolle/netrom_popt_deviations.md.
 """
 import unittest
 from types import SimpleNamespace
@@ -84,6 +86,62 @@ class OldLinkStillEnding(unittest.TestCase):
         self.eng.popt.connection_manager.new_outgoing_connection.assert_not_called()
         self.eng._handle(self.eng._q.get_nowait())
         self.assertEqual((self.peer.connect_tries, self.peer.link_state), (0, 'down'))
+
+    def built(self, own):
+        """ the connection manager returns a link set up under own (the port's SSID choice) """
+        conn = mock.Mock(my_call_str=own, to_call_str='MD2NOD')
+        self.eng.popt.connection_manager = mock.Mock()
+        self.eng.popt.connection_manager.new_outgoing_connection.return_value = (conn, '')
+        return conn
+
+    def test_never_a_link_under_another_ssid(self):
+        """ KOORDINATION (PRP-317): the port gave MD1NOD-1 - ended at once, a failed try, never the link """
+        conn = self.built('MD1NOD-1')
+        with self.assertLogs('PoPT', level='WARNING') as logs:
+            self.eng.links._connect(self.peer)
+        conn.conn_disco.assert_called_once()
+        conn.set_l3_link.assert_not_called()
+        self.eng._handle(self.eng._q.get_nowait())
+        self.assertIsNone(self.peer.conn)
+        self.assertEqual(self.peer.link_state, 'down')
+        self.assertIn('address in use', self.peer.last_error)
+        self.assertTrue([r for r in logs.output if 'instead of MD1NOD' in r], logs.output)
+
+    def test_the_node_call_is_taken(self):
+        conn = self.built('MD1NOD')
+        self.eng.links._connect(self.peer)
+        conn.conn_disco.assert_not_called()
+        conn.set_l3_link.assert_called_once()
+
+
+class LplusTestConnect(unittest.TestCase):
+    """ the L+ test connect (our call with the test SSID) gets the same lock """
+
+    def setUp(self):
+        self.eng = rsim.make_engine('MD1NOD', 'NODEA', [('MD2NOD', rsim.INP)])
+        self.port = _Port()
+        self.eng.popt = SimpleNamespace(port_manager=SimpleNamespace(ax25_ports={0: self.port}))
+        self.eng.popt.connection_manager = mock.Mock()
+        self.peer = self.eng.db.find_peer('MD2NOD')
+        self.peer.meas_conn = None
+        self.own = 'MD1NOD-%d' % int(self.eng.params.get('test_ssid', 15))
+
+    def status(self):
+        return self.eng._q.get_nowait()[-1]
+
+    def test_skips_the_round_while_the_last_test_connect_is_in_the_port(self):
+        self.port.connections['old'] = _conn(self.own, 'MD2NOD')
+        self.eng.lplus.connect(self.peer)
+        self.eng.popt.connection_manager.new_outgoing_connection.assert_not_called()
+        self.assertEqual(self.status(), 'setup_failed')
+
+    def test_another_ssid_is_ended(self):
+        conn = mock.Mock(my_call_str='MD1NOD-14', to_call_str='MD2NOD')
+        self.eng.popt.connection_manager.new_outgoing_connection.return_value = (conn, '')
+        with self.assertLogs('PoPT', level='WARNING'):
+            self.eng.lplus.connect(self.peer)
+        conn.conn_disco.assert_called_once()
+        self.assertEqual(self.status(), 'setup_failed')
 
 
 if __name__ == '__main__':
