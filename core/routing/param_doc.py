@@ -719,18 +719,18 @@ DOC = {
 
     'links.*.bcast_nodes': Doc(
         'links', ('Rundspruch an NODES', 'Broadcast to NODES'),
-        ('Nur N- und N: NODES-Rundsprüche an diesen Nachbarn gehen an NODES statt an sein Rufzeichen.',
-         'N- and N only: NODES broadcasts to this neighbour go to NODES instead of its call.'),
+        ('Nur N- und N: NODES-Rundsprüche an diesen Nachbarn gehen an NODES statt an sein Rufzeichen. Auf einem '
+         'KISS-Port lernen dann alle NET/ROM-Stationen auf der Frequenz daraus, nicht nur dieser Nachbar.',
+         'N- and N only: NODES broadcasts to this neighbour go to NODES instead of its call. On a KISS port every '
+         'NET/ROM station on the frequency then learns from them, not only this neighbour.'),
         ('Für Nachbarn, die nur Rundsprüche an NODES auswerten (Linux netromd). Auf einem KISS-Port geht dann '
          'ein Rundspruch je Port an NODES. Ab Werk aus.',
          'For neighbours that only evaluate broadcasts to NODES (Linux netromd). On a KISS port one broadcast '
          'per port then goes to NODES. Off by default.'),
         effect=('Ein: Der Nachbar lernt PoPT aus den Rundsprüchen.',
                 'On: the neighbour learns PoPT from the broadcasts.'),
-        advice=('Einschalten, wenn der Nachbar PoPT nicht in seiner Knotenliste führt. Auf einem KISS-Port lernen '
-                'dann alle NET/ROM-Stationen auf der Frequenz aus den Rundsprüchen, nicht nur dieser Nachbar.',
-                'Switch it on when the neighbour does not list PoPT among its nodes. On a KISS port every NET/ROM '
-                'station on the frequency then learns from the broadcasts, not only this neighbour.'),
+        advice=('Einschalten, wenn der Nachbar PoPT nicht in seiner Knotenliste führt.',
+                'Switch it on when the neighbour does not list PoPT among its nodes.'),
         gui=_LINKDLG),
 
     # ---------------------------------------------------------------- autorouting
