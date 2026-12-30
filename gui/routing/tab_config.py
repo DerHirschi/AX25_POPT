@@ -18,7 +18,7 @@ from core.routing.config import get_node_stations, get_own_calls, resolve_node_c
     LOCAL_LINK_TYPES, AUTO_LIMITS, BEACON_LIMITS, get_station_ports, normalize_auto_cfg, getNew_link_cfg, \
     normalize_beacon_cfg
 from core.routing.config import CTEXT_HOLD_MAX, ctext_hold_default
-from core.routing.config import getNew_axip_share_cfg
+from core.routing.config import getNew_axip_share_cfg, normalize_axip_share_cfg
 from core.routing.config_check import validate, has_errors, merge_configs, ERROR
 import core.routing.param_doc as param_doc   # R78 arch_s2: the allowed form (as gui/routing/param_tips)
 from core.routing.constants import PARAM_LIMITS
@@ -119,6 +119,53 @@ def _port_no(pid):
 MASK = '***'                    # leaks.REDACTED: the core's mark for a value it does not send (GCV-2)
 MASKABLE = {'ip': 'ip', 'axip_share': 'share'}          # routing sections the net may get masked -> their page
 MASK_TITLES = {'ip': 'rt_cfg_ip', 'axip_share': 'rt_cfg_axip_share'}
+MASK_DEFAULTS = {'ip': getNew_ip_cfg, 'axip_share': getNew_axip_share_cfg}
+
+
+def has_mask(value) -> bool:
+    """ GCV-2: the core's mark anywhere in value """
+    if isinstance(value, str):
+        return value == MASK
+    if isinstance(value, dict):
+        return any(has_mask(v) for v in value.values())
+    if isinstance(value, (list, tuple)):
+        return any(has_mask(v) for v in value)
+    return False
+
+
+def shown_ip(value) -> dict:
+    """ GCV-2: the IP section as the core sent it, for the locked page only - every entry kept, a masked address
+    shown as '***' (routes and ARP entries numbered: a row each), the rest as sent, missing keys as the factory """
+    out = getNew_ip_cfg()
+    for key, val in value.items():
+        if key in out and isinstance(val, type(out[key])):
+            out[key] = val                                  # my_ip '***' too: shown as masked, not as unset
+        elif key == 'allowed_nets' and val == MASK:
+            out[key] = [MASK]
+    route0 = dict(dest='', bits=32, iface='NETROM', gateway='', metric=0, dynamic=False)
+    arp0 = dict(ip='', iface='NETROM', call='', digis=[], mode=0, publish=False)
+    out['routes'] = [dict(route0, **r) for r in out['routes'] if isinstance(r, dict)]
+    out['arp'] = [dict(arp0, **a) for a in out['arp'] if isinstance(a, dict)]
+    for n, entry in enumerate(out['routes'] + out['arp'], 1):
+        for field in ('dest', 'ip'):
+            if entry.get(field) == MASK:
+                entry[field] = f'{MASK} {n}'
+    for entry in out['arp']:
+        if not isinstance(entry.get('mode'), int) or not 0 <= entry['mode'] <= 2:
+            entry['mode'] = 0
+        if not isinstance(entry.get('digis'), list):
+            entry['digis'] = []
+    out['kernel'] = dict(getNew_ip_cfg()['kernel'], **out['kernel'])
+    return out
+
+
+def unmasked(value):
+    """ value without the core's marks: a masked field empty, a masked list element dropped (shown only) """
+    if isinstance(value, dict):
+        return {k: ('' if v == MASK else unmasked(v)) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [unmasked(v) for v in value if v != MASK]
+    return value
 
 
 def lock_tree(widget, locked: bool):
@@ -437,6 +484,7 @@ class ConfigTab(ttk.Frame):
         # third column PT/RU with 10 % wider fonts were 11 px too wide at 1280x720)
         allow = ttk.LabelFrame(frame, text=s('rt_share_box_allow'), padding=6)
         allow.grid(row=2, column=0, sticky='nw', padx=4, pady=4)
+        self._share_allow_box = allow           # GCV-2: locked alone when the core masks the addresses
         self._share_allow = tk.Listbox(allow, height=5, width=26, exportselection=False)
         self._share_allow.grid(row=0, column=0, columnspan=2, sticky='we')
         self._share_addr = tk.StringVar(self)
@@ -891,26 +939,39 @@ class ConfigTab(ttk.Frame):
 
     # ================================================================ fill / collect
     def _unmask(self):
-        """ GCV-2 (Testwache, remote GUI): a section the core sent masked ('***' for the whole dict: ip without a
-        plain transport, axip_share always) showed - and was about to save - the factory values. Its page is locked
-        and the draft carries the mark back (the core keeps what is stored); the fields show the factory values
-        only so the widgets have something, greyed. """
-        self._masked = {key for key in MASKABLE if self._cfg.get(key) == MASK or self._base.get(key) == MASK}
-        defaults = {'ip': getNew_ip_cfg, 'axip_share': getNew_axip_share_cfg}
+        """ GCV-2 (Testwache, KOORDINATION>GUI-322, remote GUI): the core masks addresses of the routing area
+        (leaks, routing place rule): axip_share.allow, the address fields of ip - or a whole section ('***', an older
+        core). Shown as stored they read like factory values or no entries, and a save would carry them. A section
+        with a mask is locked (ip: any address masked), the allowed addresses alone when only they are masked; the
+        draft carries what the core sent back there (the core keeps what is stored). Shown meanwhile: the rest of
+        the section as sent, the masked fields empty, greyed. """
+        self._masked = {key for key in MASKABLE
+                        if key == 'ip' and (has_mask(self._cfg.get(key)) or has_mask(self._base.get(key)))
+                        or self._cfg.get(key) == MASK or self._base.get(key) == MASK}
+        share = self._cfg.get('axip_share')
+        self._allow_masked = 'axip_share' not in self._masked and isinstance(share, dict) and (
+            share.get('allow') == MASK or (self._base.get('axip_share') or {}).get('allow') == MASK)
+        if self._allow_masked:
+            self._cfg['axip_share'] = dict(share, allow=[])
         for key in self._masked:
-            if not isinstance(self._cfg.get(key), dict):
-                self._cfg[key] = defaults[key]()
+            value = self._cfg.get(key)
+            self._cfg[key] = (shown_ip(value) if key == 'ip' else normalize_axip_share_cfg(
+                unmasked(value))) if isinstance(value, dict) else MASK_DEFAULTS[key]()
         if not hasattr(self, '_pages'):     # __init__: the pages come later, _fill_all locks them
             return
         locked = getattr(self, '_locked_pages', set())
-        for key, page in MASKABLE.items():
-            if (key in self._masked) != (page in locked):  # only what this locked is freed again
-                lock_tree(self._pages[page], key in self._masked)
-                locked ^= {page}
+        wanted = {MASKABLE[key] for key in self._masked} | ({'share_allow'} if self._allow_masked else set())
+        widgets = dict({page: self._pages[page] for page in MASKABLE.values()}, share_allow=self._share_allow_box)
+        for name, widget in widgets.items():
+            if (name in wanted) != (name in locked):    # only what this locked is freed again
+                lock_tree(widget, name in wanted)
+                locked ^= {name}
         self._locked_pages = locked
-        if self._masked:
-            self._state.configure(text=self._getTabStr('rt_cfg_masked').format(
-                parts=', '.join(self._getTabStr(MASK_TITLES[k]) for k in sorted(self._masked))))
+        titles = [self._getTabStr(MASK_TITLES[k]) for k in sorted(self._masked)]
+        if self._allow_masked:
+            titles.append(self._getTabStr('rt_share_box_allow'))
+        if titles:
+            self._state.configure(text=self._getTabStr('rt_cfg_masked').format(parts=', '.join(titles)))
 
     def _fill_all(self):
         self._unmask()
@@ -1085,8 +1146,10 @@ class ConfigTab(ttk.Frame):
                                                      for pid, (box, _n) in self._auto_modes.items()}, values)
         cfg['axip_share'] = sm.collect(dict({key: var.get() for key, var in self._share.items()},
                                             allow=self._share_allowed()))
-        for key in getattr(self, '_masked', ()):     # GCV-2: the core's mark again - it keeps its stored values
-            cfg[key] = MASK
+        for key in getattr(self, '_masked', ()):     # GCV-2: the core's mark - it keeps its stored section
+            cfg[key] = MASK         # (the section as sent, its address fields '***', fails validate: Gegenlesung A)
+        if getattr(self, '_allow_masked', False):
+            cfg['axip_share']['allow'] = MASK
         return cfg
 
     @staticmethod
