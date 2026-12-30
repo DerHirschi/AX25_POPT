@@ -29,6 +29,7 @@ from gui.settings.port_settings import model, mesh_model, direwolf_model, agw_mo
 from gui.settings.port_settings import link_model
 from gui.settings.port_settings import axip_block_model
 from gui.gui_classes.guiCL_tooltip import Tooltip
+from gui.gui_classes.guiCL_scroll_notebook import ScrollNotebook
 from gui.gui_classes import guiCL_wheel
 from gui.gui_classes.guiCL_bind import trace_owned
 from gui.gui_classes.guiCL_flow import FlowColumns
@@ -254,7 +255,9 @@ class PortSetTab:
         # EAX.25 / DAMA, stations, monitor, Direwolf; each fits at 1280x720 / 1536x810 without a scroll frame
         self._body.columnconfigure(0, weight=1)
         self._body.rowconfigure(0, weight=1)
-        self._inner_nb = ttk.Notebook(self._body)
+        # GUI-2-154: a tab row wider than the page (Direwolf with expert, RU / +10 %) pages with arrows instead of
+        # being cut (ScrollNotebook, a ttk.Notebook otherwise)
+        self._inner_nb = ScrollNotebook(self._body)
         self._inner_nb.grid(row=0, column=0, sticky='nsew')
         self._inner_pages = {}
 

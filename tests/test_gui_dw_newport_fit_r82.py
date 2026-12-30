@@ -81,6 +81,28 @@ class TestNewPortFits(_Tk):
         view._render_hints()
         return view
 
+    def tab_row(self, tab, top, where, note, cut, paged):
+        """ GUI-2-154: the inner tab row is a ScrollNotebook - what it shows fits beside the arrows, every tab the
+            port has is reached (selected: in the row, nothing cut) """
+        from gui.gui_classes import guiCL_fit
+        from gui.gui_classes.guiCL_scroll_notebook import ScrollNotebook
+        nb = tab._inner_nb
+        self.assertIsInstance(nb, ScrollNotebook)
+        tabs = nb._shown_by_caller()
+        self.assertGreaterEqual(len(tabs), 8, where)        # with the expert and the conf tab
+        for path in tabs:
+            nb.select(path)
+            self.settle(top)
+            self.assertIn(path, nb.shown_tabs(), (where, path))
+            widths, margin = nb._widths(nb.shown_tabs())
+            arrows = nb._arrows.winfo_width() if nb.overflowing() else 0
+            note('tab row', nb.winfo_width() - margin - sum(widths) - arrows, where[:4])
+            if nb.overflowing():
+                paged.add(where[:4])
+            cut += [(where, f'tab {path}', r) for r in guiCL_fit.tab_cuts(top)]
+        nb.select(tab._inner_pages['ptab_direwolf'])
+        self.settle(top)
+
     def test_new_port(self):
         import tkinter.font as tkfont
         from tkinter import ttk
@@ -93,7 +115,7 @@ class TestNewPortFits(_Tk):
         old_theme = style.theme_use()
         worst = every_field_wrong()
         self.assertGreater(len(worst), 15)
-        cut, rest = [], {}
+        cut, rest, paged = [], {}, set()
 
         def note(what, value, where):
             if what not in rest or value < rest[what][0]:
@@ -128,6 +150,8 @@ class TestNewPortFits(_Tk):
                                 note('page width', page.winfo_width() - page.winfo_reqwidth(), where)
                                 for path in guiCL_fit.each_tab(top):
                                     cut += [(where, path, r) for r in guiCL_fit.overflow(top)]
+                                if mode == 'popt':          # the widest row: the conf tab is shown
+                                    self.tab_row(tab, top, where, note, cut, paged)
                             head = tab._head
                             x, _y, w, _h = head.grid_bbox(0, 0, 3, 0)
                             need = font.measure(state_text('off', tab._get('pset_state_new')))
@@ -150,6 +174,8 @@ class TestNewPortFits(_Tk):
             style.theme_use(old_theme)
         print('\nDire Wolf new port, tightest rest (px): ' + ', '.join(
             f'{what} {value} {where}' for what, (value, where) in sorted(rest.items())), file=sys.stderr)
+        print(f'inner tab row pages with arrows in {len(paged)} of {len(combos) * len(all_langs()) * len(ROOMS)}: '
+              + ', '.join(sorted(f'{s} {t} {l} {r[0]}' for s, t, l, r in paged)), file=sys.stderr)
         short = {what: value for what, (value, _w) in rest.items() if value < 0}
         self.maxDiff = None
         self.assertEqual(short, {})

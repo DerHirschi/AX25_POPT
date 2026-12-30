@@ -69,6 +69,10 @@ class DirewolfView:
         self._file_key = None           # the paths the last ext.dw_check was asked for
         self._preview_win = None        # the one preview window (reused, closed in stop())
         self._hints_win = None          # the one window with all hints (closed in stop())
+        # the hints that window shows: every core answer renders the hints again, the window is filled anew only
+        # when they changed (a refill on each answer gave the window new widgets all the time - on a slow remote
+        # side P176 saw no stable take, KOORDINATION>DIREWOLF-68)
+        self._hints_filled = None
         self._hints = []                # all hints of the page, sorted (dm.sorted_hints)
         self._hint_rows = []            # [(label, full text)] of the shown lines
         self._fec_fields = {}           # 'fx25tx' / 'il2ptx' -> combobox (focus_field, P99 hint button)
@@ -524,7 +528,7 @@ class DirewolfView:
             Tooltip(label, self._get('dw_chk_title'))
             self._hint_rows.append((label, label.cget('text')))
         self._fit_hints()
-        if self._hints_win is not None:
+        if self._hints_win is not None and self._hints != self._hints_filled:
             self._fill_hints_win()
 
     def _fit_hints(self):
@@ -569,11 +573,13 @@ class DirewolfView:
                 show_state(label, tag, dmsg.hint_text(self._get, key, args))
             ttk.Button(body, text='OK', command=self._close_hints).grid(row=HINTS_COL_ROWS, column=0, columnspan=cols,
                                                                        pady=(8, 0))
+            self._hints_filled = list(self._hints)
         except tk.TclError:
             self._hints_win = None
 
     def _close_hints(self):
         win, self._hints_win = self._hints_win, None
+        self._hints_filled = None
         if win is not None:
             try:
                 win.destroy()
