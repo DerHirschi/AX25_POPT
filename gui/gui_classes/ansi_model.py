@@ -7,7 +7,8 @@ and dim), 23, 24, 27, 29; 5/6 (blink) and 25 are swallowed (nothing blinks), 8 (
 38;2;r;g;b / 48;2;r;g;b RGB as a Tk colour #rrggbb (each channel rounded to 4 bits, RGB_STEP: fewer tags).
 Every other escape sequence is removed and never executed: other CSI (cursor, erase, modes, device status –
 PoPT never answers), OSC (title, hyperlink, clipboard) up to BEL/ST, DCS/APC/PM/SOS up to ST, single ESC.
-Limits: CSI at most CSI_MAX chars and SGR_MAX_PARAMS parameters with at most 3 digits, strings at most
+Limits: CSI at most CSI_MAX chars between '[' and the final byte (64: the longest SGR that SGR_MAX_PARAMS allows,
+16 x 3 digits + 15 ';' = 63, fits - R82 SECURITY>GUI-2-31) and SGR_MAX_PARAMS parameters with at most 3 digits, strings at most
 STR_MAX chars; a sequence beyond a limit is dropped. A sequence split over several packets is kept per
 decoder (one per channel) with the same limits.
 8-bit C1 controls (CSI 0x9b, OSC 0x9d, DCS 0x90, SOS 0x98, PM 0x9e, APC 0x9f, ST 0x9c) are handled like their
@@ -27,7 +28,7 @@ from typing import List, Optional, Tuple, Union
 
 ESC = '\x1b'
 BEL = '\x07'
-CSI_MAX = 32
+CSI_MAX = 64                    # chars between '[' and the final byte (R82: was 32 counted from ESC)
 SGR_MAX_PARAMS = 16
 STR_MAX = 256
 
@@ -40,7 +41,7 @@ TAG_SEP = '~a'
 _C1_TO_ESC = {'\x9b': ESC + '[', '\x9d': ESC + ']', '\x90': ESC + 'P', '\x98': ESC + 'X', '\x9e': ESC + '^',
               '\x9f': ESC + '_', '\x9c': ESC + '\\'}
 _C1_TABLE = str.maketrans(_C1_TO_ESC)
-MIN_CONTRAST = 1.5              # WCAG contrast ratio below which a text colour counts as hidden
+MIN_CONTRAST = 3.0              # WCAG contrast ratio below which a text colour is replaced (R82: was 1.5)
 
 BOLD, DIM, ITALIC, UNDERLINE, INVERSE, STRIKE = 1, 2, 4, 8, 16, 32
 FLAGS_ALL = 63
@@ -151,7 +152,7 @@ class AnsiDecoder:
         nxt = text[i + 1]
         if nxt == '[':                                          # CSI
             j = i + 2
-            while j < n and j - i <= CSI_MAX:
+            while j < n and j - (i + 2) <= CSI_MAX:
                 c = text[j]
                 if '\x40' <= c <= '\x7e':                       # final byte
                     params = text[i + 2:j]
@@ -161,7 +162,7 @@ class AnsiDecoder:
                 if not ('\x20' <= c <= '\x3f'):                 # not a parameter/intermediate byte
                     return j, None                              # broken sequence: drop ESC [ ...
                 j += 1
-            if j - i > CSI_MAX:
+            if j - (i + 2) > CSI_MAX:
                 return j, None                                  # too long: drop what was read
             return None, None
         if nxt in ']PX^_':                                      # OSC, DCS, SOS, PM, APC: string up to BEL/ST
@@ -414,7 +415,7 @@ def tag_options(style: Style, base_fg: str, base_bg: str) -> dict:
         fg_col = base_fg
         if contrast(fg_col, bg_col) < MIN_CONTRAST:          # ANSI background = station text colour
             fg_col = base_bg if contrast(base_bg, bg_col) >= MIN_CONTRAST else \
-                ('#ffffff' if (_luminance(bg_col) or 0) < 0.2 else '#000000')
+                max(('#ffffff', '#000000'), key=lambda c: contrast(c, bg_col))     # one of them >= 4.5
     opts = {'foreground': fg_col, 'background': bg_col, 'selectforeground': bg_col, 'selectbackground': fg_col}
     if flags & UNDERLINE:
         opts['underline'] = 1

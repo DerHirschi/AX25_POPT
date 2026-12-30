@@ -7,7 +7,7 @@ from unittest import mock
 
 from gui.guiMain.guiMain_ChVars import ChVars
 from gui.guiMain.frames.guiMain_QsoFrame import QsoFrame
-from gui.gui_classes.ansi_model import PALETTE, TagBudget, style_tag
+from gui.gui_classes.ansi_model import PALETTE, TagBudget, style_tag, tag_options
 
 E = '\x1b'
 
@@ -97,7 +97,9 @@ class TestQsoAnsi(QsoAnsiCase):
         self.f.update_qso_Vars()
         tag = style_tag('RX-MD1TES', (4, None, False))
         self.assertEqual([str(i) for i in self.f._qso_txt.tag_ranges(tag)], ['1.1', '1.2'])
-        self.assertEqual(self.f._qso_txt.tag_cget(tag, 'foreground'), PALETTE[4])
+        # R82 MIN_CONTRAST 3.0: blue 34 on the near-black test background is replaced - the colour tag_options gives
+        self.assertEqual(self.f._qso_txt.tag_cget(tag, 'foreground'),
+                         tag_options((4, None, False), '#123456', '#000011')['foreground'])
 
 
 class TestQsoAnsiAttacks(QsoAnsiCase):

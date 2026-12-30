@@ -86,11 +86,14 @@ class TestSecurity(unittest.TestCase):
 
     def test_hidden_text_gets_visible_colour(self):
         opts = tag_options((0, 0, False), '#123456', '#000011')          # 30 on 40
-        self.assertEqual(opts['foreground'], '#123456')
+        # R82 MIN_CONTRAST 3.0: the station colour #123456 is too dark on black as well - white then
+        self.assertEqual(opts['foreground'], '#ffffff')
+        opts = tag_options((0, 0, False), '#c0c0c0', '#000011')          # a readable station colour stays
+        self.assertEqual(opts['foreground'], '#c0c0c0')
         opts = tag_options((0, None, False), '#00ff00', '#000000')       # black text on a black theme
         self.assertEqual(opts['foreground'], '#00ff00')
         opts = tag_options((None, 2, False), PALETTE[2], '#000000')      # background = station text colour
-        self.assertGreaterEqual(contrast(opts['foreground'], opts['background']), 1.5)
+        self.assertGreaterEqual(contrast(opts['foreground'], opts['background']), 3.0)
         opts = tag_options((1, 7, True), '#ffffff', '#000000')            # normal colours stay
         self.assertEqual((opts['foreground'], opts['background']), (PALETTE[1], PALETTE[7]))
 

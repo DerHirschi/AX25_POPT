@@ -8,7 +8,8 @@
   * the tag names: round trip, the tags of older versions parse the same, broken codes are no style
   * tag_options: inverse, dim, underline, overstrike; hidden text stays impossible (contrast())
   * TagBudget: a long run of different RGB colours never gives more than TAGS_MAX + COARSE_MAX tags; what is no
-    longer live is given back; CSI_MAX / SGR_MAX_PARAMS unchanged
+    longer live is given back; CSI_MAX 64 (the longest SGR, 63 chars, applies), SGR_MAX_PARAMS 16
+  * MIN_CONTRAST 3.0 (SECURITY>GUI-2-31): the measured cases of the visual check reach it
 Calls MD<n>xxx.
 """
 import unittest
@@ -75,9 +76,26 @@ class TestColours(unittest.TestCase):
         self.assertEqual(feed(f'{E}[38;5;300;1mA'), [('A', (None, None, BOLD))])      # the rest still counts
 
     def test_limits_unchanged(self):
-        self.assertEqual((am.CSI_MAX, am.SGR_MAX_PARAMS), (32, 16))
+        self.assertEqual((am.CSI_MAX, am.SGR_MAX_PARAMS), (64, 16))
         # fore- and background RGB in one sequence fit (29 of CSI_MAX; SGR_MAX_PARAMS: test_gui_ansi_model)
         self.assertEqual(feed(f'{E}[38;2;255;128;0;48;2;10;20;30mA'), [('A', ('#ff8800', '#111122', 0))])
+
+    def test_longest_sgr_applies_longer_is_text(self):
+        """ SECURITY>GUI-2-31: 16 parameters of 3 digits = 63 chars apply; 65 chars are dropped, the rest is text
+            without ESC """
+        sgr = ';'.join(['100'] * 15 + ['107'])
+        self.assertEqual(len(sgr), 63)
+        self.assertEqual(feed(f'{E}[{sgr}mA'), [('A', (None, 15, 0))])
+        self.assertEqual(feed(f'{E}[1;3;4;9;38;2;255;128;0;48;2;10;20;30mA'),
+                         [('A', ('#ff8800', '#111122', BOLD | ITALIC | UNDERLINE | STRIKE))])
+        long = '1;' * 32 + '31'                                         # 66 chars
+        self.assertEqual(len(long[:65]), 65)
+        out = feed(f'{E}[{long[:65]}mA')
+        text = ''.join(seg for seg, _s in out)
+        self.assertNotIn(E, text)
+        self.assertTrue(text.endswith('mA'))
+        self.assertTrue(all(style is None for _seg, style in out))
+        self.assertEqual(feed(f'{E}[' + ';'.join(['1'] * 17) + 'mA'), [('A', None)])   # 17 parameters
 
 
 class TestTags(unittest.TestCase):
@@ -105,6 +123,15 @@ class TestOptions(unittest.TestCase):
         opts = tag_options((None, None, UNDERLINE | STRIKE), '#e0e0e0', '#101010')
         self.assertEqual((opts['underline'], opts['overstrike']), (1, 1))
         self.assertNotIn('underline', tag_options((1, None, BOLD), '#e0e0e0', '#101010'))
+
+    def test_measured_cases_reach_3(self):
+        """ the tightest cases of the visual check (berichte/ansi_r82): green station text on ANSI ground 42,
+            33 on a white window, blue 21 on the dark window """
+        self.assertEqual(am.MIN_CONTRAST, 3.0)
+        for style, base_fg, base_bg in (((None, 2, 0), '#00ff06', '#121212'), ((3, None, 0), '#000000', '#ffffff'),
+                                        ((21, None, 0), '#00ff06', '#121212'), ((None, 208, 0), '#00ff06', '#121212')):
+            o = tag_options(style, base_fg, base_bg)
+            self.assertGreaterEqual(contrast(o['foreground'], o['background']), 3.0, style)
 
     def test_never_hidden(self):
         """ every colour pair of the 256 colours with every flag: the text stays readable """
