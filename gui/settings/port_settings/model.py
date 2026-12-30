@@ -31,6 +31,7 @@ from core.ui_port.leaks import REDACTED      # F1 (R82): the mark of a value mas
 from cfg.schema.port_stat import ENTRIES as PORT_KIND_ENTRIES, GROUPS as PORT_KIND_GROUPS
 from cfg.schema.ax25 import ENTRIES as AX25_ENTRIES       # pure since R60 (test_schema_prefix_pure)
 from cfg.schema.lookup import find_in
+from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 MASTER_PREFIX = 'Multiport(Master-Port): '
 SLAVE_PREFIX = 'Multiport(Slave): '
@@ -760,7 +761,7 @@ def log_rows(get, entries, limit: int = 1000) -> list:
     for entry in list(entries or [])[-limit:][::-1]:
         kind = entry.get('k', '')
         tag = 'down' if kind in FAIL_KINDS else ('up' if kind == 'login_ok' else 'off')
-        rows.append((time.strftime('%d.%m.%y %H:%M:%S', time.localtime(entry.get('t', 0))),
+        rows.append((date_fmt.strftime('%d.%m.%y %H:%M:%S', time.localtime(entry.get('t', 0))),
                      get(EVENT_KEYS[kind]) if kind in EVENT_KEYS else kind,
                      str(entry.get('c') or '-'), str(entry.get('ip') or '-'), event_detail(get, entry), tag))
     return rows

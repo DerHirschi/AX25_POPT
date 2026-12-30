@@ -6,6 +6,7 @@ Layout with grid and field groups; values and checks in the Tk-free model
 gui/settings/general_model.py. Writes only through the setters of POPT_CFG.
 Class name and import path stay (gui/settings/guiSettingsMain.py).
 """
+import datetime
 import os
 import tkinter as tk
 from tkinter import ttk
@@ -15,7 +16,7 @@ from cfg.constant import STYLES_AWTHEMES_PATH
 from cfg.popt_config import POPT_CFG
 from gui.settings import core_link
 from gui.settings.cfg_write import cfg_tx
-from cfg.units import METRIC, IMPERIAL, WIND_UNITS
+from cfg.units import DATE_FMTS, METRIC, IMPERIAL, WIND_UNITS
 from fnc.os_fnc import is_linux
 from gui.gui_classes.guiCL_info import info_icon
 from gui.gui_classes.guiCL_tooltip import Tooltip
@@ -173,7 +174,17 @@ class GeneralSettings(SettingsTab):
         ttk.Combobox(frame, textvariable=self._var('wind_text', wind_text), values=self._wind_texts,
                      state='readonly', width=max(len(t) for t in self._wind_texts) + 1).grid(
             row=1, column=1, sticky='w', pady=2)
-        self._hint(frame, 2, 'cfg_gen_units_hint')
+        # PRIO 184 (rest d): date format of the GUI, each choice shown as an example date
+        self._label(frame, 2, 'cfg_gen_date_fmt')
+        from fnc import date_fmt
+        sample = datetime.date(2026, 12, 31)
+        self._date_texts = [date_fmt.strftime_in(name, '%d.%m.%y', sample) + f' ({name.upper()})' for name in DATE_FMTS]
+        date_text = self._date_texts[DATE_FMTS.index(form['date_fmt'])]
+        box = ttk.Combobox(frame, textvariable=self._var('date_text', date_text), values=self._date_texts,
+                           state='readonly', width=max(len(t) for t in self._date_texts) + 1)
+        box.grid(row=2, column=1, sticky='w', pady=2)
+        Tooltip(box, self._get('cfg_gen_date_fmt_tip'))
+        self._hint(frame, 3, 'cfg_gen_units_hint')
 
     def _build_display(self, parent, form):
         frame = self._group(parent, 0, 'cfg_gen_display')
@@ -361,12 +372,15 @@ class GeneralSettings(SettingsTab):
 
     # ------------------------------------------------------------------ form
     def get_form(self) -> dict:
-        form = {name: var.get() for name, var in self._vars.items() if name not in ('wind_text', 'text_font_shown')}
+        form = {name: var.get() for name, var in self._vars.items()
+                if name not in ('wind_text', 'text_font_shown', 'date_text')}
         if 'text_font_shown' in self._vars:     # the shown 'automatic (...)' is stored as ''
             shown = self._vars['text_font_shown'].get()
             form['text_font'] = '' if shown == getattr(self, '_text_font_auto', None) else shown
         wind_text = self._vars['wind_text'].get()
         form['wind_unit'] = WIND_UNITS[self._wind_texts.index(wind_text)] if wind_text in self._wind_texts else ''
+        date_text = self._vars['date_text'].get()
+        form['date_fmt'] = DATE_FMTS[self._date_texts.index(date_text)] if date_text in self._date_texts else 'de'
         form.update(self._colors)
         return form
 
@@ -410,6 +424,10 @@ class GeneralSettings(SettingsTab):
                 if part == 'gui' and sub.split('.')[0] in self.REMOTE_HIDDEN:
                     continue
                 paths[f'{key}.{sub}'] = value
+        date = paths.get('unit_cfg.date_fmt')
+        if date is not None:                # PRIO 184 (rest d): this GUI shows the new format at once
+            from fnc import date_fmt
+            date_fmt.set_style(date)
         return paths, []
 
     def save_config(self) -> bool:
@@ -431,6 +449,8 @@ class GeneralSettings(SettingsTab):
                 tx.on_done(lambda _failed: self._apply_gui(details))    # they read the stored values
             if 'unit' in parts:
                 tx.set_unit_cfg(result['unit'])
+                from fnc import date_fmt
+                date_fmt.set_style(result['unit'].get('date_fmt'))     # PRIO 184 (rest d): new dates at once
             if 'log' in parts:
                 tx.set_logging_cfg(result['log'])
             if 'shutdown' in parts:

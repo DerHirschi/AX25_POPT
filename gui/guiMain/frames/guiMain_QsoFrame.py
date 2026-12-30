@@ -17,12 +17,13 @@ from gui.gui_classes.guiCL_autoscroll import AutoScroll
 from gui.gui_classes.autoscroll_model import count_lines
 from gui.gui_classes.ansi_model import (AnsiDecoder, parse_style_tag, tag_options, wrap_segments, TagBudget, TAG_SEP,
                                         BOLD, ITALIC)
-from fnc.str_fnc import tk_filter_bad_chars, get_strTab, conv_time_DE_str, find_eol_in_str
+from fnc.str_fnc import tk_filter_bad_chars, get_strTab, find_eol_in_str
 from gui.boxmail.hook import feed as boxmail_feed
 from gui.guiMain.frames import text_font, text_wrap
 from gui.guiMain.frames.qso_timestamp import Stamper
 from gui.guiMain.frames import qso_colours
 from gui.guiMain.ui_access import channel_snap, channel_state, core_query, mirror_of, snapshot
+from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 
 
@@ -565,7 +566,7 @@ class QsoFrame(ttk.Frame):
         if not data or not ch_index:
             return
         data = data.replace('\r', '')
-        data = f"\n    <{conv_time_DE_str()}>\n" + data + '\n'
+        data = f"\n    <{date_fmt.de_str()}>\n" + data + '\n'
         data = tk_filter_bad_chars(data)
         ch_vars = self._gui_root.get_ch_var(ch_index=ch_index)
         tag_name = 'SYS-MSG'

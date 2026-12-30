@@ -28,12 +28,13 @@ from gui.bbs_gui.bbs_settings.bbs_link import when_done
 from gui.guiMain.ask_again import AskAgain, after_again
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.gui_classes.text_colors import hint_fg
+from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 WRAP = 400
 
 
 def _when(ts: float) -> str:
-    return time.strftime('%d.%m. %H:%M', time.localtime(ts))
+    return date_fmt.strftime('%d.%m. %H:%M', time.localtime(ts))
 
 
 class BBSNetxDialog(tk.Toplevel):

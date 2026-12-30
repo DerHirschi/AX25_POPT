@@ -13,6 +13,7 @@ import time
 
 from core.routing.config import AXIP_SHARE_ALLOW_MAX, AXIP_SHARE_LIMITS, AXIP_SHARE_SWITCHES, \
     norm_share_addr, normalize_axip_share_cfg
+from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 SWITCHES = ('enabled', 'lock', 'lock_fixed')
 VALUES = ('anomalies', 'window', 'recheck_1', 'recheck_2', 'recheck_3')
@@ -90,7 +91,7 @@ def fmt_check(ts, now: float) -> str:
     local = time.localtime(ts)
     if time.localtime(now)[:3] == local[:3]:
         return time.strftime('%H:%M', local)
-    return time.strftime('%d.%m. %H:%M', local)
+    return date_fmt.strftime('%d.%m. %H:%M', local)
 
 
 def state_line(peer, s, now: float | None = None) -> str:

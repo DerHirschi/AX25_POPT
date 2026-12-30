@@ -41,6 +41,7 @@ from gui.settings.port_settings.common import STATE_SYMBOL, show_state
 from gui.settings.settings_base import SettingsTab
 from gui.planner.schedule_dialog import PoPT_Set_Scheduler
 from schedule.sched_defaults import getNew_schedule_config   # pure (IMPORT_PURE), the same object
+from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 REFRESH_MS = 2000
 FWD_MODES = ('AUTO', 'FBB', 'W0RLI')
@@ -594,7 +595,7 @@ class BBSPartnerSettings(SettingsTab):
             src = self._get('bbs_axip_sugg_userdb')
         else:
             when = offer.get('when')
-            when = when.strftime('%d.%m.%y %H:%M') if hasattr(when, 'strftime') else '-'
+            when = date_fmt.strftime('%d.%m.%y %H:%M', when) if hasattr(when, 'strftime') else '-'
             src = self._get('bbs_axip_sugg_mh').format(offer.get('port_id'), when)
         return f"{text}\n{src}" if text else src
 

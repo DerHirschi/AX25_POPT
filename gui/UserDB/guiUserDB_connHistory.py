@@ -6,6 +6,7 @@ from cfg.popt_config import POPT_CFG
 from fnc.gui_fnc import delete_tree
 from fnc.str_fnc import format_number, get_strTab
 from gui.gui_classes.guiCL_row_menu import RowMenu
+from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 
 class GuiUserDbConnHistory(ttk.Frame):
@@ -166,7 +167,7 @@ class GuiUserDbConnHistory(ttk.Frame):
             elif flag == 'time':
                 # Deutsches Format parsen: DD.MM.YYYY HH:MM:SS
                 try:
-                    return datetime.strptime(value, '%d.%m.%y %H:%M:%S')
+                    return date_fmt.strptime(value, '%d.%m.%y %H:%M:%S')
                 except ValueError:
                     return datetime.min  # Ungültige Zeiten ans Ende sortieren
             else:

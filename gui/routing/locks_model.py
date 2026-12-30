@@ -9,6 +9,7 @@ import time
 
 from core.routing.locks import (ALL, EXPORT, FLAP, PENALTY, ROUTE, SRC_AUTO, SRC_CHECK, SRC_FLAP, SRC_LINK_CFG,
                                 SRC_MANUAL, SRC_PROBATION, TRANSIT, for_dest, for_link)
+from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 SOURCE_KEYS = {
     SRC_LINK_CFG: 'rtl_src_link_cfg',
@@ -35,7 +36,7 @@ def fmt_time(ts, now: float) -> str:
     local = time.localtime(ts)
     if time.localtime(now)[:3] == local[:3]:
         return time.strftime('%H:%M', local)
-    return time.strftime('%d.%m. %H:%M', local)
+    return date_fmt.strftime('%d.%m. %H:%M', local)
 
 
 def lock_what(entry: dict, tr) -> str:

@@ -888,6 +888,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.monFrame.pack(fill='both', expand=True)
         self.mon_tree_frame.pack(fill='both', expand=True)
         self.apply_text_wrap()      # PRIO 184 (rest a): the line wrap switches of this GUI
+        self.apply_date_fmt()       # PRIO 184 (rest d): the date format of the GUI
 
         self._mon_pw.add(self.monFrame, weight=1)
         self._mon_pw.add(self.mon_tree_frame, weight=0)
@@ -1246,6 +1247,18 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         bar = getattr(self, 'AX25StatusBar', None)
         if bar is not None and hasattr(bar, 'set_details_enabled'):
             bar.set_details_enabled(bool(self.setting_ax25_details.get()))
+
+    def apply_date_fmt(self):
+        """ PRIO 184 (rest d): the date format of the station's config (unit_cfg; a remote GUI: of the core it is
+        logged in to, through its mirror) - what the GUI shows from now on """
+        from cfg.units import get_unit_cfg
+        from fnc import date_fmt
+        from gui.guiMain.ui_access import mirror_of
+        try:
+            date_fmt.set_style(get_unit_cfg(mirror_of(self)).get('date_fmt'))
+        except Exception as ex:     # noqa: BLE001 - unreadable: German, as before
+            logger.warning(f'GUI-Main: date format not read ({type(ex).__name__})')
+            date_fmt.set_style('de')
 
     def apply_text_wrap(self):
         """ PRIO 184 (rest a): QSO and monitor take the line wrap switches (start, settings saved); the menu shows

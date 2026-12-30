@@ -20,6 +20,7 @@ from UserDB.userdb_fields import ANSI_MODES
 from gui.UserDB import overview_model as ovm
 from gui.guiMsgBoxes import AskMsg, InfoMsg, WarningMsg
 from gui.gui_classes.guiCL_row_menu import RowMenu, remote_gpio_entry, station_monitor_entry
+from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 
 def udb_heading_font(widget):
@@ -778,7 +779,8 @@ class UserDB(tk.Toplevel):
             if type(self.current_ent.last_conn) == str:
                 self._last_conn_var.set(self.current_ent.last_conn)
             else:
-                self._last_conn_var.set('---' if self.current_ent.last_conn is None else conv_time_DE_str(self.current_ent.last_conn))
+                last = self.current_ent.last_conn
+                self._last_conn_var.set('---' if last is None else date_fmt.de_str(last))
             self._conn_count_var.set(str(self.current_ent.Connects))
             self._show_net_seen(self.current_ent.call_str)
 

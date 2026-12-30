@@ -29,6 +29,7 @@ from gui.plots.compact_toolbar import CompactToolbar
 from gui.plots.statistic import fmt
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.routing.common import SortableTree, is_dark, palette, theme_background
+from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 TIME_SERIES = ('timeseries', 'stacked', 'bar')
 PIE_TOP = 6
@@ -945,7 +946,7 @@ class EventsPanel(ttk.Frame):
                 text = text.format(**(ev.args or {}))
             except (KeyError, IndexError, ValueError):
                 pass
-            rows.append((idx, [datetime.fromtimestamp(ev.ts).strftime('%d.%m.%Y %H:%M'),
+            rows.append((idx, [date_fmt.strftime('%d.%m.%Y %H:%M', ev.ts),
                                (area_titles or {}).get(pid, pid), text], SEVERITY_TAG.get(ev.severity, ())))
         self.tree.set_rows(rows[:200])
 
@@ -983,7 +984,7 @@ class AuditPanel(ttk.Frame):
         self.items = list((events or [])[:LIST_MAX])
         for idx, (pid, ev) in enumerate(self.items):
             sev = severity(ev)
-            rows.append((idx, [datetime.fromtimestamp(ev.ts).strftime('%d.%m.%Y %H:%M:%S'),
+            rows.append((idx, [date_fmt.strftime('%d.%m.%Y %H:%M:%S', ev.ts),
                                self._tr(f'stat_audit_sev_{sev}'), (area_titles or {}).get(pid, pid),
                                event_text(ev, self._tr), str(ev.entity_id or '')], SEVERITY_TAG.get(sev, ())))
         self.tree.set_rows(rows)

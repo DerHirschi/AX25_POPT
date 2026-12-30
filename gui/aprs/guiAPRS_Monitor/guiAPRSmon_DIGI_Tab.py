@@ -4,6 +4,7 @@ from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.aprs import aprs_ui
 from gui.aprs.guiAPRS_Monitor.tree_sort import TreeSorter
+from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 
 class APRSmonDIGIMonTree(ttk.Frame):
@@ -81,7 +82,7 @@ class APRSmonDIGIMonTree(ttk.Frame):
 
         rx_time = pack.get('rx_time', '')
         if rx_time:
-            rx_time = rx_time.strftime('%d.%m.%y %H:%M:%S')
+            rx_time = date_fmt.strftime('%d.%m.%y %H:%M:%S', rx_time)
 
         comment = pack.get('raw_message_text', '') or pack.get('comment', '')
         symbol = self._aprsMon_root.get_symbol_fm_node_tab(node_id)

@@ -8,6 +8,7 @@ from cfg.popt_config import POPT_CFG
 from fnc.ax25_fnc import get_list_fm_viaStr
 from fnc.str_fnc import get_strTab
 from gui.aprs import aprs_ui
+from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 
 class BeaconTracer(ttk.Frame):
@@ -243,7 +244,7 @@ class BeaconTracer(ttk.Frame):
         for row in aprs_ui.kept(self, 'aprs.tracer_rows', None, self._rows_came) or []:   # R68: no waiting
             rx_time = row.get('rx_time') or ''
             if rx_time:
-                rx_time = datetime.fromtimestamp(rx_time).strftime('%d.%m.%y %H:%M:%S')
+                rx_time = date_fmt.strftime('%d.%m.%y %H:%M:%S', datetime.fromtimestamp(rx_time))
             self._tree_data.append(((
                 rx_time,
                 row.get('call', ''),

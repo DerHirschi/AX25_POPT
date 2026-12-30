@@ -35,6 +35,7 @@ from .common import TabBase, KeyValueGrid, ASK_ABOVE_SECONDS
 from .logs_fetch_view import LogFetchView
 from .theme import tr, palette, fmt_bytes, fmt_duration
 from . import row_menu as rmenu
+from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 # base64 im JSON, danach LZHUF: grob 1,15 x Dateigröße auf dem Band, bis ein Teil gemessen ist
 WIRE_FACTOR_GUESS = 1.15
@@ -286,8 +287,8 @@ class FilesTab(TabBase):
         except (OverflowError, OSError, ValueError):
             return ''
         if dt.year == datetime.now().year:
-            return dt.strftime('%d.%m. %H:%M')
-        return dt.strftime('%d.%m.%Y')
+            return date_fmt.strftime('%d.%m. %H:%M', dt)
+        return date_fmt.strftime('%d.%m.%Y', dt)
 
     def _entry(self, iid):
         try:

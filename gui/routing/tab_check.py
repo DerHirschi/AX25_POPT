@@ -23,6 +23,7 @@ from gui.gui_classes.guiCL_info import info_icon
 from gui.routing.check_model import FILTERS, FILTER_DEFAULT, FILTER_CFG_KEY, norm_filter, pair_shown, lock_line
 from gui.routing.check_model import SWITCHES, LIMITS, LOCK_SWITCHES, LOCK_LIMITS, state_text, state_tag, recheck_text, \
     until_of, verify_due, fmt_until, collect_limits
+from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 # R49 (KOORDINATION, old finding of DEV-NetRom): the top band (switches | limits | lock) was up to 1690 px wide
 # (RU, +10 %) for 1268 px at 1280x720. Long texts wrap now instead of widening the band: no inner tabs.
@@ -350,7 +351,7 @@ class CheckTab(ttk.Frame):
                                                               probes=pair.get('probes', 0),
                                                               factor=pair.get('factor') or '-'))
             for ev in reversed(pair['events']):
-                lines.append(f"{time.strftime('%d.%m. %H:%M:%S', time.localtime(ev['time']))}  "
+                lines.append(f"{date_fmt.strftime('%d.%m. %H:%M:%S', time.localtime(ev['time']))}  "
                              f"{'ok  ' if ev['ok'] else s('rt_check_fail'):<6} {ev['source']:<10} {ev['detail']}")
         for seg in self._snap.get('segments', []):
             lines.append(s('rt_check_segment').format(a=seg['a'], b=seg['b'], dests=', '.join(seg['dests'])))

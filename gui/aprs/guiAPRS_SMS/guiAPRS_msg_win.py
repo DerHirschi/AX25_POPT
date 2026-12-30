@@ -37,6 +37,7 @@ from gui.routing.common import theme_background, theme_foreground
 from gui.settings.port_settings.common import is_dark
 from gui import fonts
 from gui.gui_classes.guiCL_row_menu import bind_menu
+from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 MSG_MAX_CHARS = 67
 MARK_READ_WAIT_S = 10.0     # aprs.bulletins_mark_read without job_done by then: send it again (R66)
@@ -638,7 +639,7 @@ class APRSMessageWindow(tk.Toplevel):
             if group and bgroup != group:
                 continue
             rx = b.get('last_rx') or b.get('rx_time')
-            last = rx.strftime('%d.%m. %H:%M') if hasattr(rx, 'strftime') else ''
+            last = date_fmt.strftime('%d.%m. %H:%M', rx) if hasattr(rx, 'strftime') else ''
             tree.insert('', 'end', values=(b.get('from', ''), bid, bgroup, b.get('message_text', ''), last,
                                            b.get('port_id', '')))
 

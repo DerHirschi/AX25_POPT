@@ -8,7 +8,7 @@ from cfg.bundled import bundled
 from cfg.constant import CLI_TYP_BOX, CLI_TYP_TASK_FWD
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
-from fnc.str_fnc import get_strTab, format_number, conv_time_DE_str, conv_timestamp_delta
+from fnc.str_fnc import get_strTab, format_number, conv_timestamp_delta
 from gui.bbs_gui import bbs_async_snap
 from gui.bbs_gui import bbs_t346_model as t346
 from gui.bbs_gui.bbs_async_snap import AsyncSnap, call_soon
@@ -18,6 +18,7 @@ from gui.bbs_gui.guiBBS_fwd_start import StartWatch, partner_rows_soon, pick_cal
 from gui.gui_classes.guiCL_popup import popup_menu
 from gui.guiMain import ui_access
 from gui.gui_classes.guiCL_row_menu import bind_menu
+from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 # R46 (PRIO 28): the connection history table keeps the newest rows only - it grew for as long as the window
 # was open (days in live operation), and every sort moved all rows
@@ -792,7 +793,7 @@ class BBS_fwd_Q(tk.Toplevel):
         if not isinstance(epoch, (int, float)) or isinstance(epoch, bool) or epoch <= 0:
             return NO_VALUE
         try:
-            return datetime.fromtimestamp(epoch).strftime('%d.%m.%y %H:%M')
+            return date_fmt.strftime('%d.%m.%y %H:%M', datetime.fromtimestamp(epoch))
         except (OverflowError, OSError, ValueError):
             return NO_VALUE
 
@@ -849,7 +850,7 @@ class BBS_fwd_Q(tk.Toplevel):
     @staticmethod
     def _partner_conn_row(ent) -> tuple:
         duration = conv_timestamp_delta(ent.get('duration')) if ent.get('disco', False) else "--:--:--"
-        return (conv_time_DE_str(ent.get('time')), ent.get('port_id', -1), ent.get('typ', ''), duration,
+        return (date_fmt.de_str(ent.get('time')), ent.get('port_id', -1), ent.get('typ', ''), duration,
                 format_number(ent.get('tx_bytes_n', 0)), format_number(ent.get('rx_bytes_n', 0)),
                 '>'.join(ent.get('via', [])))
 
@@ -1088,7 +1089,7 @@ class BBS_fwd_Q(tk.Toplevel):
                 duration_str = "--:--:--"
 
             # Formatiere Startzeit (time: Duration)
-            time_str = conv_time_DE_str(ent.get('time'))
+            time_str = date_fmt.de_str(ent.get('time'))
 
             ent_values = (
                 ent.get('ch_id', 0),  # channel
@@ -1148,7 +1149,7 @@ class BBS_fwd_Q(tk.Toplevel):
             elif flag == 'time':
                 # Deutsches Format parsen: DD.MM.YYYY HH:MM:SS
                 try:
-                    return datetime.strptime(value, '%d.%m.%y %H:%M:%S')
+                    return date_fmt.strptime(value, '%d.%m.%y %H:%M:%S')
                 except ValueError:
                     return datetime.min  # Ungültige Zeiten ans Ende sortieren
             else:

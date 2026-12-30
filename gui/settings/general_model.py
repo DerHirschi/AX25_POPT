@@ -21,7 +21,7 @@ from cfg.default_config import getNew_shutdown_cfg
 from cfg.guestbook_cfg import LIMITS as GUESTBOOK_LIMITS, normalize_guestbook_cfg
 from cfg.logger_config import DUMP_LIMITS, LOG_LIMITS, normalize_logging_cfg
 from cfg.schema.general import DISCONNECT_TIMEOUT_MAX
-from cfg.units import UNIT_SYSTEMS, WIND_UNITS, METRIC, normalize_unit_cfg
+from cfg.units import DATE_FMTS, UNIT_SYSTEMS, WIND_UNITS, METRIC, normalize_unit_cfg
 
 # order of the text windows in the main window (gui_cfg_txtWin_pos): label for each value
 TEXT_WIN_POS = (
@@ -138,6 +138,7 @@ def form_from_cfg(gui_cfg: dict, unit_cfg: dict, log_cfg: dict, shutdown_cfg: di
         autosave=str(gui_cfg.get('param_autosave', 60)),
         unit_system=unit_cfg['unit_system'],
         wind_unit=unit_cfg['wind_unit'],
+        date_fmt=unit_cfg['date_fmt'],
         shutdown_timeout=str(shutdown_timeout(shutdown_cfg)),
     )
     for key in COLOR_KEYS:
@@ -228,6 +229,8 @@ def collect(form: dict, gui_cfg: dict = None, unit_cfg: dict = None, log_cfg: di
     unit['unit_system'] = system if system in UNIT_SYSTEMS else METRIC
     wind = form.get('wind_unit', '')
     unit['wind_unit'] = wind if wind in WIND_UNITS else ''
+    date = form.get('date_fmt', unit.get('date_fmt', 'de'))    # PRIO 184 (rest d)
+    unit['date_fmt'] = date if date in DATE_FMTS else 'de'
 
     log = dict(log_cfg or {})
     for key in LOG_FIELDS:

@@ -5,6 +5,7 @@ turns the order round. Numbers sort as numbers, '%d.%m.%y %H:%M:%S' as date and 
 empty cells go last.
 """
 from datetime import datetime
+from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 DATE_FMT = '%d.%m.%y %H:%M:%S'
 
@@ -15,7 +16,7 @@ def sort_key(value):
     if not text:
         return 3, ''
     try:
-        return 0, datetime.strptime(text, DATE_FMT).timestamp()
+        return 0, date_fmt.strptime(text, DATE_FMT).timestamp()
     except ValueError:
         pass
     try:

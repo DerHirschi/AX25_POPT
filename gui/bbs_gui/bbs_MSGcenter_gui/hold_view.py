@@ -16,6 +16,7 @@ from bbs.bbs_hold import REASON_RULE
 from cfg.logger_config import logger
 from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import ENC_AUTO, decode_body
 from gui import fonts
+from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 POLL_MS     = 100           # Tk thread: deliver finished jobs while one is running
 REAP_TRIES  = 600           # after stop(widget): take back late jobs for up to 60 s (a slow DB call)
@@ -158,7 +159,7 @@ def fmt_ts(ts) -> str:
     if ts is None:
         return ''
     try:
-        return time.strftime(TIME_FMT, time.localtime(float(ts)))
+        return date_fmt.strftime(TIME_FMT, time.localtime(float(ts)))
     except (TypeError, ValueError, OverflowError, OSError):
         return ''
 

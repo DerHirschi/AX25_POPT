@@ -22,6 +22,7 @@ from cfg.constant import CFG_bbs_import_path
 from gui.bbs_gui.bbs_settings.bbs_link import when_done
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.guiMain.ask_again import AskAgain, after_again
+from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 QUERY = 'bbs.import_state'
 
@@ -33,7 +34,7 @@ def shown_path() -> str:
 
 def _when(last) -> str:
     try:
-        return time.strftime('%d.%m. %H:%M', time.localtime(float(last['time'])))
+        return date_fmt.strftime('%d.%m. %H:%M', time.localtime(float(last['time'])))
     except (KeyError, TypeError, ValueError, OverflowError, OSError):
         return '-'
 

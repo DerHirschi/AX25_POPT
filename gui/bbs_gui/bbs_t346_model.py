@@ -13,6 +13,7 @@ KOORDINATION>GUI-281 (R80): the GUI share of BBS T3/T4/T6 - Tk-free texts and ro
 import re
 import time
 from typing import Callable, Dict, Iterable, List, Optional
+from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 MARK = '↻'                      # the flag column of a row with a reroute note
 CALLS_MAX = 100                 # bbs.wp_ask_start takes at most 100 calls / patterns
@@ -60,7 +61,7 @@ def reroute_part(auto: Optional[dict], tr: Callable[[str], str]) -> str:
 # ---------------------------------------------------------------------------------------------------------- T6
 def _time_text(value) -> str:
     try:
-        return time.strftime('%d.%m. %H:%M', time.localtime(float(value)))
+        return date_fmt.strftime('%d.%m. %H:%M', time.localtime(float(value)))
     except (TypeError, ValueError, OverflowError, OSError):
         return ''
 

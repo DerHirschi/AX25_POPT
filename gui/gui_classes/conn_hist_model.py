@@ -18,7 +18,8 @@ from typing import Callable, List, Optional, Tuple
 from cfg.constant import CLI_TYP_TASK_FWD
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
-from fnc.str_fnc import NO_DURATION, conv_time_DE_str, conv_timestamp_delta, format_number
+from fnc.str_fnc import NO_DURATION, conv_timestamp_delta, format_number
+from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 SIDE_MAX_ROWS = 500         # side bar tables (decision F17: display limit only, data unchanged)
 MH_MAX_ROWS   = 5000        # MH window: rows its tables keep (as mh_facade.ROWS_MAX); R69: shown a page
@@ -183,7 +184,7 @@ def _side_row(ent: dict) -> tuple:
         ent.get('distance', -1),
         ent.get('typ', ''),
         _duration(ent),
-        conv_time_DE_str(ent.get('time')),
+        date_fmt.de_str(ent.get('time')),
     )
 
 
@@ -207,7 +208,7 @@ def _mh_row(ent: dict) -> tuple:
         format_number(ent.get('rx_bytes_n', 0)),
         format_number(ent.get('tx_pack_n', 0)),
         format_number(ent.get('rx_pack_n', 0)),
-        conv_time_DE_str(ent.get('time')),
+        date_fmt.de_str(ent.get('time')),
     )
 
 

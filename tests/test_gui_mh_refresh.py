@@ -49,13 +49,10 @@ def fake(entries, port=''):
 
 class TestRefresh(unittest.TestCase):
     def setUp(self):
-        import gui.guiMH.guiMH as gm
-        self._conv = gm.conv_time_DE_str
-        gm.conv_time_DE_str = lambda _t: ''
-
-    def tearDown(self):
-        import gui.guiMH.guiMH as gm
-        gm.conv_time_DE_str = self._conv
+        from unittest import mock
+        quiet = mock.patch('fnc.date_fmt.de_str', lambda _t=None: '')     # PRIO 184 (rest d): the GUI's dates
+        quiet.start()
+        self.addCleanup(quiet.stop)
 
     def test_new_station_appears(self):
         f, mh = fake([ent('MD1ABC')])

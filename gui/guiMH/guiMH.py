@@ -9,7 +9,6 @@ from cfg.constant import CFG_TR_DX_ALARM_BG_CLR, CLI_TYP_SYSOP, CLI_TYP_NODE, CL
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from gui.guiMain.ui_access import mirror_of
-from fnc.str_fnc import conv_time_DE_str
 from gui.MapView.tkMapView_override import SafeTkinterMapView
 from gui.gui_classes.conn_hist_model import ConnHistFeed, MH_MAX_ROWS, mh_row, mh_filter, store_hint, \
     image_key
@@ -31,6 +30,7 @@ from gui.gui_classes.guiCL_tooltip import HeadingTip
 from gui.ft.ft_rowtip import RowTip
 from gui.guiMH import rxq_column as rxc
 from gui.guiMain import ui_access
+from fnc import date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 
 def _dama_own(root_win, mh=None) -> dict:
@@ -111,7 +111,7 @@ def conn_his_sort_key(flag: str, value):
         return h * 3600 + m * 60 + sec
     if flag == 'time':
         try:
-            return datetime.strptime(value, '%d.%m.%y %H:%M:%S')
+            return date_fmt.strptime(value, '%d.%m.%y %H:%M:%S')
         except ValueError:
             return datetime.min                         # no time: at the end
     return value
@@ -1074,7 +1074,7 @@ class MHWin(PoPTToplevel):
                 break
             mh_ent = heard.get((ent.get('call_str', ''), port))
             # G7: alarm time and reason columns (gui/guiMH/dx_alarm_model.py)
-            self._alarm_tree_data.append((alarm_row(ent, mh_ent, self._getTabStr, conv_time_DE_str), None))
+            self._alarm_tree_data.append((alarm_row(ent, mh_ent, self._getTabStr, date_fmt.de_str), None))
         return True
     ##########################
     def entry_selected(self, event):
@@ -1152,7 +1152,7 @@ class MHWin(PoPTToplevel):
         def when(value):
             got = times.get(value)
             if got is None:
-                got = times[value] = f'{conv_time_DE_str(value)}'
+                got = times[value] = f'{date_fmt.de_str(value)}'
             return got
         for k, ent in mh_list.items():
 

@@ -51,6 +51,26 @@ _FULL_P184_WRAP = {
 }
 
 
+# PRIO 184 (rest d): date format of the GUI - Settings > General > Location & units
+_FULL_P184_DATE = {
+    'cfg_gen_date_fmt': ('Datumsformat', 'Date format', 'Datumnotatie', 'Format de date', 'Formát data',
+                         'Format daty', 'Formato de data', 'Formato data', 'Формат даты', 'Формат дати',
+                         'Formato de fecha'),
+    'cfg_gen_date_fmt_tip': (
+        'Nur für die Anzeige in der GUI. CLI, Texte an Partner, Baken und Logs bleiben deutsch.',
+        'For what the GUI shows only. CLI, texts to partners, beacons and logs stay German.',
+        'Alleen voor wat de GUI toont. CLI, teksten aan partners, bakens en logs blijven Duits.',
+        'Seulement pour l’affichage de la GUI. CLI, textes aux partenaires, balises et journaux restent en allemand.',
+        'Jen pro zobrazení v GUI. CLI, texty partnerům, majáky a logy zůstávají německy.',
+        'Tylko dla tego, co pokazuje GUI. CLI, teksty do partnerów, beacony i logi zostają po niemiecku.',
+        'Só para o que a GUI mostra. CLI, textos aos parceiros, beacons e logs ficam em alemão.',
+        'Solo per ciò che mostra la GUI. CLI, testi ai partner, beacon e log restano in tedesco.',
+        'Только для показа в GUI. CLI, тексты партнёрам, маяки и логи остаются по-немецки.',
+        'Лише для показу в GUI. CLI, тексти партнерам, маяки й логи лишаються німецькою.',
+        'Solo para lo que muestra la GUI. CLI, textos a los socios, balizas y registros siguen en alemán.'),
+}
+
+
 STR_TABLE_GUI_R83 = {}
-for _part in (_FULL_P184_WRAP,):
+for _part in (_FULL_P184_WRAP, _FULL_P184_DATE):
     STR_TABLE_GUI_R83.update(_part)
