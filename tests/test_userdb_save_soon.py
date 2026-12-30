@@ -54,7 +54,7 @@ class SaveSoonTest(TmpDataDirMixin, unittest.TestCase):
         t0 = time.monotonic()
         self.db.save_data_soon()
         self.assertTrue(_wait(lambda: os.path.exists('data/UserDB.json')
-                              and 'Neu' in open('data/UserDB.json').read(), 3))
+                              and 'Neu' in open('data/UserDB.json', encoding='utf-8').read(), 3))
         self.assertLess(time.monotonic() - t0, udbm.SAVE_SOON_MAX + 0.8)
 
     def test_flush_writes_a_pending_save_at_once(self):
@@ -62,7 +62,7 @@ class SaveSoonTest(TmpDataDirMixin, unittest.TestCase):
         self.db.get_entry('MD2ABC', add_new=True).Name = 'Ende'
         self.db.save_data_soon()
         self.db.flush_soon()                   # end of PoPT / atexit
-        with open('data/UserDB.json') as f:
+        with open('data/UserDB.json', encoding='utf-8') as f:
             self.assertEqual('Ende', json.load(f)['MD2ABC']['Name'])
         self.assertFalse(self.db._soon_pending)
 
@@ -96,7 +96,7 @@ class SaveSoonTest(TmpDataDirMixin, unittest.TestCase):
             self.assertTrue(_wait(lambda: not getattr(self.db, '_soon_running', False), 10))
         self.assertLess(took, 3.0)
         self.assertLess(save.call_count, 20)
-        with open('data/UserDB.json') as f:
+        with open('data/UserDB.json', encoding='utf-8') as f:
             self.assertEqual('basic', json.load(f)[calls[-1]].get('rights'))
 
 
@@ -127,7 +127,7 @@ class FlushWaitsForRunningWriteTest(TmpDataDirMixin, unittest.TestCase):
             self.assertTrue(flusher.is_alive())                 # waits for the running write
             go.set()
             flusher.join(5)
-        with open('data/UserDB.json') as f:
+        with open('data/UserDB.json', encoding='utf-8') as f:
             self.assertEqual('Neu', json.load(f)['MD1ABC']['Name'])
 
 
@@ -147,7 +147,7 @@ class RevokeSavesAtOnceTest(TmpDataDirMixin, unittest.TestCase):
         self.addCleanup(soon.stop)
 
     def disk(self):
-        with open('data/UserDB.json') as f:
+        with open('data/UserDB.json', encoding='utf-8') as f:
             return json.load(f)['MD1ABC']
 
     def test_lower_level_at_once_higher_level_later(self):
@@ -261,7 +261,7 @@ class KillTest(TmpDataDirMixin, unittest.TestCase):
         finally:
             proc.send_signal(signal.SIGKILL)
             proc.stdout.close()
-        with open('data/UserDB.json') as f:
+        with open('data/UserDB.json', encoding='utf-8') as f:
             self.assertEqual('basic', json.load(f)['MD1ABC']['rights'])
 
 
@@ -280,7 +280,7 @@ class KillTest(TmpDataDirMixin, unittest.TestCase):
         finally:
             proc.send_signal(signal.SIGKILL)
             proc.stdout.close()
-        with open('data/UserDB.json') as f:
+        with open('data/UserDB.json', encoding='utf-8') as f:
             self.assertEqual('basic', json.load(f)['MD1ABC']['rights'])
 
 

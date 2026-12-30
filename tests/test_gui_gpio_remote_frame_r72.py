@@ -454,7 +454,7 @@ class TestRightsTabWay(unittest.TestCase):
         win.show_rights()
         self.assertEqual(sel, ['tab5'])
         src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                'gui', 'UserDB', 'guiUserDB.py')).read()
+                                'gui', 'UserDB', 'guiUserDB.py'), encoding='utf-8').read()
         self.assertIn("self._tab_ctl, self._rights_page = tabControl, tab5", src)
         self.assertIn("GUI_PRP_Rights(tab5, self)", src)   # the page shown is the rights tab
 

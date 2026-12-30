@@ -63,7 +63,7 @@ class TestFields(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual((iterations, len(salt)), (DEFAULT_ITERATIONS, SALT_LEN))      # as the telnet password
         self.assertNotIn(PW, ent.mail_pw)
         db.save_data()
-        with open('data/UserDB.json') as file:
+        with open('data/UserDB.json', encoding='utf-8') as file:
             text = file.read()
         self.assertNotIn(PW, text)
         from UserDB.UserDBmain import UserDB

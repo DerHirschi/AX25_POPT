@@ -31,7 +31,7 @@ class FieldTest(TmpDataDirMixin, unittest.TestCase):
         self.ent.sys_pw_legacy_popt = True
         self.db.get_entry('MD2XYZ', add_new=True)
         self.db.save_data()
-        with open('data/UserDB.json') as f:
+        with open('data/UserDB.json', encoding='utf-8') as f:
             raw = json.load(f)
         self.assertIs(True, raw['MD1ABC-2']['sys_pw_legacy_popt'])
         self.assertIs(True, UserDB().get_entry('MD1ABC-2', add_new=False).sys_pw_legacy_popt)

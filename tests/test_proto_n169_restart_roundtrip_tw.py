@@ -65,7 +65,7 @@ class Restarts(unittest.TestCase):
         udb, _ = self.start()
         udb.get_entry(call, add_new=True).auth_password = password
         self.save(udb)
-        with open(self.json) as f:
+        with open(self.json, encoding='utf-8') as f:
             data = json.load(f)
         data[call].pop('prp_pw_sha256', None)
         with open(self.json, 'w') as f:

@@ -113,7 +113,7 @@ class WriterTest(_WriterCase):
             self.assertTrue(log.error.call_args[1].get('exc_info'))
             self.assertEqual(log.warning.call_count, 1)         # then every WARN_EVERY failures
             self.assertEqual(w.failed_paths(), ['data/u.json'])
-            with open('data/u.json') as f:
+            with open('data/u.json', encoding='utf-8') as f:
                 self.assertEqual(f.read(), '{"old": 1}')        # old file kept
             gate.fail_paths.clear()
             w.submit('data/u.json', b'{"new": 99}')

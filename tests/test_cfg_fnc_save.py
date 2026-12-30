@@ -145,7 +145,7 @@ class UserDBFileTest(TmpDataDirMixin, unittest.TestCase):
             expected = json.dumps({'TEST1': _entry_snapshot(ent)})
             self.assertIn('name', ent.meta)
             USER_DB.save_data()
-        with open('data/UserDB.json') as file:
+        with open('data/UserDB.json', encoding='utf-8') as file:
             self.assertEqual(file.read(), expected)
 
 

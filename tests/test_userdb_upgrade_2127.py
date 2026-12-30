@@ -69,7 +69,7 @@ class UserDBUpgradeTest(TmpDataDirMixin, unittest.TestCase):
             for ent in data.values():
                 ent.pop('last_edit', None)
         self.assertEqual(first, second)
-        with open(os.path.join(FIXTURE, 'UserDB.json')) as f:
+        with open(os.path.join(FIXTURE, 'UserDB.json'), encoding='utf-8') as f:
             old = json.load(f)
         from UserDB.UserDBmain import Client
         for call, ent in old.items():                     # no field of 2.127.11 lost (way back)

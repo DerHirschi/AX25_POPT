@@ -340,7 +340,7 @@ class TabTest(TmpDataDirMixin, unittest.TestCase):
             f.write('{"other": 1}')
         self.export(os.path.abspath('foreign.json'), ask=True)
         self.assertEqual(self.tab.errors, [('file', 'cfg_err_exists_foreign', ())])
-        with open('foreign.json') as f:
+        with open('foreign.json', encoding='utf-8') as f:
             self.assertEqual(f.read(), '{"other": 1}')
 
     def test_export_refusals_of_the_core(self):

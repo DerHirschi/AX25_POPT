@@ -40,7 +40,7 @@ class TestLazyPackage(unittest.TestCase):
             with open(os.path.join(root, 'prp', 'prp_remote.py'), 'w') as f:
                 f.write('class PRPremote:\n    pass\n')
             for name in ('__init__.py', 'ui_const.py'):
-                with open(os.path.join(ROOT, 'prp', 'prp_ui', name)) as src, \
+                with open(os.path.join(ROOT, 'prp', 'prp_ui', name), encoding='utf-8') as src, \
                         open(os.path.join(root, 'prp', 'prp_ui', name), 'w') as dst:
                     dst.write(src.read())
             self.assertIn('prp.prp_remote', _loaded('prp.prp_ui.ui_const', root))

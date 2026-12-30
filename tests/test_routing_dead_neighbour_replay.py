@@ -16,7 +16,7 @@ from core.routing import link_manager as LM
 from tests.test_routing_sim import make_engine, WIRE, ENGINES
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-with open(os.path.join(HERE, 'routing_capture', 'dead_neighbour_sabm.json')) as _f:
+with open(os.path.join(HERE, 'routing_capture', 'dead_neighbour_sabm.json'), encoding='utf-8') as _f:
     FIX = json.load(_f)
 NBR = FIX['neighbour']
 

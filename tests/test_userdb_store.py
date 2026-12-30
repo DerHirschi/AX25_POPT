@@ -109,7 +109,7 @@ class UserDBSaveTest(TmpDataDirMixin, unittest.TestCase):
         db = _new_db()
         db.get_entry('MD6ABC', add_new=True).Name = 'Anna'
         db.save_data()
-        with open('data/UserDB.json') as file:
+        with open('data/UserDB.json', encoding='utf-8') as file:
             data = json.load(file)
         self.assertEqual(data['MD6ABC']['Name'], 'Anna')
         fields = {a for a in dir(Client) if '__' not in a and not callable(getattr(Client, a))}
@@ -132,7 +132,7 @@ class UserDBBrokenFileTest(TmpDataDirMixin, unittest.TestCase):
     def test_good_load_writes_backup(self):
         _write_json(self.GOOD)
         _new_db()
-        with open('data/UserDB.json.bak') as file:
+        with open('data/UserDB.json.bak', encoding='utf-8') as file:
             self.assertEqual(json.load(file), self.GOOD)
 
     def test_broken_file_is_kept_and_not_overwritten_by_save(self):
@@ -178,7 +178,7 @@ class UserDBBrokenFileTest(TmpDataDirMixin, unittest.TestCase):
             self._broken(content)
             db = _new_db()
             self.assertEqual(db.get_entry('MD1ABC', add_new=False).Name, 'Erika')
-            with open('data/UserDB.json.bak') as file:
+            with open('data/UserDB.json.bak', encoding='utf-8') as file:
                 self.assertEqual(json.load(file), self.GOOD)
 
     def test_empty_dict_does_not_replace_backup(self):
@@ -186,7 +186,7 @@ class UserDBBrokenFileTest(TmpDataDirMixin, unittest.TestCase):
         _new_db()
         _write_json({})
         _new_db()
-        with open('data/UserDB.json.bak') as file:
+        with open('data/UserDB.json.bak', encoding='utf-8') as file:
             self.assertEqual(json.load(file), self.GOOD)
 
     def test_empty_file_after_empty_start_survives_two_starts(self):
@@ -211,7 +211,7 @@ class UserDBBrokenFileTest(TmpDataDirMixin, unittest.TestCase):
             db = _new_db()
         db.get_entry('MD9XYZ', add_new=True)
         db.save_data()
-        with open('data/UserDB.json') as file:
+        with open('data/UserDB.json', encoding='utf-8') as file:
             self.assertEqual(json.load(file), self.GOOD)
 
     def test_new_install_logs_no_error(self):
@@ -228,7 +228,7 @@ class UserDBTimeFieldsTest(TmpDataDirMixin, unittest.TestCase):
         db = _new_db()
         db.get_entry('MD1ABC', add_new=True)
         db.save_data()
-        with open('data/UserDB.json') as file:
+        with open('data/UserDB.json', encoding='utf-8') as file:
             self.assertIsNone(json.load(file)['MD1ABC']['last_conn'])
         self.assertIsNone(_new_db().get_entry('MD1ABC', add_new=False).last_conn)
 
@@ -237,7 +237,7 @@ class UserDBTimeFieldsTest(TmpDataDirMixin, unittest.TestCase):
         db = _new_db()
         db.get_entry('MD1ABC', add_new=True).last_conn = datetime(2026, 1, 2, 10, 11, 12)
         db.save_data()
-        with open('data/UserDB.json') as file:
+        with open('data/UserDB.json', encoding='utf-8') as file:
             self.assertEqual(json.load(file)['MD1ABC']['last_conn'], '02.01.26 10:11:12')
 
     def test_new_entry_gets_its_own_last_edit(self):
@@ -300,7 +300,7 @@ class UserDBConcurrencyTest(TmpDataDirMixin, unittest.TestCase):
             db.save_data()
         started[0].join(2)
         self.assertFalse([r for r in logs.records if r.levelname == 'ERROR'], logs.output)
-        with open('data/UserDB.json') as file:
+        with open('data/UserDB.json', encoding='utf-8') as file:
             saved = json.load(file)
         self.assertIn('MD1TRG', saved)
         self.assertIn('MD9NEW', db.db)

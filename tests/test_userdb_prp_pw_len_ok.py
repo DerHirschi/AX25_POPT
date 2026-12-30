@@ -46,7 +46,7 @@ class PwLenOk(unittest.TestCase):
         return udb, PRPRightsManager(SimpleNamespace(userDB=udb))
 
     def disk(self):
-        with open(self.json) as f:
+        with open(self.json, encoding='utf-8') as f:
             return json.load(f)
 
     def test_set_long_short_and_ten(self):

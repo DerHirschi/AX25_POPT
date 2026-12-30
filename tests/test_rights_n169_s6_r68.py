@@ -90,7 +90,7 @@ class _RealDb(unittest.TestCase):
 
     @staticmethod
     def _disk():
-        with open('data/UserDB.json') as f:
+        with open('data/UserDB.json', encoding='utf-8') as f:
             return json.load(f)
 
     @staticmethod
