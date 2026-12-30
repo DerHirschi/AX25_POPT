@@ -6697,6 +6697,7 @@ class BBS:
             POPT_CFG.request_save()
             pending = bool(self._fwd_connections)
         bbs_share_audit.audit(before, new, way)
+        bbs_swap.audit(before, new, way)        # PRIO 185 / SECURITY>BBS-144 b: rule numbers, never a value
         return True, [], pending
 
     PARTNER_STATE = {ST_ERROR: 'error', ST_BLOCKED: 'blocked', ST_OFF: 'pms'}

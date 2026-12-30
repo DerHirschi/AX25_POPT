@@ -152,3 +152,55 @@ def apply_swap(fields: dict, tab, transit: bool = False):
         return fields, None
     new['swapped'] = True
     return new, index
+
+
+# ---------------------------------------------------------------- audit (SECURITY>BBS-144 b)
+AUDIT_NUMBERS_MAX = 20
+
+
+def _tab_of(cfg) -> list:
+    tab = (cfg or {}).get('swap_tab', []) if isinstance(cfg, dict) else []
+    return list(tab) if isinstance(tab, list) else []
+
+
+def changes(old_cfg, new_cfg):
+    """ -> None if swap_tab did not change, else (count before, count after, added, changed, removed) with the rule
+        numbers (1 = first) - never a call, a pattern or a target """
+    old, new = _tab_of(old_cfg), _tab_of(new_cfg)
+    if old == new:
+        return None
+    common = min(len(old), len(new))
+    changed = [i + 1 for i in range(common) if old[i] != new[i]]
+    added = list(range(common + 1, len(new) + 1))
+    removed = list(range(common + 1, len(old) + 1))
+    return len(old), len(new), added, changed, removed
+
+
+def _numbers(values: list) -> list:
+    shown = values[:AUDIT_NUMBERS_MAX]
+    return shown + [f'+{len(values) - AUDIT_NUMBERS_MAX}'] if len(values) > AUDIT_NUMBERS_MAX else shown
+
+
+def audit(old_cfg, new_cfg, way: str) -> bool:
+    """ one audit line when swap_tab changed (keys, no values: like _audit_area); never raises - the config is
+        written already. True if a line was written """
+    try:
+        found = changes(old_cfg, new_cfg)
+        if found is None:
+            return False
+        before, after, added, changed, removed = found
+        from core.security import get_security
+        try:
+            from core.ui_port.actor import current
+            by = current() or 'system'
+        except Exception:       # noqa: BLE001 - without the UI port: written by the box itself
+            by = 'system'
+        get_security().audit('bbs', 'swap_tab_set', by=by, before=before, after=after, added=_numbers(added),
+                             changed=_numbers(changed), removed=_numbers(removed), way=str(way or '?')[:24])
+        return True
+    except Exception as ex:     # noqa: BLE001 - the config stands; the lost line is logged
+        import logging
+        from cfg.logger_config import BBS_LOG
+        from cfg.log_helpers import log_throttled
+        log_throttled(BBS_LOG, logging.WARNING, ('bbs_swap_audit',), f'BBS SWAP audit: {type(ex).__name__}')
+        return False

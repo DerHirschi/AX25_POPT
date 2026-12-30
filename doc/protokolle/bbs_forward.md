@@ -1667,6 +1667,12 @@ before, a new partner gets `on` written; store bounds (3 per origin, 2000 origin
   rule number, BID, old and new address (INFO). A received mail has no X-Info field in the database - only the
   log line.
 - A fault in a rule or in the table never stops a forward (no swap, ERROR with the exception type only).
+- **GUI** (S3): BBS settings > Reject / Hold > "SWAP rules ..." (a dialog, no new tab): list in order with up /
+  down, form for one rule, add / apply / delete. A rule the check refuses is never taken (the note names the
+  error); OK writes the list into the window's copy only when it changed, the window saves it over `apply_cfg`.
+- **Audit:** every save that changes the table writes one line `bbs swap_tab_set` (who, way, the numbers before /
+  after and the rule numbers added / changed / removed, at most 20 each) - **never the patterns or addresses**.
+  A refused save writes none.
 
 ## 4. States
 

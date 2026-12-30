@@ -34,6 +34,13 @@ def _bbs_box_keys(gui):
     return win._tab_list['hk_settings'].open_box_keys()
 
 
+def _bbs_swap(gui):
+    """ PRIO 185 S3: BBS settings > Reject / Hold > 'SWAP rules ...' (the settings window stays, the driver closes
+        only the dialog) """
+    win = _tm(gui).open_settings_window('pms_all_sett')
+    return win._tab_list['reject_settings'].open_swap()
+
+
 def _bbs_netx(gui):
     """ KOORDINATION>BBS-262 a: BBS settings > partner > 'NETX exchange ...' of a partner. The compare station has
         no forward partner: the dialog opens for an invented call not in the config (it shows the old values and
@@ -152,6 +159,7 @@ DIALOGS = {
     'window:dw_all_hints': _dw_all_hints,
     'routing:neighbour_check': _routing_neighbour_check,
     'bbs:box_keys': _bbs_box_keys,
+    'bbs:swap': _bbs_swap,
     'bbs:netx': _bbs_netx,
 }
 WINDOWS.update({key: (fnc, None) for key, fnc in DIALOGS.items()})

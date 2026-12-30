@@ -89,6 +89,8 @@ def tab_of(field: str) -> str:
     owner, name = _split(field)
     if owner == HK_AREA:
         return 'hk_settings'
+    if 'swap_tab' in (owner, name):         # PRIO 185: the SWAP rules (dialog of the Reject / Hold tab)
+        return 'reject_settings'
     if not owner:
         return 'attach_settings' if name in ATTACH_FIELDS else 'general_settings'
     if owner.isdigit():
@@ -108,6 +110,9 @@ def field_label(field: str, lang: int) -> str:
     owner, name = _split(field)
     if owner == HK_AREA:
         name = name.partition('.')[0]           # 'hk_rules.value': the rules box
+    if 'swap_tab' in (owner, name):
+        nr = f' {int(name) + 1}' if owner and name.isdigit() else ''
+        return _text('bbs_swap_btn', lang).rstrip('. …') + nr
     key = LABEL_KEY.get(name)
     if name in ROUTE_LABEL:
         label = ' · '.join(_text(k, lang) for k in ROUTE_LABEL[name])

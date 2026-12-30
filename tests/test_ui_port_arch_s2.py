@@ -220,6 +220,8 @@ IMPORT_PURE = frozenset((
     'bbs.bbs_fwd_reach',                # PRIO 158 (GUI-300): cell states, suggestion keys of the reach_model view;
                                         # its file I/O runs only in the core's BBS (FwdReach.load/save), never at import
     'bbs.bbs_path',                     # R: line parser (moved from bbs.bbs_fnc, the old names stay there)
+    'bbs.bbs_swap',                     # PRIO 185: SWAP rules - check and apply on a given dict (the SWAP dialog);
+                                        # its audit imports core.security only when a save calls it
     'cfg.pms_compose_cfg',              # defaults and normalizers of signatures and quote config (no POPT_CFG)
     'bbs.bbs_mail_footer',              # R64 PRIO 90: build, strip, parse the mail footer (text only; quote, preview)
     'bbs.bbs_subject',                  # PRIO 174 (BBS-218): reply subject Re^n for center, compose window and CLI
