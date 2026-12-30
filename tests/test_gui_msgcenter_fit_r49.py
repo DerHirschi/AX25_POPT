@@ -88,11 +88,14 @@ class TestMessageCenterFit(_ab._Base):
                 if folder == 'pms_in' and win._list.get_children():
                     win._list.selection_set(win._list.get_children()[0])
                     self.pump(win, until=lambda: win._mail is not None)
+                    # B9 (R83): with the red line 'text incomplete' under the head as well
+                    win._show_incomplete({'text_incomplete': True})
                     for route_on in (True, False):
                         win._route_var.set(route_on)
                         win._toggle_route()
-                        bad.extend(dict(r, win='center', folder=f'pms_in mail way={route_on}', theme=theme,
-                                        lang=lang) for r in guiCL_fit.fit_report(win, sizes=sizes))
+                        bad.extend(dict(r, win='center', folder=f'pms_in mail way={route_on} incomplete',
+                                        theme=theme, lang=lang) for r in guiCL_fit.fit_report(win, sizes=sizes))
+                    win._show_incomplete(win._mail)
                     win._route_var.set(True)
                     win._toggle_route()
                     continue

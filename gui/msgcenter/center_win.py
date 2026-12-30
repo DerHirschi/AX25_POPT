@@ -485,6 +485,13 @@ class MessageCenter(PoPTToplevel):
         self.way_help = ''          # PRIO 119 (a): a held mail - the reason in plain text and the way to release it
         self._tips.append(Tooltip(self._way, lambda: '\n'.join(t for t in (self.way_text, self.way_help,
                                                                          self._getTabStr('mc_tip_way')) if t)))
+        # B9 (R83): a mail the BBS repair B0.17 could not restore in full (BbsCenterRead.read / bbs.msg_read give
+        # text_incomplete) - one red line under the head, hidden as the way line when there is nothing to say
+        self._incomplete = ttk.Label(head, anchor='w', width=1, foreground='#b00020',
+                                     text=self._getTabStr('mc_text_incomplete'))
+        self._incomplete.grid(row=4, column=0, columnspan=2, sticky='ew', pady=(2, 0))
+        self._incomplete.grid_remove()
+        self._tips.append(Tooltip(self._incomplete, self._getTabStr('mc_tip_text_incomplete')))
         head.columnconfigure(0, weight=1)
         ttk.Separator(bottom, orient=tk.HORIZONTAL).pack(side=tk.TOP, fill=tk.X, pady=(2, 2))
         fg, bg, cursor = text_colors(self)
@@ -1090,6 +1097,14 @@ class MessageCenter(PoPTToplevel):
         self.routes = rm.mail_route(mail, self._own_call(), (row or {}).get('partner', '')) if mail else []
         self._route.set_routes(self.routes)
         self._show_way(mail, row)
+        self._show_incomplete(mail)
+
+    def _show_incomplete(self, mail):
+        """ B9: the red line when the core says the text is incomplete (an older core: no field, no line) """
+        if mail and mail.get('text_incomplete') is True:
+            self._incomplete.grid()
+        else:
+            self._incomplete.grid_remove()
 
     def _why_done(self, why, error, key):
         """ stage B: route_why came back - the way line gets the 'why' (still the same mail) """
