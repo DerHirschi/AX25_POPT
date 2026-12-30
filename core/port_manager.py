@@ -90,6 +90,9 @@ def _note_apply(pm, port_id: int, effect: str, classes: dict, why: str = ''):
     logger.info(f"PortManager: port {port_id} {text}{f' ({why})' if why else ''}: {by_class}")
 
 
+RX_ECHO_SNAP_TRIES = 3        # A14: PortManager.rx_echo_snapshot copies again when a port start changed rx_echo
+
+
 class RxEchoVars(object):
     def __init__(self, port_id: int):
         self.port_id = port_id
@@ -123,6 +126,27 @@ class PortManager:
     #    return self._popt_handler.is_running
     # =================================
     # Init
+    def rx_echo_snapshot(self) -> dict:
+        """ A14 (read only, like the ports' digi_snapshot): the RX-Echo rules as they run, a frozen copy -
+            {'on': bool, 'rules': ((src, dst, (calls, ...)), ...)} sorted by (src, dst). Any thread, Tk-free, never
+            raises: rx_ports is rebound, never changed in place (cfg/rx_echo_cfg.apply_links), and a port start or
+            stop that changes rx_echo during the copy makes it copy again (RX_ECHO_SNAP_TRIES); in the end
+            {'on': ..., 'rules': (), 'error': True} """
+        on = bool(getattr(self, 'rx_echo_on', False))
+        for _ in range(RX_ECHO_SNAP_TRIES):
+            try:
+                rules = []
+                for dst, echo_vars in tuple(self.rx_echo.items()):
+                    for src, calls in tuple((getattr(echo_vars, 'rx_ports', None) or {}).items()):
+                        rules.append((src, dst, tuple(str(c) for c in calls or ())))
+                return {'on': on, 'rules': tuple(sorted(rules, key=lambda r: r[:2]))}
+            except RuntimeError:        # changed size during the copy: once more
+                continue
+            except Exception as ex:     # noqa: BLE001  read only: never stops the caller
+                logger.debug(f'PortManager: rx_echo_snapshot: {ex!r}')
+                break
+        return {'on': on, 'rules': (), 'error': True}
+
     def init_port(self, port_id: int):
         logger.info("PortManager: Initialisiere Port: {}".format(port_id))
         if self.is_lent(port_id):
