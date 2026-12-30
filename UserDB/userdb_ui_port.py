@@ -360,6 +360,18 @@ def _checked_fields(fields: dict) -> dict:
     return out
 
 
+def _by() -> str:
+    """ who runs the command for the audit (SECURITY 883 KANN): a remote actor of core.ui_port.actor by name
+        ('MD1ABC (admin)', 'net (admin)'); the local GUI ('local') and outside a UI command 'gui' as before -
+        audit text only, never for rights """
+    try:
+        from core.ui_port import actor
+        who = actor.current()
+        return who if who and who != 'local' else 'gui'
+    except Exception:       # noqa: BLE001 - the audit never stops the change
+        return 'gui'
+
+
 def _audit(action: str, **fields):
     """ the security audit; its error never stops the change (as rights_manager does) """
     try:
@@ -385,10 +397,10 @@ def _revoking(ent, checked: dict) -> bool:
         if old != new:
             old_t, new_t = _rights_text(old), _rights_text(new)
             revoke = revoke or not isinstance(new, str) or level_lowered(old_t, new_t)
-            _audit('level_set', call=call, by='gui', level=new_t, old=old_t)
+            _audit('level_set', call=call, by=_by(), level=new_t, old=old_t)
     if 'blocked' in checked and bool(checked['blocked']) != bool(getattr(ent, 'blocked', False)):
         revoke = revoke or bool(checked['blocked'])
-        _audit('blocked_set' if checked['blocked'] else 'blocked_clear', call=call, by='gui')
+        _audit('blocked_set' if checked['blocked'] else 'blocked_clear', call=call, by=_by())
     for name in ('sys_pw', 'bbs_pw'):
         if name in checked and getattr(ent, name, '') and checked[name] != getattr(ent, name, ''):
             revoke = True
@@ -531,9 +543,9 @@ def _prp_password_set(core, call, password):
         '' removes it """
     rights = _rights_manager(core)
     if not password:
-        rights.clear_prp_password(_call(call), by='gui')
+        rights.clear_prp_password(_call(call), by=_by())
         return
-    error = rights.set_prp_password(_call(call), password, by='gui')
+    error = rights.set_prp_password(_call(call), password, by=_by())
     if error:
         raise JobFailed(error)
 
@@ -547,9 +559,9 @@ def _sys_password_set(core, call, password):
     from prp.prp_password import sys_password_warning
     rights = _rights_manager(core)
     if not password:
-        rights.clear_sys_login_password(_call(call), by='gui')
+        rights.clear_sys_login_password(_call(call), by=_by())
         return {'warning': ''}
-    error = rights.set_sys_login_password(_call(call), password, by='gui')
+    error = rights.set_sys_login_password(_call(call), password, by=_by())
     if error:
         raise JobFailed(error)
     return {'warning': sys_password_warning(password)}
@@ -847,7 +859,7 @@ def _game_invite_off(core, call):
     if not udb.set_game_invite(_call(call), 'off'):
         raise JobFailed('udb_game_reset_failed')
     if old != 'off':
-        _audit('game_invite_off', call=_call(call), by='gui', old=old)
+        _audit('game_invite_off', call=_call(call), by=_by(), old=old)
         from UserDB.UserDBmain import save_soon
         save_soon(udb)
 
@@ -856,7 +868,7 @@ def _game_invite_off(core, call):
 def _mail_access_set(core, call, on):
     """ mail access on/off; off is saved at once and ends the running mail sessions of the call """
     from UserDB.mail_access import set_mail_access
-    error = set_mail_access(core.get_userDB(), _call(call), bool(on), by='gui')
+    error = set_mail_access(core.get_userDB(), _call(call), bool(on), by=_by())
     if error:
         raise JobFailed(error)
 
@@ -865,7 +877,7 @@ def _mail_access_set(core, call, on):
 def _mail_pw_set(core, call, password):
     """ the mail password (8..64, stored as PBKDF2 hash only; a replaced one ends the sessions); error key """
     from UserDB.mail_access import set_mail_pw
-    error = set_mail_pw(core.get_userDB(), _call(call), password, by='gui')
+    error = set_mail_pw(core.get_userDB(), _call(call), password, by=_by())
     if error:
         raise JobFailed(error)
 
@@ -874,7 +886,7 @@ def _mail_pw_set(core, call, password):
 def _mail_pw_clear(core, call):
     """ removes the mail password (saved at once, the sessions end) """
     from UserDB.mail_access import clear_mail_pw
-    clear_mail_pw(core.get_userDB(), _call(call), by='gui')
+    clear_mail_pw(core.get_userDB(), _call(call), by=_by())
 
 
 
