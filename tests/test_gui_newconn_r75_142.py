@@ -405,8 +405,10 @@ class TestSaved(unittest.TestCase):
         import inspect
         from gui.guiMain import guiMain
         src = inspect.getsource(guiMain)
-        self.assertIn("guiCfg['gui_parm_connect_favs']     = clean_favs(", src)
-        self.assertIn("get('gui_parm_connect_favs', [])", src)
+        # R83 user bug: the lists are the station's (gui/new_conn_lists.ConnLists): each change goes to the core at
+        # once (newconn.*), the main window's save no longer writes them (tests/test_newconn_remote_lists_r83.py)
+        self.assertRegex(src, r'self\.conn_lists\s*= ConnLists\(self\)')
+        self.assertNotIn("guiCfg['gui_parm_connect_favs']", src)
 
     def test_import_keeps_the_local_favourites(self):
         """ export leaves runtime sub keys out, import keeps the local values (cfg.schema RUNTIME_SUBKEYS) """

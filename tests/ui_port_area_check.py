@@ -33,6 +33,8 @@ NET_RELEASED = frozenset((     # names DEV-Security released for the network (S3
     'bbs.mailsrv_state',                            # KOORDINATION>BBS-226 (Security 770, admin, addresses masked)
     'ext.gpio_state',                               # SECURITY>DIREWOLF-39 (P182 F6, viewer, no pins, no program)
     'ext.txlock', 'ext.txlock_set',                 # KOORDINATION DW-150 (R83 N2, admin, audited; Security R84)
+    # R83 user bug (KOORDINATION release, Security reads R84): the connect dialog's lists, operator
+    'newconn.lists', 'newconn.favs_store', 'newconn.history_add', 'newconn.history_del', 'newconn.history_clear',
 ))
 
 

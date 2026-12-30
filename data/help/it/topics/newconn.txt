@@ -13,3 +13,7 @@ al clic). Recenti: le ultime destinazioni, la più nuova in alto. Il menu
 Cronologia cancella tutto. Locale (interno): la stazione propria diretta a
 un'altra stazione propria di questo PoPT, senza porta e senza radio.
 Nella lista MH non va nulla.
+Le due liste appartengono alla stazione: la finestra locale e ogni GUI
+remota le condividono. Nella GUI remota arrivano dalla stazione remota (da
+operator in su; viewer non vede nulla), mai dalla configurazione del
+proprio computer.

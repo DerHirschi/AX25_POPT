@@ -12,3 +12,7 @@ Ordre : Ctrl+flèche haut/bas ou clic droit. Gris : ne connecte pas ici (la
 raison au clic). Récents : les dernières cibles, la plus récente en haut. Le
 menu Historique efface tout. Local (interne) : la station propre directement
 vers une autre station propre de ce PoPT, sans port ni radio. Rien dans MH.
+Les deux listes appartiennent à la station : la fenêtre locale et chaque
+GUI distante les partagent. Dans la GUI distante, elles viennent de la
+station distante (dès operator ; viewer ne voit rien), jamais de la
+configuration de son propre ordinateur.

@@ -38,6 +38,19 @@ def seed_gpio():
     POPT_CFG.set_gpio_cfg({name: conf})
 
 
+# R83 (user bug): the connect dialog's lists - the station's (process A) and other ones in the config of the remote
+# GUI's own computer (process B, remote.py): "New connection" in the remote GUI must show the station's
+STATION_FAVS = ('MD2FAV', 'MD3FAV')
+REMOTE_OWN_FAVS = ('MD7OWN', 'MD8OWN', 'MD9OWN')
+
+
+def seed_conn_lists(cfg, calls):
+    """ favourites and the same targets as history (port 0, the station call) """
+    ents = [{'own_call': STATION, 'ssid': 0, 'dest_call': c, 'address_str': c, 'port_id': 0} for c in calls]
+    hist = {e['address_str']: dict(e, last=1767000000.0 + n) for n, e in enumerate(ents)}
+    cfg.set_guiPARM_main({'gui_parm_connect_favs': ents, 'gui_parm_connect_history': hist})
+
+
 def seed_cfg():
     from cfg.popt_config import POPT_CFG
     from cfg.default_config import getNew_port_cfg, getNew_station_cfg
@@ -53,6 +66,7 @@ def seed_cfg():
     conv = getNew_converse_cfg()
     conv.update(hostname='gctest', host_links=CONVERSE_LINKS, admins=['MD2AAA'])
     POPT_CFG.set_converse_cfg(conv)
+    seed_conn_lists(POPT_CFG, STATION_FAVS)
     from UserDB.UserDBmain import USER_DB
     for i, call in enumerate(MH_CALLS[:3]):           # a few user DB entries (not a whole list)
         assert USER_DB.set_AXIP(call, ('127.0.0.1', 10093 + i), new_user=True)

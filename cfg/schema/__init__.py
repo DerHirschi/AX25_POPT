@@ -97,7 +97,8 @@ RUNTIME_SUBKEYS = {
     'aprs_ais':      ('be_tracer_traced_packets', 'be_tracer_alarm_hist', 'aprs_msg_pool', 'aprs_msg_ack_c',
                       'aprs_msgwin_layout'),     # window state of this machine (CONFIG>APRS-9)
     # ax25_details_open: window state, saved on close (GUI>CONFIG-20)
-    # connect_favs: the connect dialog's favourites stay at this computer like its history (PRIO 142)
+    # connect_favs: the connect dialog's favourites like its history (PRIO 142) - the station's own, not exported;
+    # a remote GUI reads and writes them over newconn.* (R83, cfg/new_conn_lists.py), never in its own config
     'gui_main_parm': ('gui_parm_connect_history', 'gui_parm_connect_favs', 'gui_parm_ax25_details_open',
                       'gui_parm_settings_page'),
     # last_alive: downtime (A16); alarm_v2: marker of the one-time takeover of the station alarm (R41 S3)

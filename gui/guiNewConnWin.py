@@ -324,6 +324,35 @@ class NewConnWin(PoPTToplevel):
         self._call_txt_inp.focus_set()
         self._set_port_index(self._port_index)
         self._fit_size()
+        # R83 (user bug): in the remote GUI the lists are the remote station's - asked now, shown when they come
+        refresh = getattr(getattr(self._main, 'conn_lists', None), 'refresh', None)
+        if callable(refresh):
+            refresh(self._lists_came)
+
+    def _lists_came(self):
+        """ the station's lists arrived (remote GUI): favourites, history and the target suggestions anew """
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        self._favs = clean_favs(getattr(self._main, 'connect_favs', None))
+        self._conn_hist = self._main.connect_history
+        self._call_txt_inp.configure(values=self._hist_keys())
+        self._fill_favs()
+        self._fill_hist()
+
+    def _hist_store(self, add=None, delete: str = ''):
+        """ R83: one change of the history stored at once as that change (gui/new_conn_lists.py: the station's
+        lists, in the remote GUI over the facade) - never the dialog's whole copy, which may be older than what
+        another GUI of the station stored meanwhile. A main without conn_lists (stand-ins) keeps the same dict """
+        conn_lists = getattr(self._main, 'conn_lists', None)
+        if conn_lists is None:
+            return
+        if add is not None:
+            conn_lists.add_history(*add)
+        if delete:
+            conn_lists.del_history(delete)
 
     def _fit_size(self):
         """ F1 'about 840x320': larger only when the content asks for it (many ports, wide fonts), never over
@@ -560,6 +589,7 @@ class NewConnWin(PoPTToplevel):
     def delete_hist(self, key):
         if key in self._conn_hist:
             del self._conn_hist[key]
+            self._hist_store(delete=key)
         self._call_txt_inp.configure(values=self._hist_keys())
         self._fill_hist()
 
@@ -930,6 +960,7 @@ class NewConnWin(PoPTToplevel):
             del self._conn_hist[addrs_str]      # bring the newest entry up in the list
         self._conn_hist[addrs_str] = stamp(hist_ent)       # PRIO 142: 'last' orders the list 'Recent'
         trim_conn_history(self._conn_hist)
+        self._hist_store(add=(addrs_str, self._conn_hist[addrs_str]))
         self._main.ch_status_update()
         self._destroy_new_conn_win()
 

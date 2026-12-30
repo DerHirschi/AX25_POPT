@@ -26,8 +26,7 @@ from gui.guiMain.mon_filter_model import MonitorFilter, normalize_ports_off
 from gui.guiMain.mon_filter_host_model import KEYS as MON_FBAR_KEYS
 from gui.guiSplash import SplashController, StartSplash
 from gui.popt_logo import set_window_icon
-from gui.guiNewConnWin import trim_conn_history
-from gui.new_conn_model import clean_favs
+from gui.new_conn_lists import ConnLists
 from gui.guiMain.guiMain_ViewMode import ViewMode
 from gui.guiMain.guiMain_AlarmMixin import GuiAlarmMixin
 from gui.guiMain.mon_color_model import MonitorColors, CFG_KEY as MON_COLORS_CFG_KEY
@@ -64,6 +63,23 @@ def _askyesno(title, text, parent):
 
 
 class PoPT_GUI_Main(GuiAlarmMixin):
+    # R83 (user bug): the connect dialog's lists - read fresh, a change written at once (gui/new_conn_lists.py)
+    @property
+    def connect_favs(self) -> list:
+        return self.conn_lists.favs()
+
+    @connect_favs.setter
+    def connect_favs(self, favs):
+        self.conn_lists.set_favs(favs)
+
+    @property
+    def connect_history(self) -> dict:
+        return self.conn_lists.history()
+
+    @connect_history.setter
+    def connect_history(self, hist):
+        self.conn_lists.set_history(hist)
+
     def __init__(self, popt_handler, stop_request=None, core_boot=None, gui_only=None):
         setup_logging('gui')       # CONFIG-86 safety net: nothing when the start path did it (it should)
         # core.headless.ShutdownRequest (signals SIGTERM/SIGHUP/SIGINT, Windows console events) or None
@@ -179,9 +195,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._start_splash.step('splash_start_win')
         #####################
         # Buffer
-        self.connect_history        = POPT_CFG.load_guiPARM_main().get('gui_parm_connect_history', {})
-        # PRIO 142 F3: the connect dialog's favourites (a list, at most 20, order by hand)
-        self.connect_favs           = list(POPT_CFG.load_guiPARM_main().get('gui_parm_connect_favs', []) or [])
+        # PRIO 142 F3 / R83 (user bug): the connect dialog's favourites and history are the station's - locally
+        # the core's config, in the remote GUI the remote station's (connect_favs / connect_history below)
+        self.conn_lists             = ConnLists(self)
         self._remote_mon_pack_buff  = RemoteMonBuffers()   # G3: bounded per UID and in UIDs
         #####################
         # GUI VARS
@@ -616,8 +632,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         guiCfg['gui_parm_text_size']        = int(self.text_size)
         guiCfg['gui_parm_ax25_details_open'] = bool(getattr(self.AX25StatusBar, 'details_open', False))
         guiCfg[DETAILS_ENABLED_KEY] = bool(self.setting_ax25_details.get())
-        guiCfg['gui_parm_connect_history']  = trim_conn_history(dict(self.connect_history))   # cleanup 13g
-        guiCfg['gui_parm_connect_favs']     = clean_favs(getattr(self, 'connect_favs', []))       # PRIO 142
+        # gui_parm_connect_history / _favs (cleanup 13g, PRIO 142): R83 written at each change (conn_lists), never
+        # here - in the remote GUI they are the remote station's and must not go into this computer's config
         # guiCfg['gui_cfg_locator'] = str(self.own_loc)
         # guiCfg['gui_cfg_qth'] = str(self.own_qth)
         gui_cfg_set(self, 'gui_main_parm', guiCfg)

@@ -12,3 +12,6 @@ Ctrl+flecha arriba/abajo o clic derecho. Gris: aquí no conecta (motivo al
 hacer clic). Recientes: los últimos destinos, el más nuevo arriba. El menú
 Historial borra todo. Local (interno): la estación propia directa a otra
 estación propia de este PoPT, sin puerto y sin radio. Nada va a la lista MH.
+Ambas listas pertenecen a la estación: la ventana local y cada GUI remota
+las comparten. En la GUI remota vienen de la estación remota (desde
+operator; viewer no ve nada), nunca de la configuración del propio equipo.

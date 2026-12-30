@@ -16,6 +16,9 @@ from cfg.logger_config import setup_logging  # noqa: E402
 setup_logging('remote')
 from cfg.cfg_fnc import init_dir_struct  # noqa: E402
 init_dir_struct()
+from cfg.popt_config import POPT_CFG  # noqa: E402
+from gui_compare.seed import REMOTE_OWN_FAVS, seed_conn_lists  # noqa: E402
+seed_conn_lists(POPT_CFG, REMOTE_OWN_FAVS)      # R83: this computer's own lists - the remote GUI must not show them
 from gui.remote_connect import remote_start as rs  # noqa: E402
 from gui_compare.accounts import PW, login_call  # noqa: E402
 

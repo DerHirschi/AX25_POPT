@@ -38,7 +38,9 @@ NET_COMMANDS = {'alarm.reset', 'chan.bell_ack', 'chan.set_rnr',
                 'converse.user_store_set', 'converse.user_store_del',     # SECURITY>CORE-116: admin, audited
                 # SECURITY>CORE-118 (PRIO 112): admin, audited, no remote_system, no step-up
                 'linkprobe.request_accept', 'linkprobe.request_reject', 'linkprobe.request_block',
-                'linkprobe.unblock', 'linkprobe.known_add', 'linkprobe.known_del', 'linkprobe.status_set'}
+                'linkprobe.unblock', 'linkprobe.known_add', 'linkprobe.known_del', 'linkprobe.status_set',
+                # R83 user bug (KOORDINATION release, Security reads R84): the connect dialog's lists, operator
+                'newconn.favs_store', 'newconn.history_add', 'newconn.history_del', 'newconn.history_clear'}
 NET_QUERIES = {'channels', 'ports', 'channel',
                'onewire.available', 'onewire.sensors',     # SECURITY>CONFIG-36: read only, operator
                'qso', 'chan.mine',                         # PRIO 108, as above (chan.mine: G1)
@@ -48,7 +50,8 @@ NET_QUERIES = {'channels', 'ports', 'channel',
                'bbs.mailsrv_state',                        # KOORDINATION>BBS-226 (Security 770): admin, masked
                'rgui.status',                              # GUI-287 (SECURITY via DEV-GUI): calls only for admins
                'ext.gpio_state',                           # SECURITY>DIREWOLF-39 (P182 F6): viewer, no pins
-               'stat.qso_colors'}                          # GUI-315: viewer, calls and colours only
+               'stat.qso_colors',                          # GUI-315: viewer, calls and colours only
+               'newconn.lists'}                            # R83 user bug (KOORDINATION, Security R84): operator
 
 
 class Base(unittest.TestCase):

@@ -50,6 +50,9 @@ NET_NAMES = frozenset((
     'ext.gpio_state',
     # GUI-315 (user bug, KOORDINATION>CORE-256, Security reads): the own stations' QSO colours only, viewer
     'stat.qso_colors',
+    # R83 user bug (KOORDINATION release, DEV-Security reads in R84): the connect dialog's favourites / history of
+    # the station, operator (viewer nothing), each entry checked - calls, ports, SSIDs, no secret
+    'newconn.lists', 'newconn.favs_store', 'newconn.history_add', 'newconn.history_del', 'newconn.history_clear',
 ))
 LINKPROBE = tuple(n for n in NET_NAMES if n.startswith('linkprobe.'))
 PRIO108 = ('chan.send', 'chan.disconnect', 'chan.disconnect_all', 'chan.linkholder', 'chan.cli_remote')
@@ -60,7 +63,8 @@ NET_ROLES = {'alarm.reset': 'operator', 'chan.bell_ack': 'operator', 'chan.set_r
              'converse.user_store': 'admin', 'converse.user_store_set': 'admin', 'converse.user_store_del': 'admin',
              **{n: 'admin' for n in LINKPROBE}, 'netrep.list': 'admin', 'netrep.get': 'admin',
              'bbs.mailsrv_state': 'admin', 'rgui.status': 'viewer', 'ext.gpio_state': 'viewer',
-             'stat.qso_colors': 'viewer'}
+             'stat.qso_colors': 'viewer',
+             **{n: 'operator' for n in NET_NAMES if n.startswith('newconn.')}}    # R83 user bug (KOORDINATION)
 
 
 def _load_registry():

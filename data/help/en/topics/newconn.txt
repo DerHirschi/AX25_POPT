@@ -13,3 +13,6 @@ the click). Recent: the last targets, newest on top; a right click keeps or
 deletes an entry. The menu History deletes all. Local (internal): the own
 station straight to another own station of this PoPT, no port, nothing on
 air. "(no CLI)" or "(off)": that station takes nothing. Nothing goes to MH.
+Both lists belong to the station: the local window and every remote GUI
+share them. In the remote GUI they come from the remote station (operator
+and up; a viewer sees none), never from the config of its own computer.

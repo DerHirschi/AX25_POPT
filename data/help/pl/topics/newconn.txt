@@ -11,3 +11,6 @@ Ctrl+strzałka w górę/dół lub prawy klik. Szare: tu nie połączy (powód po
 kliknięciu). Ostatnie: ostatnie cele, najnowsze u góry. Menu Historia kasuje
 wszystko. Lokalnie: własna stacja wprost do innej własnej stacji tego PoPT,
 bez portu i bez radia. Do listy MH nic nie trafia.
+Obie listy należą do stacji: lokalne okno i każde zdalne GUI je dzielą.
+W zdalnym GUI pochodzą ze zdalnej stacji (od roli operator; viewer nie
+widzi nic), nigdy z konfiguracji własnego komputera.

@@ -13,3 +13,6 @@ Volgorde: Ctrl+pijl omhoog/omlaag of rechtsklik. Grijs: verbindt hier niet
 Geschiedenis wist alles. Lokaal (intern): het eigen station direct naar een
 ander eigen station van deze PoPT, zonder poort en zonder radio. In de MH-lijst
 komt niets.
+Beide lijsten horen bij het station: het lokale venster en elke remote GUI
+delen ze. In de remote GUI komen ze van het verre station (vanaf operator;
+viewer ziet niets), nooit uit de configuratie van de eigen computer.

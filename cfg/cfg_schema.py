@@ -41,7 +41,8 @@ SECRET_KEY = re.compile(r'(^|_)(pass|passwd|password|secret|token|api_?key)($|_)
 MASK = '***'
 
 
-HELPER_MODULES = frozenset(('lookup', 'aprs_bln'))    # modules of cfg/schema that describe no area (R60; N128 rules)
+HELPER_MODULES = frozenset(('lookup', 'aprs_bln',     # modules of cfg/schema that describe no area (R60; N128 rules)
+                            'new_conn'))              # R83: the form of the connect dialog's list entries
 
 
 def _area_names() -> tuple:
