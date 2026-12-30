@@ -5,6 +5,7 @@ so the driver asked Tk's own Misc.busy (Python 3.13: tk_busy_hold, None). Now Ro
 Toplevel too - is True until routing.health, the first snapshot and the debug state (once asked) are there and
 none of their queries is out; at most BUSY_MAX_S after the opening. """
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 from gui.guiMain.ui_query_cache import QueryCache
@@ -59,12 +60,91 @@ class TestBusy(unittest.TestCase):
         win.pending.pop(0)(True, '', {'file': ''})
         self.assertFalse(self.busy(win))
 
+    def test_every_entry_of_the_query_cache(self):
+        """ routing.ports (the config tab's port list) like the debug state; an entry's query out also past
+        BUSY_MAX_S, its failure (default only) only until then """
+        win = _window()
+        win._present, win.snap = True, {'time': 1.0, 'parts': {'status'}}
+        win._ports_cache.prime('routing.ports', None)
+        self.assertTrue(self.busy(win, at=100.0 + rw.BUSY_MAX_S + 5.0))     # out: its answer comes
+        win.pending.pop(0)(False, 'query timed out', None)
+        self.assertTrue(self.busy(win))                     # no real answer yet
+        self.assertFalse(self.busy(win, at=100.0 + rw.BUSY_MAX_S + 5.0))
+        win._ports_cache.prime('routing.debug_status', None)
+        win.pending.pop(0)(True, '', {'file': ''})
+        self.assertTrue(self.busy(win))                     # the debug state is there, routing.ports not yet
+        fresh = _window()
+        fresh._present, fresh.snap = True, {'time': 1.0, 'parts': {'status'}}
+        fresh._ports_cache.prime('routing.ports', None)
+        fresh.pending.pop(0)(True, '', {'ports': []})
+        self.assertFalse(self.busy(fresh))                  # answered: complete
+
     def test_never_longer_than_busy_max(self):
         win = _window(now=100.0)
         self.assertTrue(self.busy(win, at=100.0 + rw.BUSY_MAX_S - 0.1))
         self.assertFalse(self.busy(win, at=100.0 + rw.BUSY_MAX_S + 0.1))     # a refused query never ends
+        win._health_ticket = 7
+        self.assertTrue(self.busy(win, at=100.0 + rw.BUSY_MAX_S + 5.0))     # a query out: its answer comes
+        win._health_ticket, win._snap_ticket = 0, 8
+        self.assertTrue(self.busy(win, at=100.0 + rw.BUSY_MAX_S + 5.0))
+        win._snap_ticket = 0
         win._quit = True
         self.assertFalse(self.busy(win, at=100.5))
+
+    @staticmethod
+    def _ports_over(mode, seconds=30.0):
+        """ the window open for `seconds`, its tasker every 0.5 s: (sends over the line, drawn calls); mode
+        'refused' (every answer done False), 'not_sent' (query_async takes nothing: the cache asks at once),
+        'answered' (the answer from 1 s on) """
+        clock, sends, pending, drawn = [0.0], [], [], []
+
+        def ask(_name, default, **_a):
+            sends.append(('sync', clock[0]))
+            return default
+
+        def ask_async(_name, _args, done):
+            if mode == 'not_sent':
+                return 0
+            sends.append(('async', clock[0]))
+            pending.append(done)
+            return len(sends)
+        win = RoutingWindow.__new__(RoutingWindow)
+        win._ports_cache = QueryCache(ask, ask_async, lambda _t: None, clock=lambda: clock[0])
+        win._tabs = {('config', 'config'): SimpleNamespace(ports_came=lambda: drawn.append(clock[0]) or
+                                                          bool(win.port_choices())),
+                     ('overview', 'overview'): SimpleNamespace()}
+        win.port_choices()                                  # the config tab's build (refused: the default)
+        while clock[0] <= seconds:
+            win._ports_tick(clock[0])
+            while pending:
+                done = pending.pop(0)
+                if mode == 'answered' and clock[0] >= 1.0:
+                    done(True, '', {0: ('P0', 'KISS')})
+                else:
+                    done(False, 'query refused', None)
+            clock[0] += 0.5
+        return sends, drawn
+
+    def test_refused_ports_are_asked_again_with_a_growing_wait(self):
+        """ KOORDINATION (radio links): never a routing.ports in the tasker's 0.5 s beat - over 30 s the build's
+        read, then 0, 2, 6, 14, 30 s (AskAgain 2, 4, 8, 16) """
+        sends, drawn = self._ports_over('refused')
+        self.assertEqual([at for _kind, at in sends], [0.0, 0.0, 2.0, 6.0, 14.0, 30.0])
+        self.assertEqual(drawn, [0.0, 2.0, 6.0, 14.0, 30.0], 'the tabs only after a read of the window')
+        later, _ = self._ports_over('refused', seconds=120.0)
+        gaps = [b[1] - a[1] for a, b in zip(later, later[1:]) if b[1] > 30.0]
+        self.assertTrue(gaps and min(gaps) >= 30.0, gaps)   # then every 30 s at most
+
+    def test_not_sent_ports_wait_too(self):
+        """ query_async refused (too many open queries): the cache asks at once (in the Tk thread) - as rarely """
+        sends, _ = self._ports_over('not_sent')
+        self.assertEqual(sends, [('sync', 0.0), ('sync', 6.0), ('sync', 14.0), ('sync', 30.0)])
+
+    def test_answered_ports_are_never_asked_again_by_the_window(self):
+        sends, drawn = self._ports_over('answered')
+        self.assertEqual([at for _kind, at in sends], [0.0, 0.0, 2.0])     # answered: the one of 2 s
+        self.assertEqual(drawn, [0.0, 2.0, 2.5], 'after each read, at the beat after the answer, then never')
+        self.assertLessEqual(len(self._ports_over('answered', seconds=300.0)[0]), 3)
 
     def test_the_toplevel_answers_with_it(self):
         """ the driver asks the Toplevel: its busy is the window's, not Tk's Misc.busy (tk_busy_hold) """
