@@ -6,7 +6,7 @@ Severity is never colour alone: the level column has its word, the tag only colo
 """
 import time
 
-from bbs.bbs_events import KINDS, SEVERITIES
+from bbs.bbs_events_const import KINDS, SEVERITIES
 
 # Operation tab key -> tab of the forward queue panel (FwdQPanel)
 FWDQ_TABS = {'queue': 'queue', 'partner': 'routes', 'statistic': 'statistic'}
