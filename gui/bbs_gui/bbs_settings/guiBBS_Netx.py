@@ -19,6 +19,7 @@ from tkinter import ttk
 
 from gui.bbs_gui.bbs_settings import netx_model as nm
 from gui.bbs_gui.bbs_settings.bbs_link import when_done
+from gui.guiMain.ask_again import AskAgain, after_again
 from gui.gui_classes.text_colors import hint_fg
 
 WRAP = 400
@@ -153,8 +154,19 @@ class BBSNetxDialog(tk.Toplevel):
         if link is None or not hasattr(link, 'query_then'):
             return
         self._cap_pending = True
-        when_done(self, link.query_then('bbs.netx_state'),
-                  lambda res: self.show_capability(res[1] if res and res[0] == 'ok' else None))
+        when_done(self, link.query_then('bbs.netx_state'), self._capability_answer)
+
+    def _capability_answer(self, res):
+        """ NETMAP-LEER (R73): without an answer nothing is shown and the state is asked again later """
+        ok = bool(res) and res[0] == 'ok'
+        again = getattr(self, '_cap_again', None)
+        if ok and again is not None:
+            again.answered()
+        self.show_capability(res[1] if ok else None)
+        if not ok:
+            if again is None:
+                again = self._cap_again = AskAgain()
+            after_again(self, again, self._ask_capability)
 
     def show_capability(self, state):
         """ the answer of bbs.netx_state: shut the group / show the note (the stored values stay as they are) """

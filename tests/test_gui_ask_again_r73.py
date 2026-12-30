@@ -44,6 +44,7 @@ INVENTORY = {
     'gui/bbs_gui/bbs_settings/bbs_link.py': (WRAP, 'query_then/when_done: a Request, nothing kept'),
     'gui/bbs_gui/bbs_settings/footer_group.py': (AGAIN, 'cfg.get pms_footer, bbs.footer_info'),
     'gui/bbs_gui/bbs_settings/guiBBS_General_Settings.py': (AGAIN, 'bbs.mid'),
+    'gui/bbs_gui/bbs_settings/guiBBS_Netx.py': (AGAIN, 'bbs.netx_state (the partner\'s SID, KOORDINATION>BBS-265)'),
     'gui/bbs_gui/bbs_settings/guiBBS_MailAccess_Settings.py': (AGAIN, 'bbs.mailsrv_users'),
     'gui/bbs_gui/bbs_settings/guiBBS_Passive_Settings.py': (AGAIN, 'bbs.passive_stats'),
     'gui/bbs_gui/bbs_settings/guiBBS_Suggest.py': (AGAIN, 'bbs.suggestions'),
@@ -355,6 +356,22 @@ class TestBbsSettings(unittest.TestCase):
             tab._mid_answer(('err', 'query timed out'))
         tab._w_rec.run()
         self.assertEqual(shown, [1])
+
+    def test_netx_capability_asked_again(self):
+        # the NETX dialog (BBS-265): no answer of bbs.netx_state - nothing shown, asked again; an answer ends it
+        from gui.bbs_gui.bbs_settings import guiBBS_Netx as nx
+        cls = [c for c in vars(nx).values() if isinstance(c, type) and hasattr(c, '_capability_answer')][0]
+        dlg = widget_of(cls)
+        shown, asks = [], []
+        dlg.show_capability = shown.append
+        dlg._ask_capability = lambda: asks.append(1)
+        dlg._capability_answer(('err', 'query timed out'))
+        self.assertEqual(shown, [None])
+        dlg._w_rec.run()
+        self.assertEqual(asks, [1])
+        dlg._capability_answer(('ok', {'partners': []}))
+        self.assertEqual(shown, [None, {'partners': []}])
+        self.assertEqual(dlg._cap_again.failures, 0)
 
     def test_mail_settings_read_again_until_loaded(self):
         from gui.bbs_gui.bbs_settings import guiBBS_Mail_Settings as ms
