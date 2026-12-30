@@ -23,10 +23,19 @@ _RE = re.compile(r'^\s*(?:re|aw)\s*(?:\^\s*(\d{1,6})|\[\s*(\d{1,6})\s*\]|\(\s*(\
                  re.IGNORECASE)
 
 
-def _text(subject) -> str:
+_CTRL = {i for i in range(32)} | {0x7F}    # = bbs.bbs_submit._CTRL (what a new subject may not hold)
+
+
+def clean_subject(subject) -> str:
+    """ a received subject as the base of a new one (reply, forward): a control character becomes a blank -
+        a new subject with one is refused (KOORDINATION>BBS-282/289), the answer must still go """
     if isinstance(subject, (bytes, bytearray)):
-        return bytes(subject).decode('latin-1')
-    return str(subject or '')
+        subject = bytes(subject).decode('latin-1')
+    return ''.join(' ' if ord(c) in _CTRL else c for c in str(subject or ''))
+
+
+def _text(subject) -> str:
+    return clean_subject(subject)
 
 
 def split_reply(subject) -> tuple:
