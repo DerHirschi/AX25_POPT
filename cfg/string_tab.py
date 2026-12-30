@@ -7046,6 +7046,9 @@ STR_TABLE.update(STR_TABLE_PRP)
 STR_TABLE.update(STR_TABLE_SECURITY)
 # DEV-Config (settings tab Export/Import, K6): complete rows incl. ESP, see cfg/string_tab_config.py
 STR_TABLE.update(STR_TABLE_CONFIG)
+# DEV-GUI R82 texts outside the config area (KOORDINATION>GUI-302)
+from cfg.string_tab_gui_r82 import STR_TABLE_GUI_R82  # noqa: E402
+STR_TABLE.update(STR_TABLE_GUI_R82)
 # DEV-GUI monitor filter (G4): complete rows incl. ESP, see cfg/string_tab_mon.py
 STR_TABLE.update(STR_TABLE_MON)
 # DEV-Statistik statistics window (S4): complete rows incl. ESP, see cfg/string_tab_stat.py
