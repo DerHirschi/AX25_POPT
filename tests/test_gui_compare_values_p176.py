@@ -91,6 +91,9 @@ KNOWN = {
         ('klein', 'x1', 'x10'),
         'GCV-14 (31.12.): settings > stations, OK unchanged in the remote GUI - stat.texts_save with '
         'deletes, digi_cfg written; GCV-18: with station texts the OK raises KeyError(digi_cfg), nothing saved'),
+    ('menu:user_db', '.!frame.!frame.!frame.!frame2.!treeview'): (
+        ('x10',),
+        'GCV-17 (31.12.): menu > user DB, x10 - the remote list stays empty (local 500 rows of 2073), no hint'),
     ('settings:ft_settings', '.!notebook.!frame3.!frame5.!spinbox'): (
         ('klein', 'x1', 'x10'),
         'GCV-6 (30.12.): settings > file transfer > share, "upload total" - remote the factory '
