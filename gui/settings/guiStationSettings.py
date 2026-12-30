@@ -793,6 +793,18 @@ class StatSetTab:
                     bad.append(field.error_label)
         return bad
 
+    def path_errors(self) -> list:
+        """ CORE-264 (E13.88): 'TX'/'RX' when the pipe file breaks the path rule (a new path outside
+        data/pipe/<port>-<call>/, symlinks resolved; only a path stored before the start stays) - checked before
+        anything is taken, the old pipe configuration stays """
+        if self._cli_select_var.get() != CLI_TYP_PIPE:
+            return []
+        from core.pipe_model import path_errors
+        cfg = {'pipe_parm_own_call': self.call_var.get().upper(), 'pipe_parm_port': -1,
+               'pipe_parm_pipe_tx': str(self._tx_filename_var.get()),
+               'pipe_parm_pipe_rx': str(self._rx_filename_var.get())}
+        return [args[0] for _field, _key, args in path_errors(cfg)]
+
     def set_vars_to_cfg(self):
         with cfg_tx(self) as tx:            # the settings window's transaction if one is open
             return self._set_vars_to_cfg(tx)
@@ -1021,8 +1033,19 @@ class StationSettingsWin(ttk.Frame):
                 return False
         return True
 
+    def _path_vali(self):
+        """ CORE-264: a pipe file outside its folder (new) - nothing is taken, the tab is shown """
+        for el in self._tab_list:
+            bad = el.path_errors() if hasattr(el, 'path_errors') else []
+            if bad:
+                self._tabControl.select(self._tab_list.index(el))
+                messagebox.showerror(self._getTabStr('stat_num_err_title'),
+                                     self._getTabStr('ptab_pipe_err_path').format(', '.join(bad)), parent=self)
+                return False
+        return True
+
     def _set_all_vars_to_cfg(self) -> bool:
-        if not self._call_vali() or not self._text_vali() or not self._number_vali():
+        if not self._call_vali() or not self._text_vali() or not self._number_vali() or not self._path_vali():
             return False
         dbl_calls = []
         for el in self._tab_list:

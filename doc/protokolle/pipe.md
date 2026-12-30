@@ -171,7 +171,13 @@ MaxFrame 0–7 (0 = value of the port), `pipe_parm_pid` 0–255, MaxPacDelay 1�
   its folder `data/pipe/<port>-<own call>/`. A relative TX/RX name lies in that folder; the folder is made (0700),
   new RX files get 0600. Anything else under `data/` (configuration, user DB, security …), `..`, NUL or a symlink
   out of the folder is refused (state `error`). An absolute path outside `data/`, or a relative one whose file
-  exists outside `data/`, is still used as an old setting, with a WARNING once per pipe and start. Files are
+  exists outside `data/`, is still used as an old setting, with a WARNING once per pipe and start. Old means:
+  the configuration file had that path for that pipe (key and field) when PoPT started (CORE-264). Every way
+  that stores a pipe refuses a new path outside the folder, the path resolved with its symlinks first:
+  `cfg.set` / `cfg.patch` / `cfg.set_many` (also from the remote GUI), `PipeManager.save`, `pipe.attach`,
+  `Main_CFG.set_pipe_CFG` and the station dialog (text `ptab_pipe_err_path`); this holds for every back end
+  (a path beside a tcp or serial back end too). `--import-cfg` brings no TX/RX path (they stay local). The
+  same old path may be written again unchanged; any other outside path is new. Files are
   opened with `O_NOFOLLOW` where the system has it. Write errors set state `error`; the back end retries at the next
   poll or write. The RX file grows to at most `pipe_parm_rx_max_kib` (default 10 MiB). When it is full: state
   `error` 'RX file full'; a connected pipe disconnects, a UI pipe drops and counts. When the other program

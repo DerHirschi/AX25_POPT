@@ -1455,6 +1455,10 @@ _DE_EN = {
     'ptab_pipe_err_exists': ('Es gibt schon eine Pipe {}.', 'There is already a pipe {}.'),
     'ptab_pipe_err_start': ('Pipe startet nicht: {}', 'Pipe does not start: {}'),
     'ptab_pipe_err_value': ('Ungültiger Zahlenwert: {}', 'Invalid number: {}'),
+    'ptab_pipe_err_path': ('Datei {}: nur im Ordner der Pipe (data/pipe/). Ein neuer Pfad außerhalb wird nicht '
+                           'gespeichert.',
+                           'File {}: only in the folder of the pipe (data/pipe/). A new path outside is not '
+                           'stored.'),
     'ptab_pipe_applied_before': ('Die Reiter davor sind schon übernommen: {}',
                                  'The tabs before are already applied: {}'),
     'ptab_pipe_warn_loopback': ('Die Pipe verbindet zu einem Dienst auf diesem Rechner. Jeder, der die Pipe '
@@ -2234,6 +2238,18 @@ _TR_MON = {
     'ptab_pipe_err_exists': ('Er is al een pipe {}.', 'Il existe déjà un pipe {}.', 'Pipe {} už existuje.',
                              'Pipe {} już istnieje.', 'Já existe um pipe {}.', 'Esiste già un pipe {}.',
                              'Pipe {} уже существует.', 'Pipe {} вже існує.', 'Ya existe un pipe {}.'),
+    'ptab_pipe_err_path': ('Bestand {}: alleen in de map van de pipe (data/pipe/). Een nieuw pad daarbuiten wordt '
+                           'niet opgeslagen.',
+                           'Fichier {} : seulement dans le dossier du pipe (data/pipe/). Un nouveau chemin en dehors '
+                           'n’est pas enregistré.',
+                           'Soubor {}: jen ve složce pipe (data/pipe/). Nová cesta mimo ni se neuloží.',
+                           'Plik {}: tylko w folderze pipe (data/pipe/). Nowa ścieżka poza nim nie jest zapisywana.',
+                           'Ficheiro {}: só na pasta do pipe (data/pipe/). Um caminho novo fora dela não é guardado.',
+                           'File {}: solo nella cartella del pipe (data/pipe/). Un nuovo percorso fuori non viene '
+                           'salvato.',
+                           'Файл {}: только в папке pipe (data/pipe/). Новый путь вне её не сохраняется.',
+                           'Файл {}: лише в теці pipe (data/pipe/). Новий шлях поза нею не зберігається.',
+                           'Archivo {}: solo en la carpeta del pipe (data/pipe/). Una ruta nueva fuera no se guarda.'),
     'ptab_pipe_err_start': ('Pipe start niet: {}', 'Le pipe ne démarre pas : {}', 'Pipe se nespustí: {}',
                             'Pipe nie startuje: {}', 'O pipe não arranca: {}', 'Il pipe non si avvia: {}',
                             'Pipe не запускается: {}', 'Pipe не запускається: {}', 'El pipe no arranca: {}'),

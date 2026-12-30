@@ -304,6 +304,24 @@ def _same_kind(new, old) -> bool:
     return True
 
 
+def _check_paths(area, value) -> str:
+    """ CORE-264 (E13.88): '' or why a pipe area cannot be set - the path rule of core/pipe/paths at every way that
+    stores it (cfg.set, cfg.patch, cfg.set_many; the same rule as pipe.save and the local dialog, no more). Only
+    the pipe key, the field and the reason, never the path. Errors: refused (fail closed) """
+    if area != 'pipe_cfgs':
+        return ''
+    try:
+        from core.pipe.paths import check_area
+        bad = check_area(value)
+    except Exception as ex:     # noqa: BLE001  the rule could not run: nothing is written
+        return f'pipe paths not checked ({type(ex).__name__})'
+    if not bad:
+        return ''
+    key, field, reason = bad[0]
+    more = f' (+{len(bad) - 1})' if len(bad) > 1 else ''
+    return f'pipe {key[:64]} {field}: {reason}{more}'
+
+
 def _check_records(cfg, area, value) -> str:
     """ '' if the records of port_cfgs/stat_cfgs can be set as they are, else the reason """
     current = _area_value(cfg, area) or {}
@@ -379,6 +397,10 @@ def apply_set(area: str, value, base_version: int, cfg=None, save=True) -> tuple
                 if reason:
                     logger.warning(f"Config mirror: cfg.set {area} refused: {reason}")
                     return False, ERR_INVALID, current
+            reason = _check_paths(area, value)
+            if reason:
+                logger.warning(f"Config mirror: cfg.set {area} refused: {reason}")
+                return False, f"{ERR_INVALID}: {reason}", current
             try:
                 ok = _apply(cfg, area, value)
             except (TypeError, ValueError, KeyError, AttributeError) as e:
@@ -435,6 +457,10 @@ def apply_set_many(items, cfg=None, save=True) -> tuple:
                     if reason:
                         logger.warning(f"Config mirror: cfg.set_many {area} refused: {reason}")
                         return False, f"{ERR_INVALID}: {area}", current
+                reason = _check_paths(area, value)
+                if reason:
+                    logger.warning(f"Config mirror: cfg.set_many {area} refused: {reason}")
+                    return False, f"{ERR_INVALID}: {area}: {reason}", current
             old = {a: copy.deepcopy(cfg._config[a]) for a in areas if a in cfg._config}
             done = []
             for area, value in zip(areas, values):

@@ -364,6 +364,7 @@ class Main_CFG:
         """ MCast CFGs"""
         self._update_old_MCast_ch_cfgs()
         self._update_old_PIPE_CFGs()    # new pipe fields get their defaults (PIPE S8)
+        self._note_pipe_paths_at_start()    # CORE-264: only these paths count as old settings
         """
         print('---------- PIPE CFG -------------')
         for call, cfg in self._config['pipe_cfgs'].items():
@@ -1501,14 +1502,34 @@ class Main_CFG:
             return True
         return False
 
+    def _note_pipe_paths_at_start(self):
+        """ CORE-264 (E13.88): the TX/RX paths stored in the file at the start - the only 'old settings' outside
+        data/pipe/<id>/ (core/pipe/paths.note_start, once per process). Errors: logged, no path counts as old """
+        try:
+            from core.pipe.paths import note_start
+            note_start(self._config.get('pipe_cfgs', {}))
+        except Exception as ex:     # noqa: BLE001  fail closed: a new and an old outside path are refused alike
+            logger.warning(f'Main CFG: pipe paths at the start not noted ({type(ex).__name__})')
+
     @_locked
     def set_pipe_CFG(self, pipe_cfg):
+        """ stores one pipe config; False (nothing stored) when a TX/RX path breaks the path rule (CORE-264: a new
+        path outside data/pipe/<id>/, '..', a PoPT data file, a symlink out - the callers check before) """
         call = pipe_cfg.get('pipe_parm_own_call', '')
         port = pipe_cfg.get('pipe_parm_port', -1)
         if not call:
-            return
+            return False
         uid = f'{port}-{call}'
+        try:
+            from core.pipe.paths import check_cfg
+            bad = check_cfg(pipe_cfg, uid)
+        except Exception as ex:     # noqa: BLE001  fail closed
+            bad = [('', f'not checked ({type(ex).__name__})')]
+        if bad:
+            logger.warning(f"Main CFG: pipe {uid[:64]} not stored: {bad[0][0]} {bad[0][1]}")
+            return False
         self._config['pipe_cfgs'][uid] = pipe_cfg
+        return True
 
     @_locked
     def del_pipe_CFG(self, uid):
