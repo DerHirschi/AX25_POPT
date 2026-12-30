@@ -13,7 +13,7 @@
 
 Nach jedem Verbindungsaufbau schickt PoPT eine Kennzeile `{<Software>-<Version>-<Flags>}`. Sie sagt der
 Gegenstation, welcher Zeichensatz verwendet wird, ob DIDADIT-Dateien angenommen werden und ob PoPT die Station
-schon kennt. Mit dem Schalter „ANSI darstellen“ kommt das Flag `A` dazu: PoPT zeigt ANSI-Farben an. Zu einer
+schon kennt. Seit R82 trägt jede PoPT-Kennung das Flag `A`: diese PoPT kann ANSI-Farben darstellen. Zu einer
 Station ohne `A` (und ohne „ANSI ja“ in der UserDB) entfernt PoPT beim Senden von Text die ESC-Sequenzen (§2.5).
 Die Mailbox sendet stattdessen eine BBS-SID `[PoPTBOX-…]`. Befehle enden mit CR, die
 Benutzer-CLI erwartet `//` vor Befehlen, die Node-CLI nicht, Converse `/`. Ausgaben sind höchstens 79 Zeichen
@@ -51,7 +51,7 @@ flags   = enc-digit [ "D" ] [ "C" ] [ "L" ] [ "A" ] [ "?" ]
 | `D` | PoPT accepts DIDADIT files (only in `{…}`, never in a BBS SID) |
 | `C` | PoPT takes `//COMP` from this station (its own setting `comp_peer` in the user DB, else the global `comp_allow_peer`; see `comp.md` §7). Only in `{…}` and only from `PoPT`, `PoPTNode` and `PoPT-Conv`, never in a BBS SID and never from `PoPTMCast`. The offer is one-way: the called station sends it, the caller reads it. A `C` in a foreign `{…}` never counts |
 | `L` | PoPT understands the link request line `//POPT-LP-REQ` (PRIO 112, `linkprobe_lmin.md` 2.4). Only from `PoPT` and `PoPTNode`; it decides only whether a measuring station sends a request and never creates trust |
-| `A` | PoPT shows ANSI colours (R82, user decision 2026-12-30): the global switch `ansi_cfg.display` ("show ANSI", off by default) is on. Only in `{…}` and only from `PoPT`, `PoPTNode` and `PoPT-Conv` (`COMP_OFFER_SW_IDS`), never in a BBS SID and never from `PoPTMCast`. An `A` in a foreign `{…}` never counts. It decides only whether PoPT keeps ESC sequences in the text it sends to this station (§2.5) |
+| `A` | this PoPT can show ANSI colours (R82, user decision 2026-12-30): in every `{…}` from this version on, whatever a channel's display switch says. Only in `{…}` and only from `PoPT`, `PoPTNode` and `PoPT-Conv` (`COMP_OFFER_SW_IDS`), never in a BBS SID and never from `PoPTMCast`. An `A` in a foreign `{…}` never counts. It decides whether PoPT keeps ESC sequences in the text it sends to this station and switches the channel's ANSI display on (§2.5) |
 | `?` | PoPT does not know the peer (no name in the user DB) |
 
 | SW-ID | Sent by |
@@ -116,14 +116,18 @@ own name, QTH and locator. The values are not checked and can be forged, like an
 
 ### 2.5 ANSI on the line (R82)
 
-Code: `fnc/ansi_strip.py` (`AnsiStrip`, `conn_text_out`, `peer_shows_ansi`; Tk-free), the send path
+Code: `fnc/ansi_strip.py` (`AnsiStrip`, `conn_text_out`, `peer_shows_ansi`, `announce_peer_ansi`; Tk-free), the send path
 `AX25Conn.send_data` and its NET/ROM L4 counterpart, `schedule/tasks/BeaconTask.py`, `cli/cliStationIdent.py`
 (reads `A`), the user DB field `ansi` (DEV-UserDB). The filter works on the bytes that go out and knows only the
 7-bit ESC forms: in the station's encoding 0x80-0x9f are characters (CP437 letters, UTF-8 continuation bytes),
 not C1 controls. The QSO window's decoder (`gui/gui_classes/ansi_model.py`, text, also C1) stays for display.
 
-Receiving is unchanged: PoPT shows ANSI in the QSO window of a channel if that channel's display switch is on;
-the global switch `ansi_cfg.display` is its start value for a new channel and sets the own `A`.
+Receiving: PoPT shows ANSI in the QSO window of a channel if that channel's display switch is on. There is no
+global switch. The switch turns on by itself when the peer shows ANSI: user DB `ansi` = `yes` (at the connect), or
+`auto` and `A` in the peer's `{…}` of this connection (when it comes). The core tells the window by the UI event
+`peer_ansi` (`ch_id`, `uid`, `gen`; once per connection; role operator, over the network only for a channel the
+client may read; `core/ui_port/events.py`), the local and the remote GUI alike. The stored `software_str` does not
+switch it on. The sysop may switch it off by hand: that changes the display only, never the send filter.
 
 Sending: each time text goes out on a connection, PoPT decides whether the peer shows ANSI (so the decision
 changes when the peer's `{…}` arrives after the C text):

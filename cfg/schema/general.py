@@ -50,13 +50,6 @@ ENTRIES = [
       ('Beim Beenden werden alle Verbindungen erst sauber getrennt, nach dieser Zeit hart. 0 = sofort hart.',
        'At shutdown all links are first disconnected cleanly, after this time hard. 0 = hard at once.'),
       'int', range=(0, DISCONNECT_TIMEOUT_MAX), unit='s', owner='DEV-Core'),
-    # R82 (KOORDINATION>CORE-251, user decision): station ID flag A + send filter (cli_station_ident_login.md 2.5)
-    P('ansi_cfg.display', 'general', ('ANSI darstellen', 'Show ANSI'),
-      ('PoPT zeigt ANSI-Farben im QSO an und meldet das der Gegenstation (Flag A in der Kennung). Stationen ohne '
-       'A bekommen Text ohne ESC-Sequenzen. Startwert für neue Kanäle. Ab Werk aus.',
-       'PoPT shows ANSI colours in the QSO and tells the peer (flag A in its ID). Stations without A get text '
-       'without ESC sequences. Start value for new channels. Off by default.'),
-      'bool', remote=True, owner='DEV-Core'),
     # guestbook (cfg/guestbook_cfg.py): the switch stays local, an import never switches it on
     P('guestbook.on', 'general.guestbook', ('Gästebuch ein', 'Guestbook on'),
       ('Besucher können sich im Node ins Gästebuch eintragen. Ab Werk aus.',

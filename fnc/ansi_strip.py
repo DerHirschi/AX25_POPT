@@ -10,7 +10,7 @@ decoder (gui/gui_classes/ansi_model, which reads text), it never touches them.
                                          and removed with its rest; .removed tells whether a feed dropped anything
     strip_ansi_bytes(data) -> bytes      one text on its own (beacons): a sequence cut off at its end goes too
     peer_shows_ansi(user_ansi, ident, stored)   the decision of 2.5 (user DB 'ansi', this link's ID, software_str)
-    display_on()                         the global switch ansi_cfg.display (own flag A)
+    announce_peer_ansi(conn, events)     once per link: event peer_ansi when the peer has A or user DB 'yes'
 
 Removed: CSI  ESC [ params intermediates final,  OSC  ESC ] ... BEL or ESC \\,  DCS/SOS/PM/APC  ESC P|X|^|_ ... ESC \\,
 the other escapes ESC intermediates final, and a single ESC. A CSI or two-byte escape broken by another byte (CR,
@@ -116,16 +116,6 @@ def strip_ansi_bytes(data) -> bytes:
     return AnsiStrip().feed(data)
 
 
-def display_on() -> bool:
-    """ the global switch 'show ANSI' (ansi_cfg.display, off by default; any error: off) """
-    try:
-        from cfg.popt_config import POPT_CFG
-        cfg = POPT_CFG.get_CFG_by_key('ansi_cfg')
-        return bool(cfg.get('display', False)) if hasattr(cfg, 'get') else False
-    except Exception:   # noqa: BLE001  no config (tests, early start): no A, the filter decides by the peer
-        return False
-
-
 def _ident_has_a(ident) -> bool:
     """ the '{sw-version-flags}' of a station: A from a PoPT name (2.1) """
     text = str(ident or '').strip()
@@ -186,3 +176,35 @@ def conn_text_out(conn, data) -> bytes:
         if callable(note):
             note(f"*** ANSI removed: {getattr(conn, 'to_call_str', '')} shows no ANSI")
     return out
+
+
+def peer_announces_ansi(user_ansi, ident='') -> bool:
+    """ the channel's ANSI display switches on (2.5): user DB 'yes', or 'auto' (or unknown) and A in this link's
+    {..}; the stored software_str only decides the filter, it switches nothing on """
+    value = str(user_ansi or 'auto').strip().lower()
+    if value == 'yes':
+        return True
+    return value != 'no' and _ident_has_a(ident)
+
+
+def announce_peer_ansi(conn, events) -> bool:
+    """ once per connection: the UI event 'peer_ansi' (ch_id, uid, gen) when the peer shows ANSI - at the connect
+    (user DB 'yes') and when its {..} came (A). A channel 0 link (no window) and a link that carries other
+    stations' bytes get none. Never raises. """
+    try:
+        d = conn.__dict__
+        if events is None or d.get('_ansi_announced'):
+            return False
+        ch_id = int(getattr(conn, 'ch_index', 0) or 0)
+        if not ch_id or getattr(conn, 'is_link', False) or getattr(conn, 'pipe', None) or \
+                getattr(conn, 'bbs_connection', None) is not None or d.get('app_bind') is not None:
+            return False
+        ue = getattr(conn, 'user_db_ent', None)
+        if not peer_announces_ansi(getattr(ue, 'ansi', 'auto'), _peer_ident(conn)):
+            return False
+        from core.ui_port.conn_gen import gen as conn_gen     # lazy: fnc does not load the core at import
+        d['_ansi_announced'] = True
+        events.publish('peer_ansi', ch_id=ch_id, uid=str(getattr(conn, 'uid', '') or ''), gen=conn_gen(conn))
+        return True
+    except Exception:   # noqa: BLE001  only the display switch: the filter decides by itself
+        return False

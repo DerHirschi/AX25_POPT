@@ -299,6 +299,11 @@ class TkUiCollector:
         else:
             self._call('sysMsg_to_monitor', f.get('text', ''))
 
+    def _ev_peer_ansi(self, f: dict):
+        """ R82 (DEV-Core, cli_station_ident_login.md 2.5): the peer of a channel shows ANSI - the window switches
+        that channel's ANSI display on (set_peer_ansi: DEV-GUI-2; the sysop may switch it off again) """
+        self._call('set_peer_ansi', ch_id=f.get('ch_id'), uid=f.get('uid', ''), gen=f.get('gen'))
+
     def _ev_channel_changed(self, f: dict):
         method = CHANNEL_METHODS.get(f.get('what'))
         if method is None:

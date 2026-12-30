@@ -15,7 +15,6 @@ from cfg.default_config import getNew_BBS_cfg, getNew_maniGUI_parm, \
     getNew_APRS_ais_cfg, getNew_MH_cfg, getNew_digi_cfg, getNew_station_cfg, getNew_port_cfg, getNew_mcast_cfg, \
     getNew_mcast_channel_cfg, getNew_1wire_cfg, getNew_gpio_cfg, getNew_fwdStatistic_cfg, getNew_globalRights, \
     getNew_RightLevelTab, getNew_APRS_IGate_cfg, getNew_APRS_DIGI_cfg, getNew_PRP_cfg, getNew_shutdown_cfg, \
-    getNew_ansi_cfg, \
     getNew_APRS_srv_cfg, getNew_BBS_FWD_cfg
 from core.routing.config import getNew_routing_cfg, normalize_routing_cfg
 from core.security.config import getNew_security_cfg, normalize_security_cfg, SECURITY_CLI_CMDS
@@ -235,7 +234,6 @@ class Main_CFG:
             # Units of the display (cfg/units.py); stored values stay metric
             'unit_cfg': getNew_unit_cfg,
             'shutdown_cfg': getNew_shutdown_cfg,   # disconnect time limit at shutdown (core/shutdown_disconnect.py)
-            'ansi_cfg': getNew_ansi_cfg,   # 'show ANSI': station ID flag A, send filter (R82, fnc/ansi_strip.py)
             'converse': getNew_converse_cfg,   # Converse settings (cfg/converse_cfg.py, DEV-Converse)
             'guestbook': getNew_guestbook_cfg,     # node CLI guestbook, default off (cfg/guestbook_cfg.py, DEV-CLI)
             'net_inventory': getNew_net_inventory_cfg,   # network inventory, default off (cfg/net_inventory_cfg.py, DEV-UserDB)

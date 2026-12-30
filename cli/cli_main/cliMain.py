@@ -57,7 +57,7 @@ from cli.cli_main.BaycomLoginServer import BaycomLoginServer
 from cli.cli_main.cliMain_StateManager import CliStateManager
 from cli.cli_main.cliMain_StrCmds import CliStrCommands
 from cli import station_texts
-from fnc.ansi_strip import display_on as ansi_display_on
+from fnc.ansi_strip import announce_peer_ansi
 from fnc.file_fnc import get_str_fm_file
 from fnc.str_fnc import get_time_delta, zeilenumbruch_lines, get_strTab, find_eol
 from fnc.ax25_fnc import validate_ax25Call
@@ -1271,7 +1271,7 @@ class DefaultCLI(object):
         comp = 'C' if self._comp_offer_ok() else ''     # 'C': we take //COMP from this station (comp.md 7)
         # 'L': we understand //POPT-LP-REQ (PRIO 112, linkprobe_lmin.md 2.4); only user/sysop and node CLI
         req = 'L' if self.sw_id in LINK_REQ_SW_IDS else ''
-        ansi = 'A' if self.sw_id in COMP_OFFER_SW_IDS and ansi_display_on() else ''  # 'A': we show ANSI (R82)
+        ansi = 'A' if self.sw_id in COMP_OFFER_SW_IDS else ''   # 'A': this PoPT can show ANSI (R82, user 30.12.)
         flag = txt_enc + didadit + comp + req + ansi + unknown  # order D, C, L, A, ? (cli_station_ident_login.md 2.1)
         return '{' + f"{self.sw_id}-{VER}-{flag}" + '}'
 
@@ -1327,6 +1327,8 @@ class DefaultCLI(object):
                         self._send_name_cmd_back()
                 self._ask_winstop_si()
 
+            # R82 (2.5): a peer with A switches the channel's ANSI display on (event peer_ansi, local and remote GUI)
+            announce_peer_ansi(self._connection, getattr(self._port_handler, 'ui_events', None))
             if self.stat_identifier.txt_encoding is not None:
                 self._encoding = self.stat_identifier.txt_encoding, 'ignore'
                 if self._user_db_ent and not self.call_unproven():

@@ -11,6 +11,7 @@ from cfg.logger_config import logger, LOG_BOOK
 from cfg.log_helpers import fmt_logbook, log_throttled
 from cfg.popt_config import POPT_CFG
 from core.netgraph.live import forget_path, learn_livepath
+from fnc.ansi_strip import announce_peer_ansi
 
 
 def conn_incoming(conn):
@@ -218,6 +219,8 @@ class ConnectionManager:
                  my_call=my_call, hops=hops)
         self._ui('channel_changed', what='status')
         self._ui('channel_changed', what='buttons')
+        # R82 (cli_station_ident_login.md 2.5): user DB 'ANSI yes' switches the channel's ANSI display on
+        announce_peer_ansi(connection, getattr(getattr(self, '_popt_handler', None), 'ui_events', None))
         # Conn History
         self.update_conn_history(connection, disco=False)
 

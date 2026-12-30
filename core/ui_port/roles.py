@@ -34,6 +34,7 @@ KIND_ROLE = {
     'bbs_msg_saved': 'operator',   # the snapshots behind it carry calls of senders
     'stats_ready': 'operator',          # names a statistic only; stats.cached itself is operator
     'boxmail_changed': 'operator',      # own call and box call; boxmail.* itself is operator
+    'peer_ansi': 'operator',            # R82: a channel's peer shows ANSI (its own channels only, net_chan)
     'notify_waiting': 'admin',          # S3.4b: a count only; notify.popup_take itself is admin and local only
 }
 # kinds of KIND_ROLE that never go over the network, whatever the role (the command behind them is local only)

@@ -1,7 +1,9 @@
 """
 R82 (KOORDINATION>CORE-251, user decision 2026-12-30): station ID flag A (shows ANSI) and the send filter,
 doc/protokolle/cli_station_ident_login.md 2.1 / 2.5.
-- own ID: A only with ansi_cfg.display on, order digit D C L A ?, only from PoPT names (never PoPTMCast)
+- own ID: A in every PoPT {..} ID (user correction 30.12.: no switch), order digit D C L A ?, never PoPTMCast
+- event peer_ansi (ch_id, uid, gen) once per link when the peer has A or user DB 'yes': the window switches the
+  channel's ANSI display on (local and remote GUI, the net only for its own channels)
 - reading: A counts only from PoPT names; ID forms of TNN, BPQ, FBB and old PoPT are read as before
 - decision per text: user DB 'ansi' yes/no/auto; auto: A in this link's ID, before it the stored software_str
 - filter (fnc/ansi_strip): CSI, OSC, DCS, ESC <final>, a single ESC go; BEL CR LF TAB and the bytes 0x80-0x9f
@@ -117,27 +119,24 @@ class TestIdent(unittest.TestCase):
         self.assertFalse(old.ansi)
         self.assertFalse(csi.get_station_id_obj('{PoPTMCast-2.127.83-4A}').ansi)
 
-    def own(self, sw_id, on):
+    def own(self, sw_id):
         from cli.cli_main import cliMain
         fake = SimpleNamespace(sw_id=sw_id, _user_db_ent=SimpleNamespace(Name='x', Encoding=''),
                                _didadit_rx_ok=lambda: True, _comp_offer_ok=lambda: True)
-        with mock.patch.object(cliMain, 'ansi_display_on', return_value=on), \
-                mock.patch.object(cliMain, 'VER', '2.127.83'):
+        with mock.patch.object(cliMain, 'VER', '2.127.83'):
             return cliMain.DefaultCLI._get_own_identy_str(fake)
 
-    def test_own_flag(self):
-        self.assertEqual(self.own('PoPT', True), '{PoPT-2.127.83-4DCLA}')
-        self.assertEqual(self.own('PoPT', False), '{PoPT-2.127.83-4DCL}')
-        self.assertNotIn('A', self.own('PoPTMCast', True).split('-')[-1])
-        self.assertTrue(csi.get_station_id_obj(self.own('PoPTNode', True)).ansi)    # we read our own A
+    def test_own_flag_always_from_popt_names(self):
+        """ user 30.12.: A = this PoPT can show ANSI, in every PoPT {..} ID, no switch """
+        self.assertEqual(self.own('PoPT'), '{PoPT-2.127.83-4DCLA}')
+        self.assertTrue(csi.get_station_id_obj(self.own('PoPTNode')).ansi)    # we read our own A
+        self.assertNotIn('A', self.own('PoPTMCast').split('-')[-1])
 
-    def test_switch_off_by_default(self):
-        from cfg.default_config import getNew_ansi_cfg
-        self.assertEqual(getNew_ansi_cfg(), {'display': False})
+    def test_no_global_switch(self):
+        from cfg import default_config
         from cfg.schema import general
-        entry = [e for e in general.ENTRIES if e['path'] == 'ansi_cfg.display'][0]
-        self.assertTrue(entry['remote'])
-        self.assertEqual(entry['type'], 'bool')
+        self.assertFalse(hasattr(default_config, 'getNew_ansi_cfg'))
+        self.assertFalse([e for e in general.ENTRIES if e['path'].startswith('ansi_cfg')])
 
 
 def _conn(ident='', ansi='auto', stored='', **kw):
@@ -221,6 +220,61 @@ class TestSendPaths(unittest.TestCase):
         with mock.patch.object(bt, 'replace_StringVARS', side_effect=lambda text, port=None: text):
             self.assertTrue(task._send_UI())
         self.assertEqual(got[0]['text'], b'CQ blink de MD1AAA')
+
+
+class _Bus:
+    def __init__(self):
+        self.got = []
+
+    def publish(self, kind, **f):
+        self.got.append((kind, f))
+
+
+class TestAnnounce(unittest.TestCase):
+    def test_a_in_the_id_once(self):
+        bus = _Bus()
+        c = _conn('{PoPT-2.127.83-4DCLA}', ch_index=3, uid='MD2AAA:MD1XYZ')
+        self.assertTrue(an.announce_peer_ansi(c, bus))
+        self.assertFalse(an.announce_peer_ansi(c, bus))
+        self.assertEqual([k for k, _f in bus.got], ['peer_ansi'])
+        f = bus.got[0][1]
+        self.assertEqual((f['ch_id'], f['uid']), (3, 'MD2AAA:MD1XYZ'))
+        self.assertIn('gen', f)
+
+    def test_user_db_yes_no_and_stored(self):
+        bus = _Bus()
+        self.assertTrue(an.announce_peer_ansi(_conn('', ansi='yes', ch_index=2, uid='u'), bus))
+        self.assertFalse(an.announce_peer_ansi(_conn('{PoPT-2.127.83-4A}', ansi='no', ch_index=2, uid='u'), bus))
+        # the stored software_str decides only the filter, it switches no display on
+        self.assertFalse(an.announce_peer_ansi(_conn('', stored='{PoPT-2.127.83-4A}', ch_index=2, uid='u'), bus))
+        self.assertFalse(an.announce_peer_ansi(_conn('{TNN-1.79-4A}', ch_index=2, uid='u'), bus))
+        self.assertFalse(an.announce_peer_ansi(_conn('{PoPT-2.127.83-4A}', ch_index=0, uid='u'), bus))
+        self.assertFalse(an.announce_peer_ansi(_conn('{PoPT-2.127.83-4A}', ch_index=2, uid='u', is_link=True), bus))
+        self.assertFalse(an.announce_peer_ansi(_conn('{PoPT-2.127.83-4A}', ch_index=2, uid='u'), None))
+        self.assertEqual(len(bus.got), 1)
+
+    def test_event_in_the_catalogue_and_the_window(self):
+        from core.ui_port.events import KINDS
+        from core.ui_port.roles import KIND_ROLE
+        from gui.guiMain.ui_events_tk import TkUiCollector
+        self.assertEqual(KINDS['peer_ansi'], ('ch_id',))
+        self.assertEqual(KIND_ROLE['peer_ansi'], 'operator')
+        calls = []
+        col = TkUiCollector.__new__(TkUiCollector)
+        col._gui = SimpleNamespace(set_peer_ansi=lambda **kw: calls.append(kw))
+        col._ev_peer_ansi({'ch_id': 4, 'uid': 'u', 'gen': 2})
+        self.assertEqual(calls, [{'ch_id': 4, 'uid': 'u', 'gen': 2}])
+        col._gui = SimpleNamespace()                    # a window without the method yet: nothing happens
+        col._ev_peer_ansi({'ch_id': 4, 'uid': 'u', 'gen': 2})
+
+    def test_manager_and_cli_announce(self):
+        """ the two places: connection_manager.accept_new_connection (user DB yes) and the CLI when the peer's ID
+        came - both call announce_peer_ansi with the core's bus """
+        import inspect
+        from core import connection_manager as cm
+        from cli.cli_main import cliMain
+        self.assertIn('announce_peer_ansi(connection', inspect.getsource(cm.ConnectionManager.accept_new_connection))
+        self.assertIn('announce_peer_ansi(self._connection', inspect.getsource(cliMain.DefaultCLI._software_identifier))
 
 
 if __name__ == '__main__':
