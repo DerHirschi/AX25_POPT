@@ -6817,7 +6817,7 @@ class BBS:
         new, moved = bbs_man_route.set_route(old, kind, value, partner)
         if new == old:
             return True, [], []                 # SECURITY>BBS-131 KANN 1: already so - nothing written (P164)
-        ok, errors, _pending = self.apply_cfg(new, way='bbs.netx_set')
+        ok, errors, _pending = self.apply_cfg(new, way='bbs.man_route_set')
         if ok:
             BBS_LOG.info(self._logTag + f"Fixed route: {kind} {value} over {partner}"
                          + (f" (was {', '.join(moved)})" if moved else ''))
@@ -6830,7 +6830,7 @@ class BBS:
         new, removed = bbs_man_route.del_route(POPT_CFG.get_BBS_cfg(), kind, value)
         if not removed:
             return True, [], []
-        ok, errors, _pending = self.apply_cfg(new, way='bbs.netx_set')
+        ok, errors, _pending = self.apply_cfg(new, way='bbs.man_route_del')
         if ok:
             BBS_LOG.info(self._logTag + f"Fixed route removed: {kind} {value} (was {', '.join(removed)})")
             self._man_route_audit('bbs_man_route_del', kind, value, removed_from=removed)

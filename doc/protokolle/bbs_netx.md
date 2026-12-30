@@ -251,7 +251,7 @@ build routes + links (+ udb delta)  -> PN NETX@MD2BBS.#AB.DEU.EU   ... forward .
   - State per partner in `netx_send.json` (0600, atomic; a broken file: fresh state, the next runs are whole).
   - Box keys (K1): `netx_change_update` (on), `netx_change_quiet_min` (10–240, 30), `netx_tell_ip_links` (off).
   - **Kind udb (R83 A6, 3.7).** Only to a partner with `netx` and `netx_udb` on whose SID names a software that reads
-    udb (`NETX_SOFTWARE` feature `udb`, PoPT from 2.127.103) and that is a registered, enabled sync partner of the
+    udb (`NETX_SOFTWARE` feature `udb`, PoPT from 2.127.102) and that is a registered, enabled sync partner of the
     user DB. In the interval slot of the partner (a switch waits for its next slot, as the other kinds; no change
     update, no WP part): the user DB gives its UDS1 parts since the cursor (`UserDB.sync.mail.build_parts`, at most
     8, each ≤ 4 KiB raw, signed with the partner's key when there is one); each part is one NETX block of kind

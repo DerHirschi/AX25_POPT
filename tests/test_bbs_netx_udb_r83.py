@@ -26,7 +26,7 @@ from uds1_hub_link import Clock, Station
 A, B = 'MD1BOX', 'MD2BBB'
 KEY = '00112233445566778899aabbccddeeff'
 ON = {'netx': True, 'netx_udb': True}
-OWN_HEAD = {'call': A, 'bbs': f'{A}.#AB.DEU.EU', 'sw': 'PoPT/2.127.103'}
+OWN_HEAD = {'call': A, 'bbs': f'{A}.#AB.DEU.EU', 'sw': 'PoPT/2.127.102'}
 
 
 def _monday_0330(after: float) -> float:
@@ -212,7 +212,7 @@ class ReaderUdb(_Pair):
 
 
 class BbsSide(unittest.TestCase):
-    def bbs(self, fwd, sid_version='2.127.103'):
+    def bbs(self, fwd, sid_version='2.127.102'):
         from bbs.bbs_main import BBS
         b = BBS.__new__(BBS)
         b._fwd_cfg = fwd
@@ -223,12 +223,12 @@ class BbsSide(unittest.TestCase):
 
     def test_udb_on_needs_the_switch_and_a_reader_at_the_partner(self):
         self.assertTrue(self.bbs({B: ON})._netx_udb_on(B))
-        self.assertFalse(self.bbs({B: ON}, '2.127.102')._netx_udb_on(B))       # no udb reader: WP goes on
+        self.assertFalse(self.bbs({B: ON}, '2.127.101')._netx_udb_on(B))       # no udb reader: WP goes on
         self.assertFalse(self.bbs({B: ON}, None)._netx_udb_on(B))
         self.assertFalse(self.bbs({B: {'netx': True}})._netx_udb_on(B))
 
     def test_parts_none_without_udb_or_sync_partner(self):
-        b = self.bbs({B: ON}, '2.127.102')
+        b = self.bbs({B: ON}, '2.127.101')
         self.assertIsNone(b._netx_udb_parts(B, 0))
         b = self.bbs({B: ON})
         hub = mock.Mock()
