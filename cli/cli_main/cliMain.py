@@ -768,6 +768,18 @@ class DefaultCLI(object):
             self._sysop_right_error('SYS', ex)
             return False
 
+    def sec_allowed(self) -> bool:
+        """ E12.08/E12.09/E12.57 (manual: SEC, H sec): the security system shows IP addresses of other users -
+            SYS login AND (level admin OR the right security_sysop named in the level or custom rights). A
+            command list never gives it (SEC under 'no login' or 'with login', 'all' of extended), the right
+            never works without SYS, a level lowered while connected takes it away (rights read live). The
+            remote lock, a blocked call, a Telnet guest or a claimed call: no (sysop_right). Errors: False. """
+        try:
+            return self.sys_logged_in() and self.sysop_right(CLI_RIGHT_SECURITY_SYSOP) is True
+        except Exception as ex:     # noqa: BLE001  fail closed
+            self._sysop_right_error(CLI_RIGHT_SECURITY_SYSOP, ex)
+            return False
+
     def sys_logged_in(self) -> bool:
         """ The SYS login of this connection as proof of the call only (e.g. setting the own mail password),
             never sysop rights: those come from sysop_right (E12.08). Remote lock or a changed password end
@@ -820,10 +832,9 @@ class DefaultCLI(object):
             allowed = [cmd for cmd in allowed if cmd not in CLI_SYSOP_ONLY_CMDS]
             allowed += [cmd for cmd, right in CLI_SYSOP_ONLY_CMDS.items()
                         if cmd in self._command_set and self._sysop_cmd_ok(right)]
-            # E12.08: after SYS, SEC comes from the 'with login' list of basic (cli_rights 1) or from 'all'
-            # (extended), but needs SYS on admin or the named right security_sysop (cli_cmd_security): HELP after
-            # SYS shows only what goes
-            if SEC_CMD in allowed and self.sys_logged_in() and not self.sysop_right(CLI_RIGHT_SECURITY_SYSOP):
+            # E12.08/E12.09: a command list never gives SEC (basic 'with login' cli_rights 1, 'all' of extended,
+            # SEC under 'no login'): only sec_allowed - HELP shows only what goes
+            if SEC_CMD in allowed and not self.sec_allowed():
                 allowed = [cmd for cmd in allowed if cmd != SEC_CMD]
             if STAB_CMD in self._command_set and STAB_CMD not in allowed and self._stab_reader():
                 allowed.append(STAB_CMD)        # N107 b: sysops of neighbour nodes read STAB

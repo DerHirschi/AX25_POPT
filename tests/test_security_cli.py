@@ -65,6 +65,9 @@ class TestSecCli(SecCliEnv):
         node = make_node_cli(sysop=False)
         self.assertIn('Sysop login', self.run_sec(node))
         node.rights_manager.is_cli_right.return_value = True          # right 'security_sysop'
+        node.rights_manager.sys_login_sysop.return_value = False      # a basic user with the right
+        self.assertIn('Sysop login', self.run_sec(node))              # E12.09: the right needs SYS too
+        node._BaycomAuth_srv._is_auth = True
         self.assertIn('PoPT Security', self.run_sec(node))
 
     def test_telnet_guest_claiming_a_call_gets_no_sec(self):

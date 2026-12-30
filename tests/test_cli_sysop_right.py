@@ -116,8 +116,10 @@ class TestSysopRightFailClosed(unittest.TestCase):
             c2.rights_manager.is_cli_right.side_effect = RuntimeError('db gone')
             self.assertFalse(c2.is_sysop_auth)
         lines = [line for line in logs.output if 'sysop right check failed' in line]
-        # one line per right and error type: routing/RuntimeError, security/RuntimeError, mesh/no manager
-        self.assertEqual(len(lines), 3, lines)
+        # one line per right and error type: routing/RuntimeError, security/RuntimeError, mesh/no manager,
+        # SYS/no sysop level check (E12.08)
+        self.assertEqual(len(lines), 4, lines)
+        self.assertIn('(SYS): no sysop level check', lines[3])
         self.assertIn(CLI_RIGHT_ROUTING_SYSOP, lines[0])
         for line in lines:
             self.assertNotIn('MD1ABC', line)

@@ -17,8 +17,9 @@ Matrix (NODE CLI, AX.25 radio way; the way never changes the rights, test_rights
 | admin (sysop)       | yes | all            | yes | yes            | yes                     |
 | admin (sysop)       | no  | none           | no  | no             | no                      |
 
-Function rights stay as they were: basic with security_sysop or routing_sysop gets exactly that one, with or
-without SYS. Fern-GUI, Web and PRP are not touched (only the CLI check).
+Function rights: basic with routing_sysop gets exactly that one, with or without SYS. SEC (E12.09, manual SEC):
+SYS AND (admin OR security_sysop named in the rights) - never through a command list, never without SYS; a level
+lowered while connected takes it away at once (E12.57). Fern-GUI, Web and PRP are not touched (only the CLI check).
 """
 import unittest
 from types import SimpleNamespace
@@ -60,6 +61,7 @@ class TestSysGivesOnlyTheOwnLevel(_SysLevel):
                 self.assertIs(cli_.is_sysop_login, sysop)
                 self.assertIs(cli_.is_sysop_auth, sysop)
                 self.assertIs(cli_.sysop_right(CLI_RIGHT_SECURITY_SYSOP), sysop)
+                self.assertIs(cli_.sec_allowed(), sysop)
                 cmds = set(cli_.get_allowed_cmds())
                 sysop_here = SYSOP_CMDS & set(cli_._command_set)
                 self.assertTrue({'TNLOG', 'SEC', 'DUMP', 'AUDIT'} <= sysop_here)
@@ -97,15 +99,43 @@ class TestFunctionRightsUnchanged(_SysLevel):
         entry = self.db.get_entry(CALLERS['basic'], add_new=False)
         entry.rights = {'no_login': ['QUIT', 'BYE', 'SEC', right], 'with_login': []}
 
-    def test_security_sysop_gives_sec_with_and_without_sys(self):
+    def test_security_sysop_gives_sec_only_with_sys(self):
+        """ E12.09: SEC = SYS AND (admin OR security_sysop); the right never works without SYS """
         self._basic_with(CLI_RIGHT_SECURITY_SYSOP)
         for sys_login in (False, True):
             with self.subTest(sys=sys_login):
                 cli_ = self.sys_cell('basic', sys_login).cli
-                self.assertTrue(cli_.sysop_right(CLI_RIGHT_SECURITY_SYSOP))
-                self.assertIn('SEC', cli_.get_allowed_cmds())
+                self.assertIs(cli_.sec_allowed(), sys_login)
+                self.assertEqual('SEC' in cli_.get_allowed_cmds(), sys_login)
                 self.assertFalse(cli_.is_sysop_login)
                 self.assertNotIn('TNLOG', cli_.get_allowed_cmds())
+
+    def test_a_command_list_never_gives_sec(self):
+        """ E12.09: SEC in 'no login' or 'with login' without the right - no SEC, with or without SYS """
+        entry = self.db.get_entry(CALLERS['basic'], add_new=False)
+        for rights in ({'no_login': ['QUIT', 'HELP', 'SYS', 'SEC'], 'with_login': []},
+                       {'no_login': ['QUIT', 'HELP', 'SYS'], 'with_login': ['SEC']}):
+            entry.rights = rights
+            for sys_login in (False, True):
+                with self.subTest(rights=rights, sys=sys_login):
+                    cli_ = self.sys_cell('basic', sys_login).cli
+                    self.assertFalse(cli_.sec_allowed())
+                    self.assertNotIn('SEC', cli_.get_allowed_cmds())
+                    self.assertIn('Sysop login', cli_._command_set['SEC'][1]())
+
+    def test_level_lowered_while_connected_takes_sec(self):
+        """ E12.57: an admin set to basic (or extended) loses SEC on the open connection at once """
+        entry = self.db.get_entry(CALLERS['admin'], add_new=False)
+        for lower in ('basic', 'extended'):
+            with self.subTest(level=lower):
+                entry.rights = 'admin'
+                cli_ = self.sys_cell('admin', True).cli
+                self.assertTrue(cli_.sec_allowed())
+                self.assertIn('SEC', cli_.get_allowed_cmds())
+                entry.rights = lower
+                self.assertFalse(cli_.sec_allowed())
+                self.assertNotIn('SEC', cli_.get_allowed_cmds())
+                self.assertFalse(cli_.is_sysop_login)
 
     def test_routing_sysop_only_routing(self):
         self._basic_with(CLI_RIGHT_ROUTING_SYSOP)
