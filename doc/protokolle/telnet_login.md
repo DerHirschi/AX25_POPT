@@ -120,6 +120,9 @@ Code: `telnet_login.py`, `telnet_server.py`. Always with CR LF.
 - Base callsign 1–6 characters, alphanumeric, at least one digit; optional SSID 0–15 (`simple_call_check` or the
   PoPT checker).
 - Case does not matter. `-0` is removed.
+- A `-` needs an SSID without a leading zero: `MD3USR-`, `MD3USR-05` or `MD3USR--1` are an invalid callsign
+  (failed attempt), so every callsign that logs in can be sent on air (E12.65, R83: `MD3USR-` was taken before
+  and the session hung).
 - The user DB is asked with the base callsign.
 
 ## 3. Procedures
