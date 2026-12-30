@@ -13,8 +13,10 @@ our PN went to, and that PN has a queue row S+ to that partner). Steps:
     4. a second report over the alternative: the same steps for that partner (its block, then Hold: one reroute
        per BID stays the rule)
 At most REACT_PER_PARTNER reports a UTC day per partner get a reaction; more are hints only (bbs_noroute).
-Hold of a stored PN needs the DB step bbs_hold_by_bid (DEV-DB); without it the sysop PN says so and nothing else
-changes.
+Hold of a stored PN over the DB step bbs_hold_by_bid (DEV-DB, DB>BBS-33): H only from '$' / 'S+', reason and
+hold log in one transaction; 'ok' held now, 'H' was held already (counts as held), another state (forwarded ...),
+an unknown BID or an error: not held, the sysop PN says so. Only a PN is held (the DB step does not look at the
+type). A DB without the step (older module): the sysop PN says so and nothing else changes.
 """
 import logging
 import threading
@@ -79,13 +81,15 @@ def _react_ok(bbs, partner: str, now: float) -> bool:
         return True
 
 
-def _hold(bbs, bid: str) -> str:
+def _hold(bbs, bid: str, msg: dict = None) -> str:
     db = bbs.get_db()
     fnc = getattr(db, 'bbs_hold_by_bid', None)
     if not callable(fnc):
         return ACT_HOLD_NONE
+    if msg is not None and str(msg.get('message_type', '') or '').upper() != 'P':
+        return ACT_HOLD_FAIL            # the DB step would hold a bulletin too: only our PN
     try:
-        return ACT_HELD if fnc(bid, HOLD_REASON, 'SYSTEM') == 'ok' else ACT_HOLD_FAIL
+        return ACT_HELD if fnc(bid, HOLD_REASON, 'SYSTEM') in ('ok', 'H') else ACT_HOLD_FAIL
     except Exception as ex:     # noqa: BLE001 - the mail stays as it is
         BBS_LOG.error(LOG_TAG + f'hold {bid}: {ex!r}')
         return ACT_HOLD_FAIL
@@ -124,7 +128,7 @@ def react(bbs, bid: str, partner: str, box: str, reason: str, now: float = None)
             except Exception as ex:     # noqa: BLE001
                 BBS_LOG.error(LOG_TAG + f'queue build after reroute {bid}: {ex!r}')
     if not action:
-        action = _hold(bbs, bid)
+        action = _hold(bbs, bid, msg)
     if block == 'full':
         log_throttled(BBS_LOG, logging.WARNING, ('noroute_block_full', partner),
                       LOG_TAG + f'block list of {partner} full: nothing new blocked, the mail is held')

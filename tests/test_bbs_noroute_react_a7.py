@@ -74,6 +74,24 @@ class TestReaction(_Base):
         self.bbs._db.bbs_hold_by_bid.return_value = 'state'
         self.assertEqual(react._hold(self.bbs, BID), react.ACT_HOLD_FAIL)
 
+    def test_hold_answers_of_the_db_step(self):
+        """ DB>BBS-33: 'ok' held now, 'H' held already, another state / None / an error: not held """
+        fnc = self.bbs._db.bbs_hold_by_bid = mock.Mock()
+        for answer, want in (('ok', react.ACT_HELD), ('H', react.ACT_HELD), ('F', react.ACT_HOLD_FAIL),
+                             ('$', react.ACT_HOLD_FAIL), (None, react.ACT_HOLD_FAIL)):
+            with self.subTest(answer=answer):
+                fnc.return_value = answer
+                self.assertEqual(react._hold(self.bbs, BID, {'message_type': 'P'}), want)
+        fnc.side_effect = RuntimeError('rolled back')
+        with self.assertLogs('BBS', 'ERROR'):
+            self.assertEqual(react._hold(self.bbs, BID, {'message_type': 'P'}), react.ACT_HOLD_FAIL)
+
+    def test_hold_only_a_pn(self):
+        fnc = self.bbs._db.bbs_hold_by_bid = mock.Mock(return_value='ok')
+        self.assertEqual(react._hold(self.bbs, BID, {'message_type': 'B'}), react.ACT_HOLD_FAIL)
+        fnc.assert_not_called()
+        self.assertEqual(react._hold(self.bbs, BID, {'message_type': 'p'}), react.ACT_HELD)      # counter test
+
     def test_switch_on_reroute_without_the_blocked(self):
         self.bbs._pms_cfg['noroute_reroute'] = True
         self.bbs.send()
