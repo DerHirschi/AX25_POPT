@@ -143,6 +143,7 @@ class TestCtrlZField(_Field):
 class TestBinding(unittest.TestCase):
     """ Ctrl-Z (Control, also on macOS - not Cmd-Z) reaches send_ctrl_z and stops the Text class binding """
     def test_bound_on_the_input_field(self):
+        """ also on Windows without a desktop (KOORDINATION>GUI-307 3.) """
         from gui.guiMain.guiMain_Utilities import GuiUtilities
         src = inspect.getsource(GuiUtilities.set_keybinds)
         self.assertIn("('<Control-z>', '<Control-Z>')", src)
@@ -166,6 +167,8 @@ class TestBinding(unittest.TestCase):
             txt.bind(seq, lambda event: utils._root_cl.send_ctrl_z())
         txt.focus_force()
         root.update()
+        if root.focus_get() is not txt:      # Win service session (no desktop): no focus, keys never arrive
+            self.skipTest('no keyboard focus (no desktop): test_bound_on_the_input_field checks the binding')
         txt.event_generate('<Control-z>')
         root.update()
         self.assertEqual(calls, [1])
