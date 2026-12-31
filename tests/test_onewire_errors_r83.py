@@ -206,6 +206,24 @@ class PageTest(Base):
         self.assertEqual(answer, {'readings': {A: '21.5', B: None, C: None}, 'max': 10, 'error': '',
                                   'notes': {B: 'eio', C: 'power_on'}})
 
+    def test_notes_reach_the_remote_gui(self):
+        """ the remote GUI gets the answer of onewire.sensors as JSON over the net: notes survive the round
+        trip and equal the local answer; the query stays open to network operators """
+        import json
+        from core.ui_port import QUERIES
+        from test_ui_port_s2_facade import fake_core
+        self.tree.temp(A, 21500)
+        self.tree.slave(B, False, 1)
+        q = QUERIES['onewire.sensors']
+        self.assertFalse(q.local_only)
+        self.assertEqual(q.role, 'operator')
+        with patch.object(ow, 'get_all_1wire_paths', return_value=[A, B, C]), \
+                patch.object(ow, 'get_max_1wire', return_value=10), patch.dict(owp._last, clear=True):
+            local = q.fnc(fake_core())
+        remote = json.loads(json.dumps(local))
+        self.assertEqual(remote['notes'], {B: 'crc', C: 'missing'})
+        self.assertEqual(remote, local)
+
     def test_old_reader_without_notes(self):
         self.assertEqual(owp.read_result(lambda: ({A: '1.0'}, 3)),
                          {'readings': {A: '1.0'}, 'max': 3, 'error': '', 'notes': {}})
