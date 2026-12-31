@@ -215,9 +215,9 @@ class LiveCase(tv.ValuesCase):
     def _detail(self, key, paths, now, src_i) -> str:
         return ''
 
-    def check_role_hint(self):
+    def check_role_hint(self, name='role_hint'):
         """ GCV-31: a window locked for the role shows a hint remotely, not an empty table (green: a hint) """
-        keys, _steps, _roles = CASES['role_hint']
+        keys, _steps, _roles = CASES[name]
         role, form = self._role(), tv.FORM
         self._hold(keys)
         red, known, fixed = [], [], []
@@ -530,8 +530,20 @@ CASES.update({
                  (('peer_up', 'peer'), ('live_peer_connect', 'local'), ('live_prp_handshake', 'local'),
                   ('live_disco', 'local')), ('admin',)),
 })
+# operator / viewer: the peer's data is admin only remotely (see above) - with P up and its data at the station, the
+# remote pages must say so (GCV-31 rule: a hint, not an empty view); one side frame page per case
+CASES.update({
+    'peer_hint_routing': (('side:1.routing', 'rpage:operation.nodes'), (), ('operator', 'viewer')),
+    'peer_hint_bbs': (('side:1.bbs', 'window:pms_fwq_q'), (), ('operator', 'viewer')),
+    'peer_hint_prp': (('side:1.prp',), (), ('operator', 'viewer')),
+    'peer_hint_tracer': (('side:1.tracer',), (), ('operator', 'viewer')),
+})
+PEER_HINT_SETUP = {'peer_hint_routing': ('peer_up', 'peer_nodes'), 'peer_hint_bbs': ('peer_up', 'peer_mail'),
+                   'peer_hint_prp': ('peer_up', 'live_peer_connect', 'live_prp_handshake'),
+                   'peer_hint_tracer': ('live_tracer_pos', 'live_tracer_send', 'live_tracer_echo')}
 PEER_KINDS = {'peer_routing': 'routing', 'peer_links': 'routing', 'peer_bbs': 'bbs', 'peer_center': 'bbs',
-              'peer_tracer': 'tracer', 'peer_prp': 'prp'}
+              'peer_tracer': 'tracer', 'peer_prp': 'prp', 'peer_hint_routing': 'routing', 'peer_hint_bbs': 'bbs',
+              'peer_hint_prp': 'prp', 'peer_hint_tracer': 'tracer'}
 
 
 def _free_udp_ports(n: int) -> list:
@@ -637,6 +649,20 @@ class PeerLiveCase(LiveCase):
         type(self).known_late = getattr(type(self), 'known_late', []) + known
         return [m for m in bad if m not in known]
 
+    def check_peer_hint(self, name):
+        """ the station gets the peer's data (the setup steps), then the role check of the remote pages """
+        try:
+            for step in PEER_HINT_SETUP[name]:
+                side = 'peer' if step.startswith('peer_') else 'local'
+                local, _remote = self._trigger(step, side)
+                self._note(f'GCLT {name} {step}@{side} {self._role()} {tv.FORM} (setup): {str(local.get("data"))[:300]}')
+                time.sleep(3.0)
+            rep = self._ask('do:live_peer_report@local')[0].get('data', {})
+            self._note(f'GCLP {name} station before the check: {str(rep)[:600]}')
+            self.check_role_hint(name)
+        finally:
+            type(self)._peer_stop()
+
     def check_peer(self, name):
         type(self).known_late = []
         try:
@@ -660,7 +686,8 @@ for _name, _kind in PEER_KINDS.items():
         _c = type(f'TestLive{_role.capitalize()}Peer{_name[5:].capitalize()}', (PeerLiveCase,),
                   {'KEYS': CASES[_name][0], 'LINE_S': 0.0, 'ROLE': '' if _role == 'admin' else _role,
                    '__module__': __name__, 'CASES': (_name,), 'KIND': _kind,
-                   f'test_live_{_name}': lambda self, c=_name: self.check_peer(c)})
+                   f'test_live_{_name}': (lambda self, c=_name: self.check_peer_hint(c)) if _name in PEER_HINT_SETUP
+                   else (lambda self, c=_name: self.check_peer(c))})
         globals()[_c.__name__] = _c
 del _c
 
