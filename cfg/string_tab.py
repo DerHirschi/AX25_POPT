@@ -702,7 +702,7 @@ STR_TABLE = {
     'close_port': (
         'Info: Versuche Port {} zu schließen.',
         'Info: Try to close Port {}.',
-        'info probeer poort te sluiten',
+        'Info: probeer poort {} te sluiten.',
         'Info: Tentative de fermeture du Port {}.',
         'Info: Pokus o uzavření portu {}.',
         'Info: Próba zamknięcia portu {}.',
@@ -714,7 +714,7 @@ STR_TABLE = {
     'port_closed': (
         'Info: Port {} erfolgreich geschlossen.',
         'Info: Port {} closed successfully.',
-        'info: poort goed gesloten',
+        'Info: poort {} goed gesloten.',
         'Info: Port {} fermé avec succès.',
         'Info: Port {} úspěšně uzavřen.',
         'Info: Port {} zamknięty pomyślnie.',
@@ -786,7 +786,7 @@ STR_TABLE = {
     'setting_saved': (
         'Info: {}-Einstellungen wurden gespeichert.',
         'Info: {}-Settings saved.',
-        'instellingen opgeslagen',
+        'Info: {}-instellingen opgeslagen.',
         'Info: {}-paramètres sauvegardés',
         'Info: Nastavení {} bylo uloženo.',
         'Info: Ustawienia {} zostały zapisane.',
@@ -4269,7 +4269,7 @@ STR_TABLE = {
         'Bandauslastung Port {} (%) – 10-Minuten-Verlauf',
         'Band utilization port {} (%) – 10-minute trend',
         'Bandgebruikpoort {} (%) – 10-minutentrend',
-        'Utilisation de la bande passante (%) – Tendance sur 10 minutes',
+        'Utilisation de la bande passante port {} (%) – Tendance sur 10 minutes',
         'Vytížení portu {} (%) – 10minutový průběh',
         'Wykorzystanie pasma port {} (%) – trend 10-minutowy',
         'Utilização da banda porta {} (%) – Tendência 10 minutos',
