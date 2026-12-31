@@ -935,7 +935,9 @@ class ViewCase(LiveCase):
             diffs = tv.value_diffs(k, local, remote)
             self._note(f'GCLR {name} {k} {self._role()}: followed {len(followed)} steps, failed {failed is not None}, '
                        f'hint {hints[:3]}, empty tables {empty}, {len(diffs)} differ: '
-                       f'{[t[:240] for _p, t in diffs[:4]]}')
+                       f'{[t[:240] for _p, t in diffs[:4]]}; remote {len(_rows(remote, k))} paths '
+                       f'{[(p, str(v)[:160]) for p, v in sorted(_rows(remote, k).items())[:6]]}, title '
+                       f'{remote.get("title", "")!r}, errors {str(remote.get("errors"))[:300]}')
             if (failed is not None or not followed) and not hints:
                 red.append(k)
         if red:
