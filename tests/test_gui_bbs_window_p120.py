@@ -137,8 +137,12 @@ class Window(unittest.TestCase):
             return 7
 
         def snapshot(_owner, name):
-            return {'bbs.state': {'on': True, 'bbs_call': 'MD1BBS', 'partners': [], 'events': []},
-                    'bbs.fwd_q_state': {'ports': {1: {'block_timer': 0}}, 'partners': {}}}.get(name)
+            # GCV-37: as the core's snapshot store gives them locally - frozen (mappingproxy, tuples), not dicts
+            from core.ui_port.plain import plain
+            from core.ui_port.queries import freeze
+            value = {'bbs.state': {'on': True, 'bbs_call': 'MD1BBS', 'partners': [], 'events': []},
+                     'bbs.fwd_q_state': {'ports': {1: {'block_timer': 0}}, 'partners': {}}}.get(name)
+            return None if value is None else freeze(plain(value))
         from gui.guiMain import ui_access
         for patch in (mock.patch.object(ui_access, 'core_query_async', query_async),
                       mock.patch.object(ui_access, 'snapshot', snapshot),
@@ -205,6 +209,35 @@ class Window(unittest.TestCase):
             self.assertTrue(shown)                                          # drawn again without a refresh
             self.assertFalse(self.win.busy())
             self.assertIsNone(self.win._overview_again)
+
+    def test_counters_wait_for_the_remote_port_table(self):
+        # GCV-37: the remote GUI's first bbs.fwd_q_state was still out - the port table stayed empty while busy()
+        # said done; now busy() waits while it is out (only on that tab) and the table is drawn as soon as it came
+        from gui.bbs_gui.bbs_window import window as wmod
+        from gui.guiMain import ui_access
+        from core.ui_port.plain import plain
+        from core.ui_port.queries import freeze
+        out = {'pending': True, 'value': None}
+        snap = ui_access.snapshot
+        with mock.patch.object(ui_access, 'snapshot_pending',
+                               lambda _o, name: out['pending'] and name == 'bbs.fwd_q_state'), \
+                mock.patch.object(ui_access, 'snapshot',
+                                  lambda o, name: out['value'] if name == 'bbs.fwd_q_state' else snap(o, name)), \
+                mock.patch.object(wmod, 'OVERVIEW_AGAIN_MS', 1):
+            self.win.show('diag', 'counters')
+            self.assertTrue(self.win.busy())
+            self.assertEqual(self.win._port_table.tree.get_children(), ())
+            self.win.show('diag', 'events')
+            self.assertFalse(self.win._counters_wait and self.win.visible_tab() == ('diag', 'counters'))
+            self.win.show('diag', 'counters')
+            out['pending'], out['value'] = False, freeze(plain({'ports': {0: {'block_timer': 0}}, 'partners': {}}))
+            for _ in range(30):
+                self.tk_root.update()
+                if self.win._port_table.tree.get_children():
+                    break
+                time.sleep(0.01)
+            self.assertEqual(len(self.win._port_table.tree.get_children()), 1)      # drawn without a refresh
+            self.assertFalse(self.win.busy())
 
     def test_only_the_tab_in_front_asks(self):
         self.win.show('diag', 'events')

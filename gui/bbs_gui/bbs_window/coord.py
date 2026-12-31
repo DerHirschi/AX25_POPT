@@ -16,6 +16,7 @@ Read only here; nothing waits in the Tk thread.
 """
 import time
 import tkinter as tk
+from collections.abc import Mapping
 from tkinter import ttk
 
 from gui.bbs_gui.bbs_settings import fwdneg_model as fm
@@ -91,7 +92,8 @@ class CoordTabs:
 
     def _wp_partners(self) -> list:
         snap = ui_access.snapshot(self._root_win, 'bbs.state') or {}
-        return sorted({str(p.get('call') or '').upper() for p in snap.get('partners') or () if isinstance(p, dict)}
+        # GCV-37: the partners of a local snapshot are frozen (mappingproxy): Mapping, not dict
+        return sorted({str(p.get('call') or '').upper() for p in snap.get('partners') or () if isinstance(p, Mapping)}
                       - {''})
 
     def _ask_wp(self):

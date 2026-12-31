@@ -5,6 +5,7 @@ bbs.rx_errors, bbs.passive_stats, bbs.fwd_q_state). Texts over tr(key) (get_strT
 Severity is never colour alone: the level column has its word, the tag only colours it (palette of gui/routing).
 """
 import time
+from collections.abc import Mapping
 
 from bbs.bbs_events_const import KINDS, SEVERITIES
 import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
@@ -170,8 +171,10 @@ def port_rows(state: dict, tr, now: float = None) -> list:
     """ bbs.fwd_q_state ports -> rows (port, blocked until, bytes, tasks); a block in the past is 'free' """
     now = time.time() if now is None else now
     rows = []
-    for port_id, var in sorted(dict((state or {}).get('ports') or {}).items(), key=lambda kv: str(kv[0])):
-        var = var if isinstance(var, dict) else {}
+    # GCV-37: a local snapshot comes frozen (mappingproxy, no dict), over the network as a dict - both are Mappings
+    ports = state.get('ports') if isinstance(state, Mapping) else None
+    for port_id, var in sorted(dict(ports if isinstance(ports, Mapping) else {}).items(), key=lambda kv: str(kv[0])):
+        var = var if isinstance(var, Mapping) else {}
         until = var.get('block_timer') or 0
         blocked = isinstance(until, (int, float)) and until > now
         rows.append((f'p{port_id}', (str(port_id), fmt_ts(until) if blocked else tr('bw_cnt_free'),

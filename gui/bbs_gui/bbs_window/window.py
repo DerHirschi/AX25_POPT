@@ -15,6 +15,7 @@ admin (a remote admin gets the window, operator and viewer are refused by WINDOW
 """
 import time
 import tkinter as tk
+from collections.abc import Mapping
 from tkinter import messagebox, ttk
 
 from gui.bbs_gui.bbs_status_view import BBSStatusView
@@ -83,6 +84,7 @@ class BBSWindow(CoordTabs, PoPTToplevel):
         return bool(self._pending) or bool(getattr(self, '_fwdq', None) and self._fwdq.busy()) \
             or getattr(self, '_overview_wait', False) \
             or ui_access.snapshot_pending(self._root_win, 'bbs.state') \
+            or (getattr(self, '_counters_wait', False) and self.visible_tab() == ('diag', 'counters')) \
             or self._coord_busy()
 
     def visible_tab(self) -> tuple:
@@ -168,12 +170,14 @@ class BBSWindow(CoordTabs, PoPTToplevel):
             except tk.TclError:
                 pass                    # already gone with the window
             self._after = None
-        again, self._overview_again = getattr(self, '_overview_again', None), None
-        if again is not None:
-            try:
-                self.after_cancel(again)
-            except tk.TclError:
-                pass
+        for name in ('_overview_again', '_counters_again'):
+            again = getattr(self, name, None)
+            setattr(self, name, None)
+            if again is not None:
+                try:
+                    self.after_cancel(again)
+                except tk.TclError:
+                    pass
         for ticket in list(self._pending.values()):
             if ticket > 0:
                 ui_access.core_query_cancel(self._root_win, ticket)
@@ -501,8 +505,29 @@ class BBSWindow(CoordTabs, PoPTToplevel):
     def _ask_counters(self):
         self._ask('counters', 'bbs.passive_stats', self._counters_came)
         state = ui_access.snapshot(self._root_win, 'bbs.fwd_q_state')
-        if isinstance(state, dict):
+        # GCV-37: the remote GUI's first answer (or a newer version) is out - busy, drawn again as soon as it is here
+        pending = ui_access.snapshot_pending(self._root_win, 'bbs.fwd_q_state')
+        self._counters_wait = state is None or pending
+        if pending and not getattr(self, '_counters_again', None):
+            self._counters_again = self.after(OVERVIEW_AGAIN_MS, self._counters_once_more)
+        if isinstance(state, Mapping):      # GCV-37: locally frozen (mappingproxy), remotely a dict
             self._port_table.set_rows(bm.port_rows(state, self._tr))
+
+    def _counters_once_more(self):
+        self._counters_again = None
+        try:
+            if self.visible_tab() == ('diag', 'counters'):
+                state = ui_access.snapshot(self._root_win, 'bbs.fwd_q_state')
+                pending = ui_access.snapshot_pending(self._root_win, 'bbs.fwd_q_state')
+                self._counters_wait = state is None or pending
+                if isinstance(state, Mapping):
+                    self._port_table.set_rows(bm.port_rows(state, self._tr))
+                if pending:                             # only while a fetch is out (a refusal stays None: no loop)
+                    self._counters_again = self.after(OVERVIEW_AGAIN_MS, self._counters_once_more)
+            else:
+                self._counters_wait = False             # another tab: nothing of it waits
+        except tk.TclError:
+            pass                                        # closed meanwhile
 
     def _counters_came(self, value):
         stats = value if isinstance(value, dict) else {}

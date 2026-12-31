@@ -1,6 +1,8 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- BBS-Fenster: Diagnose > Zähler zeigt die Port-Blocks jetzt auch lokal (bisher nur in der Fern-GUI), und die
+  WP-Abfrage unter Koordinierung kennt lokal wieder die Partner (GCV-37).
 - Fern-GUI: Die BBS-Übersicht (neu / gehalten / heute abgelehnt) zeigt nach dem Anmelden gleich die Zähler.
   Bisher blieb bis zu 30 s der Stand vom Login stehen, ohne Zähler (GCV-33).
 - NETX (BBS-Einstellungen, Partner > NETX): Der Abstand kennt jetzt auch „täglich“ (ab Werk weiter wöchentlich).
