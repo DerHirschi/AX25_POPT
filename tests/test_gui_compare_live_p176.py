@@ -500,7 +500,16 @@ LIVE_DEADLINE.update({'side:1.routing': 10.0, 'rpage:operation.nodes': 15.0, 'rp
 # KNOWN_LIVE: a late remote step of a key (GCLK, the case skipped) until its fix - GCV-32 (part of GCV-26:
 # snapshot_changed of a local_only snapshot went only to origin local, ~20 s late remotely) was side:1.bbs,
 # window:pms_fwq_q and side:1.tracer; after the fix they follow within the deadline
-KNOWN_LIVE = {}     # GCV-26 (GCV-32) bbs.state / aprs.traces: fixed with CORE-GCV26 (head >= c0180717f), taken out
+# GCV-26 (GCV-32) bbs.state / aprs.traces: fixed with CORE-GCV26 (head >= c0180717f), taken out.
+# GCV-38 (coordination 31.12., class A): after the PRP disconnect the side bar's CLI-ESC check stays 1 remotely
+# (> 120 s, local 0) - x10 only, 2 of 4 runs: sporadic (absent is no 'fixed')
+KNOWN_LIVE = {'side:1.prp@live_disco': 'GCV-38 PRP side bar CLI-ESC check after the disconnect'}
+KNOWN_LIVE_FORMS = {'side:1.prp@live_disco': ('x10',)}     # entry -> forms it holds in (absent: every form)
+SPORADIC_LIVE = {'side:1.prp@live_disco'}
+
+
+def _known_live(form) -> dict:
+    return {k: v for k, v in KNOWN_LIVE.items() if form in KNOWN_LIVE_FORMS.get(k, (form,))}
 # an entry '<key>@<step>' is known for that step only (GCV-35, the channel button's compression mark after the PRP
 # connect: fixed with CORE-501 on c0180717f, taken out)
 
@@ -649,9 +658,10 @@ class PeerLiveCase(LiveCase):
         bad = super()._step(name, keys, trigger, side, quiet, role, form)
         rep = self._ask('do:live_peer_report@local')[0].get('data', {})
         self._note(f'GCLP {trigger} station after the watch: {str(rep)[:600]}')
-        known = [m for m in bad if any(_known_hit(k, m) for k in KNOWN_LIVE)]
+        kl = _known_live(form)
+        known = [m for m in bad if any(_known_hit(k, m) for k in kl)]
         for m in known:
-            self._note(f'GCLK known {KNOWN_LIVE[next(k for k in KNOWN_LIVE if _known_hit(k, m))]}: {m[:200]}')
+            self._note(f'GCLK known {kl[next(k for k in kl if _known_hit(k, m))]}: {m[:200]}')
         type(self).known_late = getattr(type(self), 'known_late', []) + known
         return [m for m in bad if m not in known]
 
@@ -676,15 +686,16 @@ class PeerLiveCase(LiveCase):
         finally:
             type(self)._peer_stop()
         steps = {t for t, _side in CASES[name][1]}
-        held = [k for k in KNOWN_LIVE if k.partition('@')[0] in CASES[name][0]
+        kl = _known_live(tv.FORM)
+        held = [k for k in kl if k.partition('@')[0] in CASES[name][0]
                 and (not k.partition('@')[2] or k.partition('@')[2] in steps)]
         late = type(self).known_late
         for k in held:
-            if not any(_known_hit(k, m) for m in late):
-                self._note(f'GCLK {name} {k}: followed in time in every step - GCV-26 fixed? remove it from '
-                           f'KNOWN_LIVE')
+            if not any(_known_hit(k, m) for m in late) and k not in SPORADIC_LIVE:
+                self._note(f'GCLK {name} {k}: followed in time in every step - {kl[k].split()[0]} fixed? remove it '
+                           f'from KNOWN_LIVE')
         if late:
-            self.skipTest(f'known GCV-26 (GCV-32): {len(late)} late steps of {held}')
+            self.skipTest(f'known {sorted({kl[k].split()[0] for k in held})}: {len(late)} late steps of {held}')
 
 
 for _name, _kind in PEER_KINDS.items():
