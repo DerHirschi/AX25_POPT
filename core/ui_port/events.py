@@ -125,6 +125,10 @@ class Subscription:
         self.role = role
         self.origin = 'local' if origin == 'local' else 'net'      # from the client registry (LOCAL_KINDS)
         self.owner = owner
+        # live (v.100, 'snapshots' full (2000) for hours): a subscription of the core round itself (the snapshots)
+        # belongs to whichever thread beats the core now - R81 moves the beat between the Tk thread and the own
+        # core_tasker thread (close the GUI only / it comes back); drain_owned takes it over (UiEvents.subscribe)
+        self.follow_round = False
         self.maxlen = int(maxlen)
         self.delivered = 0
         self.dropped = 0
@@ -319,12 +323,14 @@ class UiEvents:
         self.published = 0
 
     def subscribe(self, handler, name: str = 'ui', owner: threading.Thread = None, client=None,
-                  kinds=None, role=None, origin='net', record=None) -> Subscription:
+                  kinds=None, role=None, origin='net', record=None, follow_round: bool = False) -> Subscription:
         """ client: a UiClient's id (issued by the core) - it gets job_done only of its own jobs (tag == client),
         and only the kinds its role may see (role required, roles.KIND_ROLE); kinds: only these kinds reach it
         (resync always). Without client: an in-process collector (the Tk window), every kind """
         sub = Subscription(handler, name, owner or threading.current_thread(), self._maxlen, client=client,
                            kinds=kinds, role=role, origin=origin, gate=lambda: self.channel_gate, record=record)
+        # follow_round: drained by the core round (drain_owned) in whichever thread it runs - never a client's
+        sub.follow_round = bool(follow_round) and client is None
         with self._lock:
             self._subs = self._subs + (sub,)
         logger.info(f"UI events: '{sub.name}' subscribed (thread '{sub.owner.name}')")
@@ -359,6 +365,11 @@ class UiEvents:
         """ Drains every subscriber owned by the calling thread (the core tasker in the Tk thread), except those
         in skip (drained by their own collector, U8b) """
         me = threading.current_thread()
+        for sub in self._subs:
+            if sub.follow_round and sub.owner is not me and not any(sub is s for s in skip):
+                logger.info(f"UI events: '{sub.name}' follows the core round to thread '{me.name}' "
+                            f"(was '{getattr(sub.owner, 'name', '?')}')")
+                sub.owner = me          # the beat moved (R81): its queue is this thread's now
         return sum(sub.drain(budget_s) for sub in self._subs
                    if sub.owner is me and not any(sub is s for s in skip) and sub.has_work())
 

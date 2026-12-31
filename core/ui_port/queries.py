@@ -205,8 +205,9 @@ class Snapshots:
         snapshot is built within len(SNAPSHOTS) rounds - a snapshot made dirty every round cannot starve the others """
         if self._sub is None and self._events is not None:
             kinds = {k for q in SNAPSHOTS.values() for k in q.dirty_on}
-            # owner: the core tasker thread (refresh runs there); ui_task drains it (drain_owned) before refresh
-            self._sub = self._events.subscribe(self._on_event, name='snapshots', kinds=kinds)
+            # owner: the thread of the core round (refresh runs there); ui_task drains it (drain_owned) before
+            # refresh - follow_round: also after the beat moved to another thread (R81, live v.100 queue full)
+            self._sub = self._events.subscribe(self._on_event, name='snapshots', kinds=kinds, follow_round=True)
         now = time.monotonic() if now is None else now
         due = {n for n, q in SNAPSHOTS.items() if now - self._built_at.get(n, -1e9) >= q.refresh_s} | self._dirty
         self._dirty = set()
