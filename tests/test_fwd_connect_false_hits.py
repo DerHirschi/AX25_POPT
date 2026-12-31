@@ -13,8 +13,10 @@ window), FUZZ_N random cases (POPT_FUNK_FWD_FUZZ_N, default 20000) from the seed
 fixed). Long form: POPT_FUNK_TEST_CORPUS (a folder in the copy root with the anonymised captures) adds their payloads
 in every state; a larger POPT_FUNK_FWD_FUZZ_N for night runs.
 A hit prints its state, seed (replay: case_of(seed)), input (repr) and the change. Known findings are tolerated only
-by their exact picture (re-run without the frame end prompt -> no change): KNOWN GCV-100 (J83-1, a frame end inside
-the mail text ends the read window), KNOWN GCV-101 (J83-2, the box's side stop ends it). Everything else is red.
+by their exact picture; since GCV-100..112 are on the base (TESTWACHE-230) there is none left: every hit is red.
+A hit (coordination 31.12.) is a hop taken, given back or learnt, or a route change. An expectation that ends
+(fwd.expect, fwd.typed_word of GCV-110 go to None / empty) is none; one newly set or changed is. A candidate (GCV-103 read_back,
+GCV-107/110 answer_cand: waits for the prompt, no hop) is allowed and counted.
 """
 import cli  # noqa: F401  (import order: avoids circular imports)
 import collections
@@ -38,8 +40,12 @@ CORPUS = os.environ.get('POPT_FUNK_TEST_CORPUS', '')
 SHOW = 25
 _WEAK = [False]
 _BASE = frozenset(('hops', 'route', 'route_result', 'prompts', 'rx_buf', 'rx_broken', 'rx_mon_carry', 'tx_tail',
-                   'tx_broken', 'expect', 'typed_until', 'read_until'))
-_VOLATILE = ('expect', 'weak', 'until', 'buf', 'tail', 'broken', 'carry', 'cand', 'pend')   # GCV-107 candidate
+                   'tx_broken', 'typed_until', 'read_until', 'side_stop'))
+_VOLATILE = ('until', 'buf', 'tail', 'broken', 'carry')
+_EXPECT = ('fwd.expect', 'fwd.typed_word')              # may end (-> None / empty), never be set or changed
+_CANDIDATE = ('fwd.read_back', 'fwd.answer_cand')       # allowed while no hop follows (TESTWACHE-227)
+_EMPTY = frozenset(('None', "''", '{}', '[]', '()', 'False', '0.0'))
+_LAST = {}
 
 # J83 bait mails (read window): status lines of the link's calls in the mail text, cut at every position
 BAIT = (b'Hello all,\rsee https://example.org/x\r*** reconnected to NOA:MD2NOA\rbye\r',
@@ -117,30 +123,14 @@ def run(state: str, items: list, setup_seed: str, no_prompt=False, line_start=No
                 closes.append(prompt_shape(link.fwd.rx_buf) or '')
     after = snap(link, read)
     change = {k: (before.get(k), after.get(k)) for k in set(before) | set(after) if before.get(k) != after.get(k)}
+    _LAST.clear()
+    for k in _EXPECT:
+        if k in change and change[k][1] in _EMPTY:
+            _LAST['ended'] = change.pop(k)
+    for k in _CANDIDATE:
+        if k in change:
+            _LAST['candidate'] = change.pop(k)
     return change or None, closes, prefix
-
-
-def picture(state: str, items: list, setup_seed: str, closes: list):
-    """ KNOWN GCV-100 / GCV-101 only by the exact picture: the read window was ended by a frame end inside the mail,
-        and without that frame end as a prompt there is no change """
-    if state not in G.READ_STATES or not closes:
-        return None
-    change, _closes, _prefix = run(state, items, setup_seed, no_prompt=True)
-    if change is not None:
-        return None
-    return 'KNOWN GCV-101' if '-->' in closes[0] or '(A)=' in closes[0] else 'KNOWN GCV-100'
-
-
-def alias_picture(state: str, items: list, prefix: bytes, change: dict):
-    """ KNOWN GCV-107 (fix not on this base yet, TESTWACHE-227): after 'C <alias>' the answer's call is taken at
-        once instead of a candidate - exactly one hop more, to a call of an answer line, unconfirmed (the oracle
-        excluded confirmed ones). With the fix the candidate is no hop and this picture is gone """
-    if state != 'c_alias' or 'stack' not in change:
-        return None
-    (before, after), new = change['stack'], change.get('call', (None, M.TARGET))[1]
-    if len(after) != len(before) + 1 or new not in {c for _i, c in G.answer_calls(items, prefix)}:
-        return None
-    return 'KNOWN GCV-107' + (' (self)' if 'call' not in change else '')   # self: the answer names the hop itself
 
 
 def case_of(seed: str):
@@ -161,24 +151,19 @@ class _Fuzz(unittest.TestCase):
         self.addCleanup(lambda: _WEAK.__setitem__(0, False))
         self.n = 0
         self.excluded = collections.Counter()
-        self.hits, self.known = [], collections.Counter()
-        self.tails = collections.Counter()
+        self.hits, self.info = [], collections.Counter()
         self.t0 = time.time()
 
     def check(self, state: str, items: list, setup_seed: str, seed: str, name: str):
         self.n += 1
         change, closes, prefix = run(state, items, setup_seed)
+        for k in _LAST:
+            self.info[k] += 1
         why = G.genuine(items, state, prefix)
         if why is not None:
             self.excluded[why.split(' ')[0]] += 1
             return
         if change is None:
-            return
-        pic = picture(state, items, setup_seed, closes) or alias_picture(state, items, prefix, change)
-        if pic:
-            self.known[pic] += 1
-            if closes:
-                self.tails[(closes[0] or '?')[-1:]] += 1
             return
         self.hits.append(f'{state} seed={seed} ({name}) change={change} closes={closes[:2]!r} '
                          f'input={items!r}'[:900])
@@ -187,14 +172,11 @@ class _Fuzz(unittest.TestCase):
         secs = time.time() - self.t0
         ex = sum(self.excluded.values())
         sys.stderr.write(f'\n[fwd-false-hits] {label}: cases={self.n} excluded={ex} {dict(self.excluded)} '
-                         f'new={len(self.hits)} known={dict(self.known)} tails={dict(self.tails)} {secs:.1f}s '
+                         f'new={len(self.hits)} known=0 ended/candidate={dict(self.info)} {secs:.1f}s '
                          f'seed={SEED}\n')
         if self.hits:
             self.fail(f'{len(self.hits)} false hits (new), first {SHOW}:\n' + '\n'.join(self.hits[:SHOW]))
         self.assertLess(ex, max(1, self.n) * 0.5, f'oracle excludes too much: {dict(self.excluded)}')
-        if self.known:
-            self.skipTest(f'{label}: ' + ', '.join(f'{k} x{v}' for k, v in sorted(self.known.items())) +
-                          f' (frame end tails {dict(self.tails)}); no new hit in {self.n} cases')
 
 
 class TestTemplates(_Fuzz):
@@ -219,7 +201,7 @@ class TestTemplates(_Fuzz):
         self.verdict('templates')
 
     def test_bait_mails_every_cut(self):
-        """ J83 baits in a read window: only the known pictures (GCV-100/101) may take the link back """
+        """ J83 baits in a read window: nothing takes the link back (GCV-100/101/103 on the base) """
         for bi, data in enumerate(BAIT):
             for state in sorted(G.READ_STATES):
                 for k in range(0, len(data)):
@@ -301,13 +283,11 @@ class TestCounterChecks(_Fuzz):
                              f'{SEED}/gegen/lesen')
         self.assertIsNotNone(change)
 
-    def test_gcv100_picture_is_seen(self):
-        """ the classifier: a frame end 'Subject:' in the mail is the GCV-100 picture (while it is open) """
+    def test_j83_bait_takes_nothing(self):
+        """ GCV-100 fixed: a frame end 'Subject:' in the mail keeps the read window, the quoted end line no hop """
         items = [b'\rFrom: MD5XYZ\rSubject:', b' test\rDisconnected fm MD4USR\r']
-        change, closes, _p = run('lesen', items, f'{SEED}/gegen/j83')
-        if change is None:
-            self.skipTest('GCV-100 fixed: the bait takes nothing')
-        self.assertEqual(picture('lesen', items, f'{SEED}/gegen/j83', closes), 'KNOWN GCV-100')
+        change, _closes, _p = run('lesen', items, f'{SEED}/gegen/j83')
+        self.assertIsNone(change)
 
     def test_oracle_quotes_and_midline(self):
         for line in (b'> *** reconnected to MD2NOA\r', b'Re: *** reconnected to MD2NOA\r',
