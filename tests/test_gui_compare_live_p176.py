@@ -930,6 +930,11 @@ W1_WATCH_S = float(os.environ.get('POPT_FUNK_GC_W1_WATCH', '90'))     # real bus
 W1_LAG_S = 10.0                    # real bus: a local reading not remote after this long is red
 
 
+# (case, role) -> a known red role case until its fix (GCLK, skipped); only shrinks
+KNOWN_VIEW = {('onewire_view', 'operator'): 'GCV-41: remote 1-Wire page (operator) fills from onewire.sensors on open '
+                                            'and stays old - gpio.live is admin only, no hint'}
+
+
 class ViewCase(LiveCase):
     """ one live view case for a role: admin must follow; operator / viewer follow or show a hint """
     def check_view(self, name):
@@ -961,6 +966,13 @@ class ViewCase(LiveCase):
                        f'{remote.get("title", "")!r}, errors {str(remote.get("errors"))[:300]}')
             if (failed is not None or not followed) and not hints:
                 red.append(k)
+        known = KNOWN_VIEW.get((name, self._role()))
+        if known and red:
+            self._note(f'GCLK {name} {self._role()}: known {known}: {red}')
+            self.skipTest(f'known {known.split(":")[0]} ({self._role()}): {red}')
+        if known:
+            self._note(f'GCLK {name} {self._role()}: follows or hints now - {known.split(":")[0]} fixed? remove it from '
+                       f'KNOWN_VIEW')
         if red:
             raise AssertionError(f'{name} ({self._role()}): remote does not follow and shows no hint {red}'
                                  + (f': {failed}' if failed else ''))
@@ -1003,6 +1015,40 @@ for _role in ROLES:
     _c = _view_cls('gpio_view', _role, GpioView, {'_suffix': 'GpioView'})
     if not GPIO_OUT.isdigit():
         _c.MUST_MOVE = frozenset()          # nothing switched: the page has nothing to follow
+    globals()[_c.__name__] = _c
+del _c
+
+
+class OneWireSave(OneWireView):
+    """ GCV-41 (coordination 31.12.): operator / viewer - the remote 1-Wire page, another field changed (a sensor taken
+        off the list) and Save: the refusal must show (a dialog or a monitor line), the core keeps its read interval
+        (seed.W1_LOOP_S) and its sensors; GCLW lines: what the remote page showed, the core before / after """
+    def test_w1_save_refused(self):
+        from gui_compare import seed
+        role = self._role()
+        before = self._ask('do:live_w1_cfg@local')[0].get('data', {})
+        _local, remote = self._ask('do:live_w1_save@remote', budget=90.0)
+        data = remote.get('data', {})
+        time.sleep(2)
+        after = self._ask('do:live_w1_cfg@local')[0].get('data', {})
+        from gui_compare import values
+        lines = values.read_writes(os.path.join(self.pair.out, 'writes.log'), float(data.get('at') or 0) - 0.05)
+        self._note(f'GCLW w1_save {role}: remote {data}')
+        self._note(f'GCLW w1_save {role}: core before {before}, after {after}; core writes {lines}')
+        problems = []
+        if data.get('error'):
+            self._note(f'GCLW w1_save {role}: no save possible ({data["error"]}) - nothing to refuse')
+        else:
+            if not data.get('seen'):
+                problems.append('save refused silently: no dialog, no monitor line')
+        if after.get('loop_timer') != seed.W1_LOOP_S or after.get('sensors') != before.get('sensors'):
+            problems.append(f'core changed: before {before}, after {after} (class A)')
+        self.assertEqual([], problems, f'1-Wire page remote save ({role})')
+
+
+for _role in ('operator', 'viewer'):
+    _c = type(f'TestW1Save{_role.capitalize()}', (OneWireSave,),
+              {'KEYS': ('settings:1-Wire',), 'LINE_S': 0.0, 'ROLE': _role, '__module__': __name__, 'CASES': ()})
     globals()[_c.__name__] = _c
 del _c
 

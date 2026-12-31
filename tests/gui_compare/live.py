@@ -423,7 +423,87 @@ def _w1_watch(gui, finish):
     finish({'at': time.time(), 'watch': True})
 
 
+def _w1_cfg(core):
+    """ GCV-41 check: the core's 1-Wire config (read interval, sensors var -> path) """
+    from cfg.popt_config import POPT_CFG
+    return {'loop_timer': POPT_CFG.get_1wire_loop_timer(),
+            'sensors': {k: str((v or {}).get('device_path', ''))[-4:] for k, v in POPT_CFG.get_1wire_sensor_cfg().items()}}
+
+
+W1_SAVE_LOAD_S = 6.0
+W1_SAVE_AFTER_S = 8.0
+
+
+def _w1_save(gui, finish):
+    """ GCV-41 check (remote side): the 1-Wire page of the settings window - what it shows (sensors, read interval),
+        then another field changed (the last sensor taken off the list) and Save; the dialogs and monitor lines that
+        come within W1_SAVE_AFTER_S """
+    from tkinter import messagebox
+    tm = gui.toplevel_manager if hasattr(gui, 'toplevel_manager') else None
+    win = tm.open_settings_window('all_sett') if tm is not None else None
+    if win is None or not win.show_tab('1-Wire'):
+        finish({'error': 'settings window / page 1-Wire not there', 'at': time.time(),
+                'tabs': sorted(getattr(win, '_win_tab', {}) or {})[:40] if win is not None else None})
+        return
+    seen, saved = [], {}
+
+    def wrap(obj, name):
+        old = getattr(obj, name)
+
+        def rec(*a, **kw):
+            seen.append(f'{name}: {" | ".join(str(x) for x in a[:2])}'[:300])
+            return old(*a, **kw)
+        setattr(obj, name, rec)
+        saved[(obj, name)] = old
+
+    def press():
+        page = win.page('1-Wire')
+        if page is None:
+            finish({'error': 'page 1-Wire not built', 'at': time.time()})
+            return
+        shown = {k: str((v or {}).get('device_path', ''))[-4:] for k, v in dict(getattr(page, '_sensors', {})).items()}
+        view = {k: str((v or {}).get('device_path', ''))[-4:]
+                for k, v in dict(page.cfg_view().get_1wire_sensor_cfg()).items()}
+        timer = page._timer_var.get()
+        covered = [str(c) for c in page.winfo_children() if 'gcv20' in str(c)] + \
+                  [str(c) for c in _children(page) if str(c).endswith('gcv20_unread_note')]
+        for name in ('showwarning', 'showerror', 'showinfo'):
+            wrap(messagebox, name)
+        wrap(gui, 'sysMsg_to_monitor')
+        if shown:
+            last = sorted(shown)[-1]
+            page._sensors = {k: v for k, v in page._sensors.items() if k != last}
+            change = f'sensor {last} taken off'
+        else:
+            change = 'no sensor on the page: nothing to take off'
+        at = time.time()
+        ok = win._save_btn()
+
+        def report():
+            for (obj, name), old in saved.items():
+                setattr(obj, name, old)
+            finish({'at': at, 'shown_sensors': shown, 'cfg_view_sensors': view, 'timer_shown': timer,
+                    'covered': covered, 'change': change, 'save_btn': ok, 'seen': seen[:8]})
+        gui.main_win.after(int(W1_SAVE_AFTER_S * 1000), report)
+    gui.main_win.after(int(W1_SAVE_LOAD_S * 1000), press)
+
+
+def _children(w):
+    out, stack = [], [w]
+    while stack:
+        cur = stack.pop()
+        try:
+            kids = cur.winfo_children()
+        except Exception:       # noqa: BLE001 - a widget that went
+            kids = []
+        out.extend(kids)
+        stack.extend(kids)
+    return out
+
+
 LIVE.update({
+    'live_w1_cfg': _core_step(_w1_cfg),
+    'live_w1_save': _w1_save,
     'live_w1_value': _w1_step(23400),
     'live_w1_gone': _w1_step(None),
     'live_w1_back': _w1_step(21500),
