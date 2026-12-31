@@ -207,6 +207,24 @@ class TestMark(_Tk):
         self.assertTrue(check.instate(['disabled']))
         self.assertNotIn(unread_note.NOTE_NAME, other.children)
 
+    def test_the_note_says_when_the_values_came(self):
+        """ not read yet: once the copy holds the areas the note says so (reopen to change), the lock stays """
+        remote = _Remote()
+        self.mirror(remote)
+        top = self.window()
+        with mock.patch.object(unread_note, 'RECHECK_MS', 10):
+            self.assertTrue(unread_note.mark(top, {'routing'}, None, whole=False))
+            remote.held.add('routing')
+            for _ in range(30):
+                self.root.update()
+                top.after(20)
+        from fnc.str_fnc import get_strTab
+        want = get_strTab('cfg_win_values_came', 1).format(areas='routing')
+        with mock.patch('cfg.popt_config.POPT_CFG.get_guiCFG_language', return_value=1):
+            unread_note._recheck(top, ('routing',), None, 0)
+        self.assertEqual(top.children[unread_note.NOTE_NAME].cget('text'), want)
+        self.assertTrue(self.check.instate(['disabled']))
+
     def test_another_window_locks_only_its_settings(self):
         """ MH, routing, signatures: switches and numbers locked, search fields and texts stay """
         self.mirror(_Remote())
@@ -221,7 +239,7 @@ class TestMark(_Tk):
 
     def test_eleven_languages(self):
         from fnc.str_fnc import get_strTab
-        for key in ('cfg_win_unread_note', 'cfg_win_part_refused', 'cfg_win_part_unread'):
+        for key in ('cfg_win_unread_note', 'cfg_win_part_refused', 'cfg_win_part_unread', 'cfg_win_values_came'):
             for lang in range(11):
                 self.assertIn('x1', get_strTab(key, lang).format(areas='x1'), (key, lang))
 
@@ -237,7 +255,8 @@ class TestNoteFit(_Tk):
         from gui.gui_classes import guiCL_fit
         worst = None
         with wider_fonts(self.root):
-            for key in ('cfg_win_unread_note', 'cfg_page_admin_only', 'cfg_win_part_refused', 'cfg_win_part_unread'):
+            for key in ('cfg_win_unread_note', 'cfg_page_admin_only', 'cfg_win_part_refused', 'cfg_win_part_unread',
+                            'cfg_win_values_came'):
                 for lang in range(11):
                     for width in (420, 900):
                         top = self.window()

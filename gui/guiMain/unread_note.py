@@ -18,6 +18,7 @@ from tkinter import ttk
 
 logger = logging.getLogger('PoPT')
 
+RECHECK_MS, RECHECK_TRIES = 2000, 60     # not read yet: looked again every 2 s, two minutes long
 MARK_ATTR = '_gcv20_marked'           # (areas, whole, gui_root) of a marked window; () looked at
 NOTE_NAME = 'gcv20_unread_note'         # the note label's Tk name (one a window; P176 compares widget paths)
 OWN_NOTE_ATTR = '_built_unread'         # a window that marks its pages itself (the settings window)
@@ -88,9 +89,42 @@ def mark(win, areas, gui_root, whole: bool = True) -> bool:
         return False
     setattr(top, MARK_ATTR, (tuple(gone), whole, gui_root))
     _inherit_on(top)
+    if not refused:
+        _recheck_later(top, tuple(gone), gui_root, RECHECK_TRIES)
     logger.info(f"Remote GUI: window {top.winfo_name()} built without the core's {', '.join(gone)} "
                 f"({'refused for the role' if refused else 'not read yet'}) - note shown, inputs locked")
     return True
+
+
+def _recheck_later(top, areas, gui_root, tries: int):
+    try:
+        top.after(RECHECK_MS, lambda: _recheck(top, areas, gui_root, tries - 1))
+    except tk.TclError:
+        pass                    # the window went meanwhile
+
+
+def _recheck(top, areas, gui_root, tries: int):
+    """ not read yet: once the core's values came the note says so - the window drew on the factory copy, its
+    save stays refused until it is opened again (GUI-281), its settings stay locked """
+    try:
+        note = top.children.get(NOTE_NAME) if top.winfo_exists() else None
+    except tk.TclError:
+        return
+    if note is None:
+        return
+    gone, _refused = missing(gui_root, areas)
+    if gone and tries > 0:
+        _recheck_later(top, areas, gui_root, tries)
+        return
+    if gone:
+        return
+    from cfg.popt_config import POPT_CFG
+    from fnc.str_fnc import get_strTab
+    try:
+        note.configure(text=get_strTab('cfg_win_values_came', POPT_CFG.get_guiCFG_language()).format(
+            areas=', '.join(areas)))
+    except tk.TclError:
+        pass                    # the window went meanwhile
 
 
 def _inherit_on(top):

@@ -303,6 +303,10 @@ class ValuesCase(CompareCase):
         seen_l, seen_r = seed_seen(self.seed, local), seed_seen(self.seed, remote)
         print(f'GCV {key} seed values shown: local {len(seen_l)}, remote {len(seen_r)}; only local '
               f'{sorted(set(seen_l) - set(seen_r))[:20]}', file=sys.stderr)
+        # GCV-20: the note of a window built before the core's values came (also for an admin, under load) is a hint,
+        # not a value - the values themselves stay compared
+        if self.ROLE not in ('operator', 'viewer'):
+            diffs = [(p, t) for p, t in diffs if p.rsplit('.', 1)[-1] != NOTE_NAME]
         new = [t for p, t in diffs if not known(key, p)]
         bad = {w: found[w][:SHOWN] for w in ('error', 'leak', 'empty') if found.get(w) and (key, w) not in ALLOWED}
         if self.ROLE in ('operator', 'viewer'):

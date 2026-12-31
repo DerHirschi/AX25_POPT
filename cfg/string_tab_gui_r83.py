@@ -442,6 +442,18 @@ _FULL_R83_CHECK_REMOTE = {
         'читання - закрийте й відкрийте знову.',
         'Esta ventana muestra valores por defecto: el estado del núcleo ({areas}) no estaba cargado al abrirla. Es '
         'de solo lectura - ciérrela y ábrala de nuevo.'),
+    'cfg_win_values_came': (        # GCV-20: the core's values came after the window was built on its defaults
+        'Der Stand des Kerns ({areas}) kam erst nach dem Öffnen. Zum Ändern das Fenster schließen und neu öffnen.',
+        'The core\'s values ({areas}) came after this window opened. To change them, close and open it again.',
+        'De stand van de kern ({areas}) kwam pas na het openen. Sluit en open het venster opnieuw om te wijzigen.',
+        'L\'état du noyau ({areas}) est arrivé après l\'ouverture. Pour modifier, fermez et rouvrez la fenêtre.',
+        'Stav jádra ({areas}) přišel až po otevření. Pro změny okno zavřete a otevřete znovu.',
+        'Stan rdzenia ({areas}) dotarł dopiero po otwarciu. Aby zmienić, zamknij i otwórz okno ponownie.',
+        'O estado do núcleo ({areas}) chegou depois de abrir. Para alterar, feche e abra a janela de novo.',
+        'Lo stato del nucleo ({areas}) è arrivato dopo l\'apertura. Per modificare, chiudere e riaprire la finestra.',
+        'Состояние ядра ({areas}) пришло после открытия. Чтобы изменить, закройте и откройте окно снова.',
+        'Стан ядра ({areas}) надійшов після відкриття. Щоб змінити, закрийте й відкрийте вікно знову.',
+        'El estado del núcleo ({areas}) llegó después de abrir. Para cambiarlo, cierre y abra la ventana de nuevo.'),
     'cfg_win_part_refused': (       # GCV-20: a window (not a settings window) with values refused for the role
         'Teile dieses Fensters zeigen Vorgaben: der Kern gibt diese Werte ({areas}) dieser Rolle nicht. Die '
         'Einstellungen darin sind gesperrt.',

@@ -38,7 +38,7 @@ cases.ALLOWED.update({
 # symbol of the alarm frame show the factory value (mh_cfg: cfg.get needs admin, dx_alarm_switch.read falls back to the
 # GUI's own value); role classes only, the list only shrinks
 for _form in ALL_FORMS:
-    tv.KNOWN_ROLE[_form] = tuple(tv.KNOWN_ROLE[_form]) + ('main:alarm_looks', 'side:1.global', 'side:2.global')
+    tv.KNOWN_ROLE[_form] = tuple(tv.KNOWN_ROLE.get(_form, ())) + ('main:alarm_looks', 'side:1.global', 'side:2.global')
 # live: the monitor text (system lines with times, frames of the loop port)
 windows.VOLATILE.update({'main:monitor': ('.!text',)})
 # live: the schema header's throughput (TESTWACHE-202, 31.12.) - local '–' while its port_stat source is skipped
