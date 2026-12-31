@@ -123,6 +123,7 @@ class GuiCallerTest(unittest.TestCase):
         from gui.settings import guiSettingsMain as mod
         win = MagicMock(_lang=0)
         win._save_cfg.return_value = None
+        win._lost_pages = []                    # GCV-45: every page was read (a MagicMock attribute is truthy)
         cfg = self._cfg()
         # GUI-2-176: a MagicMock main window counts as a lost remote login (OK then writes nothing) - here it is there
         with patch.object(mod, 'POPT_CFG', cfg), \
