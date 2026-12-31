@@ -63,6 +63,27 @@ class Unknown(Base):
         link.rx(b'*** connected to MD5ABC\rMD5ABC LinBPQ node - ? for commands \r')
         self.assertEqual(link.call(), 'MD5ABC')
 
+    def test_greeting_as_alias_call(self):
+        link = Link()
+        link.send('C BOX')
+        link.rx(b'*** connected to MD5ABC\rABC:MD5ABC LinBPQ node\r')
+        self.assertEqual(link.call(), 'MD5ABC')
+
+    def test_greeting_only_among_the_first_lines(self):
+        """ CORE-309: a talk line 'MD5ABC de MD5XYZ' after 3 other lines confirms nothing """
+        link = Link()
+        link.send('C BOX')
+        link.rx(b'*** connected to MD5ABC\rWelcome\rto the\rnode\rMD5ABC de MD5XYZ: hello\r')
+        self.assertEqual(link.call(), START)
+
+    def test_greeting_not_in_the_read_window(self):
+        link = Link()
+        link.send('C BOX')
+        link.rx(b'*** connected to MD5ABC\r')
+        link.fwd.read_until = 1e18                                  # as after a read command
+        link.rx(b'MD5ABC LinBPQ node\r')
+        self.assertEqual(link.call(), START)
+
     def test_celle_unknown(self):
         """ CORE-306: CELLE is no call only because it has no digit: the answer waits for the prompt """
         for answer in (b'*** connected to MD5CEL\r', b'Connected to MD5CEL\r'):

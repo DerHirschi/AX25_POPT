@@ -328,7 +328,7 @@ def _onward_line(conn, fwd, line: bytes, now: float) -> bool:
     if fwd.answer_cand is not None:
         # GCV-107: a line naming the call of a candidate answer confirms it: the answer is taken now
         text = line.decode('ASCII', 'ignore')
-        cand = fwd.answer_check(text, now)
+        cand = fwd.answer_check(text, now, reading=fwd.reading(now))
         taken = cand is not None and _onward_line(conn, fwd, cand, now)
         fwd.confirmed = None
         if taken:

@@ -140,7 +140,8 @@ PROMPT_LEN = 80
 PROMPTS_PER_HOP = 4
 PROMPT_HOPS = 8
 ALIASES_PER_LINK = 16           # GCV-107: learnt ALIAS -> CALL pairs per link
-_LINE_CALL = re.compile(r'\s*[\[(]?([A-Z0-9]{1,6}(?:-\d{1,2})?)(?=[\s:\])>}]|$)')     # GCV-107
+_LINE_CALL = re.compile(r'\s*[\[(]?([A-Z0-9#_\-]{1,9})(?::([A-Z0-9#_\-]{1,9}))?(?=[\s\])>}]|$)')     # GCV-107
+CAND_GREETING_LINES = 3         # GCV-107 (CORE-309): a line starting with the call confirms only among the first 3
 _ONE_WORD = re.compile(rb'\s*([A-Za-z0-9#_\-]{1,9})\s*')       # GCV-110: a line of one word ('BOX')
 _PROMPT_CANDIDATES = 8
 _PROMPT_END = frozenset('>}]:#$?')
@@ -421,10 +422,13 @@ def target_matches(target: str, call: str, alias: str, known: str = None) -> boo
     return bool(known) and _norm(known) == _norm(call)
 
 
-def _first_word_call(text: str):
-    """ GCV-107: the call a line starts with ('MD5LBQ LinBPQ ...', '[MD5ABC] ...', 'MD5XRT:XRT5} ...'), else None """
+def _first_word_calls(text: str) -> set:
+    """ GCV-107: the calls a line starts with ('MD5LBQ LinBPQ ...', '[MD5ABC] ...', 'MD5XRT:XRT5} ...',
+        'XRT5:MD5XRT ...': either part of ALIAS:CALL) """
     m = _LINE_CALL.match(str(text or '').upper())
-    return norm_call(m.group(1)) if m is not None and is_call(m.group(1)) else None
+    if m is None:
+        return set()
+    return {norm_call(word) for word in m.groups() if word and is_call(word)}
 
 
 def known_alias_call(conn, fwd, typed: str):
@@ -646,16 +650,17 @@ class FwdConnect:
         cand, self.confirmed = self.confirmed, None
         return cand if cand is not None and cand['call'] == norm_call(call) else None
 
-    def answer_check(self, text: str, now: float, prompt: bool = False):
+    def answer_check(self, text: str, now: float, prompt: bool = False, reading: bool = False):
         """ GCV-107/110: a line (prompt=False) or a prompt-shaped frame end (prompt=True) after a candidate answer.
             The prompt confirms (its call, or the learnt prompt of the call, 7e), or a line that starts with the call
-            (the greeting of a node without prompt, LinBPQ 'MD5LBQ LinBPQ ...'): its answer line (bytes), the
-            caller takes it; a prompt without it, ROUTE_CHECK_LINES lines or the time: 'nicht eindeutig' """
+            (the greeting of a node without prompt, LinBPQ 'MD5LBQ LinBPQ ...') among the first CAND_GREETING_LINES
+            lines after the answer and not in the read window (CORE-309): its answer line (bytes), the caller
+            takes it; a prompt without it, ROUTE_CHECK_LINES lines or the time: 'nicht eindeutig' """
         cand = self.answer_cand
         if cand is None:
             return None
         if (names_call(text, cand['call']) or self.prompts.matches(cand['call'], text)) if prompt \
-                else _first_word_call(text) == cand['call']:
+                else (cand['lines'] < CAND_GREETING_LINES and not reading and cand['call'] in _first_word_calls(text)):
             self.answer_cand = None
             self.learn_alias(cand['node'], cand['typed'], cand['call'])
             self.confirmed = cand if cand['weak'] else None      # for the next _onward_line only (the caller's)

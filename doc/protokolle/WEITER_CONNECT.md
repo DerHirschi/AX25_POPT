@@ -187,7 +187,9 @@ NET/ROM L4). This is the user's input to our node, not the detection of 2.3.
     `ALIASES_PER_LINK` 16, memory only). An answer with exactly that call fits at once, any other is foreign text.
   - **Unknown:** the answer is a **candidate**, nothing changes yet. The prompt naming its call (or the prompt
     learnt for it, 3.7.5) confirms it, also a line that starts with the call (the greeting of a node without prompt,
-    LinBPQ `MD5LBQ LinBPQ ...`; a line that only mentions the call does not): it is taken as the answer
+    LinBPQ `MD5LBQ LinBPQ ...`, also `ALIAS:CALL ...`; only among the first 3 lines after the answer
+    (`CAND_GREETING_LINES`, CORE-309), not in the read window, no monitor line; a line that only mentions the call
+    does not): it is taken as the answer
     (unproven, `call_by_alias`) and the pair is learnt for the current node.
     A prompt without the call, `ROUTE_CHECK_LINES` lines or `ROUTE_CHECK_S` first:
     `nicht eindeutig` (INFO), not taken.
