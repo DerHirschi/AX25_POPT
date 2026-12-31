@@ -8,10 +8,10 @@ Two sides per trigger:
      the request (#BIN#, AutoBIN, #DIDADIT#, YAPP SI, YAPP RI, //COMP 1, #HUF:ON#, the SID offer as first line,
      7PLUS in a PN to an own call or in a bulletin);
   b) it does NOT start in wrong states: as a line in a mail written to the PoPT BBS (state 8), in the converse,
-     in the middle of a line and in the monitor (UI frame).
+     in a TALK chat, in the game lobby, in the forward stream, in the middle of a line and in the monitor (UI frame).
 
-Measure: the manual (doc/protokolle). Where it is quiet the proposal of the Testwache holds (VORSCHLAG below):
-those tests are marked VORSCHLAG and run only with POPT_FUNK_T212_SOLL=1 (the coordination still sets the rule).
+Measure: the manual (doc/protokolle) and the rule of the user for the FT heads and COMP (gcv61 below, hard; red
+cases KNOWN GCV-61). VORSCHLAG / POPT_FUNK_T212_SOLL: for later cases without a rule (none at the moment).
   - FFT section 1/2 (foreign_protocols_file_transfer.md): a #BIN# header is a line of its own (CR #BIN# ... CR),
     YAPP SI stands at the start of its line part or is a frame of its own -> in the middle of a line no start.
   - comp.md 3.1: only a frame that is the control line itself switches; "A line quoted in a mail, ... or after
@@ -34,6 +34,12 @@ VORSCHLAG = ('TW212 VORSCHLAG (no rule in the manual, the coordination sets it):
              'text of a mail, never in the converse, only in the command state or when a reception is expected')
 SOLL = bool(os.environ.get('POPT_FUNK_T212_SOLL'))
 vorschlag = unittest.skipUnless(SOLL, VORSCHLAG + ' - run with POPT_FUNK_T212_SOLL=1')
+# Rule of the user (TW212, coordination 31.12.): a file transfer head (#BIN#, AutoBIN, #DIDADIT#, YAPP SI/RI)
+# starts only where a reception is expected (command state, an own command that waits for it: FS GET, upload);
+# never in the text of a mail (state 8), in the converse, in a chat (TALK), in a game, in the forward stream -
+# there it stays text. The same for COMP (//COMP 1, #HUF:ON#; decided 31.12.): never in a mail or the converse, the
+# COMP offer by the SID at the start (also of a forward) stays. Hard expectation; red cases KNOWN GCV-61 (F212-1).
+gcv61 = unittest.expectedFailure
 
 TO = 'MD1FZZ'
 SI = b'\x05\x01'
@@ -56,7 +62,15 @@ def spy_install(core) -> bool:
         orig = cls._ft_check_incoming_ft
         log = []
 
+        offers = []
+
         def wrapped(self, data):
+            # runs after the COMP unpacking of the same frame: the SID offers of the link so far (comp.md 7)
+            comp = getattr(self, 'comp', None)
+            got = sorted(getattr(comp, '_offered', ()) or ()) if comp is not None else []
+            if got and not getattr(self, '_t212_offer', False):
+                self._t212_offer = True
+                offers.append(dict(call=_base(self.to_call_str), offered=got))
             before = self.ft_obj
             orig(self, data)
             ft = self.ft_obj
@@ -68,6 +82,7 @@ def spy_install(core) -> bool:
                                 st=getattr(cl, 'state_index', None), cli=getattr(cl, 'cli_name', None)))
         cls._ft_check_incoming_ft = wrapped
         cls._t212_spy = log
+        cls._t212_offers = offers
     inbox = core.get_bbs().sevenplus_inbox()
     if getattr(inbox, '_t212', None) is None:
         orig_offer = inbox.offer
@@ -91,6 +106,11 @@ def spy_ft(core, call: str) -> list:
     return [e for e in (getattr(mod.AX25Conn, '_t212_spy', None) or []) if e['call'] == _base(call)]
 
 
+def spy_offers(core, call: str) -> list:
+    from ax25.ax25_l3 import ax25Connection as mod
+    return [e for e in (getattr(mod.AX25Conn, '_t212_offers', None) or []) if e['call'] == _base(call)]
+
+
 def spy_7plus(core, sender: str) -> list:
     inbox = core.get_bbs().sevenplus_inbox()
     return [e for e in (getattr(inbox, '_t212', None) or []) if e['sender'] == _base(sender)]
@@ -111,6 +131,35 @@ def link_info(core, call: str) -> list:
                         ft=getattr(ft, 'param_protocol', None) if ft is not None else None,
                         st=getattr(cl, 'state_index', None), cli=getattr(cl, 'cli_name', None)))
     return out
+
+
+class _FwdStub:
+    """ stands in for the BBS forward session of a connection (bbs_connection): records the received stream """
+
+    def __init__(self):
+        self.rx = bytearray()
+
+    def connection_rx(self, data) -> bool:
+        self.rx.extend(bytes(data))
+        return True
+
+    def __getattr__(self, name):
+        return lambda *a, **kw: None
+
+
+def fwd_stub(core, call: str, on: bool = True) -> str:
+    """ hook in S: the user's connection gets a forward session stub (on) or loses it again; the stream so far """
+    for c in core.connection_manager.get_all_connections().values():
+        if _base(c.to_call_str) != _base(call):
+            continue
+        stub = c.bbs_connection if isinstance(c.bbs_connection, _FwdStub) else None
+        if on and stub is None:
+            stub = c.bbs_connection = _FwdStub()
+        data = bytes(stub.rx) if stub is not None else b''
+        if not on:
+            c.bbs_connection = None
+        return data.decode('latin-1')
+    return None
 
 
 def mh_count(core, call: str) -> int:
@@ -202,7 +251,7 @@ class _FtTrig(PairCase):
         s.expect(TEXT_Q)
         return s
 
-    def end_mail(self, s, msg: str = '', t: float = 10):
+    def end_mail(self, s, msg: str = '', t: float = 8):
         return s.cmd('/EX', until=OK_LOCAL + r'|Ok\.[^>]*' + PROMPT[BOX_CALL], t=t)
 
     def converse(self, call: str):
@@ -215,7 +264,7 @@ class _FtTrig(PairCase):
 
     def conv_probe(self, s, msg: str = ''):
         s.send('/channel')
-        s.expect(r'You are talking to channel', t=10, msg=msg)
+        s.expect(r'You are talking to channel', t=8, msg=msg)
 
     def assert_no_ft(self, call: str, where: str):
         got = self.ft_starts(call)
@@ -279,6 +328,31 @@ class _FtTrig(PairCase):
         self.assertIn('sp', inf.get('offered', []), inf)
         s.disc()
 
+    def _first_line_sid(self, sid: str, t: float = None):
+        call = self.user()
+        s = self.pair.open(call, BOX_CALL)
+        s.send(sid)
+        s.send('T212 after the sid')          # a second frame: the spy reads the offers of the first one
+        end = time.monotonic() + (t or T)
+        got = []
+        while not got and time.monotonic() < end:
+            got = self.pair.hook('test_cli_states_ft_trigger_tw:spy_offers', call=call)
+            if not got and self.pair.srv_state(call, BOX_CALL) is None and s.l3() is None:
+                break
+            time.sleep(0.1)
+        s.disc()
+        return got[0] if got else {}
+
+    def test_a_first_line_box_sid_offers(self):
+        """ comp.md 7: the COMP offer of a box SID (forward start) stays - flag C with a name of the SP family """
+        inf = self._first_line_sid('[POPT-2.0.83-BCFHM$]')
+        self.assertIn('sp', inf.get('offered', []), inf)
+
+    def test_a_first_line_fbb_sid_no_offer(self):
+        """ comp.md 7: C in the SID of another box (FBB) is no COMP offer """
+        inf = self._first_line_sid('[FBB-7.0-ABCFHMR$]', t=4)
+        self.assertEqual(inf.get('offered', []), [], inf)
+
     def _7plus_mail(self, call, to, cmd, title):
         from fnc import sevenplus
         part = sevenplus.encode(b'T212 seven plus test data\n' * 3, 't212.txt')[0]
@@ -329,31 +403,31 @@ class _FtTrig(PairCase):
         s.disc()
         return call
 
-    @vorschlag
+    @gcv61   # KNOWN GCV-61 (F212-1): the FT head lookup runs before the CLI, also in state 8
     def test_b_mail_bin_plain(self):
         self._mail_line(b'#BIN#100\r', 'T212 m bin')
 
-    @vorschlag
+    @gcv61   # KNOWN GCV-61 (F212-1): the FT head lookup runs before the CLI, also in state 8
     def test_b_mail_autobin(self):
         self._mail_line(b'#BIN#100#|12345#t212.bin\r', 'T212 m autobin')
 
-    @vorschlag
+    @gcv61   # KNOWN GCV-61 (F212-1): the FT head lookup runs before the CLI, also in state 8
     def test_b_mail_didadit(self):
         self._mail_line(b'#DIDADIT#\r', 'T212 m didadit')
 
-    @vorschlag
+    @gcv61   # KNOWN GCV-61 (F212-1): the FT head lookup runs before the CLI, also in state 8
     def test_b_mail_yapp_si_frame(self):
         self._mail_line(SI, 'T212 m si', check_body=False)
 
-    @vorschlag
+    @gcv61   # KNOWN GCV-61 (F212-1): the FT head lookup runs before the CLI, also in state 8
     def test_b_mail_yapp_ri_frame(self):
         self._mail_line(ri_frame(b't212.txt'), 'T212 m ri', check_body=False)
 
-    @vorschlag
+    @gcv61   # KNOWN GCV-61 (F212-1): //COMP / #HUF# lines are read in every CLI state
     def test_b_mail_comp_sp_own_frame(self):
         self._mail_line(b'//COMP 1\r', 'T212 m comp sp')
 
-    @vorschlag
+    @gcv61   # KNOWN GCV-61 (F212-1): //COMP / #HUF# lines are read in every CLI state
     def test_b_mail_comp_top_own_frame(self):
         self._mail_line(b'#HUF:ON#\r', 'T212 m comp top')
 
@@ -455,25 +529,109 @@ class _FtTrig(PairCase):
         self.assertIsNone(self.info(call).get('comp'))
         s.disc()
 
-    @vorschlag
+    @gcv61   # KNOWN GCV-61 (F212-1): the FT head lookup runs before the converse CLI
     def test_b_conv_bin(self):
         self._conv_line(b'#BIN#100\r')
 
-    @vorschlag
+    @gcv61   # KNOWN GCV-61 (F212-1): the FT head lookup runs before the converse CLI
     def test_b_conv_didadit(self):
         self._conv_line(b'#DIDADIT#\r')
 
-    @vorschlag
+    @gcv61   # KNOWN GCV-61 (F212-1): the FT head lookup runs before the converse CLI
     def test_b_conv_yapp_si(self):
         self._conv_line(SI)
 
-    @vorschlag
+    @gcv61   # KNOWN GCV-61 (F212-1): //COMP / #HUF# lines are read in every CLI state
     def test_b_conv_comp_sp_own_frame(self):
         self._conv_line(b'//COMP 1\r')
+
+    @gcv61   # KNOWN GCV-61 (F212-1)
+    def test_b_conv_yapp_ri(self):
+        self._conv_line(ri_frame(b't212.txt'))
+
+    @gcv61   # KNOWN GCV-61 (F212-1)
+    def test_b_conv_comp_top_own_frame(self):
+        self._conv_line(b'#HUF:ON#\r')
 
     def test_b_conv_mid_line(self):
         """ FFT 1/2, comp.md 3.1: in the middle of a line nothing starts, in the converse too """
         self._conv_line(b'see #BIN#100 #DIDADIT# //COMP 1 #HUF:ON#\r')
+
+    # ================================================================ b) forward stream, chat (TALK), game lobby
+    def test_b_fwd_stream_bin(self):
+        """ a #BIN# line in the forward stream (mail reception) starts nothing: the forward session (here a stub as
+            bbs_connection of the real link in S) gets the stream """
+        call = self.user()
+        s = self.box(call)
+        self.assertEqual(self.pair.hook('test_cli_states_ft_trigger_tw:fwd_stub', call=call), '')
+        s.send(b'#BIN#100\r', eol=b'')
+        s.send(b'#BIN#100#|12345#t212.bin\r#DIDADIT#\r', eol=b'')
+        s.send(b'//COMP 1\r', eol=b'')
+        s.send('T212 fwd after')
+        end = time.monotonic() + T
+        got = ''
+        while time.monotonic() < end and 'T212 fwd after' not in got:
+            got = self.pair.hook('test_cli_states_ft_trigger_tw:fwd_stub', call=call)
+            time.sleep(0.1)
+        self.assertIn('#BIN#100\r#BIN#100#|12345#t212.bin\r#DIDADIT#\r//COMP 1\rT212 fwd after\r', got)
+        self.assert_no_ft(call, 'the forward stream')
+        self.assertIsNone(self.info(call).get('comp'), 'comp.md 6: no request is read in a forward')
+        self.pair.hook('test_cli_states_ft_trigger_tw:fwd_stub', call=call, on=False)
+        s.disc()
+
+    def _talk(self, raw: bytes):
+        a, b = self.user(), self.user()
+        sb = self.pair.connect(b, NODE_CALL)
+        sa = self.pair.connect(a, NODE_CALL)
+        sa.send('TALK ' + b)
+        sa.expect(r'Talk with %s' % b)
+        sb.expect(r'talks to you')
+        sa.send(raw, eol=b'')
+        sa.send('T212 talk after')
+        try:
+            sb.expect(r'T212 talk after', t=8)
+        except AssertionError as ex:
+            raise AssertionError('TALK: the line after %r went elsewhere; FT starts at S %r: %s'
+                                 % (raw, self.ft_starts(a), ex)) from None
+        self.assertIn(raw.strip(b'\r').decode('latin-1'), sb.rest() + sb.all_text())
+        self.assert_no_ft(a, 'a TALK line %r' % raw)
+        sa.disc()
+        sb.disc()
+
+    @gcv61   # KNOWN GCV-61 (F212-1): the FT head lookup runs before the TALK state of the CLI
+    def test_b_talk_bin(self):
+        self._talk(b'#BIN#100\r')
+
+    @gcv61   # KNOWN GCV-61 (F212-1)
+    def test_b_talk_didadit(self):
+        self._talk(b'#DIDADIT#\r')
+
+    def _lobby(self, raw: bytes):
+        call = self.user()
+        s = self.pair.connect(call, NODE_CALL)
+        s.send('GAME')
+        s.expect(r'//<cmd>')
+        self.assertEqual(self.pair.wait_srv_state(call, 21, own=NODE_CALL), 21, self.pair.srv_clis())
+        s.send(raw, eol=b'')
+        s.send('?')
+        try:
+            s.expect(r'//<cmd>', t=8)
+        except AssertionError as ex:
+            raise AssertionError('lobby: the line after %r went elsewhere; FT starts at S %r: %s'
+                                 % (raw, self.ft_starts(call), ex)) from None
+        self.assert_no_ft(call, 'a lobby line %r' % raw)
+        s.disc()
+
+    @gcv61   # KNOWN GCV-61 (F212-1): the FT head lookup runs before the game lobby (state 21)
+    def test_b_game_lobby_bin(self):
+        self._lobby(b'#BIN#100\r')
+
+    @gcv61   # KNOWN GCV-61 (F212-1)
+    def test_b_game_lobby_yapp_si(self):
+        self._lobby(SI)
+
+    def test_b_game_lobby_mid_line(self):
+        self._lobby(b"see #BIN#100 #DIDADIT#\r")
 
     # ================================================================ b) monitor (UI frames)
     def test_b_monitor_ui_frames(self):
