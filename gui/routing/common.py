@@ -11,7 +11,7 @@ from gui.gui_classes.guiCL_tables import bind_deselect
 from gui.gui_classes.guiCL_tooltip import Tooltip, HeadingTip, tip_colors   # shared tooltip (PRIO 40); routing users import it here
 from gui.gui_classes.tooltip_model import tip_position
 from gui.routing.param_tips import tip as param_tip_text
-from gui.routing.status_model import link_state
+from gui.routing.status_model import link_state, STATE_SYMBOL   # tk-free home of the symbols (tkfree models)
 
 # State colours (light theme, dark theme). Colour is never the only signal: every
 # state also has a symbol and a text (BERICHT_PHASE6.md section 6).
@@ -25,8 +25,6 @@ STATE_COLORS = {
     'hidden': ('#6a4fa0', '#b9a3e6'),     # hidden destination
     'probation': ('#5d7314', '#c2dc6a'),  # route check: released way on probation
 }
-STATE_SYMBOL = {'up': '●', 'wait': '◐', 'down': '✕', 'static': '■', 'off': '○', 'own': '◆', 'hidden': '●',
-                'probation': '◑'}
 ROWS_BLOCK = 1000           # PRIO 167 (R80): table rows per Tk round in set_rows_blocks
 BLOCK_POLL_MS = 20         # how often a waiting block looks again
 BLOCK_WAIT_MAX_S = 2.0     # s: a block waits at most this long for busy()

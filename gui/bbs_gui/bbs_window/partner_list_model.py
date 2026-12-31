@@ -7,7 +7,7 @@ errors). A partner the snapshot does not name yet shows '-' - never left out.
 from collections.abc import Mapping
 
 import bbs.bbs_status_const as bs           # constants only (S2, R62)
-from gui.routing.common import STATE_SYMBOL
+from gui.routing.status_model import STATE_SYMBOL   # tk-free (test_gui_tkfree_models)
 
 # 1280x720 with +10 % fonts: beside the list the partner's counters, values and views must fit - so the list keeps
 # call, port, state, Q and errors; next / last run stand in the overview and in the state word's line

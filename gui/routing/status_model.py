@@ -18,6 +18,10 @@ Fixed rules, shown to the user in the legend (no own judgement of the network):
 from __future__ import annotations
 import time
 
+# state key -> symbol of a status column; here (no Tk) so that table models can use it (bbs_window.partner_list_model)
+STATE_SYMBOL = {'up': '●', 'wait': '◐', 'down': '✕', 'static': '■', 'off': '○', 'own': '◆', 'hidden': '●',
+                'probation': '◑'}
+
 HANG_SEC = 90               # default of the parameter cir_hang (DEFAULT_PARAMS)
 
 
