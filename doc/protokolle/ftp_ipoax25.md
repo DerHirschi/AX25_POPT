@@ -73,6 +73,10 @@ Out of scope (phase 1): the PACSAT store (phase 2 as `/PACSAT/` read only, F4), 
 - No standing pool (SECURITY>FILETRANSFER-32 SOLL 1): the range is only the free list. A port opens on `EPSV` /
   `PASV` for that session and closes (`stop(forget=True)`, so no tick opens it again) after its one connection,
   when the session ends, or when nobody connected within 60 s (`expire_data`, every core tick).
+- GCV-116 (FTP field test R84): the listener of a data port closes at the accept; the router passes the accepted
+  connection by its addresses and ports until the transfer ends (`ip_servers.data_conn_open`, SERVER_NETROM_IP.md
+  §4), a new SYN to the port stays refused. `226` comes only when the client acknowledged every byte (Linux
+  `SIOCOUTQ`, elsewhere the client's close after our end); no progress for 180 s: `426`.
 - A data port takes exactly one connection, only while a session waits for it (`EPSV`/`PASV` sent, at most 60 s) and
   only from the control connection's peer address (RFC 2577 "port stealing"). On radio a sender address is not
   proven: who hears the channel can fake it and complete the handshake. So a connection from another address stops

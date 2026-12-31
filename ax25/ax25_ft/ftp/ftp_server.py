@@ -48,6 +48,7 @@ STALL_S = 180.0                 # a data connection without progress for this lo
 IDLE_MIN_S, IDLE_MAX_S = 120, 3600
 LINE_MAX = 512
 CHUNK = 4096
+ACK_POLL_S = 0.05               # GCV-116: how often the end of a transfer looks for the client's last ACK
 SNDBUF = 8192
 RCVBUF = 8192
 WINDOW_CLAMP = 4 * 196          # about 4 MSS of popt0 (MTU 236): no full AX.25 queue (PLAN-PROTOKOLL S6)
@@ -313,6 +314,8 @@ class FtpServer:
                     return None
                 conn.settimeout(STALL_S)
                 _small_buffer(conn)
+                # GCV-116: rule 4 passes the segments of this connection after its listener is shut below
+                session.data_conn = _ip_servers().data_conn_open(SERVICE, conn.getsockname()[1], addr[0], addr[1])
                 return conn
             return None
         except (OSError, ValueError):
@@ -557,6 +560,8 @@ class FtpServer:
         try:
             if tr.kind == 'list':
                 data.sendall(tr.data)
+                if not self._all_acked(data):
+                    return session.finish(False, 0, 'broken')
                 return session.finish(True, len(tr.data))
             if tr.kind == 'retr':
                 return self._retr(session, conn, data, tr)
@@ -567,6 +572,27 @@ class FtpServer:
             return session.finish(False, 0, 'broken')
         finally:
             _close(data)
+            held, session.data_conn = getattr(session, 'data_conn', None), None
+            if held is not None:
+                held.release()
+
+    def _all_acked(self, data) -> bool:
+        """ GCV-116: 226 only when the client acknowledged every byte (Linux SIOCOUTQ: sent but unacknowledged and
+            unsent bytes); elsewhere the end of our side and the client's close after it; False after STALL_S
+            without progress """
+        servers = _ip_servers()
+        left, last, since = servers.unsent_bytes(data), None, time.monotonic()
+        if left < 0:
+            return _peer_closes(data)
+        while left > 0:
+            now = time.monotonic()
+            if left != last:
+                last, since = left, now
+            elif now - since > STALL_S or self._stop.is_set():
+                return False
+            time.sleep(ACK_POLL_S)
+            left = servers.unsent_bytes(data)
+        return left == 0
 
     def _retr(self, session, conn, data, tr) -> list:
         sent = 0
@@ -587,6 +613,8 @@ class FtpServer:
                 sent += len(block)
                 left -= len(block)
         if sent == want:
+            if not self._all_acked(data):
+                return session.finish(False, sent, 'broken')
             return session.finish(True, sent)
         if tr.limit and sent == tr.limit:
             return session.finish(False, sent, 'budget')     # S4: the rest later with REST
@@ -738,6 +766,20 @@ def _close_listening(sock):
     except OSError as ex:
         logger.debug(f'FTP: shutdown of a listener: {ex}')     # not connected / gone: close does the rest
     _close(sock)
+
+
+def _peer_closes(sock) -> bool:
+    """ GCV-116 without SIOCOUTQ: our side ends, the client closes its side once it has read everything """
+    try:
+        sock.shutdown(socket.SHUT_WR)
+        deadline = time.monotonic() + STALL_S
+        while time.monotonic() < deadline:
+            ready, _w, _x = select.select([sock], [], [], min(1.0, max(0.0, deadline - time.monotonic())))
+            if ready and not sock.recv(CHUNK):
+                return True
+    except (OSError, ValueError):
+        return False
+    return False
 
 
 def _close(sock):

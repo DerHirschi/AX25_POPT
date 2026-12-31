@@ -105,7 +105,8 @@ class IpRouter:
         port of a switched-on server - a server of the host bound to all addresses stays shut (BBS>CORE-19 a).
         A later fragment has no TCP header: refused (radio TCP uses MSS 196, no fragments). '' = passes.
         FILETRANSFER>CORE-5: iface - over IP over AX.25 only the servers with their switch 'ax25' (F5); a client
-        port of PoPT (ip_servers.client_port) only from its one remote end, on either way """
+        port of PoPT (ip_servers.client_port) only from its one remote end, on either way. GCV-116: an accepted data
+        connection (ip_servers.data_conn_open) from its remote end, no new SYN """
         svc = self.svc
         if header.dst != svc.kernel_ip:
             return 'kernel_not_host'
@@ -121,6 +122,9 @@ class IpRouter:
         from core.routing.ip import ip_servers
         if ip_servers.client_port_ok(port, header.src, (payload[0] << 8) | payload[1]):
             return ''
+        if len(payload) >= 14 and ip_servers.data_conn_ok(port, header.src, (payload[0] << 8) | payload[1],
+                                                           payload[13]):
+            return ''                       # GCV-116: a running data connection (its listener is shut)
         if isinstance(iface, int) and port in svc.kernel_server_ports():
             return 'kernel_way_off'         # a server on for NET/ROM, not for IP over AX.25
         return 'kernel_port_shut'

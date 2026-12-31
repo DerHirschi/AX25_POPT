@@ -14,17 +14,20 @@ most one window longer.
 
 1. The capture: datagrams sound, segments within the popt0 MTU, the login and PASV as the spec says.
 2. Rule 4 with the real FtpServer, SecondListener and DataListener (as test_ft_ftp_server_r75.TestRealDataListener)
-   and the captured client segments: the SYN passes while the port is lent (green); the ACKs and the FIN of a
-   running transfer pass too (RED, expectedFailure until the fix: remove the marker then).
+   and the captured client segments: the SYN passes while the port is lent; the ACKs and the FIN of a running
+   transfer pass too (GCV-116, was expectedFailure), only from the accepted connection's source, no new SYN.
 No TUN, no radio: sockets on 127.0.0.1, the router's rule 4 called with the captured datagrams.
 """
 import cli  # noqa: F401
+import ftplib
+import io
 import json
 import os
 import socket
 import unittest
 from unittest import mock
 
+from ax25.ax25_ft.ftp import ftp_server
 from core.routing.ip import ip_codec as c
 from core.routing.ip import ip_servers
 from tests import test_ft_ftp_server_r75 as srv
@@ -40,10 +43,14 @@ def client_segments():
     return [e for e in FIX['data_connection'] if 'ip' in e]
 
 
-def with_ports(datagram_hex: str, dport: int):
-    """ header, payload of a captured client datagram, its TCP destination port set to the test's data port """
+def with_ports(datagram_hex: str, dport: int, src=None):
+    """ header, payload of a captured client datagram, its TCP destination port set to the test's data port;
+        src (ip, port): the source of the test's real connection (GCV-116: rule 4 knows the connection) """
     header, payload = c.parse_ip(bytes.fromhex(datagram_hex))
-    payload = bytes(payload[:2]) + dport.to_bytes(2, 'big') + bytes(payload[4:])
+    sport = bytes(payload[:2])
+    if src is not None:
+        header.src, sport = c.ip2int(src[0]), int(src[1]).to_bytes(2, 'big')
+    payload = sport + dport.to_bytes(2, 'big') + bytes(payload[4:])
     return header, payload
 
 
@@ -119,8 +126,8 @@ class TestRule4WithTheCapture(srv.Base):
     def data_cls(self):
         return ip_servers.DataListener
 
-    def refused(self, e, port):
-        header, payload = with_ports(e['ip'], port)
+    def refused(self, e, port, src=None):
+        header, payload = with_ports(e['ip'], port, src)
         return self.svc.router._kernel_refused(header, payload, 0)      # iface 0: IP over AX.25
 
     def session(self):
@@ -136,8 +143,8 @@ class TestRule4WithTheCapture(srv.Base):
         port, _r = self.server.passive(self.session())
         self.assertEqual(self.refused(syn, port), '')
 
-    @unittest.expectedFailure       # RED (R84 PRIO 146): remove when rule 4 lets a running transfer's segments pass
-    def test_acks_and_fin_of_a_running_transfer_pass(self):
+    def running(self):
+        """ a data connection taken by the server: (port, client socket, conn, session) """
         segs = client_segments()
         session = self.session()
         port, _r = self.server.passive(session)
@@ -147,9 +154,78 @@ class TestRule4WithTheCapture(srv.Base):
         conn = self.server.take_data(session, wait=3)
         self.assertIsNotNone(conn)
         self.addCleanup(conn.close)
-        # the transfer runs (conn open): every later client segment of the capture must reach the host
-        later = [(e['flags'], self.refused(e, port)) for e in segs[1:]]
+        return port, cli_sock, conn, session
+
+    def test_acks_and_fin_of_a_running_transfer_pass(self):
+        """ GCV-116 (was expectedFailure): the accepted connection passes rule 4 after its listener is shut """
+        segs = client_segments()
+        port, cli_sock, _conn, _session = self.running()
+        src = cli_sock.getsockname()
+        later = [(e['flags'], self.refused(e, port, src)) for e in segs[1:]]
         self.assertEqual([r for r in later if r[1]], [], 'segments of the running transfer dropped by rule 4')
+
+    def test_others_stay_refused(self):
+        """ GCV-116 counter-check: only that connection - another source port, another address, a new SYN """
+        segs = client_segments()
+        port, cli_sock, _conn, _session = self.running()
+        ip, sport = cli_sock.getsockname()
+        ack = next(e for e in segs if e['flags'] == ACK)
+        self.assertEqual(self.refused(ack, port, (ip, sport)), '')
+        self.assertEqual(self.refused(ack, port, (ip, sport + 1 if sport < 65535 else 1)), 'kernel_port_shut')
+        self.assertEqual(self.refused(ack, port, ('127.0.0.2', sport)), 'kernel_port_shut')
+        self.assertEqual(self.refused(segs[0], port, (ip, sport)), 'kernel_port_shut', 'a new SYN')
+
+    def test_the_end_of_the_transfer_shuts_it(self):
+        segs = client_segments()
+        port, cli_sock, conn, session = self.running()
+        session.data_conn.release()
+        ack = next(e for e in segs if e['flags'] == ACK)
+        self.assertEqual(self.refused(ack, port, cli_sock.getsockname()), 'kernel_port_shut')
+
+
+
+class TestEndOnlyWhenAcked(srv.Base):
+    """ GCV-116: the 226 only when the client acknowledged every byte - the field server said 226 for a file the
+        client had one window of """
+    def data_unsent(self, left: int):
+        real = ip_servers.unsent_bytes
+
+        def unsent(sock):
+            try:
+                mine = sock.getsockname()[1] in self.pasv
+            except OSError:
+                mine = False
+            return left if mine else real(sock)
+        p = mock.patch.object(ip_servers, 'unsent_bytes', unsent)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_unacked_bytes_give_426(self):
+        self.data_unsent(184)
+        with mock.patch.object(ftp_server, 'STALL_S', 0.3):
+            ftp = self.client()
+            self.login(ftp)
+            with self.assertRaises(ftplib.error_temp) as err:
+                ftp.retrbinary('RETR big.bin', io.BytesIO().write)
+        self.assertTrue(str(err.exception).startswith('426'), err.exception)
+
+    def test_all_acked_gives_226(self):
+        self.data_unsent(0)
+        ftp = self.client()
+        self.login(ftp)
+        buf = io.BytesIO()
+        self.assertTrue(ftp.retrbinary('RETR big.bin', buf.write).startswith('226'))
+        self.assertEqual(buf.getvalue(), self.data)
+
+    def test_without_outq_the_clients_close(self):
+        """ no SIOCOUTQ (not Linux): our end of the data, the client's close after it read all """
+        self.data_unsent(-1)
+        ftp = self.client()
+        self.login(ftp)
+        buf = io.BytesIO()
+        self.assertTrue(ftp.retrbinary('RETR big.bin', buf.write).startswith('226'))
+        self.assertTrue(ftp.retrlines('NLST', lambda line: None).startswith('226'))
+        self.assertEqual(buf.getvalue(), self.data)
 
 
 if __name__ == '__main__':

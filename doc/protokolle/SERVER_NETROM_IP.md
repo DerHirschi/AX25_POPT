@@ -119,6 +119,7 @@ port and whose route leads to `KERNEL` passes only so (`IpRouter._kernel_refused
 | TCP to `ip.kernel.ip`, a data port of such a server that listens now (`ip_servers.data_ports_listening()`, PRIO 145) | passes |
 | the same from an AX.25 port (IP over AX.25), the server's `ax25` off (data ports: their owner's) | refused (`kernel_way_off`) |
 | TCP to `ip.kernel.ip`, a client port reserved by `ip_servers.client_port` (below), from its one remote end ip:port | passes, on either way |
+| TCP to `ip.kernel.ip`, an accepted data connection (`ip_servers.data_conn_open`, GCV-116: the listener closes at the accept) from its remote end ip:port, no new SYN | passes until the transfer ends |
 | TCP to another port (a host server bound to all addresses, ssh …), or a switched-on port whose listener does not listen | refused (`kernel_port_shut`) |
 | a later fragment (no TCP header) or a TCP header under 4 bytes | refused (`kernel_fragment`) |
 | any other protocol (UDP …) | refused (`kernel_not_tcp`) |
