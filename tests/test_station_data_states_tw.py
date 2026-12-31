@@ -37,6 +37,13 @@ class _Base(PairCase):
         s = self.pair.open(call, SYS_CALL)
         s.prompt_call = None
         s.ctext = s.expect(CTX_END, msg=call + ' C text')
+        sid = re.search(SID, s.ctext)
+        if self.FORM != 'mock' and sid and sid.group(0).endswith('?}'):
+            # forms real/delay: the user side is a PoPT terminal (station name 'TW207 <call>', cli_states_agent);
+            # S's '?' makes it send '//N TW207 <call>' by itself (handbook: Stationskennung, '?'). Wait for S's
+            # answer first, so the test's own lines never share a frame with it; only the first word is stored
+            s.expect(r': TW207\r', msg=call + ' automatic //N of the PoPT terminal')
+            self.stored(call, Name='TW207')
         return s
 
     def line(self, s, text, answer, msg=''):
@@ -99,6 +106,20 @@ class _Unknown(_Base):
         self.line(s, '#NAM# Max Mustermann', r'Max[^\r]*\r')
         self.line(s, '#QTH# Bad Homburg', r'Bad[^\r]*\r')
         self.stored('MD1TSE', Name='Max', QTH='Bad')
+        s.disc()
+
+
+class _Lines(_Base):
+    """ several command lines in one frame (a terminal may send them so; PoPT's own //SI answer is one output
+        '//NAME ..\r//QTH ..\r//LOC ..'): every line runs, none is lost. The handbook limits only the control
+        lines ("je Eingang zaehlt nur die erste") """
+    USERS = {'MD1TSL': _user()}
+
+    def test_si_answer_lines_in_one_frame(self):
+        s = self.start('MD1TSL')
+        s.send('//NAME Willi\r//QTH Wstadt\r//LOC JO42CC')
+        s.expect(r': Willi\r', msg='first line')
+        self.stored('MD1TSL', Name='Willi', QTH='Wstadt', LOC='JO42CC')
         s.disc()
 
 
@@ -180,7 +201,7 @@ class _Known(_Base):
 
 # forms of this module; POPT_FUNK_T208_FORMS=mock.real.delay picks some (suite.sh passes POPT_FUNK_* only)
 CORE_FORMS = tuple(f for f in (os.environ.get('POPT_FUNK_T208_FORMS') or 'mock').split('.') if f)
-for _t in (_Unknown, _Overwrite, _Known):
+for _t in (_Unknown, _Lines, _Overwrite, _Known):
     globals().update(form_classes(_t, CORE_FORMS))
 
 
