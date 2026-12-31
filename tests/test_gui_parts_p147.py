@@ -364,13 +364,13 @@ class TestOverTheLine(unittest.TestCase):
     def test_slow_query_gone_asked_once_again(self):
         """ WEB-151: the job_done result transfer of a slow query is gone - the query once again (its ticket moves
         to the new job, AsyncTickets.rebind_job), the second result arrives; a second 410: the error """
+        orig = QUERIES['zzgui.slow'].fnc          # taken once: a red subtest must not leave a wrapper to wrap again
+        self.addCleanup(setattr, QUERIES['zzgui.slow'], 'fnc', orig)
         for gone_times, whole in ((1, True), (2, False)):
             with self.subTest(gone_times=gone_times):
                 c = self.client()
                 calls = []
-                orig = QUERIES['zzgui.slow'].fnc
-                QUERIES['zzgui.slow'].fnc = lambda core, n: calls.append(n) or orig(core, n)
-                self.addCleanup(setattr, QUERIES['zzgui.slow'], 'fnc', orig)
+                QUERIES['zzgui.slow'].fnc = lambda core, n, calls=calls: calls.append(n) or orig(core, n)
                 real, left = self.api.transfers.part, [gone_times]
 
                 def part(*a, **kw):
