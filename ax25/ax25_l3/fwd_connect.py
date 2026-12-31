@@ -259,6 +259,8 @@ def prompt_shape(tail: bytes):
         return None
     if not any(c.isalnum() for c in text) or is_ascii_art(text):
         return None
+    if any(ord(c) < 32 or ord(c) == 127 for c in text):
+        return None                 # GCV-115: control characters are never a prompt
     return text
 
 
@@ -755,6 +757,7 @@ class FwdConnect:
                 return None
             self.read_until = 0.0
             self.drop_read_back()
+            return self.route_line(text, now, prompt=True)      # GCV-115: nothing is learnt in the read window
         self.prompts.note(hop, text)
         return self.route_line(text, now, prompt=True)
 

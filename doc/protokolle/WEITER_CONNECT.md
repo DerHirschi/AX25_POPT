@@ -352,7 +352,8 @@ CORE-FWDCONN-R83 (`fwd_connect.py` rules 7a-7e). Expectation table of the Testwa
      than half as many signs as letters and digits.
 
    Each link learns, in memory only, the prompts of its hops (`PromptBook`):
-   - A prompt-shaped frame end seen twice on the same hop is learnt.
+   - A prompt-shaped frame end seen twice on the same hop is learnt. GCV-115 (false hit test F3): never in the
+     read window (nothing is counted there), and a frame end with control characters is no prompt at all.
    - Digit fields (time, date, counter, channel number) become variable fields; calls stay fixed
      (`MD2NOA 12:03:44>` → `MD2NOA #:#:#>`).
    - Limits: `PROMPTS_PER_HOP` (4) prompts per hop, `PROMPT_HOPS` (8) hops, at most 8 candidates per hop; the
