@@ -86,6 +86,11 @@ class BoxCLI(DefaultCLI):
     CMD_MIN_LEN = {'BYE': 1}
     can_sidestop        = True
     new_aprs_msg_noty   = True
+    # GCV-44 (KOORDINATION>CORE-284): the lines of one frame run one by one in the command state - 'SP <call>',
+    # title, text and '/EX' in one frame stored nothing ('Invalid Call' of all lines joined). A line that
+    # starts a dialog (SP: state 8) gives it the rest of the frame unchanged. Forward partners: _frame_whole
+    split_frame_lines   = True
+    split_frame_states  = (1,)
 
     # Mail box commands (registry, cli/cli_help/registry.py). Names, short forms, handlers and
     # order unchanged; only the declaration moved here (DEV-CLI B6, agreed by DEV-Koordination).
@@ -586,6 +591,15 @@ class BoxCLI(DefaultCLI):
         if getattr(self.stat_identifier, 'typ', '') == 'BBS' and self._input_has_bbs_sid():
             return
         super()._init_popt_remote()
+
+    def _frame_whole(self, data: bytes) -> bool:
+        """ the forward stream as before, in one piece: a partner (SID, FA/FB lines), a running forward, the
+            FWDNEG negotiation (also its first line 'FWDNEG <n>'); a link the box called (its uplink to the node):
+            the frame is the other side's output, no command lines - never a 'Max. lines' answer into it (p116) """
+        return bool(self._fwdneg is not None or getattr(self._connection, 'bbs_connection', None)
+                    or self._is_outgoing()
+                    or bytes(data or b'').lstrip(b'\r\n')[:7].upper() == b'FWDNEG '
+                    or self._is_fwd_partner())
 
     def _input_has_bbs_sid(self) -> bool:
         """ A BBS SID ('[XR-505c-HM$]', also with an S&F password behind it) in this input. """

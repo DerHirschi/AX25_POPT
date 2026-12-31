@@ -16,6 +16,8 @@ class MCastCLI(DefaultCLI):
     # 'B' = BYE as in FBB/BCM (users, scripts, forward partners in user mode); the node takes BY (TNN C12)
     CMD_MIN_LEN = {'BYE': 1}
     can_sidestop = True
+    split_frame_lines = True        # GCV-44 (KOORDINATION>CORE-284): every CLI takes a frame line by line
+    split_frame_states = (1,)
 
     # Extra CMDs for this CLI (registry, cli/cli_help/registry.py). CH replaces the
     # terminal channel CH of DefaultCLI here (own help page mcast_ch).
@@ -91,6 +93,10 @@ class MCastCLI(DefaultCLI):
         self.send_output(self.exec_cmd(), self._env_var_cmd)
         self._last_line = self.new_last_line
         return ''
+
+    def _frame_whole(self, data: bytes) -> bool:
+        """ a link the server called: the other side's output, no command lines (as BoxCLI) """
+        return self._is_outgoing()
 
     #############################################################
     def _register_mcast_member(self):

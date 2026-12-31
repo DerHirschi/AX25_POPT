@@ -243,8 +243,9 @@ class DefaultCLI(object):
     service_cli   = True
     prefix        = b'//'
     # PRIO 25: several command lines in one frame run line by line (TNN). Only CLI types that
-    # switch it on (NODE); BOX (forward SID/FB lines) and MCAST stay as before until their owners agree.
+    # switch it on (NODE; BOX and MCAST since GCV-44, KOORDINATION>CORE-284: every CLI takes a frame line by line)
     split_frame_lines = False
+    split_frame_states = (1, 4)      # the states that split (4: an onward connect is set up, NODE)
     max_frame_lines   = CLI_MAX_FRAME_LINES
     sw_id         = ''
     can_sidestop  = True
@@ -2101,7 +2102,9 @@ class DefaultCLI(object):
         data = bytes(inp)
         self._charset_feed(data)
         self._feed_banner(data)
-        if not self._splits_frame():
+        if self._prefix_lines(data):
+            return
+        if not self._splits_frame(data):
             # a dialog started by a line before (SYS, connect ...) gets a held start of a line too
             data, self._node_line_buf, self._node_line_drop = self._node_line_buf + data, b'', False
             self._exec_input(data)
@@ -2141,6 +2144,9 @@ class DefaultCLI(object):
                 if rest and self._crone_state_index != 100 and self.state_index not in (4, 5):
                     self._exec_input(rest)
                 return
+            if rest and self._frame_whole(rest):
+                self._exec_input(rest)      # e.g. BOX: the line started a forward - the rest in one piece
+                return
 
     def _complete_lines(self, data: bytes) -> bytes:
         """ NODE like TNN (TEST03 22.12.): a line runs only with its end of line; a piece without one waits
@@ -2169,10 +2175,39 @@ class DefaultCLI(object):
         self._node_line_buf = tail
         return complete
 
-    def _splits_frame(self) -> bool:
+    def _splits_frame(self, data: bytes = b'') -> bool:
         """ Line by line only for a CLI without prefix that allows it, in the command state (1) and while an
             onward connect is set up (4): TNN waits for the end of line there too """
-        return self.split_frame_lines and not self.prefix and self.state_index in (1, 4)
+        return (self.split_frame_lines and not self.prefix and self.state_index in self.split_frame_states
+                and not self._frame_whole(data))
+
+    def _frame_whole(self, data: bytes) -> bool:
+        """ True: this input goes to the state in one piece, never line by line (BOX: forward partner, FWDNEG);
+            asked again before each further line of a frame with the rest """
+        return False
+
+    def _prefix_lines(self, data: bytes) -> bool:
+        """ GCV-48 (KOORDINATION>CORE-284): a '//' CLI (user, sysop) in the command state runs every line of a
+            frame - '//NAME x' '//QTH y' '//LOC z' in one frame (PoPT's own //SI answer is such a frame) stored
+            the name only. Lines without the prefix are QSO text as before. A line that starts a dialog or
+            another CLI gets the rest of the frame unchanged, as the NODE does. False: one line only, as before """
+        if self.prefix != b'//' or self.state_index != 1:
+            return False
+        lines = split_frame_lines(data)
+        if len(lines) < 2 or not any(line.startswith(self.prefix) for line, _rest in lines):
+            return False
+        for line, rest in lines:
+            self._exec_input(line)
+            new_cli = getattr(self._connection, 'cli', self)
+            if new_cli is not self:
+                if rest and new_cli is not None:
+                    new_cli.cli_exec(rest)
+                return True
+            if self._crone_state_index == 100 or self.state_index != 1:
+                if rest and self._crone_state_index != 100:
+                    self._exec_input(rest)
+                return True
+        return True
 
     def _cancel_setup_and_run(self, line: bytes):
         """ NODE like TNN (TEST03 22.12., mitschnitte/tnn03_connect_pending*): a line while the onward connect

@@ -117,10 +117,9 @@ class _Lines(_Base):
         lines ("je Eingang zaehlt nur die erste") """
     USERS = {'MD1TSL': _user()}
 
-    @unittest.expectedFailure
     def test_si_answer_lines_in_one_frame(self):
-        """ KNOWN GCV-48 (B208-2): only the first '//' line of an input runs (cliMain._is_prefix), QTH and LOC
-            are lost """
+        """ GCV-48 (B208-2, fixed): every '//' line of an input runs - before only the first one, QTH and LOC
+            were lost """
         s = self.start('MD1TSL')
         s.send('//NAME Willi\r//QTH Wstadt\r//LOC JO42CC')
         s.expect(r': Willi\r', msg='first line')
