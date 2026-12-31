@@ -29,9 +29,12 @@ class TestFitPorts(unittest.TestCase):
         except tk.TclError:
             raise unittest.SkipTest('Tk not available')
         cls.root.withdraw()
+        from fit_rest import Tracker
+        cls.track = Tracker('routing config tab, 1 and 4 ports (GCV-2)')
 
     @classmethod
     def tearDownClass(cls):
+        cls.track.report()
         cls.root.destroy()
 
     def build(self, lang, width, height, ports):
@@ -68,6 +71,7 @@ class TestFitPorts(unittest.TestCase):
                         for _ in range(2):
                             top.update()
                         rows += [(lang, count, width, tab._nb.tab(page, 'text'), r) for r in guiCL_fit.overflow(top)]
+                        self.track.add((lang, f'{width}x{height}', tab._nb.tab(page, 'text').strip()), top)
                     top.destroy()
         return rows
 

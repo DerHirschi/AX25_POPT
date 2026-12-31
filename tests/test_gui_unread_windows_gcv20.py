@@ -258,19 +258,58 @@ class TestNoteFit(_Tk):
             for key in ('cfg_win_unread_note', 'cfg_page_admin_only', 'cfg_win_part_refused', 'cfg_win_part_unread',
                             'cfg_win_values_came'):
                 for lang in range(11):
-                    for width in (420, 900):
+                    for width, height in ((420, 320), (900, 320), (1280, 720), (1536, 810)):
                         top = self.window()
-                        top.geometry(f'{width}x320')
+                        top.geometry(f'{width}x{height}')
                         top.update()
                         text = get_strTab(key, lang).format(areas=self.AREAS)
                         note = unread_note._note(top, text)
                         top.update()
                         rest = min(top.winfo_width() - (note.winfo_x() + note.winfo_width()),
                                    note.winfo_height() - note.winfo_reqheight())
-                        self.assertGreaterEqual(rest, -guiCL_fit.TOLERANCE, (key, lang, width))
+                        self.assertGreaterEqual(rest, -guiCL_fit.TOLERANCE, (key, lang, width, height))
                         worst = rest if worst is None else min(worst, rest)
                         top.destroy()
         print(f'FIT-REST GCV-20 note line: tightest rest {worst} px')
+
+
+try:
+    from test_gui_settings_nav import _Window
+except ImportError:             # pragma: no cover
+    _Window = unittest.TestCase
+
+
+@each_theme
+class TestCoverFit(_Window):
+    """ the cover of a settings page built without the core's values: 11 languages x 6 themes, +10 % fonts,
+    1280x720 and 1536x810 - the reason shown whole on the page """
+    AREAS = ['guestbook', 'log_cfg', 'shutdown_cfg', 'unit_cfg']          # the page with the most areas
+
+    def test_cover_fit_every_language(self):
+        from test_bbs_settings_bs3 import wider_fonts
+        from gui.gui_classes import guiCL_fit
+        from gui.settings import guiSettingsMain as sm
+        worst = None
+        with wider_fonts(self.root):
+            for lang in range(11):
+                win = self.window(lang)
+                win.show_tab('general_settings')
+                page = win.page('general_settings')
+                for key in ('cfg_page_unread_note', 'cfg_page_admin_only'):
+                    sm.SettingsMain._cover(win, 'general_settings', key, self.AREAS)
+                    for width, height in ((1280, 720), (1536, 810)):
+                        win.geometry(f'{width}x{height}+0+0')
+                        for _ in range(3):
+                            win.update()
+                        note = [w for c in page.place_slaves() for w in c.place_slaves()
+                                if w.winfo_name() == unread_note.NOTE_NAME][-1]
+                        rest = min(note.winfo_x(), page.winfo_width() - note.winfo_x() - note.winfo_width(),
+                                   page.winfo_height() - note.winfo_y() - note.winfo_height(),
+                                   note.winfo_width() - note.winfo_reqwidth())
+                        self.assertGreaterEqual(rest, -guiCL_fit.TOLERANCE, (key, lang, width))
+                        worst = rest if worst is None else min(worst, rest)
+                win.destroy()
+        print(f'FIT-REST GCV-20 settings page cover: tightest rest {worst} px')
 
 
 class TestManager(_Tk):
@@ -316,7 +355,7 @@ if TabsTest is not None:
 def load_tests(loader, _tests, _pattern):
     """ the own tests only - TestRxEchoReadsTheMirror would run every test of TabsTest again """
     suite = unittest.TestSuite()
-    for cls in (TestReads, TestEveryPageSettles, TestMark, TestManager, TestNoteFit):
+    for cls in (TestReads, TestEveryPageSettles, TestMark, TestManager, TestNoteFit, TestCoverFit):
         suite.addTests(loader.loadTestsFromTestCase(cls))
     if TabsTest is not None:
         suite.addTest(TestRxEchoReadsTheMirror('test_the_stored_rules_are_read_over_the_mirror'))
