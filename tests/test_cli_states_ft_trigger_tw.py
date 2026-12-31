@@ -10,8 +10,8 @@ Two sides per trigger:
   b) it does NOT start in wrong states: as a line in a mail written to the PoPT BBS (state 8), in the converse,
      in a TALK chat, in the game lobby, in the forward stream, in the middle of a line and in the monitor (UI frame).
 
-Measure: the manual (doc/protokolle) and the rule of the user for the FT heads and COMP (gcv61 below, hard; red
-cases KNOWN GCV-61). VORSCHLAG / POPT_FUNK_T212_SOLL: for later cases without a rule (none at the moment).
+Measure: the manual (doc/protokolle) and the rule of the user for the FT heads and COMP (hard expectations;
+GCV-61 fixed 2d3a5f1a9). VORSCHLAG / POPT_FUNK_T212_SOLL: for later cases without a rule (none at the moment).
   - FFT section 1/2 (foreign_protocols_file_transfer.md): a #BIN# header is a line of its own (CR #BIN# ... CR),
     YAPP SI stands at the start of its line part or is a frame of its own -> in the middle of a line no start.
   - comp.md 3.1: only a frame that is the control line itself switches; "A line quoted in a mail, ... or after
@@ -38,8 +38,7 @@ vorschlag = unittest.skipUnless(SOLL, VORSCHLAG + ' - run with POPT_FUNK_T212_SO
 # starts only where a reception is expected (command state, an own command that waits for it: FS GET, upload);
 # never in the text of a mail (state 8), in the converse, in a chat (TALK), in a game, in the forward stream -
 # there it stays text. The same for COMP (//COMP 1, #HUF:ON#; decided 31.12.): never in a mail or the converse, the
-# COMP offer by the SID at the start (also of a forward) stays. Hard expectation; red cases KNOWN GCV-61 (F212-1).
-gcv61 = unittest.expectedFailure
+# COMP offer by the SID at the start (also of a forward) stays. Hard expectation; GCV-61 (F212-1) fixed 2d3a5f1a9.
 
 TO = 'MD1FZZ'
 SI = b'\x05\x01'
@@ -403,31 +402,24 @@ class _FtTrig(PairCase):
         s.disc()
         return call
 
-    @gcv61   # KNOWN GCV-61 (F212-1): the FT head lookup runs before the CLI, also in state 8
     def test_b_mail_bin_plain(self):
         self._mail_line(b'#BIN#100\r', 'T212 m bin')
 
-    @gcv61   # KNOWN GCV-61 (F212-1): the FT head lookup runs before the CLI, also in state 8
     def test_b_mail_autobin(self):
         self._mail_line(b'#BIN#100#|12345#t212.bin\r', 'T212 m autobin')
 
-    @gcv61   # KNOWN GCV-61 (F212-1): the FT head lookup runs before the CLI, also in state 8
     def test_b_mail_didadit(self):
         self._mail_line(b'#DIDADIT#\r', 'T212 m didadit')
 
-    @gcv61   # KNOWN GCV-61 (F212-1): the FT head lookup runs before the CLI, also in state 8
     def test_b_mail_yapp_si_frame(self):
         self._mail_line(SI, 'T212 m si', check_body=False)
 
-    @gcv61   # KNOWN GCV-61 (F212-1): the FT head lookup runs before the CLI, also in state 8
     def test_b_mail_yapp_ri_frame(self):
         self._mail_line(ri_frame(b't212.txt'), 'T212 m ri', check_body=False)
 
-    @gcv61   # KNOWN GCV-61 (F212-1): //COMP / #HUF# lines are read in every CLI state
     def test_b_mail_comp_sp_own_frame(self):
         self._mail_line(b'//COMP 1\r', 'T212 m comp sp')
 
-    @gcv61   # KNOWN GCV-61 (F212-1): //COMP / #HUF# lines are read in every CLI state
     def test_b_mail_comp_top_own_frame(self):
         self._mail_line(b'#HUF:ON#\r', 'T212 m comp top')
 
@@ -529,27 +521,52 @@ class _FtTrig(PairCase):
         self.assertIsNone(self.info(call).get('comp'))
         s.disc()
 
-    @gcv61   # KNOWN GCV-61 (F212-1): the FT head lookup runs before the converse CLI
     def test_b_conv_bin(self):
         self._conv_line(b'#BIN#100\r')
 
-    @gcv61   # KNOWN GCV-61 (F212-1): the FT head lookup runs before the converse CLI
     def test_b_conv_didadit(self):
         self._conv_line(b'#DIDADIT#\r')
 
-    @gcv61   # KNOWN GCV-61 (F212-1): the FT head lookup runs before the converse CLI
+    # YAPP SI / RI are binary frames without a CR. In the command state the FT detection reads the frame (counter-check
+    # a), test_a_cmd_yapp_*). In the converse the bytes are text: per the line end rule (TW-215, 4.) a half line waits
+    # for its rest, so the case sends the CR that ends it; the half line case below sends it in its own frame.
     def test_b_conv_yapp_si(self):
-        self._conv_line(SI)
+        self._conv_line(SI + b'\r')
 
-    @gcv61   # KNOWN GCV-61 (F212-1): //COMP / #HUF# lines are read in every CLI state
+    def _conv_half_line(self, head: bytes):
+        """ a trigger as a half line (frame without CR): nothing starts, and also not when the next frame ends the line
+        with a lone CR; the line goes to the converse, the next line works """
+        call = self.user()
+        s = self.converse(call)
+        s.send(head, eol=b'')
+        self.assert_no_ft(call, 'a converse half line %r' % head)
+        s.send(b'\r', eol=b'')
+        try:
+            self.conv_probe(s)
+        except AssertionError as ex:
+            raise AssertionError('converse: the line after the half line %r went elsewhere; FT starts at S %r, link %r: %s'
+                                 % (head, self.ft_starts(call), self.info(call), ex)) from None
+        self.assert_no_ft(call, 'a converse half line %r ended by a CR in the next frame' % head)
+        self.assertIsNone(self.info(call).get('comp'))
+        s.disc()
+
+    def test_b_conv_half_line_yapp_si(self):
+        self._conv_half_line(SI)
+
+    def test_b_conv_half_line_bin(self):
+        self._conv_half_line(b'#BIN#100')
+
+    def test_b_conv_half_line_comp(self):
+        self._conv_half_line(b'//COMP 1')
+
     def test_b_conv_comp_sp_own_frame(self):
         self._conv_line(b'//COMP 1\r')
 
-    @gcv61   # KNOWN GCV-61 (F212-1)
     def test_b_conv_yapp_ri(self):
-        self._conv_line(ri_frame(b't212.txt'))
+        # a RI frame with a CR appended is no RI frame (length byte); the real RI frame comes alone, without a CR: the
+        # half line case (ri_frame, then the CR in its own frame)
+        self._conv_half_line(ri_frame(b't212.txt'))
 
-    @gcv61   # KNOWN GCV-61 (F212-1)
     def test_b_conv_comp_top_own_frame(self):
         self._conv_line(b'#HUF:ON#\r')
 
@@ -598,11 +615,9 @@ class _FtTrig(PairCase):
         sa.disc()
         sb.disc()
 
-    @gcv61   # KNOWN GCV-61 (F212-1): the FT head lookup runs before the TALK state of the CLI
     def test_b_talk_bin(self):
         self._talk(b'#BIN#100\r')
 
-    @gcv61   # KNOWN GCV-61 (F212-1)
     def test_b_talk_didadit(self):
         self._talk(b'#DIDADIT#\r')
 
@@ -622,11 +637,9 @@ class _FtTrig(PairCase):
         self.assert_no_ft(call, 'a lobby line %r' % raw)
         s.disc()
 
-    @gcv61   # KNOWN GCV-61 (F212-1): the FT head lookup runs before the game lobby (state 21)
     def test_b_game_lobby_bin(self):
         self._lobby(b'#BIN#100\r')
 
-    @gcv61   # KNOWN GCV-61 (F212-1)
     def test_b_game_lobby_yapp_si(self):
         self._lobby(SI)
 
