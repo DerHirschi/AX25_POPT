@@ -240,7 +240,8 @@ class TestSendPaths(unittest.TestCase):
         engine = SimpleNamespace(l4_send=lambda circuit, data: sent.append(data) or True)
         c = _conn('{TNN-1.79-4}', _disconnected=False, ft_obj=None, _has_prp=False, circuit=object(),
                   tx_pack_count=0, tx_byte_count=0, _link_holder_reset=lambda: None, _get_engine=lambda: engine,
-                  _send_gui_QSO_tx=lambda d: None)
+                  _send_gui_QSO_tx=lambda d: None,
+                  _onward_tx=lambda data, gap: None)   # GCV-76: not an operator's onward session here
         self.assertTrue(L4Session.send_data(c, TestConnOut.TXT))
         self.assertTrue(L4Session.send_data(c, TestConnOut.TXT, file_trans=True))
         self.assertEqual(sent, [b'hi green\r', TestConnOut.TXT])
