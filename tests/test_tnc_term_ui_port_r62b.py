@@ -330,8 +330,10 @@ class TestAccess(FacadeCase):
 
     def test_targets_and_confirm(self):
         rows = self.ui.query('tncterm.targets')
-        self.assertEqual(rows[1], {'kind': 'emu', 'label': '1: TF', 'exclusive': False, 'occupant': '', 'tap': True})
-        self.assertEqual(rows[2]['kind'], 'serial')
+        # DIREWOLF-74: mycalls - the own calls I takes (this fake port has no session: none known)
+        self.assertEqual(rows[1], {'kind': 'emu', 'label': '1: TF', 'exclusive': False, 'occupant': '', 'tap': True,
+                                   'mycalls': []})
+        self.assertEqual((rows[2]['kind'], rows[2]['mycalls']), ('serial', []))    # a real TNC: not known
         self.assertEqual(self.ui.query('tncterm.confirm', port_id=2), ['t2e_term_lend_ask', [2, 0]])
         self.assertEqual(self.ui.query('tncterm.confirm', port_id=1), [])
 

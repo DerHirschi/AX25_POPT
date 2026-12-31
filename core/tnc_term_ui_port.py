@@ -3,7 +3,7 @@ R62b (KOORDINATION>TNC-32): facade of the TNC terminal window (berichte/ENTWURF_
 reaches the targets (core/tnc_term_targets.py: a TNC2-EMU port as its local client, a real TNC on a serial KISS port
 lent from PoPT) only through these queries and commands:
 
-    query   tncterm.targets()                  -> {port_id: {kind, label, exclusive, occupant, tap}}
+    query   tncterm.targets()                  -> {port_id: {kind, label, exclusive, occupant, tap, mycalls}}
     query   tncterm.confirm(port_id)           -> [text key, args] to ask before attach, [] = no question
     command tncterm.attach(port_id, token)     the session of this client and token; the answer comes with read
     query   tncterm.read(token, since)         -> {state, seq, data, more, dropped, pending, closed, mode, channel,
@@ -292,14 +292,14 @@ def _keep_refused(sess: _Session):
 
 @query('tncterm.targets', role='admin', local_only=True, args={})
 def _q_targets(core):
-    """ the ports the window can be the terminal of: {port_id: {kind, label, exclusive, occupant, tap}};
-    label: str, or [text key, args] (a stopped serial port) """
+    """ the ports the window can be the terminal of: {port_id: {kind, label, exclusive, occupant, tap, mycalls}};
+    label: str, or [text key, args] (a stopped serial port); mycalls: the own calls I takes (DIREWOLF-74) """
     out = {}
     for port_id, target in _targets(core).items():
         label = target.label
         out[int(port_id)] = {'kind': target.kind, 'label': label if isinstance(label, str) else _plain_msg(label),
                              'exclusive': bool(target.exclusive), 'occupant': str(target.occupant() or ''),
-                             'tap': bool(target.supports_tap)}
+                             'tap': bool(target.supports_tap), 'mycalls': list(target.mycalls())}
     return out
 
 

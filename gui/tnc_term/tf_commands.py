@@ -21,6 +21,7 @@ COMMANDS = (
 # the answer of the emulator to text on channel 0 without MYCALL (ax25/ax25_ports/tnc_emu/tf_text.NO_SOURCE_CALL;
 # the GUI does not import the emulator - the test compares both)
 NO_SOURCE_CALL = 'NO SOURCE CALLSIGN'
+INVALID_CALL = 'INVALID CALLSIGN'          # the answer to I with a call that is not one of the port's (tf_text)
 
 # the ESC switch: on = amber with black text (readable on every theme, light or dark), off = the theme's colours
 ESC_ON_BG = '#ffb000'
@@ -49,3 +50,14 @@ def esc_look(on: bool, fg: str, bg: str) -> dict:
 def no_call_answer(lines) -> bool:
     """ True if one of the lines from the TNC is the answer NO SOURCE CALLSIGN """
     return any(NO_SOURCE_CALL in str(line) for line in lines)
+
+
+def bad_call_answer(lines) -> bool:
+    """ True if one of the lines from the TNC is the answer INVALID CALLSIGN """
+    return any(INVALID_CALL in str(line) for line in lines)
+
+
+def is_mycall_command(text: str) -> bool:
+    """ 'I MD1ABC' (I with a value; 'I' alone only shows MYCALL) """
+    text = str(text or '').strip()
+    return len(text) > 1 and text[0] in 'iI' and bool(text[1:].strip())      # TF takes 'IMD1ABC' too

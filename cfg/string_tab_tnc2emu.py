@@ -2967,6 +2967,42 @@ _TERM_CMDS = {
         "ESC I <позивний> (позивний клієнта з налаштувань порту, станція з CLI TNC).",
         "PoPT: el texto en el canal 0 sale como UI. Para comandos active ESC (tecla Esc). Primero su indicativo: "
         "ESC I <indicativo> (un indicativo del cliente en los ajustes del puerto, una estación con CLI TNC)."),
+    # DIREWOLF-74: the own calls I takes on this port, and where more are released
+    't2e_term_hint_mycalls': (
+        "PoPT: Eigene Rufzeichen für ESC I an diesem Port: {}",
+        "PoPT: own callsigns for ESC I on this port: {}",
+        "PoPT: eigen roepnamen voor ESC I op deze poort: {}",
+        "PoPT : indicatifs propres pour ESC I sur ce port : {}",
+        "PoPT: vlastní značky pro ESC I na tomto portu: {}",
+        "PoPT: własne znaki dla ESC I na tym porcie: {}",
+        "PoPT: indicativos próprios para ESC I nesta porta: {}",
+        "PoPT: nominativi propri per ESC I su questa porta: {}",
+        "PoPT: свои позывные для ESC I на этом порту: {}",
+        "PoPT: власні позивні для ESC I на цьому порту: {}",
+        "PoPT: indicativos propios para ESC I en este puerto: {}"),
+    't2e_term_hint_bad_call': (
+        "PoPT: ESC I nimmt an diesem Port nur: {}. Weitere Rufzeichen geben Sie in den Port-Einstellungen frei, "
+        "Reiter „TNC“, Feld „Rufzeichen des Clients“ (Stationen mit CLI TNC).",
+        "PoPT: ESC I takes only these on this port: {}. Release more callsigns in the port settings, tab \"TNC\", "
+        "field \"Callsigns of the client\" (stations with CLI TNC).",
+        "PoPT: ESC I neemt op deze poort alleen: {}. Meer roepnamen geeft u vrij in de poortinstellingen, tabblad "
+        "\"TNC\", veld \"Roepnamen van de client\" (stations met CLI TNC).",
+        "PoPT : ESC I n'accepte sur ce port que : {}. D'autres indicatifs se libèrent dans les réglages du port, "
+        "onglet « TNC », champ « Indicatifs du client » (stations CLI TNC).",
+        "PoPT: ESC I bere na tomto portu jen: {}. Další značky povolíte v nastavení portu, karta „TNC“, pole "
+        "„Značky klienta“ (stanice s CLI TNC).",
+        "PoPT: ESC I przyjmuje na tym porcie tylko: {}. Kolejne znaki odblokujesz w ustawieniach portu, karta "
+        "„TNC“, pole „Znaki klienta“ (stacje z CLI TNC).",
+        "PoPT: ESC I só aceita nesta porta: {}. Mais indicativos libertam-se nas definições da porta, separador "
+        "«TNC», campo «Indicativos do cliente» (estações com CLI TNC).",
+        "PoPT: ESC I accetta su questa porta solo: {}. Altri nominativi si abilitano nelle impostazioni della porta, "
+        "scheda «TNC», campo «Nominativi del client» (stazioni con CLI TNC).",
+        "PoPT: ESC I на этом порту принимает только: {}. Другие позывные разрешаются в настройках порта, вкладка "
+        "«TNC», поле «Позывные клиента» (станции с CLI TNC).",
+        "PoPT: ESC I на цьому порту приймає лише: {}. Інші позивні дозволяються в налаштуваннях порту, вкладка "
+        "«TNC», поле «Позивні клієнта» (станції з CLI TNC).",
+        "PoPT: ESC I en este puerto solo acepta: {}. Más indicativos se liberan en los ajustes del puerto, pestaña "
+        "«TNC», campo «Indicativos del cliente» (estaciones con CLI TNC)."),
 }
 _SAME = ('O', 'T', 'W', 'at_T2', 'at_T3')
 _TERM_CMDS.update({f't2e_cmd_{k}': (v,) * 11 for k, v in zip(_SAME, ('MAXFRAME', 'TXDELAY ×10 ms', 'Slottime ms',

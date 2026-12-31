@@ -79,6 +79,7 @@ class RemoteTarget:
         label = row.get('label', '')
         self.label = label if isinstance(label, str) else _msg(label)
         self._occupant = str(row.get('occupant', '') or '')
+        self._mycalls = [str(c) for c in row.get('mycalls') or ()]
         self.token = secrets.token_hex(16)
         self._since = 0
         self._state = ''                # '' (not attached), attaching, open, refused, closed, ended, gone
@@ -92,6 +93,9 @@ class RemoteTarget:
 
     def occupant(self) -> str:
         return self._occupant
+
+    def mycalls(self) -> list:
+        return list(self._mycalls)
 
     # -- connection
     def attach(self) -> tuple:

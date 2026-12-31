@@ -336,8 +336,8 @@ class TncTermWin(PoPTToplevel):
             text = self._model.poll()
             if text:
                 self._append(text)
-            for key in self._model.take_hints():
-                self._append_hint(self._getTabStr(key))
+            for key, args in self._model.take_hints():
+                self._append_hint(self._getTabStr(key).format(*args))
             if was_active or self._model.connected or self._model.tapping:
                 self._update_state()
         except tk.TclError:

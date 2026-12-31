@@ -84,7 +84,8 @@ class TestCommandsAreTab5(unittest.TestCase):
         self.assertEqual(len({get_strTab(tc.effect_key(c), 0) for c, _r in tc.COMMANDS}), len(tc.COMMANDS))
 
     def test_hint_and_dialog_texts_in_every_language(self):
-        keys = (HINT, 't2e_term_cmds_btn', 't2e_term_cmds_title', 't2e_term_cmds_hint', 't2e_term_cmds_close',
+        keys = (HINT, 't2e_term_hint_mycalls', 't2e_term_hint_bad_call',
+                't2e_term_cmds_btn', 't2e_term_cmds_title', 't2e_term_cmds_hint', 't2e_term_cmds_close',
                 't2e_term_cmds_col_cmd', 't2e_term_cmds_col_range', 't2e_term_cmds_col_effect')
         for key in keys:
             texts = [get_strTab(key, lang) for lang in LANG_IND.values()]
@@ -94,8 +95,11 @@ class TestCommandsAreTab5(unittest.TestCase):
             self.assertTrue(get_strTab(HINT, lang).startswith('PoPT'), lang)
 
     def test_same_answer_text_as_the_emulator(self):
-        from ax25.ax25_ports.tnc_emu.tf_text import NO_SOURCE_CALL
+        from ax25.ax25_ports.tnc_emu.tf_text import NO_SOURCE_CALL, INVALID_CALLSIGN
         self.assertEqual(tc.NO_SOURCE_CALL, NO_SOURCE_CALL)
+        self.assertEqual(tc.INVALID_CALL, INVALID_CALLSIGN)
+        self.assertEqual([tc.is_mycall_command(t) for t in ('I MD1ABC', 'imd1abc', 'I', ' I  ', 'C MD1ABC')],
+                         [True, True, False, False, False])
         self.assertTrue(tc.no_call_answer(['', '* NO SOURCE CALLSIGN *']))
         self.assertFalse(tc.no_call_answer(['* INVALID CALLSIGN *']))
 
@@ -174,9 +178,12 @@ class TestOnARealPort(unittest.TestCase):
             win._poll()
         return cond()
 
-    def hints(self, win):
+    def hints(self, win, key=HINT, *args):
+        """ the window's own lines of one hint (other hints, e.g. the own calls at connect, left out) """
         ranges = win._text.tag_ranges('popt_hint')
-        return [win._text.get(ranges[i], ranges[i + 1]) for i in range(0, len(ranges), 2)]
+        lines = [win._text.get(ranges[i], ranges[i + 1]).strip() for i in range(0, len(ranges), 2)]
+        text = win._getTabStr(key).format(*args) if args else win._getTabStr(key)
+        return [line for line in lines if line == text]
 
     def send(self, win, line, esc=False):
         win._esc_var.set(esc)
@@ -193,8 +200,7 @@ class TestOnARealPort(unittest.TestCase):
         self.send(win, 'help')
         self.assertTrue(self.pump(win, lambda: hint in text()), text())
         self.assertIn('NO SOURCE CALLSIGN', text())                    # TF answer stays, the hint comes on top
-        self.assertEqual(len(self.hints(win)), 1)
-        self.assertEqual(self.hints(win)[0].strip(), hint)
+        self.assertEqual(self.hints(win), [hint])
         # once per line: a second line, a second hint
         self.send(win, 'o MD8SAW')
         self.assertTrue(self.pump(win, lambda: len(self.hints(win)) == 2))
@@ -208,6 +214,26 @@ class TestOnARealPort(unittest.TestCase):
         self.send(win, 'hello')
         self.pump(win, lambda: False, limit=0.5)
         self.assertEqual(len(self.hints(win)), 2, text())
+
+    def test_own_calls_at_connect_and_hint_on_invalid_callsign(self):
+        """ DIREWOLF-74: the window names the calls I takes (mycalls of the port: MD1ABC); I with another call
+            -> INVALID CALLSIGN and the hint where more are released. Gegenprobe: I with MD1ABC, I alone, C with a
+            foreign call: no such hint """
+        from gui.tnc_term.term_win import open_tnc_term
+        win = open_tnc_term(self.root_win, self.port_id)
+        self.win = win
+        text = lambda: win._text.get('1.0', 'end')                  # noqa: E731
+        self.assertTrue(self.pump(win, lambda: 'Channel' in text()))
+        self.assertEqual(self.hints(win, 't2e_term_hint_mycalls', 'MD1ABC'),
+                         [win._getTabStr('t2e_term_hint_mycalls').format('MD1ABC')])
+        bad = 't2e_term_hint_bad_call'
+        self.send(win, 'I MD9ZZZ', esc=True)
+        self.assertTrue(self.pump(win, lambda: self.hints(win, bad, 'MD1ABC')), text())
+        self.assertIn('INVALID CALLSIGN', text())
+        for line in ('I MD1ABC', 'I', 'C MD9ZZZ'):
+            self.send(win, line, esc=True)
+            self.pump(win, lambda: False, limit=0.3)
+        self.assertEqual(len(self.hints(win, bad, 'MD1ABC')), 1, text())
 
     def test_esc_state_is_visible_and_the_hint_stays(self):
         from gui.tnc_term.term_win import open_tnc_term
