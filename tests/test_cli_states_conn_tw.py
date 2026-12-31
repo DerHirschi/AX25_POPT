@@ -128,7 +128,8 @@ class _Conn(PairCase):
     def _dead_connect(self, call):
         s = self.pair.connect(call, NODE_CALL)
         s.send('C ' + DEAD)
-        self.assertEqual(self.pair.wait_srv_state(call, 4, NODE_CALL), 4, self.pair.srv_clis())
+        st = self.pair.wait_srv_state(call, 4, NODE_CALL)
+        self.assertEqual(st, 4, '%s %r' % (self.pair.srv_clis(), s.rest()))
         return s
 
     def _dead_gone(self):

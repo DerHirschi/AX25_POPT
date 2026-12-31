@@ -6,7 +6,12 @@ argument; all data in the cwd (a temporary folder of the test). AXIP on 127.0.0.
   python3 cli_states_agent.py SRC setup JSON
       JSON: {"role": "user"|"srv", "udp": n, "peer_udp": n, "calls": [...], "peers": [...],
              "node": C, "box": C, "users": {CALL: {"op": n, "new": bool, "sys_pw": s}},
-             "txd": ms, "t2": ms|null, "axip": {CALL: udp}}  (axip: more stations, e.g. one that never answers)  (port timings; t2 given = T2 fixed, auto off)
+             "txd": ms, "t2": ms|null, "axip": {CALL: udp},
+             "bbs": {...}, "ft": {...}, "files": {rel: text}, "hook": "module:function"}
+      axip: more stations at S (e.g. one that never answers); users[CALL]["attrs"]: any user DB attributes
+      (Name, QTH, LOC, Encoding, rights, auth_password, bbs_pw, bbs_pw_type ...); bbs: into the BBS cfg; ft: into
+      the ft cfg (share_enabled, share_upload_enabled ...); files: into data/ft_share/ of the instance; hook:
+      fn(cfg) at the end of the setup (POPT_CFG / USER_DB of the instance; saved afterwards)  (port timings; t2 given = T2 fixed, auto off)
       user: station calls without a CLI (NO-CLI: a terminal, it answers nothing), the peers' AXIP = peer_udp
       srv:  NODE station "node" + BOX station "box" (BBS on, no forward, no automatic call), the users' AXIP
             = peer_udp, their user DB entries (OP lines, registered or new, an own SYS password of the test)
@@ -20,6 +25,8 @@ argument; all data in the cwd (a temporary folder of the test). AXIP on 127.0.0.
       {"op": "disc", "uid": u}                          -> {"ok"}
       {"op": "clis"}                                    -> {"clis": [{own, dest, l3, cli, st, sub}]}
       {"op": "sql", "q": "SELECT ..."}                  -> {"rows"}      (srv: the BBS DB, SELECT only)
+      {"op": "mails", "to": C, "n": n, "lines": n, "typ": "P"|"B", "dist": D} -> {"bids"}  (srv: mails at the box)
+      {"op": "hook", "fn": "module:function", "args": {}} -> {"result"}  fn(core, **args) in the running instance
       {"op": "attr", "path": "module.attr"}             -> {"value"}
       {"op": "quit"}
 Replies go to the original stdout; everything PoPT prints goes to stderr.
@@ -35,6 +42,7 @@ import time
 
 SRC = os.path.abspath(sys.argv[1])
 sys.path.insert(0, SRC)
+sys.path.insert(1, os.path.join(SRC, 'tests'))      # hooks of the test modules (module:function)
 REGIO = '#TST.DEU.EU'
 
 
@@ -89,10 +97,40 @@ def setup(cfg: dict):
                 ent.PRmail = call + '@' + cfg['box'] + '.' + REGIO
             if u.get('sys_pw'):
                 ent.sys_pw = u['sys_pw']
+            for k, v in (u.get('attrs') or {}).items():
+                assert hasattr(ent, k), 'user DB entry has no %s' % k
+                setattr(ent, k, v)
+        if cfg.get('bbs'):
+            b = POPT_CFG.get_BBS_cfg()
+            b.update(cfg['bbs'])
+            POPT_CFG.set_BBS_cfg(b)
+    if cfg.get('ft'):
+        ft = dict(POPT_CFG.get_ft_cfg())
+        for k, v in cfg['ft'].items():
+            assert k in ft, 'ft cfg has no %s' % k
+            ft[k] = v
+        POPT_CFG.set_ft_cfg(ft)
+    if cfg.get('files'):
+        from cfg.constant import CFG_data_path
+        root = os.path.realpath(os.path.join(CFG_data_path, 'ft_share'))
+        for rel, text in cfg['files'].items():
+            path = os.path.realpath(os.path.join(root, rel))
+            assert path.startswith(root + os.sep), rel
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, 'wb') as fh:
+                fh.write(text.encode('utf-8') if isinstance(text, str) else bytes(text))
+    if cfg.get('hook'):
+        _hook(cfg['hook'])(cfg)
     _guard_loopback()
     USER_DB.save_data()
     POPT_CFG.save_PORT_CFG_to_file()
     POPT_CFG.save_MAIN_CFG_to_file()
+
+
+def _hook(spec: str):
+    """ 'module:function' of tests/ (or the source tree) """
+    mod, fn = spec.split(':', 1)
+    return getattr(importlib.import_module(mod), fn)
 
 
 def _resolve(path: str):
@@ -130,6 +168,7 @@ def run(patches: dict):
         assert hasattr(obj, attr), path
         setattr(obj, attr, value)
     from core.popt_core import PoPTCore
+    from cfg.popt_config import POPT_CFG as POPT_CFG_
     core = PoPTCore(gui_app=False)
     end = time.time() + 30
     while not core.port_manager.get_all_ports() and time.time() < end:
@@ -221,6 +260,26 @@ def run(patches: dict):
                     rows = core.get_bbs().get_db()._send_query(q)
                     reply({'rows': [[(binascii.hexlify(v).decode() if isinstance(v, (bytes, bytearray)) else v)
                                      for v in r] for r in (rows or [])]})
+                elif op == 'mails':
+                    # n mails at the box (the box CLI's own way, submit_prepared): typ P to call / B to a board
+                    from bbs.bbs_constant import GET_MSG_STRUC
+                    bbs = core.get_bbs()
+                    box = POPT_CFG_.get_BBS_cfg().get('user', '')
+                    addr = box + '.' + REGIO
+                    bids = []
+                    for i in range(int(cmd.get('n', 1))):
+                        m = GET_MSG_STRUC()
+                        body = ''.join('%s %d line %d\r' % (cmd.get('text', 'mail'), i, k)
+                                       for k in range(int(cmd.get('lines', 3))))
+                        m.update(message_type=cmd.get('typ', 'P'), sender=cmd.get('sender', 'MD3TSE'),
+                                 sender_bbs=addr, receiver=cmd['to'],
+                                 recipient_bbs=addr if cmd.get('typ', 'P') == 'P' else cmd.get('dist', ''),
+                                 subject='%s %d' % (cmd.get('subject', 'T207 mail'), i), msg=body.encode())
+                        res = bbs.submit_prepared(m, sync=True, enc='UTF-8')
+                        bids.append(res.get('bid') if res.get('ok') else 'ERR %s' % res.get('text_key'))
+                    reply({'bids': bids})
+                elif op == 'hook':
+                    reply({'result': _hook(cmd['fn'])(core, **(cmd.get('args') or {}))})
                 elif op == 'attr':
                     obj, attr = _resolve(cmd['path'])
                     reply({'value': getattr(obj, attr)})
