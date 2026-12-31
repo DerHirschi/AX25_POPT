@@ -931,8 +931,10 @@ W1_LAG_S = 10.0                    # real bus: a local reading not remote after 
 
 
 # (case, role) -> a known red role case until its fix (GCLK, skipped); only shrinks
-KNOWN_VIEW = {('onewire_view', 'operator'): 'GCV-41: remote 1-Wire page (operator) fills from onewire.sensors on open '
-                                            'and stays old - gpio.live is admin only, no hint'}
+KNOWN_VIEW = {}    # GCV-41 withdrawn (31.12.): the operator's remote 1-Wire page is covered ('Visible to admin only')
+# GCV-45 (coordination 31.12., B, DEV-GUI-2): after 'not saved - the core's values were not loaded' the settings
+# window still praises the save (lob_gen, _save_btn True); test_w1_save_refused skips with GCLK until its fix
+KNOWN_SAVE = {'operator': 'GCV-45: praise after "not saved" (settings window, remote save of an unread page)'}
 
 
 class ViewCase(LiveCase):
@@ -1049,6 +1051,17 @@ class OneWireSave(OneWireView):
         if after.get('loop_timer') != seed.W1_LOOP_S or after.get('sensors') != before.get('sensors'):
             problems.append(f'core changed: before {before}, after {after} (class A)')
         self.assertEqual([], problems, f'1-Wire page remote save ({role})')
+        seen = list(data.get('seen') or [])
+        refused = [i for i, x in enumerate(seen) if 'not saved' in x]
+        praise = [x for x in seen[refused[0] + 1:] if 'not saved' not in x] if refused else []
+        known = KNOWN_SAVE.get(role)
+        if known and praise:
+            self._note(f'GCLK w1_save {role}: known {known}: {praise}')
+            self.skipTest(f'known {known.split(":")[0]} ({role})')
+        if known:
+            self._note(f'GCLK w1_save {role}: no praise after "not saved" now - {known.split(":")[0]} fixed? remove it '
+                       f'from KNOWN_SAVE')
+        self.assertEqual([], praise, f'no praise after "not saved" ({role})')
 
 
 for _role in ('operator', 'viewer'):
