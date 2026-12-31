@@ -127,3 +127,15 @@ def seed_security(core, after) -> None:
         sec.ban('203.0.113.7', 3600, reason='gc flood from 203.0.113.7', who='GUI')
         sec.admin.set_whitelist('telnet', True, ['192.0.2.44'], save=False, who='gc-seed')
     go()
+
+
+def seed_ports_off(cfg):
+    """ TESTWACHE-202 / GCV-22 probe (env GC_PORTS_OFF='0' or '0,1'): this computer's GUI config stores 'monitor
+        off' for these ports (gui_main_parm gui_cfg_mon_ports_off) - the remote GUI keeps it in its own config """
+    raw = os.environ.get('GC_PORTS_OFF', '')
+    ports = [int(p) for p in raw.split(',') if p.strip().isdigit()]
+    if not ports:
+        return
+    parm = dict(cfg.load_guiPARM_main())
+    parm['gui_cfg_mon_ports_off'] = ports
+    cfg.save_guiPARM_main(parm)

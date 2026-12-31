@@ -19,6 +19,7 @@ from cfg.popt_config import POPT_CFG  # noqa: E402
 POPT_CFG.set_first_setup(True)
 from gui_compare import seed  # noqa: E402
 seed.seed_cfg()
+seed.seed_ports_off(POPT_CFG)        # GCV-22 probe only (GC_PORTS_OFF)
 if os.environ.get('GC_SEED') == 'values':      # PRIO 176 value comparison: every field off its default
     from gui_compare import values  # noqa: E402
     values.seed_values()
@@ -144,6 +145,7 @@ class Probe(PoPT_GUI_Main):
     def __init__(self, c):
         GUI.append(self)
         super().__init__(c)
+        self._gc_ports_at_build = sorted(self.mon_port_on_vars)     # GCV-22 probe: the ports the build knew
 
 
 Probe(core)

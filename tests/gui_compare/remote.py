@@ -17,8 +17,9 @@ setup_logging('remote')
 from cfg.cfg_fnc import init_dir_struct  # noqa: E402
 init_dir_struct()
 from cfg.popt_config import POPT_CFG  # noqa: E402
-from gui_compare.seed import REMOTE_OWN_FAVS, seed_conn_lists  # noqa: E402
+from gui_compare.seed import REMOTE_OWN_FAVS, seed_conn_lists, seed_ports_off  # noqa: E402
 seed_conn_lists(POPT_CFG, REMOTE_OWN_FAVS)      # R83: this computer's own lists - the remote GUI must not show them
+seed_ports_off(POPT_CFG)        # GCV-22 probe only (GC_PORTS_OFF): this computer's own GUI config
 from gui.remote_connect import remote_start as rs  # noqa: E402
 from gui_compare.accounts import PW, login_call  # noqa: E402
 
@@ -74,6 +75,7 @@ class Probe(PoPT_GUI_Main):
     def __init__(self, *a, **kw):
         GUI.append(self)
         super().__init__(*a, **kw)
+        self._gc_ports_at_build = sorted(self.mon_port_on_vars)     # GCV-22 probe: the ports the build knew
 
 
 rs.run_remote(got=(client, got[0][2], profile), window=Probe)

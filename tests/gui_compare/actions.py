@@ -538,5 +538,38 @@ class _Actions(dict):
         raise KeyError(name)
 
 
+def mon_ports(gui, finish):
+    """ GCV-22 probe (TESTWACHE-202): the monitor 'off' per port of this side - stored before, the variables now, the
+        port check boxes of side frame 1, then the GUI's own save (_save_GUIvars, as on close) and what it stored;
+        where: this computer's config (POPT_CFG gui_main_parm, also in a remote GUI) """
+    from cfg.popt_config import POPT_CFG
+
+    def boxes():
+        sf = getattr(gui, 'tabbed_sideFrame', None)
+        out, stack = [], [getattr(sf, '_pages', {}).get('monitor')] if sf is not None else []
+        while stack:
+            w = stack.pop()
+            if w is None:
+                continue
+            try:
+                if w.winfo_class() in ('TCheckbutton', 'Checkbutton') and str(w.cget('text')).startswith('Port '):
+                    out.append(str(w.cget('text')))
+                stack.extend(w.winfo_children())
+            except tk.TclError:
+                pass
+        return sorted(out)
+
+    data = {'at_build': getattr(gui, '_gc_ports_at_build', None),
+            'stored_before': list(POPT_CFG.load_guiPARM_main().get('gui_cfg_mon_ports_off', [])),
+            'vars': {str(p): bool(v.get()) for p, v in sorted(gui.mon_port_on_vars.items())},
+            'boxes': boxes()}
+    try:
+        gui._save_GUIvars()
+    except Exception as ex:                        # noqa: BLE001 - reported
+        data['save_error'] = repr(ex)
+    data['stored_after'] = list(POPT_CFG.load_guiPARM_main().get('gui_cfg_mon_ports_off', []))
+    finish(data)
+
+
 ACTIONS = _Actions(ACTIONS, noapply_rcheck=noapply_rcheck, noapply_rflap=noapply_rflap, rcheck_state=rcheck_state,
-                   change_rflap=change_rflap)
+                   change_rflap=change_rflap, mon_ports=mon_ports)
