@@ -21,6 +21,7 @@ SAME_AS_EN = {
     't2e_grp_dama_master': {'CZ', 'PL', 'IT'},
     't2e_dama_slave_mode': {'CZ', 'PL', 'IT'},
     't2e_full_duplex': {'IT'},
+    't2e_cmd_at_D': {'IT'},         # DIREWOLF-80: as t2e_full_duplex, the usual Italian term
 }
 
 
