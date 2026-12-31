@@ -315,8 +315,8 @@ def want_loose(rows) -> dict:
 
 
 class TestForeignPageStop(_Hub):
-    """ M2 (V5): the page stop of another box ends without '> : ?'. VORSCHLAG (no Maßstab for other boxes): the
-    rows of every page are stored as without a stop. """
+    """ M2 (V5): the page stop of another box ends without '> : ?'. GCV-60 (decided): known page stop lines of other
+    boxes are skipped; the rows of every page are stored as without a stop. """
 
     def _page(self, rows, lead='\r') -> bytes:
         return (lead + '\r'.join(foreign_line(r) for r in rows) + '\r' + MORE).encode('CP437')
@@ -334,11 +334,11 @@ class TestForeignPageStop(_Hub):
         self.send(self.conn(), 'RX', frames(self._page(FOREIGN[5:], lead='')[:-len(MORE)] + b'MD1BBS>', 60))
         self.assertEqual(self.rows(), want_loose(FOREIGN))
 
-    @unittest.expectedFailure     # GCV-60 b (F213-4): OPEN, question to the user - a short page after a foreign stop is a block of < 3 lines
+    @unittest.expectedFailure     # GCV-60 b (F213-4): the foreign stop line ends the block, the short page is dropped
     def test_short_last_page(self):
         """ the last page has 2 rows, after a CR: the rows of both pages, not only the first block.
-        GCV-60 b: the behaviour is OPEN (question to the user): the handbook takes only blocks of 3 or more clear
-        lines from unknown boxes; whether a short page after a page stop belongs to the block above is not decided """
+        GCV-60 (decided by the coordination): known page stop lines of other boxes are skipped, they do not end the
+        block, so the short last page belongs to the list """
         self.send(self.conn(), 'RX', frames(self._page(FOREIGN[:8]), 60))
         self.send(self.conn(), 'TX', [b'\r'])
         self.send(self.conn(), 'RX', frames(('\r' + '\r'.join(foreign_line(r) for r in FOREIGN[8:])
