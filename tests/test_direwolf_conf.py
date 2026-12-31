@@ -81,7 +81,8 @@ class TestBuild(unittest.TestCase):
         ]
         for kw, line in cases:
             g = _gen(**kw)
-            self.assertEqual(dwc.check_gen(g, 10093), [], kw)
+            # GPIO is a Linux conf (test_gpio_ptt_linux_only): checked for Linux on every test computer
+            self.assertEqual(dwc.check_gen(g, 10093, platform='linux'), [], kw)
             self.assertIn(line + '\n', dwc.build_conf(g, 10093))
 
     def test_only_the_popt_kiss_port(self):

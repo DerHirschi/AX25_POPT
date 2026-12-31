@@ -20,6 +20,27 @@ def port_cfg(nr=2, tcp=10096, calls=('md2abc',), **kw):
     return cfg
 
 
+def _alive(pid: int) -> bool:
+    """ does the process still run? Never os.kill(pid, 0) on Windows: that ENDS the process (TerminateProcess),
+        it does not check it - there the process object is asked (still signalled = ended) """
+    if os.name != 'nt':
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            return False
+        return True
+    import ctypes
+    k32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    k32.OpenProcess.restype = ctypes.c_void_p
+    handle = k32.OpenProcess(0x00100000, False, pid)        # SYNCHRONIZE
+    if not handle:
+        return False                                        # no such process any more
+    try:
+        return k32.WaitForSingleObject(ctypes.c_void_p(handle), 0) == 0x00000102     # WAIT_TIMEOUT: runs
+    finally:
+        k32.CloseHandle(ctypes.c_void_p(handle))
+
+
 class _Cfg:
     def __init__(self, ext=None):
         self.ext = list(ext or [])
@@ -206,6 +227,7 @@ class TestReleasePortInstance(unittest.TestCase):
             inst = mgr.add_instance(ExtProcessSpec(name='dw-port4', argv=[sys.executable, fake], stop_timeout=3))
             inst.start()
             pid = inst.get_pid()
+            self.assertTrue(_alive(pid), 'the check sees a running program')
             cfg = _PortsCfg(ext=[dict(name='dw-port4')])
             self.assertTrue(ds.release_port_instance(cfg, 'dw-port4', mgr, background=True))
             self.assertEqual(cfg.ext, [])
@@ -213,8 +235,7 @@ class TestReleasePortInstance(unittest.TestCase):
             while mgr.get_instance('dw-port4') is not None and time.monotonic() - t0 < 10:
                 time.sleep(0.05)
             self.assertIsNone(mgr.get_instance('dw-port4'))
-            with self.assertRaises(OSError):
-                os.kill(pid, 0)
+            self.assertFalse(_alive(pid), 'the program still runs after the stop')
         finally:
             mgr.shutdown(timeout=3)
 
