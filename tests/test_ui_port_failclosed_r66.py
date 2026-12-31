@@ -54,6 +54,7 @@ NET_NAMES = frozenset((
     # KOORDINATION R83 N3: the carrier protection's state and the release of a locked port, admin, audited
     # (Security reads R84)
     'ext.carrier', 'ext.carrier_release',
+    'gpio.live', 'gpio.remote_sensors',   # snapshot + query, admin, read only (R83 GCV-29, poptGPIO/gpio_ui_port)
     # GUI-315 (user bug, KOORDINATION>CORE-256, Security reads): the own stations' QSO colours only, viewer
     'stat.qso_colors',
     # R83 user bug (KOORDINATION release, DEV-Security reads in R84): the connect dialog's favourites / history of
@@ -77,6 +78,7 @@ LINKPROBE = tuple(n for n in NET_NAMES if n.startswith('linkprobe.'))
 PRIO108 = ('chan.send', 'chan.disconnect', 'chan.disconnect_all', 'chan.linkholder', 'chan.cli_remote')
 NET_ROLES = {'alarm.reset': 'operator', 'chan.bell_ack': 'operator', 'chan.set_rnr': 'operator',
              'ext.carrier': 'admin', 'ext.carrier_release': 'admin',      # KOORDINATION R83 N3
+             'gpio.live': 'admin', 'gpio.remote_sensors': 'admin',     # R83 GCV-29 (KOORDINATION 31.12.)
              'channels': 'viewer', 'ports': 'viewer', 'channel': 'viewer',
              'onewire.available': 'operator', 'onewire.sensors': 'operator', 'gui.own_password_set': 'viewer',
              'qso': 'operator', 'qso.history_index': 'admin', 'monitor': 'admin', 'pre.get': 'operator',
