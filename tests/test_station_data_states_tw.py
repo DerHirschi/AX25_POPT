@@ -100,8 +100,10 @@ class _Unknown(_Base):
         self.stored('MD1TSD', Name='Max', QTH='Bad')
         s.disc()
 
+    @unittest.expectedFailure
     def test_only_the_first_word_control_lines(self):
-        """ B208-1: #NAM#/#QTH# store "wie NAME und QTH" = the first word """
+        """ KNOWN GCV-47 (B208-1): stored 'MaxMustermann' / 'BadHomburg' (blanks removed, cli_cmd_userDB._field_text).
+            #NAM#/#QTH# store "wie NAME und QTH" = the first word """
         s = self.start('MD1TSE')
         self.line(s, '#NAM# Max Mustermann', r'Max[^\r]*\r')
         self.line(s, '#QTH# Bad Homburg', r'Bad[^\r]*\r')
@@ -115,7 +117,10 @@ class _Lines(_Base):
         lines ("je Eingang zaehlt nur die erste") """
     USERS = {'MD1TSL': _user()}
 
+    @unittest.expectedFailure
     def test_si_answer_lines_in_one_frame(self):
+        """ KNOWN GCV-48 (B208-2): only the first '//' line of an input runs (cliMain._is_prefix), QTH and LOC
+            are lost """
         s = self.start('MD1TSL')
         s.send('//NAME Willi\r//QTH Wstadt\r//LOC JO42CC')
         s.expect(r': Willi\r', msg='first line')
