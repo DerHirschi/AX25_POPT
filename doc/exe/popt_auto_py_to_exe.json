@@ -695,6 +695,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_mon_remote"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.string_tab_mqtt"
     },
     {
