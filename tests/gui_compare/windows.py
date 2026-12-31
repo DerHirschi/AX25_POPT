@@ -68,25 +68,44 @@ def _wait_fwd_ports(win):
         return
     win._gc_ports_wait = True
     own = win.busy
+    import os
+    dbg = os.environ.get('POPT_FUNK_GC_PORTS_DBG') == '1'      # a label with the wait's history (diagnosis only)
+    seen = []
 
     def busy():
+        got = _ports_busy()
+        if dbg:
+            import tkinter as tk
+            seen.append(got)
+            label = getattr(win, '_gc_ports_dbg', None)
+            if label is None:
+                label = win._gc_ports_dbg = tk.Label(win, text='')
+                label.pack()
+            label.configure(text=f'ports wait {len(seen)}: ' + ' '.join(map(str, seen[-12:])))
+        return bool(got[0])
+
+    def _ports_busy():
+        r = __ports_busy()
+        return r if isinstance(r, tuple) else (r,)
+
+    def __ports_busy():
         if own():
-            return True
+            return True, 'own'
         try:
             state = ui_access.snapshot(win._root_win, 'bbs.fwd_q_state')
-        except Exception:           # noqa: BLE001 - no answer: wait as without ports
-            return True
+        except Exception as ex:     # noqa: BLE001 - no answer: wait as without ports
+            return True, f'err {type(ex).__name__}'
         ports = state.get('ports') if isinstance(state, dict) else None
         if not ports:
-            return True
+            return True, f'noports {type(state).__name__}'
         try:                        # the table fills on the window's next refresh: read the same snapshot now
             shown = len(win._port_table.tree.get_children(''))
-        except Exception:           # noqa: BLE001 - the tab is gone: nothing to wait for
-            return False
+        except Exception as ex:     # noqa: BLE001 - the tab is gone: nothing to wait for
+            return False, f'gone {type(ex).__name__}'
         if shown != len(ports):
             win._ask_counters()
-            return True
-        return False
+            return True, f'shown {shown}/{len(ports)}'
+        return False, f'ok {shown}'
     win.busy = busy
 
 
