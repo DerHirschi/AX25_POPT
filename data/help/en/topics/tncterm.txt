@@ -1,0 +1,22 @@
+# PoPT CLI help (tncterm, en) - lines <= 79, see data/help/README.txt
+@short TNC terminal (TNC2 emulator): ESC mode, first steps, commands
+The TNC terminal (menu Tools) operates a TNC2-EMU port like a terminal
+program on a TNC2 with TheFirmware 2.7 (TF), also over the remote GUI.
+ESC mode: with ESC on, the line is a TNC command, otherwise text. The Esc
+key in the input line toggles it. While on, the button is amber with
+"ESC ▸" and the input line has an amber frame. After sending, ESC is off.
+Channel 0 = UI: text on channel 0 goes out as a UI frame to the
+destination of C (default CQ). Without an own callsign the TNC answers
+"NO SOURCE CALLSIGN"; the window then explains it in a line "PoPT: ...".
+First steps (each with ESC):
+  I MD1ABC     own callsign; only one of "Callsigns of the client" in the
+               port settings (a station with CLI TNC).
+  S 1          choose channel 1 (or the "Channel" box at the top).
+  C MD2ABC     connect; then text without ESC goes to the other station.
+  D            disconnect.
+Commands: the button "Commands ..." shows every TF command with range and
+effect; a double click puts the command with ESC into the input line. A
+command without a value shows the current value, e.g. ESC I or ESC T.
+This window does not take host mode (JHOST 1) or KISS (@K): it would lock
+itself out. For them there is the tick "Watch host mode" (read only).
+More in the manual, chapter Ports, section TNC2 emulator (TNC2-EMU).

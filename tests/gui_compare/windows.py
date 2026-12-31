@@ -169,6 +169,15 @@ def _routing_neighbour_check(gui):
     return win._tabs[('config', 'config')]._neighbour_check()
 
 
+def _tnc_term_commands(gui):
+    """ KOORDINATION>DIREWOLF-73 (R83): Tools > TNC terminal, button 'Commands ...' - the list of the TF commands
+        (spec Tab. 5, nothing from the core; the window stays, the driver closes only the dialog) """
+    tm = _tm(gui)
+    tm.open_window('tnc_term')
+    win = tm.tnc_term_win
+    return win.open_commands().top if win is not None else None
+
+
 def _guestbook(gui):
     """ KOORDINATION>GUI-2-160 (R82): Settings > General > Guestbook > 'Entries ...' - the dialog of
         guestbook.entries / guestbook.delete (the settings window stays, the driver closes only the dialog; until the
@@ -216,6 +225,7 @@ DIALOGS = {
     'bbs:swap': _bbs_swap,
     'bbs:netx': _bbs_netx,
     'window:guestbook_entries': _guestbook,
+    'window:tnc_term_commands': _tnc_term_commands,
 }
 WINDOWS.update({key: (fnc, None) for key, fnc in DIALOGS.items()})
 # panes of the main window that the remote GUI shows from the station (no window of the register)

@@ -12,6 +12,7 @@ import re
 from collections import deque
 
 from gui.tnc_term.host_trace import HostTrace
+from gui.tnc_term.tf_commands import no_call_answer
 
 MAX_LINES = 2000            # lines kept in the window
 HISTORY_MAX = 50            # input lines kept for up/down
@@ -115,6 +116,9 @@ class TermModel:
         self.trace = HostTrace()
         self._tap_dropped = 0
         self._returning = None          # PRIO 45d: the exclusive target given back last (its return result)
+        # DIREWOLF-73: hints of the window itself (string keys, not from the TNC), taken by take_hints()
+        self.hints = []
+        self._text_on_ch0 = False       # text (no ESC) sent on channel 0: an answer NO SOURCE CALLSIGN gets a hint
 
     # ------------------------------------------------------------------ targets
     def targets(self) -> dict:
@@ -273,6 +277,7 @@ class TermModel:
         if not self._send(data):
             return False
         self.history.add(('\x1b' if command else '') + text)
+        self._text_on_ch0 = not command and self.channel() == 0
         return True
 
     def send_ctrl(self, name: str) -> bool:
@@ -301,4 +306,12 @@ class TermModel:
             parts = (self._partial + text).split('\n')
             self._partial = parts.pop()
             self.lines.extend(parts)
+            if self._text_on_ch0 and no_call_answer(parts):
+                self._text_on_ch0 = False           # DIREWOLF-73: once per line sent; TF behaviour stays as it is
+                self.hints.append('t2e_term_hint_no_call')
         return text
+
+    def take_hints(self) -> list:
+        """ the window's own hints since the last call (string keys) """
+        hints, self.hints = self.hints, []
+        return hints

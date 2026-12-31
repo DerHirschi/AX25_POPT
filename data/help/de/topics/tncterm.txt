@@ -1,0 +1,23 @@
+# PoPT CLI-Hilfe (tncterm, de) - Zeilen <= 79, siehe data/help/README.txt
+@short TNC-Terminal (TNC2-Emulator): ESC-Modus, erste Schritte, Befehle
+Das TNC-Terminal (Menü Werkzeuge) bedient einen TNC2-EMU-Port wie ein
+Terminalprogramm am TNC2 mit TheFirmware 2.7 (TF), auch über die Fern-GUI.
+ESC-Modus: Mit ESC an ist die Zeile ein TNC-Befehl, sonst Text. Die Taste
+Esc im Eingabefeld schaltet um. An ist der Knopf gelb mit „ESC ▸“, und das
+Eingabefeld hat einen gelben Rahmen. Nach dem Senden ist ESC wieder aus.
+Kanal 0 = UI: Text auf Kanal 0 geht als UI-Frame an das Ziel von C (ab
+Werk CQ). Ohne eigenes Rufzeichen antwortet der TNC „NO SOURCE CALLSIGN“;
+das Fenster erklärt das dann mit einer eigenen Zeile „PoPT: …“.
+Erste Schritte (jeweils mit ESC):
+  I MD1ABC     eigenes Rufzeichen; nur eines aus „Rufzeichen des Clients“
+               in den Port-Einstellungen (Station mit CLI TNC).
+  S 1          Kanal 1 wählen (oder die Auswahl „Kanal“ oben).
+  C MD2ABC     verbinden; danach geht Text ohne ESC an die Gegenstation.
+  D            trennen.
+Befehle: Der Knopf „Befehle …“ zeigt alle TF-Befehle mit Bereich und
+Wirkung; ein Doppelklick setzt den Befehl mit ESC ins Eingabefeld. Ein
+Befehl ohne Wert zeigt den aktuellen Wert, z. B. ESC I oder ESC T.
+Hostmode (JHOST 1) und KISS (@K) nimmt dieses Fenster nicht an, weil es
+sich sonst selbst aussperren würde. Für sie gibt es den Haken
+„Hostmode mitlesen“ (nur lesen).
+Mehr im Handbuch, Kapitel Ports, Abschnitt TNC2-Emulator (TNC2-EMU).
