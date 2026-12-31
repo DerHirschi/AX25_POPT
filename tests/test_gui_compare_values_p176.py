@@ -78,14 +78,12 @@ KNOWN_ERRORS = {'noapply_page_stat_settings': "KeyError('digi_cfg')"}      # GCV
 SPORADIC = {('settings:port', '.!scrollnotebook.!frame.!frame.!label3')}     # GCV-11
 KNOWN = {
     # GCV-1 (route check remote without the core's values from the live form on): fixed by e19cd9938
+# GCV-6 / GCV-7 / GCV-10 (redaction rules took share_* / handshake_*): fixed by 381a6a69e + 055811752 (31.12.)
+# GCV-8 (APRS settings save unchanged changed be_tracer_wide): fixed on 055811752 (31.12., local and remote)
     ('rpage:config.config', '.!notebook.!frame7.*'): (
         ('klein', 'x1', 'x10'),
         'GCV-2 (30.12.): routing > configuration > AXIP sharing - remote the factory values (switches, anomalies, '
         'window, recheck 1-3), the other sub tabs show the core'),
-    ('rpage:config.config', '.!notebook.!frame6.!labelframe3.!spinbox2'): (
-        ('klein', 'x1', 'x10'),
-        'GCV-10 (30.12.): routing > configuration > audit, APRS "share pct" - remote the factory value 50 instead of '
-        'the core\'s 64 (route_audit p2_share_pct, sub word share)'),
     ('settings:port', '.!scrollnotebook.!frame.!frame.!label3'): (
         ('klein', 'x1', 'x10'),
         'GCV-11 (31.12.): settings > port, status line - remote "port not initialised" while the port runs; '
@@ -117,25 +115,16 @@ KNOWN = {
         ('klein', 'x1', 'x10'),
         'GCV-14 (31.12.): settings > stations, OK unchanged in the remote GUI - stat.texts_save with '
         'deletes, digi_cfg written; GCV-18: with station texts the OK raises KeyError(digi_cfg), nothing saved'),
+    ('sett:pms_all_sett', '.!frame.!navnotebook.!frame.!bbs_fwd_portsettings.*'): (
+        ('x10',),
+        'GCV-12 (31.12.): x10 only - BBS settings > forward ports remote "No radio ports set up." (no ports in the '
+        'remote mirror)'),
+    ('sett:pms_all_sett', '.!frame.!navnotebook.!frame.!bbsmailbeaconsettings.*'): (
+        ('x10',),
+        'GCV-12 (31.12.): x10 only - BBS settings > mail beacon remote without port tabs (no ports in the mirror)'),
     ('menu:user_db', '.!frame.!frame.!frame.!frame2.!treeview'): (
         ('x10',),
         'GCV-17 (31.12.): menu > user DB, x10 - the remote list stays empty (local 500 rows of 2073), no hint'),
-    ('settings:ft_settings', '.!notebook.!frame3.!frame5.!spinbox'): (
-        ('klein', 'x1', 'x10'),
-        'GCV-6 (30.12.): settings > file transfer > share, "upload total" - remote the factory '
-        'value 32768 instead of the core\'s 631954 (ft_cfg.share_upload_total_kb)'),
-    ('settings:ft_settings', '.!notebook.!frame3.!frame2.!spinbox'): (
-        ('klein', 'x1', 'x10'),
-        'GCV-6 (30.12.): settings > file transfer > share, "gets per hour" - remote the factory value 10 instead of the '
-        'core\'s 152 (ft_cfg.share_gets_per_hour)'),
-    ('settings:prp_settings', '.!notebook.!frame.!labelframe.!spinbox'): (
-        ('klein', 'x1', 'x10'),
-        'GCV-7 (30.12.): settings > PRP, handshake timeout - remote the factory value 90 '
-        'instead of the core\'s 93 (prp_cfg.handshake_timeout)'),
-    ('noapply_sett_aprs_sett', '*'): (
-        ('klein', 'x1', 'x10'),
-        'GCV-8 (30.12.): APRS settings, save unchanged in the remote GUI - aprs.settings_save writes aprs_ais / '
-        'igate / digi, aprs_ais.be_tracer_wide back to its default'),
     ('noapply_sett_all_sett', '*'): (
         ('klein', 'x1', 'x10'),
         'GCV-9 (30.12.): settings window, OK unchanged in the remote GUI before every page was shown - cfg.patch '
