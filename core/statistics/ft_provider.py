@@ -12,8 +12,9 @@ from datetime import datetime
 from core.statistics.audit import ring_events
 from core.statistics.periods import bucket_of, bucket_starts
 from core.statistics.provider import StatProvider
-from core.statistics.types import (ColumnDef, Entity, Kpi, MetricDef, PanelDef, Series, SeriesSet, Table, TableDef,
-                                   ViewDef)
+from core.statistics.ft_stats import OVERFLOW_REASON
+from core.statistics.types import (ROW_REST, ColumnDef, Entity, Kpi, MetricDef, PanelDef, Series, SeriesSet, Table,
+                                   TableDef, ViewDef)
 
 NOW_SLACK_S = 120.0
 # metric id -> hourly counter prefix (ft_stats)
@@ -128,7 +129,9 @@ class FtStatProvider(StatProvider):
             total = ['Total', ''] + [sum(r[i] for r in rows) for i in range(2, 7)] if len(rows) > 1 else None
             return Table('protocols', rows[:limit], total=total)
         if table_id == 'reasons':
-            rows = sorted(([r, n] for r, n in self._stats.reasons().items()), key=lambda r: -r[1])
+            # WEB-76: the overflow key of ft_stats ('…', more than MAX_REASONS reasons) as a labelled row
+            rows = sorted(([ROW_REST if r == OVERFLOW_REASON else r, n] for r, n in self._stats.reasons().items()),
+                          key=lambda r: -r[1])
             return Table('reasons', rows[:limit])
         return None
 

@@ -244,7 +244,7 @@ class APRSTrafficProvider(StatProvider):
             total = sum(types.values())
             rows = [[typ, n, round(n / total * 100.0, 1) if total else 0.0]
                     for typ, n in sorted(types.items(), key=lambda kv: (-kv[1], kv[0])) if n]
-            return Table('types', rows[:limit], total=['', total, 100.0 if total else 0.0])
+            return Table('types', rows[:limit])     # WEB-76 (user): no total - KPI rx holds the sum, the pie the shares
         if table_id == 'decisions':
             rows = []
             for code, n in self._with_prefix(sums, RING_DECISION).items():
@@ -253,7 +253,8 @@ class APRSTrafficProvider(StatProvider):
                 part = 'stat_aprs_part_digi' if code.startswith('digi') else 'stat_aprs_part_igate'
                 rows.append([part, f'aprs_dec_{code}', n])
             rows.sort(key=lambda r: (-r[2], r[1]))
-            return Table('decisions', rows[:limit], total=['', '', sum(r[2] for r in rows)])
+            # WEB-76 (user): no total - a sum of different decision codes means nothing; the KPIs show each code
+            return Table('decisions', rows[:limit])
         if table_id in ('stations', 'digis'):
             calls = self._with_prefix(sums, RING_STATION if table_id == 'stations' else RING_DIGI)
             rows = [[call, n] for call, n in sorted(calls.items(), key=lambda kv: (-kv[1], kv[0])) if n]

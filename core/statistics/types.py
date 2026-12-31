@@ -21,6 +21,17 @@ KINDS = ('counter', 'gauge', 'peak', 'ratio')
 RESOLUTIONS = ('minute', 'hour', 'day')
 PANEL_TYPES = ('timeseries', 'stacked', 'bar', 'heatmap', 'profile', 'pie', 'histogram', 'table', 'kpi')
 SEVERITIES = ('ok', 'info', 'warn', 'alarm')
+# WEB-76 (user): a row of "the rest" (frames of no known type, reasons past the limit) - a string table key in any
+# column; the window shows its text ("übrige"), CLI/CSV the key. No unlabelled helper keys ('?', '…') as rows.
+ROW_REST = 'stat_row_rest'
+ROW_NO_SERVICE = 'stat_row_no_service'     # an event or action without a service (security, was '-')
+ROW_MANUAL = 'stat_row_manual'             # a ban without rule and source (security, was 'manual')
+ROW_KEYS = (ROW_REST, ROW_NO_SERVICE, ROW_MANUAL)
+# CSV (WEB-76 review): readable words for a spreadsheet, not the string table keys
+ROW_CSV = {ROW_REST: 'other', ROW_NO_SERVICE: 'no service', ROW_MANUAL: 'manual'}
+# a total row whose first cell is 'key|arg|arg' (WEB-76): the window shows the string table text of key, formatted
+# with the args (e.g. "Summe der Top 20"); a first cell 'Total' / 'Total 12' stays as before
+TOTAL_KEY_SEP = '|'
 
 
 class _Base:

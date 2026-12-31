@@ -62,7 +62,7 @@ class TestLogsInWindow(unittest.TestCase):
         tiles = self.win._widgets[0].tiles
         self.assertEqual((tiles[('logs', 'warn')], tiles[('logs', 'alarm')]), ('1', '1'))
         tree = self.win._widgets[2].tree.tree
-        self.assertEqual(len(tree.get_children()), 3)                  # BBS, PoPT, total
+        self.assertEqual(len(tree.get_children()), 2)                  # BBS, PoPT (WEB-76: no total)
 
     def test_events_area_lists_cleaned_lines(self):
         from gui.plots.statistic.model import AUDIT

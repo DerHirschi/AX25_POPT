@@ -19,7 +19,8 @@ import threading
 from core.statistics.hourly import HourlyCounters
 
 RESULTS = ('done', 'abort', 'error')
-MAX_REASONS = 50                # distinct reasons kept (the rest counted as '…')
+MAX_REASONS = 50                # distinct reasons kept (the rest counted as OVERFLOW_REASON)
+OVERFLOW_REASON = '…'
 
 
 def _result(result: str) -> tuple:
@@ -61,7 +62,7 @@ class FtCounters:
             tot['bytes'] += nbytes
             if reason and kind != 'done':
                 if reason not in self._reasons and len(self._reasons) >= MAX_REASONS:
-                    reason = '…'
+                    reason = OVERFLOW_REASON
                 self._reasons[reason] = self._reasons.get(reason, 0) + 1
         self.hourly.add(f'n:{proto}')
         self.hourly.add(f'{kind}:{proto}')

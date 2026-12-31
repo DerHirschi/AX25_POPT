@@ -4987,6 +4987,36 @@ for _key, _texts in _STAT_BOOL.items():
     _DE_EN[_key] = _texts[:2]
     _TR_STAT[_key] = _texts[2:]
 
+# WEB-76 (user): the label of a total row in every language (NL showed the English 'Total')
+_TR_STAT['stat_win_total'] = ('Totaal', 'Total', 'Celkem', 'Suma', 'Total', 'Totale', 'Итого', 'Разом', 'Total')
+
+# WEB-76 (user): the row of "the rest" in a statistics table (frames of no known type, reasons past the limit) -
+# core.statistics.types.ROW_REST, was '?' / '…' without explanation
+_STAT_ROWS = {
+    'stat_row_rest': ('übrige', 'other', 'overige', 'autres', 'ostatní', 'pozostałe', 'restantes', 'altri',
+                      'прочие', 'інші', 'otros'),
+    'stat_row_no_service': ('ohne Dienst', 'no service', 'zonder dienst', 'sans service', 'bez služby',
+                            'bez usługi', 'sem serviço', 'senza servizio', 'без службы', 'без служби', 'sin servicio'),
+    'stat_row_manual': ('manuell (ohne Regel)', 'manual (no rule)', 'handmatig (zonder regel)',
+                        'manuel (sans règle)', 'ručně (bez pravidla)', 'ręcznie (bez reguły)', 'manual (sem regra)',
+                        'manuale (senza regola)', 'вручную (без правила)', 'вручну (без правила)',
+                        'manual (sin regla)'),
+    # the total row of the top hosts: the sum of the shown hosts only, not of all events
+    'stat_sec_top_sum': ('Summe der Top {}', 'Sum of the top {}', 'Som van de top {}', 'Somme du top {}',
+                         'Součet top {}', 'Suma top {}', 'Soma do top {}', 'Somma dei primi {}', 'Сумма топ-{}',
+                         'Сума топ-{}', 'Suma del top {}'),
+    'stat_sec_top_sum_cut': ('Summe der Top {} (neueste {} Ereignisse)', 'Sum of the top {} (newest {} events)',
+                             'Som van de top {} (nieuwste {} gebeurtenissen)',
+                             'Somme du top {} ({} événements les plus récents)',
+                             'Součet top {} (nejnovějších {} událostí)', 'Suma top {} (najnowsze {} zdarzeń)',
+                             'Soma do top {} ({} eventos mais recentes)', 'Somma dei primi {} (ultimi {} eventi)',
+                             'Сумма топ-{} (последние {} событий)', 'Сума топ-{} (останні {} подій)',
+                             'Suma del top {} ({} eventos más recientes)'),
+}
+for _key, _texts in _STAT_ROWS.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_STAT[_key] = _texts[2:]
+
 # R83 B13: "take over" for AX.25 (connect dialog) and NET/ROM (routing window), the suggestion's row menu (PLAN 5.3)
 _ROUTE_AUDIT_B13 = {
     'ra_s_take_operator': ('Übernehmen nur mit Rolle operator oder admin', 'take over only with role operator or admin',

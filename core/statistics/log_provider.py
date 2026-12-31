@@ -97,8 +97,8 @@ class LogProvider(StatProvider):
             return None
         per = self._per_source(start, end)
         rows = [[src, w, a] for src, (w, a) in sorted(per.items(), key=lambda kv: (-sum(kv[1]), kv[0]))]
-        total = ['Total', sum(r[1] for r in rows), sum(r[2] for r in rows)]
-        return Table('sources', rows[:limit], total=total)
+        # WEB-76 (user): no total row - the KPI boxes of the view show the same sums (warn / alarm)
+        return Table('sources', rows[:limit])
 
     def kpis(self, start, end):
         ring = self._ring()

@@ -95,7 +95,7 @@ class TestAprsTrafficInWindow(unittest.TestCase):
         table = self.open('gateway')[3]
         self.assertIsInstance(table, TablePanel)
         rows = self.rows(table)
-        self.assertEqual(len(rows), 5)                  # four decisions and the total row
+        self.assertEqual(len(rows), 4)                  # four decisions (WEB-76: no total row)
         for row in rows[:4]:
             self.assertFalse(row[0].startswith('stat_aprs_part'), row)
             self.assertFalse(row[1].startswith('aprs_dec_'), row)

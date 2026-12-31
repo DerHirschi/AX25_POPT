@@ -253,12 +253,9 @@ class AutomationStatProvider(StatProvider):
                              self._sum(hours, 'action', kind) if has_ring else '',
                              self._sum(hours, 'action_error', kind) if has_ring else ''])
             first_num = 2
-        total = None
-        if len(rows) > 1:
-            total = ['Total'] + [''] * (first_num - 1) + [
-                sum(r[i] for r in rows) if all(isinstance(r[i], int) for r in rows) else ''
-                for i in range(first_num, len(rows[0]))]
-        return Table(table_id, rows[:limit], total=total)
+        # WEB-76 (user): no total row - the KPI boxes of the view show the same sums (fired / brake,
+        # actions / action_errors)
+        return Table(table_id, rows[:limit])
 
     def kpis(self, start, end):
         engine = self._engine()

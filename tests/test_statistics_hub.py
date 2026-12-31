@@ -293,7 +293,7 @@ class TestCsv(unittest.TestCase):
         buf = io.StringIO(newline='')
         StatisticsHub.export_csv(buf, Table('t', [['I', 3, 2.0]], total=['', 3, None]),
                                  labels={'__columns__': ['type', 'count', 'x']})
-        self.assertEqual(buf.getvalue(), 'type,count,x\r\nI,3,2\r\n,3,\r\n')
+        self.assertEqual(buf.getvalue(), 'type,count,x\r\nI,3,2\r\n')      # WEB-76: no unlabelled total line
         with self.assertRaises(ValueError):
             StatisticsHub.export_csv(io.StringIO(), self.data, dialect='xls')
 

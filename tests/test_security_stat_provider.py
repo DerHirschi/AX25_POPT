@@ -179,11 +179,14 @@ class TestTablesKpisEvents(StatCase):
         kinds = self.prov.table('kinds', start, NOW)
         self.assertEqual(kinds.rows[0][:3], ['crc_error', 'garbage', 7])
         self.assertNotIn('login_ok', [r[0] for r in kinds.rows])
-        # STATISTIK>SECURITY-3 (1): every total row starts with 'Total', the window translates it (stat_win_total)
-        for tid in ('kinds', 'services', 'ban_rules', 'audit', 'login_waits', 'top_hosts'):
+        # STATISTIK>SECURITY-3 (1): every total row starts with 'Total', the window translates it (stat_win_total);
+        # WEB-76: the top hosts with a key of their own ("Summe der Top N"), kinds without (the KPI events)
+        self.assertIsNone(kinds.total)
+        for tid in ('services', 'ban_rules', 'audit', 'login_waits'):
             table = self.prov.table(tid, start, NOW)
             if table is not None and table.total:
                 self.assertTrue(str(table.total[0]).startswith('Total'), (tid, table.total))
+        self.assertTrue(self.prov.table('top_hosts', start, NOW).total[0].startswith('stat_sec_top_sum|'))
         services = {r[0]: r for r in self.prov.table('services', start, NOW).rows}
         self.assertEqual(services['Telnet'][1:], [4, 3, 1, 0])
         self.assertEqual(services['AXIP'][1:], [10, 0, 0, 1])
@@ -255,7 +258,7 @@ class TestTablesKpisEvents(StatCase):
     def test_r16_top_hosts_newest_first_and_cut_shown(self):
         # SOLL 3: read from the newest record, stop at the limit and say so in the total line
         from core.security import stat_provider as mod
-        self.assertEqual(self.prov.table('top_hosts', H0 - 48 * 3600, NOW).total[0], 'Total')
+        self.assertEqual(self.prov.table('top_hosts', H0 - 48 * 3600, NOW).total[0], 'stat_sec_top_sum|2')
         old = mod.TOP_EVENTS_LIMIT
         mod.TOP_EVENTS_LIMIT = 1
         try:
@@ -263,7 +266,7 @@ class TestTablesKpisEvents(StatCase):
         finally:
             mod.TOP_EVENTS_LIMIT = old
         self.assertEqual([r[0] for r in table.rows], [mask_host(IP_B)])      # the newest one, not IP_A
-        self.assertEqual(table.total[0], 'Total (newest 1 events)')
+        self.assertEqual(table.total[0], 'stat_sec_top_sum_cut|1|1')        # WEB-76: translated in the window
 
     def test_r16_iter_newest_reads_backwards_across_blocks(self):
         from core.security.store import _lines_backwards

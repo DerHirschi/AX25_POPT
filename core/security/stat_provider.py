@@ -18,8 +18,8 @@ from core.security.stats import GROUP_IDS, NOT_COUNTED, group_of
 from core.security.traffic import split_key
 from core.statistics.periods import bucket_of, bucket_seconds, bucket_starts
 from core.statistics.provider import StatProvider
-from core.statistics.types import (ColumnDef, Entity, Event, Kpi, MetricDef, PanelDef, Series, SeriesSet,
-                                   Snapshot, Table, TableDef, ViewDef)
+from core.statistics.types import (ROW_MANUAL, ROW_NO_SERVICE, TOTAL_KEY_SEP, ColumnDef, Entity, Event, Kpi, MetricDef,
+                                   PanelDef, Series, SeriesSet, Snapshot, Table, TableDef, ViewDef)
 try:
     from core.statistics.types import Condition     # hub contract C6 (feature/statistik 20d76c23)
 except ImportError:                                 # older hub: no states NOW
@@ -296,7 +296,8 @@ class SecurityStatProvider(StatProvider):
             total = sum(counts.values())
             rows = [[kind, group_of(kind), n, round(n / total * 100.0, 2) if total else 0.0]
                     for kind, n in sorted(counts.items(), key=lambda kv: -kv[1])]
-            return Table('kinds', rows[:limit], total=['Total', '', total, 100.0 if total else 0.0])
+            # WEB-76 (user): no total row - the KPI events of the overview shows the same sum (same filter)
+            return Table('kinds', rows[:limit])
         if table_id == 'services':
             counts = self._service_counts(self._hours(start, end))
             acts = {}
@@ -309,7 +310,7 @@ class SecurityStatProvider(StatProvider):
                     continue
                 ev, con = counts.get(service, (0, 0))
                 al, bn = acts.get(service, (0, 0))
-                rows.append([_label(service) if service else '-', ev, con, al, bn])
+                rows.append([_label(service) if service else ROW_NO_SERVICE, ev, con, al, bn])     # WEB-76
             rows.sort(key=lambda r: (-r[1], r[0]))
             total = ['Total'] + [sum(r[i] for r in rows) for i in range(1, 5)]
             return Table('services', rows[:limit], total=total)
@@ -335,7 +336,11 @@ class SecurityStatProvider(StatProvider):
         if table_id == 'ban_rules':
             counts = {}
             for rec in self._actions(start, end, ('ban',)):
-                ent = counts.setdefault(rec.get('rule') or rec.get('source') or 'manual', [0, 0])
+                # WEB-76: a ban without rule - by hand (source 'manual', the default of admin / CLI) or of no
+                # source - is the labelled row ROW_MANUAL, not the raw 'manual'
+                source = rec.get('source') or ''
+                key = rec.get('rule') or (source if source not in ('', 'manual') else ROW_MANUAL)
+                ent = counts.setdefault(key, [0, 0])
                 ent[0] += 1
                 ent[1] += 1 if not rec.get('until') else 0
             rows = [[rule, n, perm] for rule, (n, perm) in sorted(counts.items(), key=lambda kv: -kv[1][0])]
@@ -379,9 +384,13 @@ class SecurityStatProvider(StatProvider):
         for ip, (num, services) in sorted(counts.items(), key=lambda kv: -kv[1][0])[:limit]:
             state = ('yes' if sec.is_banned(ip) else 'no') if now else ''     # all bans, also networks
             rows.append([mask_host(ip), num, ', '.join(_label(s) for s in sorted(services) if s), state])
-        # cut: only the newest records were counted, the total says so
-        total = ['Total' if not cut else f'Total (newest {read - 1} events)', sum(r[1] for r in rows), '', '']
-        return Table('top_hosts', rows, total=total)
+        # WEB-76 (user): the sum of the shown top hosts only - labelled as such ("Summe der Top N"), translated; cut:
+        # only the newest records were counted, the label says so
+        if not rows:
+            return Table('top_hosts', rows)
+        label = (TOTAL_KEY_SEP.join(('stat_sec_top_sum', str(len(rows)))) if not cut else
+                 TOTAL_KEY_SEP.join(('stat_sec_top_sum_cut', str(len(rows)), str(read - 1))))
+        return Table('top_hosts', rows, total=[label, sum(r[1] for r in rows), '', ''])
 
     def kpis(self, start, end):
         hours = self._hours(start, end)
