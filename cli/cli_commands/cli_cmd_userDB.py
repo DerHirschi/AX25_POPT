@@ -14,6 +14,8 @@ from cfg.constant import VER
 from fnc.str_fnc import zeilenumbruch, conv_time_DE_str
 from UserDB.UserDBmain import clean_user_field, plausible_locator
 
+# fields a station sets itself that keep the whole text (blanks made single); the others store the first word
+WHOLE_TEXT_FIELDS = frozenset(('QTH',))
 RIGHT_UDB_GET = 'udb_get'          # function right of UDB GET (core/rights: userdb.get); ex works in no level
 UDB_SEARCH_MAX = 10                # N206: wildcard searches a connection (everybody but SYS)
 GUEST_NO_USERDB_TEXT = '\r # Guest: login first, the user database stays unchanged\r'
@@ -339,9 +341,14 @@ class CliCmdUserDB(CliModulBase):
     # USERDB>CLI-16: text a station sends for its own field - printable, one line, view length
     def _field_text(self, attr: str, upper: bool = False) -> str:
         """ cleaned first parameter for a field of the station itself, '' = nothing to store. Only the first word
-            is stored (handbook NAME/QTH/LOC/ZIP/EMAIL/PRMAIL/WEB, and #NAM#/#QTH#/#LOC# "wie NAME, QTH und LOC";
-            GCV-47: the blanks were removed, 'Max Mustermann' became 'MaxMustermann') """
+            is stored (handbook NAME/LOC/ZIP/EMAIL/PRMAIL/WEB, #NAM#/#LOC#; GCV-47: the blanks were removed, 'Max
+            Mustermann' became 'MaxMustermann'). QTH and #QTH# keep the whole text, blanks made single (user
+            decision 31.12., KOORDINATION>PRP-163: 'Bad Homburg') """
         enc = self._get_encoding()
+        if attr in WHOLE_TEXT_FIELDS:      # the command line comes split at blanks, a control line in one piece
+            raw = b' '.join(bytes(p) for p in self._parameter)
+            text = ' '.join(raw.decode(enc[0], enc[1]).split())      # single blanks before the cut to length
+            return ' '.join(clean_user_field(attr, text).split())
         words = clean_user_field(attr, self._parameter[0].decode(enc[0], enc[1])).split()
         text = words[0] if words else ''
         if upper:

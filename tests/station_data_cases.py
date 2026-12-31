@@ -93,20 +93,22 @@ class _Unknown(_Base):
         s.disc()
 
     def test_only_the_first_word_sysop(self):
-        """ name.txt / qth.txt: "Nur das erste Wort wird gespeichert" """
+        """ name.txt: "Nur das erste Wort wird gespeichert"; qth.txt: "Der ganze Text wird gespeichert" (user
+            decision 31.12., KOORDINATION>PRP-163) """
         s = self.start('MD1TSD')
         self.line(s, '//N Max Mustermann', r'Max[^\r]*\r')
-        self.line(s, '//QTH Bad Homburg', r'Bad[^\r]*\r')
-        self.stored('MD1TSD', Name='Max', QTH='Bad')
+        self.line(s, '//QTH Bad   Homburg', r'Bad Homburg[^\r]*\r')
+        self.stored('MD1TSD', Name='Max', QTH='Bad Homburg')
         s.disc()
 
     def test_only_the_first_word_control_lines(self):
         """ GCV-47 (B208-1, fixed): stored were 'MaxMustermann' / 'BadHomburg' (blanks removed,
-            cli_cmd_userDB._field_text). #NAM#/#QTH# store "wie NAME und QTH" = the first word """
+            cli_cmd_userDB._field_text). #NAM#/#QTH# store "wie NAME und QTH": the first word, QTH the whole text
+            (KOORDINATION>PRP-163) """
         s = self.start('MD1TSE')
         self.line(s, '#NAM# Max Mustermann', r'Max[^\r]*\r')
-        self.line(s, '#QTH# Bad Homburg', r'Bad[^\r]*\r')
-        self.stored('MD1TSE', Name='Max', QTH='Bad')
+        self.line(s, '#QTH# Bad Homburg', r'Bad Homburg[^\r]*\r')
+        self.stored('MD1TSE', Name='Max', QTH='Bad Homburg')
         s.disc()
 
 

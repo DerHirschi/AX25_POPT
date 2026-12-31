@@ -53,12 +53,20 @@ class TestClean(Base):
         self.db.note_local_edit.assert_not_called()
 
     def test_only_the_first_word_gcv47(self):
-        """ handbook NAME/QTH/...: "Gespeichert wird nur das erste Wort" - before the words were glued together """
+        """ handbook NAME/ZIP/...: "Gespeichert wird nur das erste Wort" - before the words were glued together.
+            QTH keeps the whole text (KOORDINATION>PRP-163) """
         for method, attr in FIELDS:
+            if attr == 'QTH':
+                continue
             self.set(method, b' Max  Mustermann ')
             self.assertEqual(getattr(self.ent, attr).lower(), 'max', attr)
-        self.set('cmd_set_qth', b'\x07 Bad Homburg')      # a control char before it does not lose the value
-        self.assertEqual(self.ent.QTH, 'Bad')
+
+    def test_qth_whole_text(self):
+        self.set('cmd_set_qth', b'\x07 Bad   Homburg ')     # control line: one piece; blanks made single
+        self.assertEqual(self.ent.QTH, 'Bad Homburg')
+        self.c.set_parameter([b'Bad', b'Homburg', b'v.d.H.'])      # command line: split at blanks
+        self.mod.cmd_set_qth()
+        self.assertEqual(self.ent.QTH, 'Bad Homburg v.d.H.')
 
     def test_plain_text_as_before(self):
         self.set('cmd_set_name', b'Hans')
