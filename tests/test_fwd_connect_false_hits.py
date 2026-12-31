@@ -39,7 +39,7 @@ SHOW = 25
 _WEAK = [False]
 _BASE = frozenset(('hops', 'route', 'route_result', 'prompts', 'rx_buf', 'rx_broken', 'rx_mon_carry', 'tx_tail',
                    'tx_broken', 'expect', 'typed_until', 'read_until'))
-_VOLATILE = ('expect', 'weak', 'until', 'buf', 'tail', 'broken', 'carry', 'cand')
+_VOLATILE = ('expect', 'weak', 'until', 'buf', 'tail', 'broken', 'carry', 'cand', 'pend')   # GCV-107 candidate
 
 # J83 bait mails (read window): status lines of the link's calls in the mail text, cut at every position
 BAIT = (b'Hello all,\rsee https://example.org/x\r*** reconnected to NOA:MD2NOA\rbye\r',
@@ -73,6 +73,8 @@ def setup(state: str, rng, line_start=None) -> M.Link:
         link.send(f'C {G.C_TARGET}')
     elif state == 'schwach':
         link.send(rng.choice(G.WEAK_WORDS))
+    elif state == 'c_alias':
+        link.send(rng.choice(G.ALIAS_CMDS))     # GCV-107: an alias without known call
     elif state in G.READ_STATES:
         link.send(rng.choice(('R 12', 'RN', 'r 3', 'LM', 'READ 7', 'L')))
     return link
@@ -129,6 +131,18 @@ def picture(state: str, items: list, setup_seed: str, closes: list):
     return 'KNOWN GCV-101' if '-->' in closes[0] or '(A)=' in closes[0] else 'KNOWN GCV-100'
 
 
+def alias_picture(state: str, items: list, prefix: bytes, change: dict):
+    """ KNOWN GCV-107 (fix not on this base yet, TESTWACHE-227): after 'C <alias>' the answer's call is taken at
+        once instead of a candidate - exactly one hop more, to a call of an answer line, unconfirmed (the oracle
+        excluded confirmed ones). With the fix the candidate is no hop and this picture is gone """
+    if state != 'c_alias' or 'stack' not in change:
+        return None
+    (before, after), new = change['stack'], change.get('call', (None, M.TARGET))[1]
+    if len(after) != len(before) + 1 or new not in {c for _i, c in G.answer_calls(items, prefix)}:
+        return None
+    return 'KNOWN GCV-107' + (' (self)' if 'call' not in change else '')   # self: the answer names the hop itself
+
+
 def case_of(seed: str):
     """ replay of one random case: (state, kind, items, setup seed) """
     rng = random.Random(seed)
@@ -160,10 +174,11 @@ class _Fuzz(unittest.TestCase):
             return
         if change is None:
             return
-        pic = picture(state, items, setup_seed, closes)
+        pic = picture(state, items, setup_seed, closes) or alias_picture(state, items, prefix, change)
         if pic:
             self.known[pic] += 1
-            self.tails[(closes[0] or '?')[-1:]] += 1
+            if closes:
+                self.tails[(closes[0] or '?')[-1:]] += 1
             return
         self.hits.append(f'{state} seed={seed} ({name}) change={change} closes={closes[:2]!r} '
                          f'input={items!r}'[:900])
@@ -213,6 +228,34 @@ class TestTemplates(_Fuzz):
         self.verdict('bait mails')
 
 
+class TestLiveForms(_Fuzz):
+    """ TESTWACHE-226: the live answer lines (tests/test_fwd_live_answer_forms) as bait - as they are, naming a
+        call of the link quoted, mid line, at a line start (answer forms) and in a read window, whole and cut """
+
+    def test_live_lines_as_bait(self):
+        rows = G.live_lines()
+        if not rows:
+            self.skipTest('no tests/fixtures/fwd_live_answer_forms_anon.json on this base')
+        for li, (line, kind) in enumerate(rows):
+            rng = random.Random(f'{SEED}/live/{li}')
+            variants = [('orig', line)]
+            if G._LAST_CALL.search(line):
+                for call in (G.START, G.TARGET, G.HOP2):
+                    bait = G.with_call(line, call)
+                    variants += [('quote', G.quoted(bait, rng)), ('mid', G.midline(bait, rng)),
+                                 ('start', bait)]
+            for vi, (how, text) in enumerate(variants):
+                data = (text + G.eol(rng)).encode('ascii', 'replace')
+                for state in G.STATES:
+                    if how == 'start' and kind in ('back', 'end') and state not in G.READ_STATES:
+                        continue            # genuine there: a back / end line of the link's own calls
+                    seed = f'{SEED}/live/{li}/{vi}/{state}'
+                    k = rng.randint(1, len(data) - 1)
+                    self.check(state, [data], seed, seed, f'live {kind} {how}')
+                    self.check(state, [data[:k], data[k:]], seed, seed, f'live {kind} {how} cut {k}')
+        self.verdict(f'live forms ({len(rows)} lines)')
+
+
 class TestRandom(_Fuzz):
     def test_random(self):
         for i in range(FUZZ_N):
@@ -250,6 +293,7 @@ class TestCounterChecks(_Fuzz):
         self._genuine('c_offen', b'*** connected to MD3TGT\r')
         self._genuine('c_offen', b'Connected to MD3TGT\r')
         self._genuine('schwach', b'*** connected to MD7ABC\r')
+        self._genuine('c_alias', b'*** connected to MD7ABC\r(1) MD7ABC BBS> ')
 
     def test_read_window_ends_with_our_line(self):
         """ our next other line ends the read window (7b): then a back line counts """

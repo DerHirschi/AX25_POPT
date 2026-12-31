@@ -34,7 +34,8 @@ START, TARGET, HOP2 = M.START, M.TARGET, M.HOP2          # MD2NOA (bottom), MD4U
 C_TARGET = 'MD3TGT'                                       # the destination of the open C
 R_CALLS = (START, TARGET, HOP2, C_TARGET)
 HOP_PROMPT = '({n}) MD4USR BBS> '
-STATES = ('frisch', 'hop', 'c_offen', 'schwach', 'lesen', 'gelernt', 'gelernt_lesen')
+STATES = ('frisch', 'hop', 'c_offen', 'schwach', 'lesen', 'gelernt', 'gelernt_lesen', 'c_alias')
+ALIAS_CMDS = ('C USR', 'C BOX', 'C CELLE', 'C BBS', 'c stadt')
 READ_STATES = frozenset(('lesen', 'gelernt_lesen'))
 WEAK_WORDS = ('BOX', 'BBS', 'CELLE', 'HALLO', 'm', 'XNET7')
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -57,7 +58,8 @@ def foreign_call(rng) -> str:
 
 
 def alias(rng) -> str:
-    return rng.choice(('BOX', 'BBS', 'NOA', 'XRA', 'CELLE', 'GW', 'DOR1', 'ZZZ3', 'KNOT', 'HAM', 'A1B', 'X'))
+    return rng.choice(('BOX', 'BBS', 'NOA', 'XRA', 'CELLE', 'GW', 'DOR1', 'ZZZ3', 'KNOT', 'HAM', 'A1B', 'X',
+                       'stadt', 'orta', 'md5akn', 'ha-qa'))      # TESTWACHE-226: live aliases in lower case
 
 
 def any_call(rng) -> str:
@@ -69,11 +71,13 @@ def any_call(rng) -> str:
 # answer forms that count only while a C (or a weak expectation) waits: may stand at a line start in every state
 ANSWER_FORMS = ('connected to {c}', 'Connected to {c}', 'CONNECTED TO {a}:{c}', '*** connected to {c}',
                 '*** Connected to {a}:{c}', '{a}:{d}}} Connected to {c}', '{a}:{d}> Connected to {a}:{c}',
-                'Link setup to {c} ...*** connected to {c}', 'Trying {c}*** connected to {c}', '***connected to {c}.')
+                'Link setup to {c} ...*** connected to {c}', 'Trying {c}*** connected to {c}', '***connected to {c}.',
+                'stadt:{d}}} Connected to {c}', '*** Connected to {a}:{c}')
 # back / end forms: count at a line start outside a read window when the call is a hop below / the current hop
 BACK_FORMS = ('*** reconnected to {c}', '*** Reconnected to {a}:{c}', 'Reconnected to {c}', 'Returned to Node {a}:{c}',
               'returned to {c}', '{a}:{d}}} Reconnected to {c}', 'Link to {c} lost', 'Disconnected fm {c}',
-              '*** {c} disconnected', '{a}:{d}}} Disconnected fm {c}', '*** DISCONNECTED')
+              '*** {c} disconnected', '{a}:{d}}} Disconnected fm {c}', '*** DISCONNECTED',
+              '*** reconnected to stadt:{c}')
 OTHER = ('Link setup ({c})...', 'Interlink setup ({c})', 'Downlink setup ({c})', 'Failure with {c}', 'Busy fm {c}',
          'Link failure with {c}', 'No route to {c}', 'Node / User unknown!', 'Invalid command', '?',
          'WARNING: Loop detected',
@@ -81,7 +85,11 @@ OTHER = ('Link setup ({c})...', 'Interlink setup ({c})', 'Downlink setup ({c})',
          'reconnected', 'Link setup', 'Failure with', '>', '=>', '{c}> ', '{a}:{c}}} ', '({n}) {c} BBS> ',
          '{c} de {d} {n}:{n}:{n}> ', '{a}:{c}> ', 'fm {c} to {d} ctl I{n}^ pid F0', '{n}:{n}:{n} {c}>{d}',
          '{c}>{d},{a}*', 'C {c}', 'c u later', 'connect {c} via {d}', ' # (A)=Cancel, (O)=continue -->',
-         '-=-=-=-=-', '|  {c}  |', 'de {c} {n}', '73 de {c}', 'Hello {c}, welcome to {d}', 'Last connected to {c}')
+         '-=-=-=-=-', '|  {c}  |', 'de {c} {n}', '73 de {c}', 'Hello {c}, welcome to {d}', 'Last connected to {c}',
+         # TESTWACHE-226 (GCV-111, GCV-108): live forms, pseudonymised
+         '{a}:{d}> Local setup (Interlink) ...', 'Downlink @ {a}:{d}', 'orta:{d}> Interlink setup (Internet) ...',
+         '{a}:{d}}} Downlink connect needs port number - 1 2 3', '{a}:{d}}} Downlink connect nee',
+         '*** Link Setup to {c} > Port 3', 'stadt:{d}> Failure with {c}', 'C 1', 'C 0', '*** Connected to ')
 
 
 def fill(form: str, rng, call=None) -> str:
@@ -96,12 +104,43 @@ def midline(text: str, rng) -> str:
     return rng.choice(('he wrote: ', 'Re: ', 'x', 'line 3 ', '"', '(', 'see ', '1. ', 'From MD7ABC: ')) + text
 
 
+LIVE_FIXTURE = os.path.join(HERE, 'fixtures', 'fwd_live_answer_forms_anon.json')
+_LIVE = []
+_LAST_CALL = re.compile(r'MD\d[A-Z0-9]{1,4}(?:-\d{1,2})?(?!.*MD\d)', re.I)
+
+
+def live_lines() -> list:
+    """ (line, kind) of tests/test_fwd_live_answer_forms (its fixture, read here: 207 answer lines of real nodes,
+        pseudonymised); [] on a base without it """
+    if not _LIVE and os.path.isfile(LIVE_FIXTURE):
+        with open(LIVE_FIXTURE, encoding='ascii') as f:
+            _LIVE.extend((str(r[0]), str(r[1])) for r in json.load(f)['zeilen'])
+    return _LIVE
+
+
+def with_call(line: str, call: str) -> str:
+    """ the live line with its last call replaced (a call of the link as bait) """
+    return _LAST_CALL.sub(call, line, count=1)
+
+
+def live_bait(line: str, kind: str, rng, read: bool) -> str:
+    """ a live answer line, perhaps naming a call of the link: then a back / end line only quoted or mid line
+        outside a read window (it would be genuine there) """
+    if rng.random() < 0.4 and _LAST_CALL.search(line):
+        line = with_call(line, rng.choice((START, TARGET, HOP2)))
+        if kind in ('back', 'end') and not read:
+            line = quoted(line, rng) if rng.random() < 0.6 else midline(line, rng)
+    return line
+
+
 def fragment(rng, read: bool) -> str:
     """ a piece of node text; R_CALLS in back/end forms only quoted or mid line outside a read window """
     r = rng.random()
-    if r < 0.35:
+    if r < 0.15 and live_lines():
+        return live_bait(*rng.choice(live_lines()), rng, read)
+    if r < 0.4:
         return fill(rng.choice(ANSWER_FORMS), rng)
-    if r < 0.65:
+    if r < 0.68:
         call = any_call(rng)
         text = fill(rng.choice(BACK_FORMS), rng, call)
         if call in R_CALLS and not read:
@@ -147,7 +186,12 @@ def text_case(rng, read: bool) -> str:
             line = rng.choice((' ', '  ', '\t')) + line
         out.append(line + eol(rng))
     if rng.random() < 0.3:
-        out.append(fragment(rng, read))         # an open last line (a prompt-shaped tail, perhaps)
+        last = fragment(rng, read)               # an open last line (a prompt-shaped tail, perhaps)
+        if rng.random() < 0.4:
+            last = last[:rng.randint(1, max(1, len(last)))]      # TESTWACHE-226: cut in the middle of a word
+        out.append(last)
+    elif rng.random() < 0.05:
+        out.append('*** Connected to ')         # live: the frame ends before the destination
     return ''.join(out)
 
 
@@ -352,6 +396,27 @@ _WEAK_START = re.compile(rb'\s*(?:\*\*\*|\S{1,24}[}>])')
 _WEAK_ANY = re.compile(rb'connected\s+to\s+\S', re.I)
 
 
+_ANY_ANS = re.compile(_PFX + rb'(?:re)?connected\s+to\s+(\S+)', re.I)
+_ANY_IN = re.compile(rb'(?:\*\*\*|[}>])\s*(?:re)?connected\s+to\s+(\S+)', re.I)
+
+
+def _dest(raw: bytes) -> str:
+    call = raw.decode('ascii', 'ignore').strip('.,;()[]<>').rpartition(':')[2].upper()
+    return call[:-2] if call.endswith('-0') else call
+
+
+def answer_calls(items: list, prefix: bytes = b'') -> list:
+    """ (line number, call) of the answer lines at a line start (also behind a progress text, V-18) """
+    out = []
+    for i, line in enumerate(to_cr(bytes(prefix) + stream(items)).split(b'\r')[:-1]):
+        if line.lstrip().startswith(b'>'):
+            continue
+        m = _ANY_ANS.match(line) or (_ANY_IN.search(line) if _PROG_RE.match(line) else None)
+        if m and _dest(m.group(1)):
+            out.append((i, _dest(m.group(1))))
+    return out
+
+
 def stream(items: list) -> bytes:
     return b''.join(x for x in items if isinstance(x, (bytes, bytearray)))
 
@@ -374,6 +439,24 @@ def genuine(items: list, state: str, prefix: bytes = b''):
         if state == 'c_offen' and (_ANS[C_TARGET].match(line) or
                                    (_PROG_RE.match(line) and _ANS_IN[C_TARGET].search(line))):
             return f'answer {C_TARGET}'
+        if state == 'c_alias' and _alias_confirmed(items, prefix):
+            return 'candidate confirmed'
         if state == 'schwach' and _WEAK_ANY.search(line) and (_WEAK_START.match(line) or _PROG_RE.match(line)):
             return 'weak answer'
     return None
+
+
+def _alias_confirmed(items: list, prefix: bytes) -> bool:
+    """ GCV-107 (TESTWACHE-227): 'C <alias>' with an unknown alias - an answer is a candidate, the hop counts only
+        when a later line or the prompt names its call (over-included: the call anywhere after the answer line) """
+    data = to_cr(bytes(prefix) + stream(items))
+    lines = data.split(b'\r')
+    for i, call in answer_calls(items, prefix):
+        if call and call.encode() in b'\r'.join(lines[i + 1:]).upper():
+            return True
+    typed = {c.split()[-1].upper().encode() for c in ALIAS_CMDS}
+    for line in lines[:-1]:
+        m = _ANY_ANS.match(line) or (_ANY_IN.search(line) if _PROG_RE.match(line) else None)
+        if m and m.group(1).rpartition(b':')[0].upper().lstrip(b'(') in typed:
+            return True                 # 'ALIAS:CALL' naming the typed alias: fits at once (GCV-107)
+    return False
