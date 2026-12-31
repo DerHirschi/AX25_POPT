@@ -22,6 +22,7 @@ Also per class: NOAPPLY (Apply / OK without a change must write nothing in the c
 STATES (a report of an action of both sides, GCVS), CHANGES (a change saved remote, the core's lines, GCVC).
 """
 import os
+import re
 import socket
 import sys
 import threading
@@ -156,8 +157,19 @@ def _live(kind, value, key=''):
     return dict(value, rows=rows)
 
 
+# one live number in one label: (window key, path) -> (regex, replacement) - KOORDINATION 31.12. (TESTWACHE-205):
+# the partner tab's block timer runs on by itself ('Block Timer: 0.7/<DUR>' local, '0.8/<DUR>' remote a moment later)
+LIVE_LABEL = {('bbs:window_partner', '.!notebook.!notebook.!frame3.!frame2.!label'):
+              (re.compile(r'\d+(?:[.,]\d+)?(?=/<DUR>)'), '<LIVE>')}
+
+
+def _live_label(key, path, kind, value):
+    sub = LIVE_LABEL.get((key, path))
+    return sub[0].sub(sub[1], value) if sub and kind == 'label' and isinstance(value, str) else value
+
+
 def _rows(take, key):
-    return {r[0]: [r[1], _live_text(key, r[1], _live(r[1], r[2], key))]
+    return {r[0]: [r[1], _live_label(key, r[0], r[1], _live_text(key, r[1], _live(r[1], r[2], key)))]
             for r in snap.drop_volatile(take.get('rows', []), VOLATILE.get(key, ()))}
 
 
