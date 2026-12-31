@@ -167,6 +167,7 @@ def _fake_bus(base, devices):
 
 
 GOOD, HOT, GONE, CRC = '28-0000000000a1', '28-0000000000b2', '28-0000000000c3', '28-0000000000d4'
+BAD_KIND = {HOT: '85 degC power-on', GONE: 'listed, gone', CRC: 'EIO as with a CRC fault'}
 
 
 class TestSimulated(unittest.TestCase):
@@ -188,6 +189,9 @@ class TestSimulated(unittest.TestCase):
             self.addCleanup(p.stop)
 
     def _faults(self, devices):
+        clear = getattr(ow, 'clear_1wire_state', None)      # R83 fix: the 85 degC count per sensor
+        if callable(clear):
+            clear()
         """ (problems, seconds) of one sensor manager round and one onewire.sensors read over these devices """
         with open(os.path.join(self.bus, 'w1_master_slaves'), 'w') as fh:     # the bus lists only these
             fh.write(''.join(f'{d}\n' for d in devices))
@@ -200,24 +204,30 @@ class TestSimulated(unittest.TestCase):
             t0 = time.monotonic()
             mgr.poll(force=True)
             took = time.monotonic() - t0
-        shown = {n: (r['value'], r['status']) for n, r in store.snapshot().items()}
+        shown = {n: (r['value'], r['status'], r.get('reason', '')) for n, r in store.snapshot().items()}
         from core import onewire_ui_port as op
         answer = op.read_result()
         say(f'faults {sorted(devices)}: sensor manager {took:.2f} s, heartbeat max late {round(heart.max_late * 1000)}'
             f' ms, store {shown}; onewire.sensors {answer}')
         problems = []
-        if shown.get(names[GOOD]) != (21.5, sensors.OK):
+        if shown.get(names[GOOD], ())[:2] != (21.5, sensors.OK):
             problems.append(f'sensor manager: good sensor {shown.get(names[GOOD])} instead of (21.5, ok)')
-        if HOT in names and shown.get(names[HOT], (None,))[0] == 85.0:
-            problems.append('sensor manager: 85 degC (power-on value of a DS18B20) stored as a reading')
-        for bad in (GONE, CRC):
-            if bad in names and shown.get(names[bad], (None,))[0] is not None:
-                problems.append(f'sensor manager: {bad} has a value {shown.get(names[bad])}')
-        if answer.get('readings', {}).get(GOOD) != '21.5':
-            problems.append(f'onewire.sensors: good sensor {answer.get("readings", {}).get(GOOD)!r} '
-                            f'(error {answer.get("error")!r})')
-        if HOT in names and answer.get('readings', {}).get(HOT) == '85.0':
-            problems.append('onewire.sensors shows 85.0 (power-on value) as a reading')
+        for bad in (HOT, GONE, CRC):        # GCV-24/25 (+ C): no value and a state that is not 'ok'
+            if bad not in names:
+                continue
+            got = shown.get(names[bad])
+            if got is None or got[0] is not None or got[1] == sensors.OK:
+                problems.append(f'sensor manager: {bad} ({BAD_KIND[bad]}) shows {got} - wanted no value, an error state')
+        readings, notes = answer.get('readings', {}), answer.get('notes')
+        if readings.get(GOOD) != '21.5':
+            problems.append(f'onewire.sensors: good sensor {readings.get(GOOD)!r} (error {answer.get("error")!r})')
+        for bad in (HOT, GONE, CRC):
+            if bad not in names:
+                continue
+            if readings.get(bad) is not None:
+                problems.append(f'onewire.sensors: {bad} ({BAD_KIND[bad]}) shows {readings.get(bad)!r} as a reading')
+            if not (notes or {}).get(bad):
+                problems.append(f'onewire.sensors: no note for {bad} ({BAD_KIND[bad]}): notes {notes!r}')
         self.assertLess(heart.max_late, FREEZE_MAX_S)
         return problems
 

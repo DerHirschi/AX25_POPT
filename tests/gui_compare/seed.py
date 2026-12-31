@@ -142,3 +142,36 @@ def seed_ports_off(cfg):
     parm = dict(cfg.load_guiPARM_main())
     parm['gui_cfg_mon_ports_off'] = ports
     cfg.save_guiPARM_main(parm)
+
+
+# TESTWACHE-204 (1-Wire, GCV-24/25 check): a fake w1 bus of the station (env GC_ONEWIRE_FAKE=1) - one good sensor,
+# the 85 degC power-on value, one listed but gone, one whose read fails with EIO as a CRC fault of a DS18B20 makes
+# it; the patches stay for the whole run (test station only)
+W1_GOOD, W1_HOT, W1_GONE, W1_CRC = '28-0000000000a1', '28-0000000000b2', '28-0000000000c3', '28-0000000000d4'
+
+
+def seed_onewire_fake():
+    from unittest import mock
+    from fnc import one_wire_fnc as ow
+    base = os.path.abspath(os.path.join('gc_w1', 'w1_bus_master1'))
+    os.makedirs(base, exist_ok=True)
+    devices = {W1_GOOD: '21500\n', W1_HOT: '85000\n', W1_GONE: None, W1_CRC: '0\n'}
+    with open(os.path.join(base, 'w1_master_slaves'), 'w') as fh:
+        fh.write(''.join(f'{d}\n' for d in devices))
+    with open(os.path.join(base, 'w1_master_max_slave_count'), 'w') as fh:
+        fh.write('10\n')
+    for dev, text in devices.items():
+        if text is not None:
+            os.makedirs(os.path.join(base, dev), exist_ok=True)
+            with open(os.path.join(base, dev, 'temperature'), 'w') as fh:
+                fh.write(text)
+    real_get = ow.get_str_fm_file
+
+    def get(name):
+        if W1_CRC in str(name) and str(name).endswith('temperature'):
+            raise OSError(5, 'Input/output error')
+        return real_get(name)
+    for p in (mock.patch.object(ow, 'ONE_WIRE_PATH', base), mock.patch.object(ow, 'get_str_fm_file', get),
+              mock.patch.object(ow, 'is_linux', return_value=True)):
+        p.start()
+    return base

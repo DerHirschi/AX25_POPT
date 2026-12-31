@@ -23,6 +23,8 @@ seed.seed_ports_off(POPT_CFG)        # GCV-22 probe only (GC_PORTS_OFF)
 if os.environ.get('GC_SEED') == 'values':      # PRIO 176 value comparison: every field off its default
     from gui_compare import values  # noqa: E402
     values.seed_values()
+if os.environ.get('GC_ONEWIRE_FAKE'):       # TESTWACHE-204: a fake w1 bus with faulty sensors (that test only)
+    seed.seed_onewire_fake()
 if os.environ.get('GC_SEED_GPIO'):          # CORE-257: gpio_cfg with one pin (that test only)
     seed.seed_gpio()
 from core.popt_core import PoPTCore  # noqa: E402

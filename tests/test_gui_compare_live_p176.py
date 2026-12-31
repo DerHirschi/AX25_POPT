@@ -49,8 +49,12 @@ LIVE_DEADLINE = {
     'side:1.connects': 10.0, 'side:2.kanal': 10.0, 'side:1.mh': 15.0, 'mh': 15.0,
     'menu:user_db': 15.0, 'window:userDB_tree': 15.0, 'window:PortStat': 20.0,   # PortStat: its own 15 s round
     'window:guestbook_entries': 15.0, 'side:1.gpio': 10.0, 'pane:gpio_status': 10.0,
-    'settings:dx_mode_settings': 15.0,
+    'side:1.aprs': 10.0, 'window:aprs_msg': 10.0,
+    'settings:dx_mode_settings': 15.0, 'settings:general_settings': 15.0, 'settings:ft_settings': 15.0,
 }
+# GCV-28: settings pages and the area the core changes while they are open (gui_compare/live.CFG_FIELDS)
+SETTINGS_AREAS = {'settings:dx_mode_settings': 'dx_mode_cfg', 'settings:general_settings': 'shutdown_cfg',
+                  'settings:ft_settings': 'ft_cfg'}
 FORM_FACTOR = {'klein': 1.0, 'x1': 1.5, 'x10': 3.0}      # a loaded core answers later: the deadline grows
 
 # case -> (held keys, steps (trigger, side), roles); one page per side frame (a page not shown does not refresh)
@@ -62,17 +66,28 @@ CASES = {
                ('live_tracer_off', 'local')), ('admin', 'operator')),
     'alarm_ro': (('main:alarm_looks',), (('live_mail_on', 'local'), ('live_mail_off', 'local')), ('viewer',)),
     'pre_txt': (('main:pre_txt',),
-                (('live_pre', 'local'), ('live_pre_remote', 'remote'), ('live_pre_clear', 'local')),
-                ('admin', 'operator')),
-    'pre_txt_ro': (('main:pre_txt',), (('live_pre', 'local'), ('live_pre_clear', 'local')), ('viewer',)),
+                (('live_pre', 'local'), ('live_pre_remote', 'remote'), ('live_pre_clear', 'local')), ('admin',)),
     'mh': (('side:1.mh', 'mh'), (('live_mh', 'local'),), ('admin', 'operator', 'viewer')),
     'userdb': (('menu:user_db', 'window:userDB_tree'), (('live_udb', 'local'), ('live_udb_del', 'local')),
                ('admin', 'operator', 'viewer')),
     'port_block': (('window:PortStat', 'main:ax25_status', 'side:1.connects'),
                    (('live_block', 'local'), ('live_unblock', 'local')), ('admin', 'operator', 'viewer')),
     'guestbook': (('window:guestbook_entries',), (('live_guest', 'local'),), ('admin',)),
+    'aprs_msg': (('side:1.aprs', 'window:aprs_msg'), (('live_aprs_msg', 'local'),), ('admin', 'operator', 'viewer')),
 }
-NOT_YET = {
+NOT_YET = {      # case -> why it has no live check (yet); only shrinks
+    'gpio_view': 'GPIO: no view refreshes a pin by itself, locally neither (side page / pane: Dire Wolf status, '
+                 'GPIO page: read on its button, remote GPIO: "Refresh") - the switching itself runs (TestLiveGpio)',
+    'onewire_view': '1-Wire: the 1-Wire page reads on open / its button only, locally too; the statistics view '
+                    '"sensors" needs its view chosen and history - timing and faults: test_onewire_timing_tw204',
+    'userdb': 'user DB window and tree: a new / deleted entry does not show locally either while open (no refresh)',
+    'guestbook': 'guestbook entries dialog: guestbook.add does not show locally while it is open (no refresh)',
+    'tracer': 'side page tracer: needs an APRS-IS / tracer packet into the core (next stage)',
+    'routing': 'side page routing / routing window: needs a NET/ROM neighbour event in the core (next stage)',
+    'bbs_boxmail': 'side pages BBS / box mail: needs a mail in the BBS store of the core (next stage)',
+    'prp': 'side page PRP: needs a PRP peer (next stage)',
+    'pre_txt_roles': 'pre-write text, operator / viewer: a channel not their own is not shared on purpose '
+                     '(gui/guiMain/pre_share.py: the refused channel stays the GUI\'s own) - admin only',
 }
 ROLES = ('admin', 'operator', 'viewer')
 # A12 (gui/guiMain/pre_share.py): a change of another GUI is taken at once unless the field has the focus - then a
@@ -163,11 +178,18 @@ class LiveCase(tv.ValuesCase):
             time.sleep(1.0)
             q2 = self._takes(keys)
             quiet = {k: (_moving((q1[k][0], q2[k][0]), k), _moving((q1[k][1], q2[k][1]), k)) for k in keys}
+            for k in keys:
+                d = tv.value_diffs(k, q2[k][0], q2[k][1])
+                self._note(f'GCLB {name} {k} {role} {form}: {len(_rows(q2[k][0], k))} paths local, {len(d)} differ '
+                           f'remote before the change' + (f' ({d[0][1][:200]})' if d else ''))
             for trigger, side in steps:
                 found += self._step(name, keys, trigger, side, quiet, role, form)
         finally:
             self._ask('do:release')
         self.assertEqual([], found, f'{name} ({role}, {form}): the other side stays old')
+
+    def _after_trigger(self, trigger):
+        pass
 
     def _step(self, name, keys, trigger, side, quiet, role, form) -> list:
         base = self._takes(keys)
@@ -176,7 +198,9 @@ class LiveCase(tv.ValuesCase):
         local, remote = self._ask(f'do:{trigger}@{side}')
         data = (local if side == 'local' else remote).get('data', {})
         at = float(data.get('at') or time.time())
-        self._note(f'GCLT {name} {trigger}@{side} {role} {form}: {data}')
+        self._note(f'GCLT {name} {trigger}@{side} {role} {form} {time.strftime("%H:%M:%S", time.localtime(at))}: '
+                   f'{data}')
+        self._after_trigger(trigger)
         if data.get('error') or data.get('skipped'):
             return [] if data.get('skipped') else [f'{trigger}@{side}: trigger failed {data}']
         pending = {k: None for k in keys}
@@ -236,18 +260,18 @@ class LiveCase(tv.ValuesCase):
         return bad
 
     # ---------------------------------------------------------------------------------------------- settings
-    def check_settings(self):
-        if 'settings' not in only(['settings']):
+    def check_settings(self, key='settings:dx_mode_settings'):
+        if key not in only([key]):
             self.skipTest('not in POPT_FUNK_GC_ONLY')
-        key = 'settings:dx_mode_settings'
+        area = SETTINGS_AREAS[key]
         role, form = self._role(), tv.FORM
         self._hold([key])
         try:
             b_local, b_remote = self._ask(f'do:take:{key}')
-            before = self._ask('do:live_cfg_value@local')[0].get('data', {})
-            local, _r = self._ask('do:live_cfg@local')
+            before = self._ask(f'do:live_cfg_value_{area}@local')[0].get('data', {})
+            local, _r = self._ask(f'do:live_cfg_{area}@local')
             data = local.get('data', {})
-            self._note(f'GCLT settings live_cfg@local {role} {form}: {data} (core before {before})')
+            self._note(f'GCLT settings {key} {area} {role} {form}: {data} (core before {before})')
             new = str(data.get('new'))
             end, shown, moved, now = time.time() + self._deadline(key), False, [], (b_local, b_remote)
             while time.time() < end and not shown:
@@ -260,17 +284,17 @@ class LiveCase(tv.ValuesCase):
                              if _rows(b_local, key).get(p) != _rows(now[0], key).get(p))
             old = str(before.get('value'))
             holds = sorted(p for p, v in _rows(b_local, key).items() if old in str(v))
-            self._note(f'GCLS settings {role} {form}: local page paths with the old value {old}: {holds[:6]}')
-            self._note(f'GCLS settings {role} {form}: remote page moved {len(moved)} {moved[:4]} '
+            self._note(f'GCLS settings {key} {role} {form}: local page paths with the old value {old}: {holds[:6]}')
+            self._note(f'GCLS settings {key} {role} {form}: remote page moved {len(moved)} {moved[:4]} '
                        f'(new value {new} shown: {any(new in str(_rows(now[1], key).get(p)) for p in moved)}), '
                        f'local page moved {len(l_moved)}; remote title {now[1].get("title", "")!r}')
             t_press = time.time()
             pressed = self._ask(f'do:press:{key}@remote')[1].get('data', {})
             time.sleep(tv.LATE_S)
-            after = self._ask('do:live_cfg_value@local')[0].get('data', {})
+            after = self._ask(f'do:live_cfg_value_{area}@local')[0].get('data', {})
             lines = tv.values.read_writes(os.path.join(self.pair.out, 'writes.log'), t_press - 0.05)
             dialogs = pressed.get('dialogs') or []
-            self._note(f'GCLW settings {role} {form}: pressed {pressed}; core after {after}; core lines {lines}')
+            self._note(f'GCLW settings {key} {role} {form}: pressed {pressed}; core after {after}; core lines {lines}')
         finally:
             self._ask('do:release')
         problems = []
@@ -284,7 +308,8 @@ class LiveCase(tv.ValuesCase):
     # ---------------------------------------------------------------------------------------------- loss
     def check_lost(self, how='lock'):
         """ how 'lock': the station's remote lock on and off (remote_off, as 'remote access locked'); 'listener':
-            the listener stopped and started again (a report only: the same listener object started again) """
+            the listener stopped and the SAME object started again - a report only, not a test of the product (it
+            builds a new GuiListener on a restart, web/service._new_listener): the relogin there fails """
         if 'lost' not in only(['lost']):
             self.skipTest('not in POPT_FUNK_GC_ONLY')
         key = 'main:alarm_looks'
@@ -334,6 +359,12 @@ class LiveCase(tv.ValuesCase):
         self.check_live('alarm' if role in ('admin', 'operator') else 'alarm_ro')
 
 
+class TestLiveNotYet(unittest.TestCase):
+    def test_report(self):
+        for name, why in sorted(NOT_YET.items()):
+            print(f'GCL-NOT_YET {name}: {why}', file=sys.stderr)
+
+
 def _cls(role, block, names, extra=()):
     attrs = {'KEYS': tuple(k for n in names for k in CASES[n][0]) + tuple(extra), 'LINE_S': 0.0,
              'ROLE': '' if role == 'admin' else role, '__module__': __name__, 'CASES': names}
@@ -345,8 +376,9 @@ def _cls(role, block, names, extra=()):
 
 # blocks <= 5 min on ws: one pair per class
 BLOCKS = {
-    1: ('connect', 'alarm', 'alarm_ro', 'pre_txt', 'pre_txt_ro'),
+    1: ('connect', 'alarm', 'alarm_ro', 'pre_txt'),
     2: ('mh', 'userdb', 'port_block', 'guestbook'),
+    3: ('aprs_msg',),
 }
 for _role in ROLES:
     for _b, _names in BLOCKS.items():
@@ -354,22 +386,59 @@ for _role in ROLES:
         if _mine:
             _c = _cls(_role, _b, _mine)
             globals()[_c.__name__] = _c
-    _c = _cls(_role, 'Settings', (), ('settings:dx_mode_settings',))
-    _c.test_settings = lambda self: self.check_settings()
+    _c = _cls(_role, 'Settings', (), tuple(SETTINGS_AREAS))
+    for _key in SETTINGS_AREAS:
+        setattr(_c, f"test_settings_{_key.split(':')[1]}", lambda self, k=_key: self.check_settings(k))
     globals()[_c.__name__] = _c
     _c = _cls(_role, 'Lost', (), ('main:alarm_looks',))
     _c.test_lost = lambda self: self.check_lost()
-    _c.test_lost_zz_listener = lambda self: self.check_lost('listener')
     globals()[_c.__name__] = _c
 del _c
+
+
+# ---------------------------------------------------------------------------------------------- 1-Wire page
+class TestOneWirePage(LiveCase):
+    """ KOORDINATION 31.12. (GCV-24/25 check): the station's fake w1 bus (seed.seed_onewire_fake: good, 85 degC,
+        gone, EIO) - the 1-Wire settings page shows the good value and a state for every faulty sensor, the remote
+        page the same (notes of onewire.sensors) """
+    KEYS = ('settings:1-Wire',)
+    ENV_EXTRA = {'GC_ONEWIRE_FAKE': '1'}
+    CASES = ()
+
+    def test_onewire_page_states(self):
+        from gui_compare import seed
+        key = 'settings:1-Wire'
+        self._hold([key])
+        try:
+            time.sleep(3)
+            local, remote = self._ask(f'do:take:{key}')
+        finally:
+            self._ask('do:release')
+        rows = _rows(local, key)
+        diffs = tv.value_diffs(key, local, remote)
+        print(f'GC1W page local: {sorted(rows.items())}', file=sys.stderr)
+        print(f'GC1W page remote differs: {diffs}', file=sys.stderr)
+        problems = [f'remote: {t[:300]}' for _p, t in diffs]
+        tree = [v for v in rows.values() if isinstance(v, list) and v and v[0] == 'tree']
+        lines = {r[2][1]: r[2] for r in (tree[0][1].get('rows', []) if tree else []) if len(r[2]) >= 4}
+        print(f'GC1W page rows: {lines}', file=sys.stderr)
+        good = lines.get(seed.W1_GOOD)
+        if not good or not good[2] or good[3] != 'found':     # the temperature is masked as <TEMP> (VOLATILE)
+            problems.append(f'good sensor row {good}')
+        for dev in (seed.W1_HOT, seed.W1_GONE, seed.W1_CRC):  # no value, a state that says why
+            row = lines.get(dev)
+            if not row or row[2] or row[3] in ('', 'found'):
+                problems.append(f'faulty sensor {dev} row {row}')
+        self.assertEqual([], problems, '1-Wire page with faulty sensors (local / remote)')
 
 
 # ---------------------------------------------------------------------------------------------- GPIO (Pi only)
 GPIO_OUT = os.environ.get('POPT_FUNK_GC_GPIO_OUT', '')
 GPIO_PIN = GPIO_OUT if GPIO_OUT.isdigit() else os.environ.get('POPT_FUNK_GC_GPIO_PIN', '17')
-CASES['gpio'] = (('side:1.gpio', 'pane:gpio_status'),
-                 (('live_gpio_on', 'local'), ('live_gpio_off', 'local')) if GPIO_OUT.isdigit()
+CASES['gpio'] = (('side:1.gpio', 'pane:gpio_status', 'settings:GPIO', 'window:remote_gpio'),
+                 (('live_gpio_on', 'local'), ('live_gpio_off', 'local')) * 3 if GPIO_OUT.isdigit()
                  else (('live_gpio_read', 'local'),), ROLES)
+LIVE_DEADLINE.update({'settings:GPIO': 10.0, 'window:remote_gpio': 10.0})
 
 
 def pinctrl(*args) -> str:
@@ -378,6 +447,26 @@ def pinctrl(*args) -> str:
         return subprocess.run(['pinctrl', *args], capture_output=True, text=True, timeout=5).stdout.strip()
     except (OSError, subprocess.SubprocessError) as ex:
         return f'pinctrl failed: {ex!r}'
+
+
+def onewire_pins() -> set:
+    """ the 1-Wire pin(s) of this Pi from /boot/firmware/config.txt (read only): dtoverlay=w1-gpio[,gpiopin=N],
+        without gpiopin GPIO4; none without the overlay """
+    import re
+    out = set()
+    for path in ('/boot/firmware/config.txt', '/boot/config.txt'):
+        try:
+            with open(path, encoding='utf-8', errors='replace') as fh:
+                lines = fh.read().splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            line = line.split('#', 1)[0].strip()
+            if re.match(r'^dtoverlay\s*=\s*w1-gpio', line):
+                m = re.search(r'gpiopin\s*=\s*(\d+)', line)
+                out.add(int(m.group(1)) if m else 4)
+        break
+    return out
 
 
 def _pull(line: str) -> str:
@@ -398,6 +487,10 @@ class TestLiveGpio(LiveCase):
 
     @classmethod
     def setUpClass(cls):
+        w1 = onewire_pins()
+        print(f'GCLG 1-Wire pin(s) of this Pi: {sorted(w1)}', file=sys.stderr)
+        if int(GPIO_PIN) in w1:         # KOORDINATION 31.12.: the 1-Wire pin stays untouched - hard stop
+            raise RuntimeError(f'GPIO{GPIO_PIN} is the 1-Wire pin of this Pi: not used, test stopped')
         cls.pin_before = pinctrl('get', GPIO_PIN)
         print(f'GCLG pin {GPIO_PIN} before: {cls.pin_before!r} (switch: {GPIO_OUT.isdigit()})', file=sys.stderr)
         cls.ENV_EXTRA = {'GC_SEED_GPIO': '1', 'GC_GPIO_PIN': GPIO_PIN, 'GC_GPIO_IN': '' if GPIO_OUT.isdigit() else '1'}
@@ -420,6 +513,10 @@ class TestLiveGpio(LiveCase):
             super().tearDownClass()
         finally:
             cls._gpio_back()
+
+    def _after_trigger(self, trigger):
+        time.sleep(0.3)
+        print(f'GCLG {trigger} {time.strftime("%H:%M:%S")}: {pinctrl("get", GPIO_PIN)!r}', file=sys.stderr)
 
     def test_live_gpio(self):
         try:

@@ -20,9 +20,9 @@ PEER_CALL = 'MD6PEE'
 PEER_PORT = 10099               # nothing listens there: the connect stays in its setup (SABM retries)
 PRE_TEXT = 'gc live pre-write'
 PRE_TEXT_REMOTE = 'gc live pre-write from the remote GUI'
-CFG_AREA = 'dx_mode_cfg'
-CFG_FIELD = 'tail_min'
 CFG_STEP = 7
+# TESTWACHE-204 / GCV-28: a number of a settings page's area that the core changes while the page is open
+CFG_FIELDS = {'dx_mode_cfg': 'tail_min', 'shutdown_cfg': 'disconnect_timeout', 'ft_cfg': 'history_max'}
 GUEST_TEXT = 'gc live guestbook entry'
 
 
@@ -90,23 +90,45 @@ def _alarm_on(setter):
     return step
 
 
-def _cfg_area(core):
+def _cfg_area(area):
     from cfg.popt_config import POPT_CFG
-    version, value = POPT_CFG.get_area(CFG_AREA)
+    version, value = POPT_CFG.get_area(area)
     return POPT_CFG, version, dict(value or {})
 
 
-def _cfg_change(core):
-    cfg, version, value = _cfg_area(core)
-    old = value.get(CFG_FIELD)
-    value[CFG_FIELD] = int(old or 0) + CFG_STEP
-    new_version = cfg.set_area(CFG_AREA, value, version)
-    return {'old': old, 'new': value[CFG_FIELD], 'version': new_version}
+def _cfg_change(area):
+    def step(core):
+        cfg, version, value = _cfg_area(area)
+        old = value.get(CFG_FIELDS[area])
+        value[CFG_FIELDS[area]] = int(old or 0) + CFG_STEP
+        new_version = cfg.set_area(area, value, version)
+        return {'area': area, 'old': old, 'new': value[CFG_FIELDS[area]], 'version': new_version}
+    return step
 
 
-def _cfg_value(core):
-    _cfg, version, value = _cfg_area(core)
-    return {'value': value.get(CFG_FIELD), 'version': version}
+def _cfg_value(area):
+    def step(core):
+        _cfg, version, value = _cfg_area(area)
+        return {'value': value.get(CFG_FIELDS[area]), 'version': version}
+    return step
+
+
+APRS_FROM = 'MD6APR'
+APRS_TEXT = 'gc live aprs message'
+
+
+def _aprs_msg(core):
+    """ an APRS message to the station's call heard on port 0, as aprslib decodes it, into the core's message part
+        (APRSsms.aprs_sms_rx: pool, event aprs_msg); no message number - no ack goes out """
+    from datetime import datetime
+    aprs = core.get_aprs_ais()
+    sms = getattr(aprs, 'aprs_sms', None)
+    if sms is None:
+        return {'error': f'no APRS message part ({type(aprs).__name__})'}
+    pack = {'format': 'message', 'from': APRS_FROM, 'to': 'APRS', 'addresse': STATION, 'message_text': APRS_TEXT,
+            'path': [], 'via': '', 'port_id': 0, 'rx_time': datetime.now(), 'raw': f'{APRS_FROM}>APRS::{STATION:9}:'
+            f'{APRS_TEXT}', 'locator': '', 'distance': 0}
+    return {'taken': bool(sms.aprs_sms_rx(pack))}
 
 
 def _listener_stop(core):
@@ -237,10 +259,9 @@ LIVE = {
     'live_block': _cmd('port.block_all', state=1),
     'live_unblock': _cmd('port.unblock_all', confirm=True),
     'live_guest': _cmd('guestbook.add', call=STATION, text=GUEST_TEXT),
-    'live_cfg': _core_step(_cfg_change),
-    'live_cfg_value': _core_step(_cfg_value),
     'live_listener_stop': _core_step(_listener_stop),
     'live_listener_start': _core_step(_listener_start),
+    'live_aprs_msg': _core_step(_aprs_msg),
     'live_lock': _core_step(_lock(True)),
     'live_unlock': _core_step(_lock(False)),
     'live_reconnect': reconnect,
@@ -248,6 +269,11 @@ LIVE = {
     'live_gpio_on': _gpio_out_step(True),
     'live_gpio_off': _gpio_out_step(False),
 }
+
+
+for _area in CFG_FIELDS:
+    LIVE[f'live_cfg_{_area}'] = _core_step(_cfg_change(_area))
+    LIVE[f'live_cfg_value_{_area}'] = _core_step(_cfg_value(_area))
 
 
 def register():
