@@ -228,9 +228,9 @@ class TestFramesCharset(_Hub):
 
 # ====================================================================== M2 disconnect and abort
 class TestDisconnect(_Hub):
-    """ M2 (V4): the link ends in the middle of the list. The core calls nothing on the hub then (observer.close is
-    never called): the next text on the channel is all the observer gets. Expected: the full rows seen are stored,
-    no half row, and nothing of the old link stands in front of the new link's text. """
+    """ M2 (V4): the link ends in the middle of the list. Since GCV-59 the core ends the channel over
+    boxmail_link_end (end_connection / on_netrom_disconnect); without that call only quiet ticks follow. Expected:
+    the full rows seen are stored, no half row, and nothing of the old link stands in front of the new link's text. """
 
     def _cut_list(self, conn, enc='CP437'):
         """ the list up to the middle of the title of row 5 (304 is the last complete row) """
@@ -247,10 +247,14 @@ class TestDisconnect(_Hub):
             self.hub.tick()
         self.assertEqual(self.rows(), want_popt(ROWS[:4]))
 
-    @unittest.expectedFailure     # GCV-59 b (F213-3): the core calls boxmail_link_end now, this sequence lacks it (Testwache)
+    # GCV-59 b: fixed (fix/bbs-r83-boxmail-frames); the link ends over the core's hook boxmail_link_end
     def test_new_link_same_box_text_first(self):
-        """ new link to the same box on the same channel, its C text comes without a leading CR """
-        self._cut_list(self.conn())
+        """ the link ends the way the core ends it (end_connection / on_netrom_disconnect call boxmail_link_end, the
+            tasker ticks), then a new link to the same box on the same channel, its C text without a leading CR """
+        old = self.conn()
+        self._cut_list(old)
+        hub_mod.boxmail_link_end(old)
+        self.hub.tick()
         self.send(self.conn(), 'RX', [b'Welcome to the MD1BBS mailbox\r' + PROMPT.encode()])
         self.assertEqual(self.rows(), want_popt(ROWS[:4]))
 
