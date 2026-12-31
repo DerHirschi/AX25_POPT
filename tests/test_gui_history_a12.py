@@ -404,9 +404,11 @@ class TestStatusBar(unittest.TestCase):
     def test_shown_while_loading_then_gone_every_language(self):
         from cfg.string_tab_gui_r83 import STR_TABLE_GUI_R83
         from gui.gui_classes import guiCL_fit
+        from tkinter import ttk
         progress = [(3, 12)]
         worst = None
-        for theme in ('default', 'clam', 'alt', 'classic'):
+        themes = __import__('fit_themes').ready(ttk.Style(self.root))     # all 6 (fit rule), awthemes included
+        for theme in themes:
             for lang in range(11):
                 tr = (lambda key, lang=lang: STR_TABLE_GUI_R83[key][lang])
                 for room in (280, 536):
