@@ -41,7 +41,6 @@ class LateFrame(PairCase):
             return ['%d channel ends of %s in the log of S' % (n_log, call)]
         return []
 
-    @unittest.expectedFailure   # KNOWN GCV-54 (B207-5): a late frame opens a channel on CH 0
     def test_i_frame_poll_after_user_disc(self):
         lk = self._ended('MD1TLA')
         at = time.monotonic()
@@ -49,13 +48,11 @@ class LateFrame(PairCase):
         self.assertTrue(lk.wait_event('DM', at, T), 'no DM to the late I frame: %r' % lk.events)
         self.assertEqual(self._no_channel('MD1TLA'), [])
 
-    @unittest.expectedFailure   # KNOWN GCV-54 (B207-5): a late frame opens a channel on CH 0
     def test_i_frame_no_poll_after_user_disc(self):
         lk = self._ended('MD1TLB')
         lk.raw(0x02, True, bytes([0xF0]) + b'late text\r')        # I N(S)=1 N(R)=0 P=0
         self.assertEqual(self._no_channel('MD1TLB'), [])
 
-    @unittest.expectedFailure   # KNOWN GCV-54 (B207-5): a late frame opens a channel on CH 0
     def test_rr_poll_after_user_disc(self):
         lk = self._ended('MD1TLC')
         at = time.monotonic()
@@ -63,7 +60,6 @@ class LateFrame(PairCase):
         self.assertTrue(lk.wait_event('DM', at, T), 'no DM to the late RR: %r' % lk.events)
         self.assertEqual(self._no_channel('MD1TLC'), [])
 
-    @unittest.expectedFailure   # KNOWN GCV-54 (B207-5): a late frame opens a channel on CH 0
     def test_disc_after_user_disc(self):
         """ a repeated DISC (the UA was lost): DM, no channel """
         lk = self._ended('MD1TLE')
@@ -93,7 +89,6 @@ class LateFrame(PairCase):
         # tests above); here only: no channel stays
         self.assertEqual(self._no_channel('MD1TLF', log=False), [])
 
-    @unittest.expectedFailure   # KNOWN GCV-54 (B207-5): a late frame opens a channel on CH 0
     def test_i_frame_after_server_end(self):
         lk = self._ended('MD1TLD', BOX_CALL, by_server=True)
         at = time.monotonic()

@@ -1429,6 +1429,25 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         else:
             self.send_DM_frame(ax25_frame_cfg=ax25_frame.get_frame_conf())
 
+    # first frames of no link that open one (XID: its answer comes from the state 1 of a connection, B5)
+    OPENING_FLAGS = ('SABM', 'SABME', 'XID')
+
+    def _no_link_frame(self, ax25_frame, digi_call: str = '') -> bool:
+        """ GCV-54: a frame of no link (a late I, RR, DISC after the end ...) never builds a connection. AX.25 2.0/2.2
+            disconnected state (as S1Frei): DISC, and I/RR/RNR/REJ/SREJ with P set, get DM F=1; everything else is
+            dropped. Before, the port built an AX25Conn for it: its state 1 sent the DM and ended it - a second
+            '*** Disconnected fm' 100 ms after the real end, and a connect right after it to the same pair got
+            'Same UID' and went out with SSID -1. True: handled here. """
+        ctl = getattr(ax25_frame, 'ctl_byte', None)
+        flag = getattr(ctl, 'flag', 'SABM')
+        if flag in AX25Port.OPENING_FLAGS:
+            return False
+        if flag == 'DISC' or (flag in ('I', 'RR', 'RNR', 'REJ', 'SREJ') and getattr(ctl, 'pf', False)):
+            logger.debug(f"{getattr(self, '_logTag', '')}{ax25_frame.from_call.call_str} > "
+                         f"{ax25_frame.to_call.call_str}: {flag} of no link, DM")
+            self._refuse_new_conn(ax25_frame, digi_call)
+        return True
+
     def _rx_new_conn_handler(self, ax25_frame, digi_call: str = ''):
         # New Incoming Connection
         alias_of = ''
@@ -1451,8 +1470,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             if uid not in self.connections.keys():
                 # allowlist per port (DEV-Security, SKIZZE_PORT_ALLOWLIST.md): after the block list, connects
                 # (SABM/SABME) of new links only (a running link stays when the list is switched on); log book and
-                # event by call_allowed. Other first frames (XID, RR, I of no link) are not connects: S1 answers
-                # or ignores them (KOORDINATION B2/B5: an XID gets its XID answer, no event each)
+                # event by call_allowed. Other first frames (XID, RR, I of no link) are not connects: an XID gets
+                # its answer from S1 (KOORDINATION B2/B5, no event each), the rest _no_link_frame (GCV-54)
                 verdict = (AX25Port._call_allowed(self, ax25_frame, 'sabm', alias_of or ax25_frame.to_call.call_str)
                            if getattr(getattr(ax25_frame, 'ctl_byte', None), 'flag', 'SABM') in ('SABM', 'SABME')
                            else '')
@@ -1460,6 +1479,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                     AX25Port._ui_block_hit(self)
                     if verdict == 'reject':
                         self._refuse_new_conn(ax25_frame, digi_call)
+                    return True
+                if AX25Port._no_link_frame(self, ax25_frame, digi_call):
                     return True
                 if not self._block_incoming_conn:
                     app_binder = None

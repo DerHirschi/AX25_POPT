@@ -126,12 +126,17 @@ class TestNewConnection(_Base):
 
     def test_only_connects_ask(self):
         """ KOORDINATION B2 (live corpus: XID without end from one station): an XID, RR or I of no link is no
-        connect; the list is not asked, no DM from it, the frame goes to the new link object (S1) as before """
+        connect; the list is not asked, no DM from it. The XID goes to the new link object (S1, its answer B5);
+        GCV-54: RR, I, UI of no link (without P) build no link object any more, the port drops them """
         self.sec.answers['MD9USR'] = 'reject'
         for flag in ('XID', 'RR', 'I', 'UI'):
             with self.subTest(flag=flag):
                 handled, made = self._rx(self._port(), _frame(flag=flag))
-                made.assert_called_once()
+                if flag == 'XID':
+                    made.assert_called_once()
+                else:
+                    self.assertTrue(handled)
+                    made.assert_not_called()
         self.assertEqual(self.sec.asked, [])
         self.assertEqual(self.dm, [])
         handled, made = self._rx(self._port(), _frame(flag='SABME'))
@@ -163,13 +168,22 @@ class TestNewConnection(_Base):
                 self.dm.clear()
                 self.sec.asked.clear()
                 port, conn, made = self._first_then_sabm('MD9USR', first)
-                made.assert_called_once()
                 self.assertEqual(self.sec.asked, [(3, 'MD9USR', 'sabm', 'MD2STA')])
                 self.assertEqual(len(self.dm), 1)
-                self.assertEqual((conn.rx, conn.states, conn.t1_stop), ([], [0], [True]))
+                if first == 'XID':
+                    made.assert_called_once()
+                    self.assertEqual((conn.rx, conn.states, conn.t1_stop), ([], [0], [True]))
+                else:
+                    # GCV-54: the RR/I of no link built no link object, the SABM is a new connect: refused by
+                    # the list before any link object exists (DM, nothing made)
+                    made.assert_not_called()
+                    self.assertEqual((conn.rx, conn.states), ([], []))
         self.sec.answers['MD9USR'] = 'ignore'
         self.dm.clear()
         port, conn, made = self._first_then_sabm('MD9USR', 'RR')
+        made.assert_not_called()
+        self.assertEqual((self.dm, conn.rx, conn.states), ([], [], []))
+        port, conn, made = self._first_then_sabm('MD9USR', 'XID')
         self.assertEqual((self.dm, conn.rx, conn.states), ([], [], [0]))
 
     def test_listed_call_xid_then_sabm_connects(self):
