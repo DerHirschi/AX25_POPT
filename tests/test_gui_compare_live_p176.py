@@ -943,9 +943,10 @@ class ViewCase(LiveCase):
             failed = ex
         followed = [x for x in type(self).live[n0:] if x.startswith(f'GCL {name} ')]
         keys = CASES[name][0]
+        time.sleep(3)               # the release closes the windows first (a take at once: 'bad window path name')
         self._hold(keys)
         try:
-            time.sleep(3)
+            time.sleep(4)
             takes = {k: self._ask(f'do:take:{k}') for k in keys}
         finally:
             self._ask('do:release')
