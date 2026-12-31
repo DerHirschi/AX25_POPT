@@ -1359,6 +1359,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "core.ui_port.history"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "core.wizard.access_wizard"
     },
     {
