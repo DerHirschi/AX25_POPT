@@ -50,6 +50,7 @@ ALLOWED = {
     # GCV-23 (31.12., a finding, not wanted - only shrinks): the remote RX-Echo page always says its core values
     # (rx_echo_cfg) were not loaded - it reads settings.rx_echo, never the mirror area
     ('settings:RX-Echo', 'diff'): 'GCV-23: remote RX-Echo page with the "shows defaults" line for good',
+    ('settings:MCast', 'diff'): 'GCV-23: remote MCast page "shows defaults" (mcast_cfg) in the full run',
 }
 
 

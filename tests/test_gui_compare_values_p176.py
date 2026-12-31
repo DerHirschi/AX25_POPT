@@ -75,7 +75,8 @@ KNOWN_ROLE['x1'] = KNOWN_ROLE['x10'] = KNOWN_ROLE['klein']       # GCV-20 holds 
 # known findings whose press raises in the remote GUI (the part of the error text that must be in it)
 KNOWN_ERRORS = {'noapply_page_stat_settings': "KeyError('digi_cfg')"}      # GCV-18, with station texts
 # known findings that do not show in every run (timing): absent is no 'fixed' - they leave KNOWN by hand
-SPORADIC = {('settings:port', '.!scrollnotebook.!frame.!frame.!label3')}     # GCV-11
+SPORADIC = {('settings:port', '.!scrollnotebook.!frame.!frame.!label3'),     # GCV-11
+            ('settings:MCast', '.!frame5.!label')}                          # GCV-23
 KNOWN = {
     # GCV-1 (route check remote without the core's values from the live form on): fixed by e19cd9938
 # GCV-6 / GCV-7 / GCV-10 (redaction rules took share_* / handshake_*): fixed by 381a6a69e + 055811752 (31.12.)
@@ -92,6 +93,10 @@ KNOWN = {
         ('klein', 'x1', 'x10'),
         'GCV-23 (31.12.): settings > RX-Echo remote - always "This page shows defaults: the core\'s values (rx_echo_cfg) '
         'were not loaded" (the page reads settings.rx_echo, never the mirror area; OK leaves the page out)'),
+    ('settings:MCast', '.!frame5.!label'): (
+        ('klein', 'x1', 'x10'),
+        'GCV-23 (31.12.): settings > MCast remote - "shows defaults (mcast_cfg not loaded)" while no other reader '
+        'loaded the mirror area (the page reads get_mcast_cfgs, never the area; sporadic in this class)'),
     ('menu:user_db', '.!frame.!frame.!frame.!frame2.!treeview'): (
         ('x10',),
         'GCV-17 (31.12.): menu > user DB, x10 - the remote list stays empty (local 500 rows of 2073), no hint'),
