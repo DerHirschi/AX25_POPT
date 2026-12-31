@@ -7,6 +7,7 @@ Step variants: every wizard is walked once with its defaults and once per value 
 port, the way of the first start ...), so every step that a choice can show is measured. Example values only:
 calls MD..., addresses RFC 5737.
 """
+import sys
 import importlib
 
 from fit_themes import THEMES  # noqa: E402  built in + awdark/awlight where the host has awthemes (GUI-2-101)
@@ -163,6 +164,8 @@ def measure(theme: str, scale: float, wizard_ids=None) -> list:
                         win.render()
                         for where, dx, dy in overflow(win.win):
                             out.append(f'{wid} {step_id} ({name}) lang {lang}: {where.split(".!")[-1]} {dx} {dy}')
+                            # at once on stderr: a slow host that runs into its time limit still shows what it found
+                            print(f'[wizard-fit] {theme} {scale}: {out[-1]}', file=sys.stderr, flush=True)
                 if win is not None:
                     win.close()
         finally:
