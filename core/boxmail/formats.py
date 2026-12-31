@@ -90,6 +90,19 @@ def is_call(token: str) -> bool:
     return bool(_CALL.match(token.upper()))
 
 
+# GCV-60 (KOORDINATION>BBS-310): the page stop of a box - an 'A' choice (abort / cancel, any language) and an end
+# like '-->' / '--' / '>'. Known forms: '-- more, A=abort --' (TESTWACHE-213), 'ENTER=continue, A=Abort -->' (FBB
+# language file, the form only), ' # (A)=Cancel, (R)=Read, (Return)=continue -->' (PoPT, 11 languages)
+_PAGE_STOP = re.compile(r'^\s*(?:#\s*)?(?:.{0,60}?[\s,(-])?\(?A\)?\s*=\s*\w.{0,80}?(?:-->|--|>)\s*\Z', re.I)
+PAGE_STOP_MAX = 120
+
+
+def is_page_stop(line: str) -> bool:
+    """ a page stop line of a box: skipped, it neither ends a list block nor is a list row (GCV-60) """
+    line = str(line or '')
+    return 0 < len(line) <= PAGE_STOP_MAX and bool(_PAGE_STOP.match(line))
+
+
 def is_prompt(line: str) -> bool:
     """ a box prompt: short, ends with '>', '=>' or '-->', names a call ('de MD1BBS>', '(MD1USR)-->') """
     line = line.strip()

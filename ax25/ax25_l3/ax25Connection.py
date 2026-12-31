@@ -46,7 +46,7 @@ from ax25.ax25_ft.ax25FileTransfer import FileTransport, ft_rx_header_lookup, ft
 from ax25.ax25_ft.ft_transport import ft_link_end
 from ax25.ax25_comp.conn_comp import ConnComp, default_family as comp_default_family, station_allows
 from fnc.loc_fnc import locator_distance
-from core.boxmail.hub import boxmail_tap
+from core.boxmail.hub import boxmail_link_end, boxmail_tap
 from cli.conv_detect import conv_tap
 
 
@@ -2882,6 +2882,7 @@ class AX25Conn:
 
     def end_connection(self, reconn=True):
         logger.debug(f"end_connection: {self.uid}")
+        boxmail_link_end(self)              # GCV-59: the box mail hub closes the channel (one flag check while off)
         self._bbsFwd_disc()
         self.ft_discard = None
         try:

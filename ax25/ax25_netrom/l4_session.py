@@ -13,7 +13,7 @@ from ax25.ax25_ft.ft_transport import ft_rx, ft_cron, ft_disconnected, l4_backlo
 from cfg.default_config import getNew_station_cfg
 from cfg.popt_config import POPT_CFG
 from core import auto_login_gate, qso_secret
-from core.boxmail.hub import boxmail_tap
+from core.boxmail.hub import boxmail_link_end, boxmail_tap
 from cli.conv_detect import conv_tap
 from fnc.ansi_strip import conn_text_out
 
@@ -820,6 +820,7 @@ class NetRomL4Session:
             return
         self._disconnected = True
         self.circuit = None
+        boxmail_link_end(self)              # GCV-59: the box mail hub closes the channel (one flag check while off)
         self._bbsFwd_disc()
         text = {'busy': 'Busy fm', 'failure': 'Failure with', 'node_gone': 'Failure with'}.get(reason,
                                                                                          'Disconnected fm')

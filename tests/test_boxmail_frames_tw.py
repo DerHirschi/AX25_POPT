@@ -161,12 +161,12 @@ class TestFramesLineEnds(_Hub):
         self.send(self.conn(), 'RX', frames_cut(data, row_end + 1, paclen))   # CR ends a frame, LF starts the next
         self.assertEqual(self.rows(), want_popt(ROWS))
 
-    @unittest.expectedFailure     # GCV-57 (F213-1): CRLF over a frame border ends the PoPT block
+    # GCV-57: fixed (fix/bbs-r83-boxmail-frames)
     def test_crlf_over_frame_border_paclen_60(self):
         """ V3: CR as last byte of a frame, LF as first of the next, after the 3rd row """
         self._crlf_cut_after_row(2, 60)
 
-    @unittest.expectedFailure     # GCV-57 (F213-1): CRLF over a frame border ends the PoPT block
+    # GCV-57: fixed (fix/bbs-r83-boxmail-frames)
     def test_crlf_over_frame_border_paclen_80(self):
         """ V3: as above after the 6th row (only 2 rows follow: a block of the tolerant parser would be dropped) """
         self._crlf_cut_after_row(5, 80)
@@ -215,12 +215,12 @@ class TestFramesCharset(_Hub):
         self.assertEqual([got.get(r[0], (None,) * 7)[6] for r in ROWS_UML], [r[7] for r in ROWS_UML])
         self.assertEqual(got, want_popt(ROWS_UML))
 
-    @unittest.expectedFailure     # GCV-58 (F213-2): each frame decoded alone, errors=ignore
+    # GCV-58: fixed (fix/bbs-r83-boxmail-frames)
     def test_utf8_umlaut_over_frame_border_paclen_60(self):
         """ V2: the 'ü' of 'Grüße' split over two frames """
         self._utf8_cut_in('ü', 1, 60)
 
-    @unittest.expectedFailure     # GCV-58 (F213-2): each frame decoded alone, errors=ignore
+    # GCV-58: fixed (fix/bbs-r83-boxmail-frames)
     def test_utf8_umlaut_over_frame_border_paclen_80(self):
         """ V2: the 'Ö' of 'Öl' split over two frames """
         self._utf8_cut_in('Ö', 1, 80)
@@ -239,7 +239,7 @@ class TestDisconnect(_Hub):
         self.assertIn('node', text[cut - 4:cut + 6])
         self.send(conn, 'RX', frames(text[:cut].encode(enc), 60))
 
-    @unittest.expectedFailure     # GCV-59 a (F213-3): the hub never calls observer.close
+    # GCV-59: fixed (fix/bbs-r83-boxmail-frames)
     def test_rows_seen_are_stored_after_disconnect(self):
         """ the link is gone, nothing more on the channel, core ticks go on: the 4 full rows are in the store """
         self._cut_list(self.conn())
@@ -247,7 +247,7 @@ class TestDisconnect(_Hub):
             self.hub.tick()
         self.assertEqual(self.rows(), want_popt(ROWS[:4]))
 
-    @unittest.expectedFailure     # GCV-59 b (F213-3): the half row is glued to the new link text
+    @unittest.expectedFailure     # GCV-59 b (F213-3): the core calls boxmail_link_end now, this sequence lacks it (Testwache)
     def test_new_link_same_box_text_first(self):
         """ new link to the same box on the same channel, its C text comes without a leading CR """
         self._cut_list(self.conn())
@@ -326,7 +326,7 @@ class TestForeignPageStop(_Hub):
         self.send(self.conn(), 'RX', frames(text.encode('CP437'), 60))
         self.assertEqual(self.rows(), want_loose(FOREIGN))
 
-    @unittest.expectedFailure     # GCV-60 a (F213-4): foreign page stop kept as rest, next row glued
+    # GCV-60: fixed (fix/bbs-r83-boxmail-frames)
     def test_next_page_starts_without_cr(self):
         """ Return at the stop; the box sends the next page at once (like the PoPT box did, GUI-97) """
         self.send(self.conn(), 'RX', frames(self._page(FOREIGN[:5]), 60))
@@ -334,7 +334,7 @@ class TestForeignPageStop(_Hub):
         self.send(self.conn(), 'RX', frames(self._page(FOREIGN[5:], lead='')[:-len(MORE)] + b'MD1BBS>', 60))
         self.assertEqual(self.rows(), want_loose(FOREIGN))
 
-    @unittest.expectedFailure     # GCV-60 b (F213-4): the foreign stop line ends the block, the short page is dropped
+    # GCV-60: fixed (fix/bbs-r83-boxmail-frames)
     def test_short_last_page(self):
         """ the last page has 2 rows, after a CR: the rows of both pages, not only the first block.
         GCV-60 (decided by the coordination): known page stop lines of other boxes are skipped, they do not end the

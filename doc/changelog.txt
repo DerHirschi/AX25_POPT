@@ -3,6 +3,11 @@
 Neu:
 - Box: Endet der eigene C-Text ohne Zeilenende, beginnt das Sprachmenü beim ersten Besuch jetzt trotzdem auf einer
   eigenen Zeile (bisher „…GrußPlease choose a language.“, GCV-52).
+- Box-Mails (Mitlesen der Listen): Ein Zeilenende (CRLF) oder ein Umlaut (UTF-8), den eine Frame-Grenze teilt,
+  beendet die Liste nicht mehr bzw. geht nicht mehr verloren (GCV-57, GCV-58). Endet die Verbindung mitten in der
+  Liste, stehen die vollständigen Zeilen trotzdem in der Liste; eine abgeschnittene Zeile wird verworfen (GCV-59).
+  Der Seitenstopp anderer Boxen (z. B. „-- more, A=abort --“, „ENTER=continue, A=Abort -->“) beendet die Liste
+  nicht mehr, auch eine kurze letzte Seite kommt mit (GCV-60).
 - BBS-Fenster: Diagnose > Zähler zeigt die Port-Blocks jetzt auch lokal (bisher nur in der Fern-GUI), und die
   WP-Abfrage unter Koordinierung kennt lokal wieder die Partner (GCV-37).
 - Fern-GUI: Die BBS-Übersicht (neu / gehalten / heute abgelehnt) zeigt nach dem Anmelden gleich die Zähler.

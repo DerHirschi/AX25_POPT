@@ -103,9 +103,16 @@ class TestObserverList(_Base):
         self.assertEqual(self.store.rows('MD1BBS'), {})
 
     def test_list_without_end_closes_on_close(self):
-        self.obs.feed_rx(1, 'MD1USR', 'MD1BBS', popt_list(ROWS).rstrip('\r'))
+        self.obs.feed_rx(1, 'MD1USR', 'MD1BBS', popt_list(ROWS))
         self.obs.close(1)
         self.assertEqual(len(self.store.rows('MD1BBS')), 3)
+
+    def test_close_drops_the_line_without_end(self):
+        # GCV-59 (TESTWACHE-213): the text after the last line end is a cut line when the link ends - before, it
+        # was stored as a row with a cut title
+        self.obs.feed_rx(1, 'MD1USR', 'MD1BBS', popt_list(ROWS).rstrip('\r'))
+        self.obs.close(1)
+        self.assertEqual(len(self.store.rows('MD1BBS')), 2)
 
 
 def popt_read(nr, body='Hello\rsecond line'):

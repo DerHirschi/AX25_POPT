@@ -3,6 +3,8 @@ Box mail hub of the core (R62b BBS-146, Fern-GUI S2): the observer and the store
 process, the GUI reads over the facade (core/boxmail/boxmail_ui_port.py) and is told by the event boxmail_changed.
 
     attach(core)                    the core's start: one hub, its switch read from the config
+    boxmail_link_end(conn)          the end of a connection (GCV-59): queued behind its last data; its channel is
+                                    closed then - full rows kept, the cut line after the last line end dropped
     boxmail_tap(conn, kind, data)   the connections' QSO RX/TX path (kind 'RX' / 'TX', data bytes): while the hub
                                     is off or not attached only one flag check; on: one append to a bounded queue
                                     (Q_MAX items, Q_BYTES_MAX bytes; a drop is counted and logged throttled);
@@ -18,6 +20,7 @@ per CHANGED_GAP_S per box (the GUI reads the box again then).
 Thread rule: the tap runs in the port / L4 thread and only appends; decoding and parsing run in tick (core tasker),
 the reads in the worker: one lock around the observer and the stores, one short lock for the queue. Tk-free (Python >= 3.8).
 """
+import codecs
 import logging
 import os
 import threading
@@ -67,6 +70,7 @@ class BoxMailHub:
         self._q_lock = threading.Lock()
         self._q = deque()
         self._q_bytes = 0
+        self._decoders = {}                 # channel -> ((own, box, encoding), {rx: incremental decoder}) GCV-58
         self.dropped = 0                    # tap items dropped because the queue was full
         self.observer = BoxMailObserver(self.store_for, enabled=lambda: self.on)
         self.refresh_switch()
@@ -112,21 +116,49 @@ class BoxMailHub:
                           f"Box mail: queue full ({Q_MAX} items / {Q_BYTES_MAX} bytes), data dropped "
                           f"({self.dropped} so far)")
 
+    def link_end(self, conn):
+        """ port thread: the connection ended; behind its data in the queue (an end is never dropped) """
+        if not self.on:
+            return
+        with self._q_lock:
+            self._q.append((conn.ch_index, '', '', None, '', b''))
+
     def _drain(self):
         """ core tasker: decode and parse what the tap queued, in its order (RX/TX per connection kept) """
         with self._q_lock:
             items, self._q, self._q_bytes = self._q, deque(), 0
         for key, own, box, rx, enc, raw in items:
-            try:
-                text = raw.decode(enc, 'ignore')
-            except LookupError:
-                text = raw.decode('UTF-8', 'ignore')
+            if rx is None:                  # GCV-59: the link ended
+                with self._lock:
+                    self._decoders.pop(key, None)
+                    self.observer.close(key)
+                    self._note_change()
+                continue
             with self._lock:
+                text = self._decode(key, (own, box, enc), rx, raw)
                 if rx:
                     self.observer.feed_rx(key, own, box, text)
                 else:
                     self.observer.feed_tx(key, own, box, text)
                 self._note_change()
+
+    def _decode(self, key, who: tuple, rx: bool, raw: bytes) -> str:
+        """ under the lock. GCV-58: one incremental decoder per channel and direction, so a character whose bytes a
+            frame border cuts (UTF-8 umlaut) is decoded with the next frame instead of dropped; the station's
+            Encoding as before (bytes it cannot decode are still dropped). Another own call, box or encoding on
+            the channel starts fresh decoders """
+        known = self._decoders.get(key)
+        if known is None or known[0] != who:
+            known = (who, {})
+            self._decoders[key] = known
+        dec = known[1].get(rx)
+        if dec is None:
+            try:
+                dec = codecs.getincrementaldecoder(who[2])('ignore')
+            except LookupError:
+                dec = codecs.getincrementaldecoder('UTF-8')('ignore')
+            known[1][rx] = dec
+        return dec.decode(raw)
 
     def _note_change(self):
         """ under the lock: a new change of the observer waits for its boxmail_changed """
@@ -216,6 +248,17 @@ def boxmail_tap(conn, kind: str, data):
         hub.feed(conn, kind, data)
     except Exception as ex:      # noqa: BLE001 - must not break the RX/TX path
         log_throttled(logger, logging.WARNING, 'boxmail_hub_feed', f"Box mail: observer failed: {ex!r}")
+
+
+def boxmail_link_end(conn):
+    """ the end of a connection (GCV-59): one flag check while off, never raises """
+    hub = _HUB
+    if hub is None or not hub.on:
+        return
+    try:
+        hub.link_end(conn)
+    except Exception as ex:      # noqa: BLE001 - must not break the end of the link
+        log_throttled(logger, logging.WARNING, 'boxmail_hub_end', f"Box mail: link end failed: {ex!r}")
 
 
 def tick():
