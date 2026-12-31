@@ -611,6 +611,7 @@ class TestFakeDireWolfProcess(unittest.TestCase):
 class TestFacade(unittest.TestCase):
     def setUp(self):
         self.clock = Clock()
+        cg.GUARDS.clear()           # guards of real ports other test modules started (port 0) are not ours
         self.addCleanup(cg.GUARDS.clear)
         port_events.clear()
         self.addCleanup(port_events.clear)
