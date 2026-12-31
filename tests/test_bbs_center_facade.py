@@ -77,12 +77,12 @@ class FakeDB:
                 return tuple(r[k] for k in cf._IN_FIELDS + ('header', 'msg'))
         return None
 
-    def bbs_web_out_page(self, from_call, exclude_flags=(), before_id=None, limit=50):
+    def bbs_web_out_page(self, from_call, exclude_flags=(), before_id=None, limit=50, wide=False):
         rows = sorted([o for o in self.outs if o[2].split('-')[0] == from_call and o[7] not in exclude_flags],
                       key=lambda o: -o[0])
         if before_id is not None:
             rows = [o for o in rows if o[0] < before_id]
-        return rows[:limit]
+        return [o + (o[0] * 100, 'MD1BBS.#BLN.DEU.EU') if wide else o for o in rows[:limit]]     # size MID x 100
 
     def bbs_web_rubrics(self, typ='B', exclude_flags=(), limit=500):
         counts = {}
@@ -201,6 +201,12 @@ class TestList(unittest.TestCase):
         self.assertEqual([i['mid'] for i in face.list('outbox')['items']], [2])
         self.assertEqual([i['mid'] for i in face.list('sent')['items']], [4, 3])
         self.assertEqual([i['mid'] for i in face.list('templates')['items']], [7])
+        # BBS-295: the column 'Size' of Drafts / Outbox / Sent / Templates was empty - the out page had no size
+        for folder, mids in (('drafts', [1]), ('outbox', [2]), ('sent', [4, 3]), ('templates', [7])):
+            with self.subTest(folder=folder):
+                items = face.list(folder)['items']
+                self.assertEqual([i['size'] for i in items], [m * 100 for m in mids])
+                self.assertEqual({i['from_bbs'] for i in items}, {'MD1BBS.#BLN.DEU.EU'})
 
     def test_queue_by_partner(self):
         db = FakeDB(queue=[q_row(1, 'MD2BBS'), q_row(2, 'MD4BBS', flag='SW'), q_row(3, 'MD2BBS', flag='H'),

@@ -427,7 +427,13 @@ class MessageCenter(PoPTToplevel):
         self._list.bind('<Double-1>', lambda _e: self._do(self._default_action()))
         # N5: the row menu only opens or files away, it never sends or deletes
         # PRIO 114 (user): save the mail as file or template, all read - open or file away only (N5)
-        RowMenu(self._list, [('action', 'mc_ab_add_sender', self._add_sender, 'from'), ('sep',),
+        # BBS-295 (user): copy the BID and the full sender address - from the row's data, not the shown text (the
+        # mail list has no BID column); local and remote alike, the clipboard is this computer's
+        RowMenu(self._list, [('action', 'mc_rm_copy_bid', self.copy_bid, '#iid',
+                              lambda v: bool(self.row_value(v.get('#iid'), 'bid'))),
+                             ('action', 'mc_rm_copy_from', self.copy_sender, '#iid',
+                              lambda v: bool(self.row_value(v.get('#iid'), 'from'))), ('sep',),
+                             ('action', 'mc_ab_add_sender', self._add_sender, 'from'), ('sep',),
                              ('action', 'mc_rm_save_file', self.save_mail_file, '#iid'),
                              ('action', 'mc_rm_save_template', self.save_as_template, '#iid',
                               lambda _v: self.can_save_template(), lambda _v: self.can_save_template(True)),
@@ -773,6 +779,32 @@ class MessageCenter(PoPTToplevel):
             then(mail)
         self._read('read', fm.folder_of(self._item), dm.key_of(self._item, row), on_done=done)
         return True
+
+    def row_value(self, iid, key: str) -> str:
+        """ a field of the list row iid ('' without one): bid, from (CALL@BBS.#HIER.ARCHIE as the row has it) """
+        iid = str(iid or '')
+        if not iid.isdigit() or int(iid) >= len(self._rows):
+            return ''
+        return str(self._rows[int(iid)].get(key) or '').strip()
+
+    def _to_clipboard(self, text: str) -> bool:
+        if not text:
+            return False
+        try:
+            self.clipboard_clear()
+            self.clipboard_append(text)
+        except tk.TclError:
+            return False
+        return True
+
+    def copy_bid(self, iid) -> bool:
+        """ row menu 'Copy BID' (BBS-295) """
+        return self._to_clipboard(self.row_value(iid, 'bid'))
+
+    def copy_sender(self, iid) -> bool:
+        """ row menu 'Copy sender address' (BBS-295): CALL@BBS.#HIER.ARCHIE; an own mail of the out folders
+            with its from_bbs (bbs_web_out_page wide), a local one without a box: the call alone """
+        return self._to_clipboard(self.row_value(iid, 'from'))
 
     def save_mail_file(self, iid) -> bool:
         """ row menu 'save mail': the mail as text file on this computer (the remote GUI's: where its user sits) """

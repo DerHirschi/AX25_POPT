@@ -139,6 +139,11 @@ class TestWebPages(unittest.TestCase):
         rows = self.db.bbs_web_out_page('MD1ABC', exclude_flags=('DL',))
         self.assertEqual([(r[0], r[2], r[7]) for r in rows], [(2, 'MD1ABC-7', 'S+'), (1, 'MD1ABC', 'E')])
         self.assertEqual(len(rows[0]), 8)
+        # BBS-295: wide brings size and from_bbs as 9th / 10th field (column 'Size', the full sender address)
+        self.db.db.conn.execute("UPDATE pms_out_msg SET size = 1234, from_bbs = 'MD1BBS.#BLN.DEU.EU' WHERE MID = 2")
+        sized = self.db.bbs_web_out_page('MD1ABC', exclude_flags=('DL',), wide=True)
+        self.assertEqual([(r[0], r[8], r[9]) for r in sized], [(2, 1234, 'MD1BBS.#BLN.DEU.EU'), (1, None, None)])
+        self.assertEqual([r[:8] for r in sized], rows)
         self.assertEqual([r[0] for r in self.db.bbs_web_out_page('MD1ABC', before_id=2)], [1])
         for n, (rub, flag) in enumerate((('ALLE', 'IN'), ('ALLE', 'IN'), ('TNC', 'IN'), ('TNC', 'DL'), ('WX', 'DL')), 1):
             add_in(self.db, n, typ='B', to_call=rub, flag=flag)

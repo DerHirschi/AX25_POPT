@@ -77,7 +77,8 @@ QUEUE_OPEN = ('F', 'S=', 'SW', '$')          # = db_main.FWD_Q_GUI_ACTIVE_FLAGS
 #   pms_out_msg.tx_time / fwd queue tx_time    local time
 _IN_FIELDS = ('mid', 'bid', 'from_call', 'from_bbs', 'to_call', 'to_bbs', 'subject', 'size', 'time', 'rx_time',
               'new')
-_OUT_FIELDS = ('mid', 'bid', 'from_call', 'to_call', 'to_bbs', 'subject', 'time', 'flag')
+_OUT_FIELDS = ('mid', 'bid', 'from_call', 'to_call', 'to_bbs', 'subject', 'time', 'flag', 'size',
+               'from_bbs')      # size, from_bbs: BBS-295 (bbs_web_out_page wide)
 _OUT_SEARCH_FIELDS = ('mid', 'bid', 'from_call', 'from_bbs', 'to_call', 'to_bbs', 'subject', 'size', 'time', 'tx_time',
                       'typ', 'flag')
 _Q_FIELDS = ('fwd_id', 'bid', 'from_call', 'from_bbs_call', 'to_call', 'to_bbs_call', 'partner', 'typ', 'subject',
@@ -358,7 +359,7 @@ class BbsCenterRead:
             return self._search_out(db, folder, flags, before, limit, query)
         rows = []
         for call in self._calls():
-            rows += db.bbs_web_out_page(call, exclude_flags=('DL',), before_id=before, limit=limit) or []
+            rows += db.bbs_web_out_page(call, exclude_flags=('DL',), before_id=before, limit=limit, wide=True) or []
         rows.sort(key=lambda r: int(r[0]), reverse=True)
         full = len(rows) >= limit
         page = rows[:limit]

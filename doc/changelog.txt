@@ -14,6 +14,9 @@ Neu:
   nicht mehr, auch eine kurze letzte Seite kommt mit (GCV-60).
 - BBS-Fenster: Diagnose > Zähler zeigt die Port-Blocks jetzt auch lokal (bisher nur in der Fern-GUI), und die
   WP-Abfrage unter Koordinierung kennt lokal wieder die Partner (GCV-37).
+- Nachrichten-Center: Das Rechtsklick-Menü der Mail-Liste kann jetzt „BID kopieren“ und „Absenderadresse
+  kopieren“ (CALL@BBS.#HIER.ARCHIE), in allen Ordnern und auch in der Fern-GUI. In Entwürfe, Postausgang,
+  Gesendet und Vorlagen zeigt die Spalte „Größe“ jetzt die Größe; bisher war sie dort leer (BBS-295).
 - Fern-GUI: Die BBS-Übersicht (neu / gehalten / heute abgelehnt) zeigt nach dem Anmelden gleich die Zähler.
   Bisher blieb bis zu 30 s der Stand vom Login stehen, ohne Zähler (GCV-33).
 - NETX (BBS-Einstellungen, Partner > NETX): Der Abstand kennt jetzt auch „täglich“ (ab Werk weiter wöchentlich).
