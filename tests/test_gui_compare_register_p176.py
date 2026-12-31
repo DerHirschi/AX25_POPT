@@ -50,6 +50,24 @@ class TestRegister(unittest.TestCase):
         blocks = [k for name in dir(tm) if name.startswith('TestMainAdmin') for k in getattr(tm, name).KEYS]
         self.assertEqual(sorted(main), sorted(blocks), 'main keys not in the blocks of test_gui_compare_main_p176')
 
+    def test_live_cases(self):
+        """ TESTWACHE-204 (31.12.): the live update cases of test_gui_compare_live_p176 - every held key opens and has
+            its deadline, every trigger exists, every case is in a block of every role it names """
+        import test_gui_compare_live_p176 as tl
+        from gui_compare import live
+        for name, (keys, steps, roles) in tl.CASES.items():
+            for key in keys:
+                gw.opener(key)
+                self.assertIn(key, tl.LIVE_DEADLINE, f'{name}: {key} without its deadline')
+            for trigger, side in steps:
+                self.assertIn(trigger, live.LIVE, f'{name}: no trigger {trigger}')
+                self.assertIn(side, ('local', 'remote'))
+            if name == 'gpio':
+                continue
+            for role in roles:
+                classes = [getattr(tl, n) for n in dir(tl) if n.startswith(f'TestLive{role.capitalize()}')]
+                self.assertTrue(any(name in getattr(c, 'CASES', ()) for c in classes), f'{name}: no {role} block')
+
     def test_every_key_opens(self):
         for key in self.keys:
             gw.opener(key)

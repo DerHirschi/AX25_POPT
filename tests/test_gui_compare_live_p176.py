@@ -1,0 +1,433 @@
+"""
+PRIO 176 live updates (KOORDINATION>TESTWACHE-204): the local GUI and the remote GUI hold the same window, side frame
+page or main window part open (drive.py do:hold); something changes in the local GUI or right in the core
+(gui_compare/live.py, do:live_<name>@local) - the remote GUI must show the same new state within the window's
+refresh plus a buffer (LIVE_DEADLINE), WITHOUT closing and opening again. The other way (a change in the remote GUI,
+@remote) where it is cheap.
+
+Per case and step:
+    quiet     two takes of both sides before the change: paths that move by themselves (clocks, counters) are left out
+    base      the takes before the change
+    change    the trigger on its side; 'at' its wall time (same host: the test's clock)
+    follow    both sides taken every POLL_S: the source side's changed paths (against base) must reach the other
+              side - a path equal on both sides in base must become equal again (the value the source shows now); a
+              path that differed already in base (a mask of the role, a known difference) only counts as moved
+    red       the source changed and the other side did not follow within the deadline (a finding: 'remote stays
+              old'); a trigger that changed nothing on its own side is a report (GCLX), never red
+
+Settings (check_settings): the core's dx_mode_cfg.tail_min changes while both settings windows show the DX mode page;
+the remote page must show the new value or a hint - silent old value is red (class B). Then the remote OK: the core
+must keep the new value (class A when the old one comes back; watch_writes lines GCLW).
+
+Connection loss (check_lost, GUI-2-176): the station's listener stops during the session - the remote main window
+must show the band, 'as of hh:mm' in its titles; 'Reconnect ...' with the test password restores the state (the
+band goes, a held window follows a change again).
+
+Switches: POPT_FUNK_GC_FORM=klein|x1|x10 (data form), POPT_FUNK_GC_ONLY (cases by name), POPT_FUNK_GC_GPIO_OUT=<pin>
+(the GPIO case switches this output - only with the coordination's release; without, the GPIO case only reads).
+Runs only through AGENTS/tools/suite.sh (GUI, two PoPT processes per class; blocks <= 5 min).
+"""
+import os
+import sys
+import time
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import test_gui_compare_values_p176 as tv  # noqa: E402  (module only: its classes stay out of this module)
+import test_gui_compare_main_p176 as tm  # noqa: E402,F401  (its VOLATILE / LIVE_TEXT of the main window parts)
+from gui_compare import cases, live, snap  # noqa: E402
+from gui_compare.cases import CompareCase, only  # noqa: E402
+
+POLL_S = 0.5
+OBSERVE = float(os.environ.get('POPT_FUNK_GC_OBSERVE', '2'))      # watched for OBSERVE x the deadline
+DEADLINE_S = 10.0
+# key -> seconds from the change to the other side's new state: the window's refresh plus a buffer
+LIVE_DEADLINE = {
+    'main:ch_buttons': 6.0, 'main:conn_status': 6.0, 'main:ax25_status': 6.0, 'main:alarm_looks': 6.0,
+    'main:alarm': 6.0, 'main:pre_txt': 6.0,
+    'side:1.connects': 10.0, 'side:2.kanal': 10.0, 'side:1.mh': 15.0, 'mh': 15.0,
+    'menu:user_db': 15.0, 'window:userDB_tree': 15.0, 'window:PortStat': 20.0,   # PortStat: its own 15 s round
+    'window:guestbook_entries': 15.0, 'side:1.gpio': 10.0, 'pane:gpio_status': 10.0,
+    'settings:dx_mode_settings': 15.0,
+}
+FORM_FACTOR = {'klein': 1.0, 'x1': 1.5, 'x10': 3.0}      # a loaded core answers later: the deadline grows
+
+# case -> (held keys, steps (trigger, side), roles); one page per side frame (a page not shown does not refresh)
+CASES = {
+    'connect': (('main:ch_buttons', 'main:conn_status', 'side:1.connects', 'side:2.kanal'),
+                (('live_connect', 'local'), ('live_disco', 'local')), ('admin', 'operator', 'viewer')),
+    'alarm': (('main:alarm_looks',),
+              (('live_mail_on', 'local'), ('live_mail_off', 'remote'), ('live_tracer_on', 'local'),
+               ('live_tracer_off', 'local')), ('admin', 'operator')),
+    'alarm_ro': (('main:alarm_looks',), (('live_mail_on', 'local'), ('live_mail_off', 'local')), ('viewer',)),
+    'pre_txt': (('main:pre_txt',),
+                (('live_pre', 'local'), ('live_pre_remote', 'remote'), ('live_pre_clear', 'local')),
+                ('admin', 'operator')),
+    'pre_txt_ro': (('main:pre_txt',), (('live_pre', 'local'), ('live_pre_clear', 'local')), ('viewer',)),
+    'mh': (('side:1.mh', 'mh'), (('live_mh', 'local'),), ('admin', 'operator', 'viewer')),
+    'userdb': (('menu:user_db', 'window:userDB_tree'), (('live_udb', 'local'), ('live_udb_del', 'local')),
+               ('admin', 'operator', 'viewer')),
+    'port_block': (('window:PortStat', 'main:ax25_status', 'side:1.connects'),
+                   (('live_block', 'local'), ('live_unblock', 'local')), ('admin', 'operator', 'viewer')),
+    'guestbook': (('window:guestbook_entries',), (('live_guest', 'local'),), ('admin',)),
+}
+NOT_YET = {
+}
+ROLES = ('admin', 'operator', 'viewer')
+# A12 (gui/guiMain/pre_share.py): a change of another GUI is taken at once unless the field has the focus - then a
+# hint line with 'Take over' (no silent old text): the hint counts as following. key -> (path, text in the hint)
+HINTS = {'main:pre_txt': ('.!frame2.!label', 'another GUI')}
+
+
+def _rows(take, key):
+    return tv._rows(take, key)
+
+
+def _moving(takes, key) -> set:
+    """ paths whose value differs between takes of one side without a change (clocks, counters) """
+    rows = [_rows(t, key) for t in takes]
+    out = set()
+    for a, b in zip(rows, rows[1:]):
+        out |= {p for p in set(a) | set(b) if a.get(p) != b.get(p)}
+    return out
+
+
+def follow_state(src_base, src_now, dst_base, dst_now, quiet) -> tuple:
+    """ (changed paths of the source, paths the other side follows, paths it does not, paths with a base
+        difference) """
+    changed = sorted(p for p in set(src_base) | set(src_now) if src_base.get(p) != src_now.get(p) and p not in quiet)
+    ok, missing, masked = [], [], []
+    for p in changed:
+        if src_base.get(p) == dst_base.get(p):
+            (ok if dst_now.get(p) == src_now.get(p) else missing).append(p)
+        else:
+            masked.append(p)
+    return changed, ok, missing, masked
+
+
+class LiveCase(tv.ValuesCase):
+    CASES = ()
+    ROLE = ''
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ENV = dict(tv.ValuesCase.ENV, GC_FORM=tv.FORM, GC_SETTLE_MIN_S=tv.SETTLE_MIN_S,
+                       **getattr(cls, 'ENV_EXTRA', {}))
+        CompareCase.setUpClass.__func__(cls)
+        cls.ref = None
+        cls.times = []
+        cls.live = []
+        cls._seed_report()
+
+    @classmethod
+    def tearDownClass(cls):
+        for line in getattr(cls, 'live', []):
+            print(line, file=sys.stderr)
+        super().tearDownClass()
+
+    def _role(self):
+        return self.ROLE or 'admin'
+
+    def _deadline(self, key):
+        return LIVE_DEADLINE.get(key, DEADLINE_S) * FORM_FACTOR.get(tv.FORM, 1.0)
+
+    def _ask(self, key, budget=60.0):
+        local, remote, _sec = self.pair.ask(key, budget=budget)
+        return local, remote
+
+    def _hold(self, keys):
+        for key in keys:
+            local, remote = self._ask(f'do:hold:{key}')
+            for side, take in (('local', local), ('remote', remote)):
+                if take.get('errors') or take.get('missing'):
+                    print(f'GCL hold {key} {side}: {take.get("errors")} missing={take.get("missing", False)}',
+                          file=sys.stderr)
+
+    def _takes(self, keys):
+        return {k: self._ask(f'do:take:{k}') for k in keys}
+
+    def _note(self, text):
+        type(self).live.append(text)
+        print(text, file=sys.stderr)
+
+    def check_live(self, name):
+        if name not in only([name]):
+            self.skipTest('not in POPT_FUNK_GC_ONLY')
+        keys, steps, _roles = CASES[name]
+        role, form = self._role(), tv.FORM
+        self._hold(keys)
+        found = []
+        try:
+            q1 = self._takes(keys)
+            time.sleep(1.0)
+            q2 = self._takes(keys)
+            quiet = {k: (_moving((q1[k][0], q2[k][0]), k), _moving((q1[k][1], q2[k][1]), k)) for k in keys}
+            for trigger, side in steps:
+                found += self._step(name, keys, trigger, side, quiet, role, form)
+        finally:
+            self._ask('do:release')
+        self.assertEqual([], found, f'{name} ({role}, {form}): the other side stays old')
+
+    def _step(self, name, keys, trigger, side, quiet, role, form) -> list:
+        base = self._takes(keys)
+        src_i, dst_i = (0, 1) if side == 'local' else (1, 0)
+        dst_side = 'remote' if side == 'local' else 'local'
+        local, remote = self._ask(f'do:{trigger}@{side}')
+        data = (local if side == 'local' else remote).get('data', {})
+        at = float(data.get('at') or time.time())
+        self._note(f'GCLT {name} {trigger}@{side} {role} {form}: {data}')
+        if data.get('error') or data.get('skipped'):
+            return [] if data.get('skipped') else [f'{trigger}@{side}: trigger failed {data}']
+        pending = {k: None for k in keys}
+        src_seen, result, last, hinted = {}, {}, {}, {}
+        end = at + OBSERVE * max(self._deadline(k) for k in keys)     # past the deadline: late or never
+        while pending and time.time() < end:
+            for key in list(pending):
+                now = self._ask(f'do:take:{key}')
+                rows = [_rows(t, key) for t in now]
+                b = [_rows(t, key) for t in base[key]]
+                q = quiet[key][0] | quiet[key][1]
+                changed, ok, missing, masked = follow_state(b[src_i], rows[src_i], b[dst_i], rows[dst_i], q)
+                last[key] = (changed, ok, missing, masked, now)
+                if changed and key not in src_seen:
+                    src_seen[key] = round(time.time() - at, 1)
+                hint = HINTS.get(key)
+                if missing and hint and hint[1] in str(rows[dst_i].get(hint[0])) and \
+                        rows[dst_i].get(hint[0]) != b[dst_i].get(hint[0]):
+                    result[key] = round(time.time() - at, 1)
+                    hinted[key] = str(rows[dst_i].get(hint[0]))[:120]
+                    del pending[key]
+                    continue
+                if changed and not missing:
+                    result[key] = round(time.time() - at, 1)
+                    del pending[key]
+            time.sleep(POLL_S)
+        bad = []
+        for key in keys:
+            changed, ok, missing, masked, now = last.get(key, ([], [], [], [], ({}, {})))
+            deadline = round(self._deadline(key), 1)
+            head = f'{name} {key} {trigger}@{side}->{dst_side} {role} {form} deadline {deadline} s'
+            if key in hinted:
+                self._note(f'GCLH {head}: {dst_side} shows the hint after {result[key]} s: {hinted[key]}')
+            elif not changed:
+                self._note(f'GCLX {head}: the source side changed nothing (no effect of the trigger here)')
+            elif key in result and ok and result[key] > deadline:
+                msg = (f'GCLF {head}: {dst_side} followed late, after {result[key]} s (source {src_seen.get(key)} s)')
+                self._note(msg)
+                bad.append(msg)
+            elif key in result and ok:
+                self._note(f'GCL {head}: followed in {result[key]} s (source {src_seen.get(key)} s), '
+                           f'{len(ok)} paths' + (f', {len(masked)} base differences' if masked else ''))
+            elif key in result:
+                b = [_rows(t, key) for t in base[key]]
+                n = [_rows(t, key) for t in now]
+                detail = [f'{p}: {side} {b[src_i].get(p)} -> {n[src_i].get(p)}, {dst_side} {b[dst_i].get(p)} -> '
+                          f'{n[dst_i].get(p)}'[:300] for p in masked[:3]]
+                self._note(f'GCLM {head}: only base differences moved ({len(masked)}): {detail}')
+            else:
+                src_rows, dst_rows = _rows(now[src_i], key), _rows(now[dst_i], key)
+                texts = [snap.explain((p, src_rows.get(p), dst_rows.get(p)))[:300] for p in missing[:cases.SHOWN]]
+                msg = (f'GCLF {head}: {dst_side} stays old, not even after {round(OBSERVE * deadline, 1)} s (source '
+                       f'changed after '
+                       f'{src_seen.get(key)} s): {texts}; title {now[dst_i].get("title", "")!r}')
+                self._note(msg)
+                bad.append(msg)
+        return bad
+
+    # ---------------------------------------------------------------------------------------------- settings
+    def check_settings(self):
+        if 'settings' not in only(['settings']):
+            self.skipTest('not in POPT_FUNK_GC_ONLY')
+        key = 'settings:dx_mode_settings'
+        role, form = self._role(), tv.FORM
+        self._hold([key])
+        try:
+            b_local, b_remote = self._ask(f'do:take:{key}')
+            before = self._ask('do:live_cfg_value@local')[0].get('data', {})
+            local, _r = self._ask('do:live_cfg@local')
+            data = local.get('data', {})
+            self._note(f'GCLT settings live_cfg@local {role} {form}: {data} (core before {before})')
+            new = str(data.get('new'))
+            end, shown, moved, now = time.time() + self._deadline(key), False, [], (b_local, b_remote)
+            while time.time() < end and not shown:
+                now = self._ask(f'do:take:{key}')
+                r_base, r_now = _rows(b_remote, key), _rows(now[1], key)
+                moved = sorted(p for p in set(r_base) | set(r_now) if r_base.get(p) != r_now.get(p))
+                shown = any(new in str(r_now.get(p)) for p in moved) or bool(moved)
+                time.sleep(POLL_S)
+            l_moved = sorted(p for p in set(_rows(b_local, key)) | set(_rows(now[0], key))
+                             if _rows(b_local, key).get(p) != _rows(now[0], key).get(p))
+            old = str(before.get('value'))
+            holds = sorted(p for p, v in _rows(b_local, key).items() if old in str(v))
+            self._note(f'GCLS settings {role} {form}: local page paths with the old value {old}: {holds[:6]}')
+            self._note(f'GCLS settings {role} {form}: remote page moved {len(moved)} {moved[:4]} '
+                       f'(new value {new} shown: {any(new in str(_rows(now[1], key).get(p)) for p in moved)}), '
+                       f'local page moved {len(l_moved)}; remote title {now[1].get("title", "")!r}')
+            t_press = time.time()
+            pressed = self._ask(f'do:press:{key}@remote')[1].get('data', {})
+            time.sleep(tv.LATE_S)
+            after = self._ask('do:live_cfg_value@local')[0].get('data', {})
+            lines = tv.values.read_writes(os.path.join(self.pair.out, 'writes.log'), t_press - 0.05)
+            dialogs = pressed.get('dialogs') or []
+            self._note(f'GCLW settings {role} {form}: pressed {pressed}; core after {after}; core lines {lines}')
+        finally:
+            self._ask('do:release')
+        problems = []
+        if role == 'admin' and str(after.get('value')) != new:
+            problems.append(f'class A: the remote OK of the stale page wrote {after.get("value")!r} back '
+                            f'(core had {new})')
+        if not shown and not dialogs:
+            problems.append(f'class B: the remote page silently shows the old value after {self._deadline(key)} s')
+        self.assertEqual([], problems, f'settings {key} ({role}, {form})')
+
+    # ---------------------------------------------------------------------------------------------- loss
+    def check_lost(self, how='lock'):
+        """ how 'lock': the station's remote lock on and off (remote_off, as 'remote access locked'); 'listener':
+            the listener stopped and started again (a report only: the same listener object started again) """
+        if 'lost' not in only(['lost']):
+            self.skipTest('not in POPT_FUNK_GC_ONLY')
+        key = 'main:alarm_looks'
+        role, form = self._role(), tv.FORM
+        down, up = ('live_lock', 'live_unlock') if how == 'lock' else ('live_listener_stop', 'live_listener_start')
+        self._hold([key])
+        problems = []
+        try:
+            t0 = time.time()
+            self._ask(f'do:{down}@local')
+            end, r = time.time() + 30.0, {}
+            while time.time() < end:
+                _l, r = self._ask(f'do:take:{key}')
+                if r.get('band', {}).get('shown'):
+                    break
+                time.sleep(POLL_S)
+            band = r.get('band', {})
+            self._note(f'GCLL {how} lost {role} {form}: after {round(time.time() - t0, 1)} s band {band}; title '
+                       f'{r.get("title")!r}; main {r.get("main_title")!r}')
+            if not band.get('shown'):
+                problems.append(f'no band 30 s after {down}: {band}')
+            if 'no connection' not in str(r.get('title', '')) or ':' not in str(r.get('title', '')).rsplit('–', 1)[-1]:
+                problems.append(f'held window title without "no connection - as of hh:mm": {r.get("title")!r}')
+            start = self._ask(f'do:{up}@local')[0].get('data', {})
+            time.sleep(1.5)                    # the listener's tick (about once a second) sees the lock gone
+            t1 = time.time()
+            rec = self._ask('do:live_reconnect@remote')[1].get('data', {})
+            end = time.time() + 30.0
+            while time.time() < end:
+                _l, r = self._ask(f'do:take:{key}')
+                if not r.get('band', {}).get('shown') and not r.get('band', {}).get('lost'):
+                    break
+                time.sleep(POLL_S)
+            self._note(f'GCLL {how} reconnect {role} {form}: {up} {start}; reconnect {rec}; after '
+                       f'{round(time.time() - t1, 1)} s band {r.get("band")}; title {r.get("title")!r}')
+            if r.get('band', {}).get('shown') or r.get('band', {}).get('lost'):
+                problems.append(f'still lost 30 s after Reconnect: {r.get("band")}; reconnect {rec}')
+        finally:
+            self._ask('do:release')
+        if how != 'lock':
+            for side in ('station', 'remote'):
+                for line in [x for x in self.pair.log(side).splitlines() if 'GUI' in x or 'login' in x][-12:]:
+                    print(f'GCLL {how} {side}.log: {line[:300]}', file=sys.stderr)
+            return                          # a report: the product starts a new listener on a change
+        self.assertEqual([], problems, f'connection loss ({role}, {form})')
+        # the state after the new login: a change reaches the held window again
+        self.check_live('alarm' if role in ('admin', 'operator') else 'alarm_ro')
+
+
+def _cls(role, block, names, extra=()):
+    attrs = {'KEYS': tuple(k for n in names for k in CASES[n][0]) + tuple(extra), 'LINE_S': 0.0,
+             'ROLE': '' if role == 'admin' else role, '__module__': __name__, 'CASES': names}
+    cls = type(f'TestLive{role.capitalize()}{block}', (LiveCase,), attrs)
+    for n in names:
+        setattr(cls, f'test_live_{n}', lambda self, c=n: self.check_live(c))
+    return cls
+
+
+# blocks <= 5 min on ws: one pair per class
+BLOCKS = {
+    1: ('connect', 'alarm', 'alarm_ro', 'pre_txt', 'pre_txt_ro'),
+    2: ('mh', 'userdb', 'port_block', 'guestbook'),
+}
+for _role in ROLES:
+    for _b, _names in BLOCKS.items():
+        _mine = tuple(n for n in _names if _role in CASES[n][2])
+        if _mine:
+            _c = _cls(_role, _b, _mine)
+            globals()[_c.__name__] = _c
+    _c = _cls(_role, 'Settings', (), ('settings:dx_mode_settings',))
+    _c.test_settings = lambda self: self.check_settings()
+    globals()[_c.__name__] = _c
+    _c = _cls(_role, 'Lost', (), ('main:alarm_looks',))
+    _c.test_lost = lambda self: self.check_lost()
+    _c.test_lost_zz_listener = lambda self: self.check_lost('listener')
+    globals()[_c.__name__] = _c
+del _c
+
+
+# ---------------------------------------------------------------------------------------------- GPIO (Pi only)
+GPIO_OUT = os.environ.get('POPT_FUNK_GC_GPIO_OUT', '')
+GPIO_PIN = GPIO_OUT if GPIO_OUT.isdigit() else os.environ.get('POPT_FUNK_GC_GPIO_PIN', '17')
+CASES['gpio'] = (('side:1.gpio', 'pane:gpio_status'),
+                 (('live_gpio_on', 'local'), ('live_gpio_off', 'local')) if GPIO_OUT.isdigit()
+                 else (('live_gpio_read', 'local'),), ROLES)
+
+
+def pinctrl(*args) -> str:
+    import subprocess
+    try:
+        return subprocess.run(['pinctrl', *args], capture_output=True, text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError) as ex:
+        return f'pinctrl failed: {ex!r}'
+
+
+def _pull(line: str) -> str:
+    import re
+    m = re.match(r'^\s*\d+:\s*\S+\s+(?:d[hl]\s+)?(p[udn])\b', line)
+    return m.group(1) if m else 'pn'
+
+
+@unittest.skipUnless(__import__('shutil').which('pinctrl'), 'GPIO case: a Raspberry Pi with pinctrl (SUITE_PI=pi2)')
+class TestLiveGpio(LiveCase):
+    """ side frame page GPIO and the pane 'GPIO status' with one pin of gpio_cfg (seed.seed_gpio): without
+        POPT_FUNK_GC_GPIO_OUT the pin is an input and only read (nothing switched); with it (the coordination's
+        release, Pi 2 LEDs) the output goes on and off. Every run ends with the pin off and an input again with
+        its pull as before (tearDownClass, also after a failure), read back: GCLG lines """
+    KEYS = CASES['gpio'][0]
+    ROLE = os.environ.get('POPT_FUNK_GC_ROLE', '')
+    CASES = ('gpio',)
+
+    @classmethod
+    def setUpClass(cls):
+        cls.pin_before = pinctrl('get', GPIO_PIN)
+        print(f'GCLG pin {GPIO_PIN} before: {cls.pin_before!r} (switch: {GPIO_OUT.isdigit()})', file=sys.stderr)
+        cls.ENV_EXTRA = {'GC_SEED_GPIO': '1', 'GC_GPIO_PIN': GPIO_PIN, 'GC_GPIO_IN': '' if GPIO_OUT.isdigit() else '1'}
+        try:
+            super().setUpClass()
+        except BaseException:
+            cls._gpio_back()
+            raise
+
+    @classmethod
+    def _gpio_back(cls):
+        if GPIO_OUT.isdigit():
+            pinctrl('set', GPIO_PIN, 'dl')
+            pinctrl('set', GPIO_PIN, 'ip', _pull(getattr(cls, 'pin_before', '')))
+        print(f'GCLG pin {GPIO_PIN} after: {pinctrl("get", GPIO_PIN)!r}', file=sys.stderr)
+
+    @classmethod
+    def tearDownClass(cls):
+        try:
+            super().tearDownClass()
+        finally:
+            cls._gpio_back()
+
+    def test_live_gpio(self):
+        try:
+            self.check_live('gpio')
+        finally:
+            if GPIO_OUT.isdigit():
+                self._ask('do:live_gpio_off@local')
+
+
+if __name__ == '__main__':
+    unittest.main()

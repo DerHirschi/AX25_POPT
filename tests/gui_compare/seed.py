@@ -28,7 +28,10 @@ def seed_gpio():
     """ GC_SEED_GPIO (tests/test_gui_compare_gpio_save_core257_p176.py only): gpio_cfg with pin_17 """
     from cfg.popt_config import POPT_CFG
     from cfg.default_config import getNew_gpio_pin_cfg
-    name, conf = getNew_gpio_pin_cfg(GPIO_PIN)
+    pin = int(os.environ.get('GC_GPIO_PIN') or GPIO_PIN)    # TESTWACHE-204: the live GPIO case's pin
+    name, conf = getNew_gpio_pin_cfg(pin)
+    if os.environ.get('GC_GPIO_IN') == '1':         # TESTWACHE-204 without release: the pin as an input, nothing driven
+        conf.update(pin_dir_in=True, value=None)
     if os.environ.get('GC_SEED_GPIO') == 'setup':     # CORE-258 B: as the pin setup makes it (no release fields)
         POPT_CFG.set_gpio_cfg({name: conf})
         return
