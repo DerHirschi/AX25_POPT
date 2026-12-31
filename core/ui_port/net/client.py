@@ -1192,7 +1192,16 @@ class NetClient(UiClient):
         return True
 
     def _take_event(self, kind, fields, gen=None):
-        """ gen: the login whose event connection read it (None: no check - callers of tests) """
+        """ gen: the login whose event connection read it (None: no check - callers of tests). GCV-30: the APRS
+        kinds come in their wire form and are turned back here (events.from_client_wire) - the handlers get the
+        local window's types (rx_time a datetime, 'addresse') """
+        from core.ui_port.events import WIRE_KINDS, from_client_wire
+        if kind in WIRE_KINDS:
+            try:
+                fields = from_client_wire(kind, fields)
+            except (TypeError, ValueError, AttributeError) as ex:
+                logger.warning(f'NetClient: {kind} event not readable, left out: {ex!r}')
+                return
         if kind == 'snapshot_changed':
             name, version = fields.get('name'), fields.get('version')
             if isinstance(name, str) and isinstance(version, int):

@@ -52,8 +52,9 @@ KINDS = {
                                                                 # [secret] True: a revealed answer (S4 secret_read)
     'resync':          ('dropped',),                        # only from the bus itself, after an overflow
     'prp':             ('kind', 'uid'),                     # kind 'init'|'remote_mon'|'response', [data] (U3, U6)
-    # APRS (U7). Known exception to plain data: the packs carry rx_time as datetime (the Tk monitor needs it);
-    # rx_time: datetime, becomes epoch seconds with U8 (DEV-APRS + DEV-GUI)
+    # APRS (U7). Known exception to plain data: the packs carry rx_time as datetime (the Tk monitor needs it).
+    # GCV-30: a client's subscription gets them in the APRS wire form (WIRE_KINDS, to_client_wire); the net
+    # client turns them back (from_client_wire) - the remote window sees the types of the local one
     'aprs_monitor':    ('pack',),                           # one APRS packet for the monitor
     'aprs_tree':       ('tree', 'pack'),                    # tree 'igate'|'digi'
     'aprs_tab':        ('tab',),                            # tab 'node': node, obj (flat copies, obj may be None)
@@ -78,6 +79,32 @@ KINDS = {
     'peer_ansi':       ('ch_id',),                          # R82: the peer shows ANSI (A, user DB yes); [uid, gen]
     'notify_waiting':  ('n',),                              # S3.4b: messages wait for the popup (notify.popup_take)
 }
+
+# GCV-30 (KOORDINATION>CORE-GCV30 31.12.): kinds whose fields are not plain data. For a client's subscription
+# they travel in the wire form of the APRS queries (ax25aprs/aprs_wire.py: the recipient keys renamed, so the
+# leak rule stays strict - 'addresse' is a call, no address; core/ui_port/streams.pack: datetime and bytes
+# tagged); core/ui_port/net/client.py turns them back before a handler sees them
+WIRE_KINDS = frozenset({'aprs_monitor', 'aprs_tree', 'aprs_tab', 'aprs_msg'})
+
+
+def to_client_wire(kind: str, fields: dict) -> dict:
+    """ the fields of an event for a client's subscription: WIRE_KINDS packed, every other kind as it is.
+    TypeError for a value that cannot be packed """
+    if kind not in WIRE_KINDS:
+        return fields
+    from ax25aprs.aprs_wire import to_wire
+    from core.ui_port.streams import pack
+    return pack(to_wire(fields))
+
+
+def from_client_wire(kind: str, fields: dict) -> dict:
+    """ the way back of to_client_wire (the net client): the local window's types again """
+    if kind not in WIRE_KINDS or not isinstance(fields, dict):
+        return fields
+    from ax25aprs.aprs_wire import from_wire
+    from core.ui_port.streams import unpack
+    return from_wire(unpack(fields))
+
 
 def _snapshot_of(name):
     """ snapshot_changed: the registered snapshot query, None for an unknown name (fail-closed) """
@@ -199,6 +226,13 @@ class Subscription:
         if not self._wants(kind, fields):
             return False
         fields = self._fields_for(kind, fields)
+        if self.client is not None and kind in WIRE_KINDS:
+            try:                            # GCV-30: before the redaction (renamed recipient keys)
+                fields = to_client_wire(kind, fields)
+            except (TypeError, ValueError) as ex:
+                log_throttled(logger, logging.ERROR, ('ui_events_wire', kind),
+                              f"UI events: '{kind}' not delivered to client subscriptions: {ex}")
+                return False
         if self.client is not None and self.origin != 'local' and not (kind == 'job_done' and fields.get('secret')):
             # S4 (SECURITY>CORE-70 SOLL B): what a network client gets of an event is redacted like an answer (421);
             # a revealed job_done (secret_read) stays as it is. Events have no reveal: ask with a query

@@ -81,13 +81,16 @@ class TestM1EventsPerRole(Base):
         self.assertFalse(set(KIND_ROLE) & NOT_FOR_CLIENTS)
         self.assertFalse((set(KIND_ROLE) | NOT_FOR_CLIENTS) & LOCAL_KINDS)
 
-    def test_aprs_not_for_clients_before_u8d(self):
+    def test_aprs_to_clients_in_wire_form(self):
+        """ GCV-30 (before: NOT_FOR_CLIENTS until U8d): the packs in the APRS wire form, rx_time tagged """
         got = Rec()
         NetSession(self.core, 'admin').subscribe(got)
         import datetime
-        self.core.ui_events.publish('aprs_monitor', pack={'from': 'MD2ABC', 'rx_time': datetime.datetime.now()})
+        now = datetime.datetime.now()
+        self.core.ui_events.publish('aprs_monitor', pack={'from': 'MD2ABC', 'rx_time': now})
         self.core.ui_events.publish('aprs_msg', pack={'from': 'MD2ABC'})
-        self.assertEqual(got.got, [])
+        self.assertEqual([k for k, _f in got.got], ['aprs_monitor', 'aprs_msg'])
+        self.assertEqual(got.got[0][1]['pack']['rx_time'], {'__time__': now.timestamp()})
 
     def test_client_subscription_needs_a_role(self):
         with self.assertRaises(ValueError):

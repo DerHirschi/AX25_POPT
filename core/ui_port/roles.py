@@ -23,6 +23,12 @@ KIND_ROLE = {
     'job_done': 'viewer',               # only of the client's own jobs (events.Subscription._wants)
     'snapshot_changed': 'viewer',
     'aprs_ais_changed': 'viewer',
+    # GCV-30 (KOORDINATION>CORE-GCV30 31.12.): the APRS packets in the APRS wire form (events.WIRE_KINDS); the
+    # monitor, the trees and the node table are what every station on the frequency hears
+    'aprs_monitor': 'viewer',
+    'aprs_tree': 'viewer',
+    'aprs_tab': 'viewer',
+    'aprs_msg': 'operator',             # messages and acks for the message window (aprs.msg_pool is operator)
     'sysmsg': 'operator',               # QSO lines carry what was said
     'prp': 'admin',                     # remote monitor and PRP answers of another station
     'cfg_changed': 'admin',             # names config areas (cfg.* is local only anyway)
@@ -54,9 +60,6 @@ NET_ADMIN_KINDS = frozenset({'save_all'})              # LOCAL_KINDS a network a
 REMOTE_SYSTEM_KINDS = frozenset({'station_dump_done'})  # ... only with gui.remote_system (S4)
 NOT_FOR_CLIENTS = frozenset({
     'resync',                           # comes from the bus itself, to every subscription
-    # APRS packs still carry rx_time as datetime (not plain data, no JSON): for clients only after U8d
-    # (DEV-APRS, epoch seconds). Then: aprs_monitor/aprs_tree/aprs_tab viewer, aprs_msg operator
-    'aprs_monitor', 'aprs_tree', 'aprs_tab', 'aprs_msg',
 })
 
 
