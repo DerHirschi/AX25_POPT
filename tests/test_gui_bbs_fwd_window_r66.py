@@ -11,6 +11,7 @@ import os
 import tkinter as tk
 import tkinter.font as tkfont
 import unittest
+from types import SimpleNamespace
 from tkinter import ttk
 from unittest import mock
 
@@ -58,7 +59,7 @@ class TestStartSize(unittest.TestCase):
     """ GUI-2>BBS-12: the window started 1430 px wide, 150 px past a 1280 screen """
 
     def test_never_wider_than_the_screen(self):
-        from gui.bbs_gui.guiBBS_fwd_q import start_geometry
+        from tests.bbs_fwdq_window import start_geometry
         self.assertEqual(start_geometry(1280, 0, 0), (1240, 0, 0))
         self.assertEqual(start_geometry(1920, 100, 50), (1430, 100, 50))
         self.assertEqual(start_geometry(1536, 600, 10), (1430, 106, 10))     # moved left to stay on the screen
@@ -69,13 +70,15 @@ class FakeManager:
     def __init__(self, win=None, audit=None):
         self.opened = []
         self.BBS_fwd_q_list = None
+        self.bbs_win = None
         self.route_audit_win = None
         self._win, self._audit = win, audit
 
     def open_window(self, key):
         self.opened.append(key)
-        if key == jump.FWD_WIN_KEY:
+        if key == jump.FWD_WIN_KEY:         # PRIO 120: the BBS window, its forward panel
             self.BBS_fwd_q_list = self._win
+            self.bbs_win = None if self._win is None else SimpleNamespace(fwdq=lambda: self._win)
         elif key == jump.AUDIT_WIN_KEY:
             self.route_audit_win = self._audit
 
@@ -150,7 +153,7 @@ class TestWindow(unittest.TestCase):
         self.root_win = mock.MagicMock(main_win=self.root, style=None)
         self.root_win.guiIcon.get_conn_typ_icon_16.return_value = {}
         self.root_win.guiIcon.get_fwd_q_icon_16.return_value = {}
-        from gui.bbs_gui.guiBBS_fwd_q import BBS_fwd_Q
+        from tests.bbs_fwdq_window import FwdQWindow as BBS_fwd_Q
         self.real_tasker = BBS_fwd_Q.tasker
         for patch in (mock.patch.object(POPT_CFG, 'get_guiCFG_language', lambda: self.lang),
                       mock.patch.object(BBS_fwd_Q, 'tasker', lambda _self: None),
@@ -192,7 +195,7 @@ class TestWindow(unittest.TestCase):
             done(rows, page)
 
     def build(self, width=1280, height=720):
-        from gui.bbs_gui.guiBBS_fwd_q import BBS_fwd_Q
+        from tests.bbs_fwdq_window import FwdQWindow as BBS_fwd_Q
         win = BBS_fwd_Q(self.root_win)
         win.geometry(f'{min(1430, width)}x{min(420, height)}+0+0')
         for _ in range(3):
@@ -206,7 +209,7 @@ class TestWindow(unittest.TestCase):
             yield from TestWindow.walk(child)
 
     def test_starts_inside_a_1280_screen(self):
-        from gui.bbs_gui.guiBBS_fwd_q import BBS_fwd_Q
+        from tests.bbs_fwdq_window import FwdQWindow as BBS_fwd_Q
         with mock.patch.object(BBS_fwd_Q, 'winfo_screenwidth', return_value=1280):
             win = BBS_fwd_Q(self.root_win)
         self.addCleanup(win.destroy)

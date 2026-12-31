@@ -154,7 +154,7 @@ class TestFwdQueueClicks(unittest.TestCase):
                   _show_fwd_result=mock.Mock())
 
     def test_the_four_clicks_go_over_call_soon(self):
-        from gui.bbs_gui.guiBBS_fwd_q import BBS_fwd_Q
+        from tests.bbs_fwdq_window import FwdQWindow as BBS_fwd_Q
         w = self.win()
         with mock.patch(self.Q + '.call_soon') as soon, mock.patch(self.Q + '.ui_access.core_call') as old, \
                 mock.patch(self.Q + '.messagebox.askokcancel', return_value=True):
@@ -171,7 +171,7 @@ class TestFwdQueueClicks(unittest.TestCase):
         self.assertEqual((w._selected_fwdid, w._selected_bbs), ([], []))
 
     def test_forward_all_starts_when_the_list_came(self):
-        from gui.bbs_gui.guiBBS_fwd_q import BBS_fwd_Q
+        from tests.bbs_fwdq_window import FwdQWindow as BBS_fwd_Q
         w = self.win()
         later = []
         with mock.patch(self.Q + '.partner_rows_soon', lambda _o, then: later.append(then) or 4):
@@ -181,7 +181,7 @@ class TestFwdQueueClicks(unittest.TestCase):
         w._start_watch.start.assert_called_once_with(['MD2BBS'], w._show_fwd_result)
 
     def test_counter_check_no_selection_no_command(self):
-        from gui.bbs_gui.guiBBS_fwd_q import BBS_fwd_Q
+        from tests.bbs_fwdq_window import FwdQWindow as BBS_fwd_Q
         w = self.win()
         w._selected_fwdid = []
         w._port_sel_var = NS(get=lambda: '')

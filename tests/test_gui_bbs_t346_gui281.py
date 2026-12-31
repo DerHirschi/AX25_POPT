@@ -140,7 +140,7 @@ def _queue_row(fwd_id, partner, flag):
 class TestQueueWindowNotes(unittest.TestCase):
     """ the window's own methods on a stand-in (the whole window needs a core) """
     def stand_in(self):
-        from gui.bbs_gui.guiBBS_fwd_q import BBS_fwd_Q
+        from tests.bbs_fwdq_window import FwdQWindow as BBS_fwd_Q
         win = mock.Mock(spec=['_data', '_tree_data', '_fwd_q_filter_var', '_fwd_Q_icon_tab', '_format_tree_data',
                               '_update_tree', '_last_sort', '_selected_fwdid', '_note_label', '_getTabStr', '_tree'])
         win._data, win._tree_data, win._last_sort = [], [], {}

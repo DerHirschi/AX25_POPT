@@ -174,8 +174,9 @@ def _fwd_q_dialog(method: str):
     """ KOORDINATION>GUI-281 (R80, BBS T4/T6): a dialog over a button of the forward queue window (the window stays,
         the driver closes only the dialog; the next open lifts it) """
     def open_it(gui):
-        _tm(gui).open_window('pms_fwq_q')
-        win = _tm(gui).BBS_fwd_q_list
+        _tm(gui).open_window('pms_fwq_q')         # PRIO 120: the BBS window on Operation > Queue
+        bbs_win = getattr(_tm(gui), 'bbs_win', None)
+        win = bbs_win.fwdq() if bbs_win is not None else None
         # GUI-297: the window this login may not open (viewer/operator remote) is not there - no dialog either
         return getattr(win, method)() if win is not None else None
     return open_it
@@ -433,7 +434,7 @@ MENU_KEY = {
     'tnc_terminal': 'window:tnc_term', 'aprs_monitor': 'window:aprs_mon', 'wx_stations': 'window:wx_win',
     'aprs_private_msg': 'window:aprs_msg', 'aprs_settings': 'sett:aprs_sett', 'bbs_new_msg': 'window:pms_new_msg',
     'bbs_msg_center': 'window:pms_msg_center', 'bbs_signatures': 'window:pms_signatures',
-    'bbs_files': 'window:pms_files', 'bbs_fwd_queue': 'window:pms_fwq_q',
+    'bbs_files': 'window:pms_files', 'bbs_fwd_queue': 'bbs:window_queue',     # PRIO 120
     'bbs_window': 'window:bbs_window', 'bbs_settings': 'sett:pms_all_sett',
     'right_level_editor': 'window:right_level_editor', 'security': 'menu:security',
     'sysop_msg_all': 'menu:sysop_msg',          # PRIO 184 (a)

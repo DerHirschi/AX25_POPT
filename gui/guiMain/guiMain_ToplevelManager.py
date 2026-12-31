@@ -11,7 +11,6 @@ from gui.aprs.guiAPRS_SMS.guiAPRS_msg_win import APRSMessageWindow
 from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_Main import APRSSettingsMain
 from gui.aprs.guiAPRS_wx_win import WXWin
 from gui.bbs_gui.bbs_settings.guiBBS_Settings_Main import BBSSettingsMain
-from gui.bbs_gui.guiBBS_fwd_q import BBS_fwd_Q
 from gui.bbs_gui.bbs_window.window import BBSWindow
 from gui.bbs_gui.guiBBS_newMSG import BBS_newMSG
 from gui.msgcenter.center_win import MessageCenter
@@ -123,10 +122,15 @@ def _forget_dead(manager, win):
 # does not open and says why. Window key -> the query it needs; local (and for a remote admin) nothing changes
 WINDOW_NEEDS = {
     'pms_msg_center': 'bbs.msg_list',       # message center and its hold view
-    'pms_fwq_q': 'bbs.fwd_q_state',         # forward queue with its no-route hints
+    'pms_fwq_q': 'bbs.events',              # PRIO 120: the old key opens the BBS window (OLD_KEYS)
     'cmd_log': 'cmdlog.page',               # PRIO 184 (rest c): the command log, admin only
     'bbs_window': 'bbs.events',             # PRIO 120: the BBS window (admin)
 }
+
+
+# PRIO 120 (KOORDINATION>PLAN-AUTOMATION-57 E1, user release PRIO 120): the old forward queue window BBS_fwd_Q is
+# gone - its key (menu, side panel, alarm frame, netmap, jumps) opens the BBS window on area > tab
+OLD_KEYS = {'pms_fwq_q': ('bbs_window', 'operation', 'queue')}
 
 
 def window_refused(win_key: str) -> bool:
@@ -188,7 +192,6 @@ class ToplevelManager:
         self.userdb_win             = None
         self.userDB_tree_win        = None
         self.FileSend_win           = None
-        self.BBS_fwd_q_list         = None
         self.bbs_win                = None      # PRIO 120: the BBS window
         self.MSG_Center_win         = None
         self.addressbook_win        = None      # PRIO 86 E7
@@ -290,9 +293,6 @@ class ToplevelManager:
         for settings_win in self.get_settings_windows():
             if hasattr(settings_win, 'tasker'):
                 _guarded_call(type(settings_win).__name__, settings_win.tasker)
-        if hasattr(self.BBS_fwd_q_list, 'tasker'):
-            # TODO 2 Sec Tasker
-            _guarded_call('BBS_fwd_q_list', self.BBS_fwd_q_list.tasker)
         planner_win = getattr(self, 'planner_win', None)    # PRIO 69 S4: only on a new planner state / gui_refresh_s
         if hasattr(planner_win, 'tasker'):
             _guarded_call('planner_win', planner_win.tasker)
@@ -424,13 +424,19 @@ class ToplevelManager:
         # self._open_window('new_conn')
         if not win_key or self.module_hidden(win_key):
             return
+        if win_key in OLD_KEYS:
+            new_key, area, tab = OLD_KEYS[win_key]
+            self.open_window(new_key)
+            win = _forget_dead(self, self.bbs_win)
+            if win is not None and hasattr(win, 'show'):
+                win.show(area, tab)
+            return
         win_list = {
             'new_conn': (self.new_conn_win, NewConnWin),
             'wx_win': (self.wx_window, WXWin),
             'locator_calc': (self.locator_calc_window, LocatorCalculator),
             'aprs_mon': (self.aprs_mon_win, AISmonitor),
             'aprs_msg': (self.aprs_pn_msg_win, APRSMessageWindow),       # PRIO 32 M5
-            'pms_fwq_q': (self.BBS_fwd_q_list, BBS_fwd_Q),
             'bbs_window': (self.bbs_win, BBSWindow),                    # PRIO 120 (DEV-BBS)
             'pms_msg_center': (self.MSG_Center_win, MessageCenter),     # PRIO 86: the new center (F6)
             'pms_signatures': (self.signature_win, SignatureWin),       # PRIO 86 M5 (GUI-170)
@@ -678,7 +684,6 @@ class ToplevelManager:
             self.userDB_tree_win,
             self.aprs_mon_win,
             self.aprs_pn_msg_win,
-            self.BBS_fwd_q_list,
             self.bbs_win,
             self.MSG_Center_win,
             self.addressbook_win,

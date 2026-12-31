@@ -67,7 +67,7 @@ class TestWindows(unittest.TestCase):
         self.bbs.get_fwdPort_vars.return_value = {}
         self.bbs.get_bbsQ_vars.return_value = {}
         for patch in (mock.patch.object(POPT_CFG, 'get_guiCFG_language', lambda: 0),
-                      mock.patch('gui.bbs_gui.guiBBS_fwd_q.BBS_fwd_Q.tasker', lambda _self: None)):
+                      mock.patch('tests.bbs_fwdq_window.FwdQWindow.tasker', lambda _self: None)):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -85,7 +85,7 @@ class TestWindows(unittest.TestCase):
         self.assertEqual(dlg._close_btn.cget('text'), s_de('close'))
 
     def queue_win(self):
-        from gui.bbs_gui.guiBBS_fwd_q import BBS_fwd_Q
+        from tests.bbs_fwdq_window import FwdQWindow as BBS_fwd_Q
         self.bbs.get_fwd_partner_calls.return_value = sorted(RESULTS)
         self.world = FacadeWorld(self, self.bbs)        # S2 order 6: the queue window through the facade
         # PRIO 98 (R71): no collector - the stand-in goes the old way (a MagicMock collector would look like one that

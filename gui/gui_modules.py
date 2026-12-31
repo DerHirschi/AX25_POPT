@@ -92,7 +92,8 @@ OWNER = {
         'qso_export': 'term', 'PortStat': 'stat',
         'wx_win': 'aprs', 'aprs_mon': 'aprs', 'aprs_msg': 'aprs',
         'bbs_window': 'bbs',
-        'pms_fwq_q': 'bbs', 'pms_msg_center': 'bbs', 'pms_signatures': 'bbs', 'pms_files': 'bbs', 'pms_new_msg': 'bbs',
+        'pms_msg_center': 'bbs',     # PRIO 120: 'pms_fwq_q' opens bbs_window (ToplevelManager.OLD_KEYS)
+        'pms_signatures': 'bbs', 'pms_files': 'bbs', 'pms_new_msg': 'bbs',
         'ft_send': 'ft',
         'route_audit': 'node', 'dualPort_monitor': 'node', 'system_schema': 'node', 'port_group': 'node',
         'dama_diag': 'node',

@@ -496,7 +496,7 @@ from gui_compare import peer as gc_peer  # noqa: E402
 PEER_WAIT_S = 60.0
 PEER_N = {'klein': 2, 'x1': 5, 'x10': 20}           # P's local stations announced (nodes) / mails per kind
 LIVE_DEADLINE.update({'side:1.routing': 10.0, 'rpage:operation.nodes': 15.0, 'rpage:operation.links': 15.0,
-                      'side:1.bbs': 10.0, 'window:pms_fwq_q': 15.0, 'window:pms_msg_center': 15.0,
+                      'side:1.bbs': 10.0, 'bbs:window_queue': 15.0, 'window:pms_msg_center': 15.0,
                       'side:1.tracer': 10.0, 'side:1.prp': 10.0})
 # KNOWN_LIVE: a late remote step of a key (GCLK, the case skipped) until its fix - GCV-32 (part of GCV-26:
 # snapshot_changed of a local_only snapshot went only to origin local, ~20 s late remotely) was side:1.bbs,
@@ -532,7 +532,7 @@ CASES.update({
                      ('admin',)),
     'peer_links': (('rpage:operation.links',), (('peer_up', 'peer'), ('peer_down', 'peer')), ('admin',)),
     # P forwards PN + bulletins to A's box; a user writes a PN in A's local GUI (forward queue to P)
-    'peer_bbs': (('side:1.bbs', 'window:pms_fwq_q'),
+    'peer_bbs': (('side:1.bbs', 'bbs:window_queue'),
                  (('peer_up', 'peer'), ('peer_mail', 'peer'), ('live_bbs_write', 'local')), ('admin',)),
     'peer_center': (('window:pms_msg_center',), (('peer_up', 'peer'), ('peer_mail', 'peer')), ('admin',)),
     # the digi's position, A's beacon (the side page's button), its echo over the digi: a trace and the alarm
@@ -548,7 +548,7 @@ CASES.update({
 # remote pages must say so (GCV-31 rule: a hint, not an empty view); one side frame page per case
 CASES.update({
     'peer_hint_routing': (('side:1.routing', 'rpage:operation.nodes'), (), ('operator', 'viewer')),
-    'peer_hint_bbs': (('side:1.bbs', 'window:pms_fwq_q'), (), ('operator', 'viewer')),
+    'peer_hint_bbs': (('side:1.bbs', 'bbs:window_queue'), (), ('operator', 'viewer')),
     'peer_hint_prp': (('side:1.prp',), (), ('operator', 'viewer')),
     'peer_hint_tracer': (('side:1.tracer',), (), ('operator', 'viewer')),
 })

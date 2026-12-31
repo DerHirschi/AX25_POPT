@@ -131,7 +131,7 @@ class _Tk(_Calib, TmpDataDirMixin, unittest.TestCase):
 
 class FwdQueueWindow(_Tk):
     def test_fwd_queue_window(self):
-        from gui.bbs_gui.guiBBS_fwd_q import BBS_fwd_Q
+        from tests.bbs_fwdq_window import FwdQWindow as BBS_fwd_Q
 
         def make(rw):
             return BBS_fwd_Q(rw)

@@ -75,13 +75,13 @@ class TestWindows(unittest.TestCase):
         self.bbs.get_bbsQ_vars.return_value = {}
         self.bbs.get_active_fwd_q_tab.return_value = []
         for patch in (mock.patch.object(POPT_CFG, 'get_guiCFG_language', lambda: 0),
-                      mock.patch('gui.bbs_gui.guiBBS_fwd_q.BBS_fwd_Q.tasker', lambda _self: None)):
+                      mock.patch('tests.bbs_fwdq_window.FwdQWindow.tasker', lambda _self: None)):
             patch.start()
             self.addCleanup(patch.stop)
         self.world = FacadeWorld(self, self.bbs)
 
     def test_queue_window_start_with_the_core_gone(self):
-        from gui.bbs_gui.guiBBS_fwd_q import BBS_fwd_Q
+        from tests.bbs_fwdq_window import FwdQWindow as BBS_fwd_Q
         root_win = mock.MagicMock(main_win=self.root, style=None, ui_client=self.world.client)
         win = BBS_fwd_Q(root_win)
         self.addCleanup(lambda: win.winfo_exists() and win.destroy())
