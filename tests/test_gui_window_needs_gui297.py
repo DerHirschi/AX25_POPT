@@ -73,7 +73,8 @@ class TestNeeds(unittest.TestCase):
                 titles = [c[0][1] for c in note.call_args_list]
                 from cfg.popt_config import POPT_CFG
                 lang = POPT_CFG.get_guiCFG_language()
-                self.assertEqual(titles, [STR_TABLE['mc_title'][lang], STR_TABLE['fwd_list'][lang]])
+                # PRIO 120: the old key pms_fwq_q opens the BBS window, so its note carries the BBS window title
+                self.assertEqual(titles, [STR_TABLE['mc_title'][lang], STR_TABLE['bw_title'][lang]])
 
     def test_local_without_login_list_unchanged(self):
         ui_access.note_main_client(SimpleNamespace())          # a local client: no query_names
