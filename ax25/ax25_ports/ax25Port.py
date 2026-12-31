@@ -880,7 +880,29 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             return False
         if AX25Port._allow_late_check(self, conn, ax25_frame):     # unbound: stand-in ports of tests
             return True
+        if AX25Port._ended_link_gone(self, conn, ax25_frame):
+            return False        # GCV-81: a new connection (_rx_new_conn_handler), never the ended link's object
         conn.handle_rx(ax25_frame=ax25_frame)
+        return True
+
+    def _ended_link_gone(self, conn, ax25_frame) -> bool:
+        """ GCV-81 (TESTWACHE bisect, test_cli_states_newuser_tw): a SABM / SABME of the peer right after its DISC -
+        the ended link's object waits for its cleanup in state 1/0 (tx and GUI buffers), the SABM was taken on it:
+        UA, state 5, but the old CLI in its old state - no C text, no prompt, the session hung. Now the old object is
+        cleaned up at once and the SABM builds a new connection, as any later one. True: the object is gone. Its
+        control frames still waiting (the UA of the DISC): kept, the frame goes to the object as before. """
+        if getattr(getattr(ax25_frame, 'ctl_byte', None), 'flag', '') not in ('SABM', 'SABME'):
+            return False
+        if conn.__dict__.get('_link_ended') is not True or getattr(conn, 'l3_state_id', None) not in (0, 1):
+            return False
+        if getattr(conn, 'tx_buf_ctl', None):
+            return False
+        conn.cleanup_force = True
+        conn.conn_cleanup()
+        uid = str(ax25_frame.addr_uid)
+        if self.connections.get(uid) is conn:
+            return False
+        logger.info(f"Conn {uid}: SABM after the end of the link - the old link cleaned up, a new connection")
         return True
 
     def _allow_late_check(self, conn, ax25_frame) -> bool:

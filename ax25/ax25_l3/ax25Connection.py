@@ -2954,6 +2954,7 @@ class AX25Conn:
 
     def end_connection(self, reconn=True):
         logger.debug(f"end_connection: {self.uid}")
+        self._link_ended = True     # GCV-81: a SABM from now on is a new connection (AX25Port._ended_link_gone)
         _drop_setup_held(self)      # GCV-53: no link, the held text never goes (and was never shown as sent)
         boxmail_link_end(self)              # GCV-59: the box mail hub closes the channel (one flag check while off)
         self._bbsFwd_disc()
