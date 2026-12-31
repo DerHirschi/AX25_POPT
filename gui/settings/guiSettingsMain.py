@@ -42,12 +42,15 @@ from gui.settings.guiFTSettings import FTSettings
 from gui.settings.guiNetInventorySettings import NetInventorySettings
 from cfg.settings_page import settings_page, page_to_store
 from gui.settings import settings_nav
+from gui.settings import core_changed
 
 # R41 (user 22.12.): navigation column like the statistics window instead of the side tabs (settings_nav.py)
 # the page shown last, kept over a restart (KOORDINATION 22.12.; window state, DEV-Config)
 PAGE_KEY = 'gui_parm_settings_page'
 UNREAD_ROUND_MS = 1000      # how often the window looks whether those values came
 COVER_WRAP = 520            # px: the reason on the cover of such a page (GCV-20)
+CORE_NOTE_WRAP = 420        # px: 'changed in the core - reload?' beside the buttons (GCV-28)
+CORE_NOTE_NAME = 'gcv28_core_changed'
 
 
 
@@ -170,6 +173,12 @@ class SettingsMain(tk.Toplevel):
         self._unread_full = ''
         Tooltip(self._unread_note, lambda: self._unread_full)
         self._built_unread = {}             # page name -> areas not read from the core when it was built
+        # GCV-28: an area of a built page changed in the core - the page follows, or (input) the window asks
+        self._core_watch = core_changed.Watch()
+        self._core_note = ttk.Label(btn_frame, text='', foreground='red', wraplength=CORE_NOTE_WRAP,
+                                    name=CORE_NOTE_NAME)
+        self._core_reload = ttk.Button(btn_frame, text=get_strTab('cfg_core_reload', self._lang),
+                                       command=lambda: SettingsMain._reload_shown(self))
 
         ###########################################
         # navigation column + page area; a page is built when it is first shown
@@ -178,6 +187,7 @@ class SettingsMain(tk.Toplevel):
         self._tabControl.pack(expand=True, fill='both', padx=10, pady=(10, 0))     # R33: pages grow with the window
         self._add_pages()
         self._tabControl.select(self._start_page())
+        self.after(core_changed.ROUND_MS, lambda: SettingsMain._core_round(self))
 
     ################################################
     def reinit_tabs(self):
@@ -199,6 +209,10 @@ class SettingsMain(tk.Toplevel):
             self._tabControl.forget(strTab_name)      # built again when shown
 
         self._tab_list = {}
+        watch = getattr(self, '_core_watch', None)
+        if isinstance(watch, core_changed.Watch):
+            watch.taken.clear()                     # GCV-28: every page takes its versions again when built
+            watch.stale.clear()
         self._add_pages()
         if ind is not None:
             self._tabControl.select(ind)
@@ -277,6 +291,10 @@ class SettingsMain(tk.Toplevel):
     def _page_built(self, name: str, page):
         self._tab_list[name] = page
         SettingsMain._take_unread(self, name)
+        watch = getattr(self, '_core_watch', None)
+        if isinstance(watch, core_changed.Watch):
+            watch.take(name, mirror_of(self))
+            SettingsMain._show_core_note(self)
         views = getattr(self, '_views', None)
         if views and name in views:
             view_keep.give_back(page, views.pop(name))
@@ -320,6 +338,9 @@ class SettingsMain(tk.Toplevel):
 
     def _after_saved(self, failed: list, reinit_tr: bool, set_tag: bool):
         """ the core took the transaction over (or refused parts of it: failed) """
+        watch = getattr(self, '_core_watch', None)
+        if isinstance(watch, core_changed.Watch):                   # GCV-28: the own save is no change in the core
+            watch.saved({a for name in self._tab_list for a in core_changed.areas_of(name)}, mirror_of(self))
         unknown = unknown_of(failed)        # PRIO 98 (fern_gui.md 5.2a): no answer - not "failed", read again
         # GCV-13: the station holds other values than the window read (cfg.patch expect) - nothing was written;
         # the areas are read again and the pages built again on them (GUI-323 covers them until they came)
@@ -425,6 +446,69 @@ class SettingsMain(tk.Toplevel):
             cover.lift()
         except tk.TclError:
             pass                            # the page went meanwhile: nothing to cover
+
+    def _core_round(self):
+        """ GCV-28: the areas of the built pages changed in the core: a page without input follows at once """
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        watch = self._core_watch
+        for name in [n for n in watch.taken if n not in self._tab_list]:
+            watch.forget(name)                  # the page went (modules)
+        changed = watch.look(mirror_of(self), skip=set(getattr(self, '_built_unread', {})))
+        for name, areas in changed.items():
+            if core_changed.page_input(self._tab_list.get(name)) is False:
+                logger.info(f"Settings: {', '.join(areas)} changed in the core - page {name} built again")
+                SettingsMain._rebuild_page(self, name)
+            else:
+                if name not in watch.stale:
+                    logger.info(f"Settings: {', '.join(areas)} changed in the core - page {name} holds input, "
+                                f"the window asks")
+                watch.stale[name] = sorted(set(watch.stale.get(name, ())) | set(areas))
+        SettingsMain._show_core_note(self)
+        self.after(core_changed.ROUND_MS, lambda: SettingsMain._core_round(self))
+
+    def _rebuild_page(self, name: str):
+        """ build one page again on the config as it is now (its view comes back) """
+        page = self._tab_list.pop(name, None)
+        self._core_watch.forget(name)
+        if page is None:
+            return
+        views = self.__dict__.setdefault('_views', {})
+        views[name] = view_keep.view_of(page)
+        shown = self._tabControl.select() == name
+        if hasattr(page, 'destroy_win'):
+            page.destroy_win()
+        self._tabControl.forget(name)           # built again when shown
+        if shown:
+            self._tabControl.select(name)
+
+    def _reload_shown(self):
+        """ the button of the note: the shown page again on the core's values (its input goes) """
+        name = self._tabControl.select() or ''
+        if name in self._core_watch.stale:
+            SettingsMain._rebuild_page(self, name)
+        SettingsMain._show_core_note(self)
+
+    def _show_core_note(self):
+        note, button = getattr(self, '_core_note', None), getattr(self, '_core_reload', None)
+        if note is None:
+            return
+        areas = self._core_watch.stale.get(self._tabControl.select() or '')
+        try:
+            if areas:
+                note.configure(text=get_strTab('cfg_core_changed_note', self._lang).format(areas=', '.join(areas)))
+                if not note.winfo_manager():
+                    button.pack(side=tk.RIGHT, padx=(8, 8))
+                    note.pack(side=tk.RIGHT, padx=(16, 0))
+            elif note.winfo_manager():
+                note.configure(text='')
+                note.pack_forget()
+                button.pack_forget()
+        except tk.TclError:
+            pass                            # closed meanwhile
 
     def _show_unread(self):
         note = getattr(self, '_unread_note', None)

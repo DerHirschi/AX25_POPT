@@ -500,6 +500,21 @@ _FULL_R83_CHECK_REMOTE = {
         'Його налаштування заблоковані - закрийте й відкрийте знову.',
         'Partes de esta ventana muestran valores por defecto: el estado del núcleo ({areas}) no estaba cargado al '
         'abrirla. Sus ajustes están bloqueados - ciérrela y ábrala de nuevo.'),
+    'cfg_core_changed_note': (      # GCV-28: the core's config of the shown page changed while it holds input
+        'Im Kern geändert ({areas}) – neu laden? Die Eingabe geht dabei verloren.',
+        'Changed in the core ({areas}) – reload? Your input will be lost.',
+        'Gewijzigd in de kern ({areas}) – opnieuw laden? De invoer gaat verloren.',
+        'Modifié dans le noyau ({areas}) – recharger ? La saisie sera perdue.',
+        'Změněno v jádře ({areas}) – načíst znovu? Zadání se ztratí.',
+        'Zmieniono w rdzeniu ({areas}) – wczytać ponownie? Wprowadzone dane przepadną.',
+        'Alterado no núcleo ({areas}) – recarregar? A entrada será perdida.',
+        'Modificato nel nucleo ({areas}) – ricaricare? L\'input andrà perso.',
+        'Изменено в ядре ({areas}) – загрузить заново? Ввод будет потерян.',
+        'Змінено в ядрі ({areas}) – завантажити знову? Введене буде втрачено.',
+        'Cambiado en el núcleo ({areas}) – ¿recargar? Se perderá lo introducido.'),
+    'cfg_core_reload': (
+        'Neu laden', 'Reload', 'Opnieuw laden', 'Recharger', 'Načíst znovu', 'Wczytaj ponownie', 'Recarregar',
+        'Ricarica', 'Загрузить заново', 'Завантажити знову', 'Recargar'),
     'cfg_page_unread_short': (
         '⚠ Vorgaben: Stand des Kerns fehlt - wird nicht gespeichert',
         '⚠ Defaults: the core\'s values are missing - not saved',
