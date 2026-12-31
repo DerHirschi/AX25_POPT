@@ -543,6 +543,12 @@ def _net_guard(name, fnc, plain: bool = False):
         except JobFailed:
             raise
         except Exception as ex:
+            from core.ui_port.jobs import expected_refusal
+            if expected_refusal(ex):
+                # KOORDINATION (GCV-4 acceptance): a wanted refusal inside a handler (CommandRefused) is no fault -
+                # the job runner logs it as INFO in one line, as JobFailed; the client gets the same text
+                from core.ui_port.queries import _err_addresses_plain
+                raise JobFailed(leaks.error_text(ex, plain=plain or _err_addresses_plain())) from None
             log_throttled(logger, logging.ERROR, ('ui_net_job', name), f"UI jobs: '{name}' failed: {ex!r}",
                           exc_info=True)
             from core.ui_port.queries import _err_addresses_plain

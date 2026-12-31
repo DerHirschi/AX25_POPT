@@ -55,6 +55,17 @@ def _log_failure(name: str, ex: Exception):
                   throttle=_fail_throttle)
 
 
+def expected_refusal(ex) -> bool:
+    """ KOORDINATION (GCV-4 acceptance, class C): CommandRefused / QueryRefused raised inside a handler is a wanted
+    refusal (the rule said no), logged like JobFailed - INFO, one line - never as a fault with a traceback """
+    try:
+        from core.ui_port.commands import CommandRefused
+        from core.ui_port.queries import QueryRefused
+    except Exception:       # noqa: BLE001  half-imported facade: count it as a fault (logged in full)
+        return False
+    return isinstance(ex, (CommandRefused, QueryRefused))
+
+
 class JobFailed(Exception):
     """ an expected failure of a job (a stale config version, a refused value): job_done ok=False with str(ex) as
     error, logged as INFO without a traceback - not a fault of the core """
@@ -208,7 +219,10 @@ class JobRunner:
             logger.info(f"UI jobs: '{name}' refused: {error}")
         except Exception as ex:
             ok, error, result = False, f"{type(ex).__name__}: {ex}", None
-            _log_failure(name, ex)
+            if expected_refusal(ex):
+                logger.info(f"UI jobs: '{name}' refused: {error}")      # a wanted refusal: no ERROR, no traceback
+            else:
+                _log_failure(name, ex)
         if self._events is not None and notify:
             # error: 'Type: text' of the exception - for the sysop, it may name paths (W4)
             if with_result and lost:

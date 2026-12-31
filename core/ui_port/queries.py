@@ -630,8 +630,10 @@ def _answer(origin, label, fnc, gate=None):
     except JobFailed:
         raise
     except Exception as ex:
-        log_throttled(logger, logging.ERROR, ('ui_net_query', label), f"UI queries: '{label}' failed: {ex!r}",
-                      exc_info=True)
+        from core.ui_port.jobs import expected_refusal
+        if not expected_refusal(ex):     # a wanted refusal (QueryRefused / CommandRefused): INFO by the job runner
+            log_throttled(logger, logging.ERROR, ('ui_net_query', label), f"UI queries: '{label}' failed: {ex!r}",
+                          exc_info=True)
         raise JobFailed(leaks.error_text(ex, plain=gate is not None or _err_addresses_plain())) from None
 
 
