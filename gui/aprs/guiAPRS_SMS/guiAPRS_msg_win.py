@@ -490,9 +490,12 @@ class APRSMessageWindow(tk.Toplevel):
         if not self._conv_key:
             return
         own, peer = self._conv_key
-        self._read_until.mark(self._conv_key)
         max_tries = retry_params(self._station_ais())[2]
         self._bubbles = thread(messages, own, peer, self._own_calls, self._spooled(), max_tries)
+        # GUI-2-179: read up to its newest message, not 'now' - a redraw without a new message marks nothing
+        newest = max((b.get('ts') or 0.0 for b in self._bubbles), default=0.0)
+        if newest:
+            self._read_until.mark(self._conv_key, newest)
         self._head_var.set(f'{own} ↔ {peer}')
         rendered = []
         for b in self._bubbles:
