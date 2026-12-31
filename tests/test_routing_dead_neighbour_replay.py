@@ -22,7 +22,7 @@ NBR = FIX['neighbour']
 
 
 def corpus_path():
-    path = os.environ.get('POPT_TEST_CORPUS', '')
+    path = os.environ.get('POPT_TEST_CORPUS', '') or os.environ.get('POPT_FUNK_TEST_CORPUS', '')  # suite.sh: POPT_FUNK_*
     if os.path.isdir(path):
         found = sorted(glob.glob(os.path.join(path, '*_anon_3h*.jsonl.gz')))
         return found[0] if found else ''

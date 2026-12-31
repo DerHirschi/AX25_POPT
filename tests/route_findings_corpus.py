@@ -34,7 +34,8 @@ ATTEMPT_S = 30.0            # SABMs closer than this belong to one attempt (retr
 
 def corpus_path() -> str:
     """ the full corpus from POPT_TEST_CORPUS (the file, or a folder: first FULL_GLOB match), '' if none """
-    path = os.environ.get(ENV, '')
+    # suite.sh hands only POPT_FUNK_* to the test hosts: POPT_FUNK_TEST_CORPUS (a folder in the copy root) does too
+    path = os.environ.get(ENV, '') or os.environ.get('POPT_FUNK_TEST_CORPUS', '')
     if path and os.path.isdir(path):
         found = sorted(glob.glob(os.path.join(path, FULL_GLOB)))
         path = found[0] if found else ''
