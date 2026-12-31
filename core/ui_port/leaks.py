@@ -29,7 +29,9 @@ REDACTED = '***'
 
 # a key that names a secret: pw, passwd, password, pass, passcode (APRS-IS, KOORDINATION 29.12.), secret, token,
 # api_key, apikey, host_mask, priv(ate)_key
-_SECRET_KEY_RE = re.compile(r'(?i)(^|[_\-.])(pw|passw\w*|pass|passcode|pin|secret\w*|token\w*|api_?key|host_?mask'
+# GCV-6/7 (R83, KOORDINATION): 'pw' of a paned window's sash (gui_parm_mon_pw_pos, _pw_ratio: place and share of the
+# monitor pane) is no password - a 'pw' followed by pos / ratio is none
+_SECRET_KEY_RE = re.compile(r'(?i)(^|[_\-.])(pw(?![_\-.](?:pos|ratio)(?:$|[_\-.]))|passw\w*|pass|passcode|pin|secret\w*|token\w*|api_?key|host_?mask'
                             r'|priv\w*_?key|cookie|session_?id)($|[_\-.])')
 # KOORDINATION>CORE-257 (TESTBBS F1): a GPIO pin is a BCM number, no PIN code - these exact keys only (no looser
 # pattern): the port page of the remote GUI got '***' and could not save any port. Each new one needs DEV-Security
@@ -138,7 +140,11 @@ HOSTNAME = re.compile(r'(?i)(?<![\w.#-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\
 # a key that names a file (BBS>CORE-15, KOORDINATION>CORE-75): received file names are free (logbook.adi,
 # DATEI.7PL), so their value - and the items of a list under it - is not checked for a host name. Only a file
 # name without a colon, or below folders without a dot (_is_file_name); IP addresses are checked there too
-FILE_KEY = re.compile(r'(?i)(^|[_\-.])(file|files|file_?names?|fname|name83)($|[_\-.])')
+# GCV-6/7 (R83, KOORDINATION): a count or size of files is no file name - not after 'max_' (rx_batch_max_files,
+# share_max_file_kb), not before a size (history_file_max_kb); the hit only frees a string value from the host name
+# check, so leaving a key out checks more, never less
+FILE_KEY = re.compile(r'(?i)(^|[_\-.])(?<!max_)(file|files|file_?names?|fname|name83)(?![_\-.](?:max_)?[kmg]i?b(?:$|[_\-.]))'
+                      r'($|[_\-.])')
 # R73 RE-DOLLAR: \Z, and no control character after the first either - '[^/\\:]' took '\n', so
 # 'a.adi\nmail.example.org' passed as a file name and its host name was never looked at
 FILE_NAME = re.compile(r'^[^/\\:\s][^/\\:\x00-\x1f\x7f]{0,254}\Z')
@@ -342,7 +348,7 @@ def redact_secrets(value, _ctx=None):
     '***' (SECRET_KEY, KEY_MATERIAL, NEVER_READ), the addresses stay; a bool, None or '' stays (a state, A13) """
     if isinstance(value, dict) or hasattr(value, 'items'):
         return {k: (v if v is None or isinstance(v, bool) or v == '' else REDACTED)
-                if _secret(k, _ctx) or isinstance(k, str) and (KEY_MATERIAL.search(k) or NEVER_READ.search(k))
+                if _secret(k, _ctx) or isinstance(k, str) and (KEY_MATERIAL.search(k) or _never_read(k))
                 else redact_secrets(v, _child_ctx(value, k, _ctx))
                 for k, v in value.items()}
     if isinstance(value, (list, tuple)):
@@ -354,8 +360,20 @@ def redact_secrets(value, _ctx=None):
 # material - the local GUI does not show them either; the PRP hash is itself the access (N169). Set, renew, remove:
 # allowed by their own commands. Only a key the redact masks counts (SECRET_KEY / ADDR_KEY first).
 # P145 F3 (KOORDINATION): code_secret - the FTP one-time code secret (UserDB ftp_code_secret)
-NEVER_READ = re.compile(r'(?i)(hash\w*|sha\d*\w*|salt|host_?mask|priv\w*_?key|pair_?key|sync_?key'
-                        r'|code_?secret)($|[_\-.])')
+# GCV-6/7/10 (R83, DEV-Testwache, KOORDINATION): 'sha' from a word start and only as sha / sha<digits> (sha1,
+# sha256, prp_pw_sha256) - 'sha\w*' without the anchor took share_*, handshake_*, shared_ports, p2_share_pct:
+# redact_secrets (cfg.get of a remote admin) sent '***' for plain numbers and switches, the settings page showed and
+# saved the factory value. The rest unchanged (no anchor: pwdhash, userhash, blhash stay as before)
+NEVER_READ = re.compile(r'(?i)(hash\w*|(?<![a-z0-9])sha\d*(?![a-z])\w*|salt|host_?mask|priv\w*_?key|pair_?key'
+                        r'|sync_?key|code_?secret)($|[_\-.])')
+# an address key (ADDR_KEY: axip_share) keeps the match from before the anchor - its masking is DEV-GUI's part
+# (KOORDINATION R83), this change leaves it as it was
+_NEVER_READ_ADDR = re.compile(r'(?i)(hash\w*|sha\d*\w*|salt|host_?mask|priv\w*_?key|pair_?key|sync_?key'
+                              r'|code_?secret)($|[_\-.])')
+
+
+def _never_read(k) -> bool:
+    return isinstance(k, str) and bool(NEVER_READ.search(k) or ADDR_KEY.search(k) and _NEVER_READ_ADDR.search(k))
 
 
 def _masked_key(k, v, ctx=None) -> bool:
@@ -381,7 +399,7 @@ def _reveal(value, path, paths, ctx=None):
                 out[k] = REDACTED
                 continue
             if _masked_key(k, v, ctx):
-                if NEVER_READ.search(k):
+                if _never_read(k):
                     out[k] = REDACTED
                     continue
                 paths.append(sub)
