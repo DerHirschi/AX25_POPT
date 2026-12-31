@@ -60,8 +60,9 @@ class TestFitPorts(unittest.TestCase):
             for count, ports in PORTS.items():
                 for width, height in self.SIZES:
                     top, tab = self.build(lang, width, height, ports)
-                    notes = [note for _box, note in tab._auto_modes.values()]
-                    self.assertTrue(notes and all(n.cget('text') and n.winfo_manager() for n in notes))
+                    marks = [label.cget('text') for _box, label in tab._auto_modes.values()]
+                    self.assertTrue(marks and all(m.endswith(' *') for m in marks))     # the longest form
+                    self.assertTrue(tab._auto_note.cget('text') and tab._auto_note.winfo_manager())
                     for page in tab._nb.tabs():
                         tab._nb.select(page)
                         for _ in range(2):
@@ -87,20 +88,27 @@ class TestFitPorts(unittest.TestCase):
 
 @unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestNoteRow(unittest.TestCase):
-    """ the note: below its port, hidden while empty """
+    """ a port without the node call is marked ' *'; one note below the ports, hidden while no port is marked """
 
-    def test_note_below_and_hidden_when_empty(self):
+    def test_marks_and_one_note(self):
         self.root = tk.Tk()
         self.root.withdraw()
         try:
-            _top, tab = TestFitPorts.build(self, 1, 1280, 720, PORTS[1])
-            box, note = tab._auto_modes[0]
-            self.assertEqual(int(note.grid_info()['row']), int(box.grid_info()['row']) + 1)
+            _top, tab = TestFitPorts.build(self, 1, 1280, 720, PORTS[4])
+            labels = {pid: label for pid, (_box, label) in tab._auto_modes.items()}
+            rows = sorted(int(label.grid_info()['row']) for label in labels.values())
+            self.assertEqual(rows, [1, 2, 3, 4])                        # one row a port, no note rows between
+            self.assertEqual(int(tab._auto_note.grid_info()['row']), 5)
+            self.assertEqual(labels[2].cget('text'), '2: P2 (KISSTCP) *')
+            with mock.patch('gui.routing.tab_config.get_station_ports', return_value=[0, 1, 2, 3]):
+                tab._update_auto_ports()
+            self.assertEqual(labels[2].cget('text'), '2: P2 (KISSTCP)')
+            self.assertEqual((tab._auto_note.cget('text'), tab._auto_note.winfo_manager()), ('', ''))
             with mock.patch('gui.routing.tab_config.get_station_ports', return_value=[0]):
                 tab._update_auto_ports()
-            self.assertEqual((note.cget('text'), note.winfo_manager()), ('', ''))
-            tab._update_auto_ports()
-            self.assertEqual(note.winfo_manager(), 'grid')
+            self.assertEqual([labels[p].cget('text').endswith(' *') for p in range(4)], [False, True, True, True])
+            self.assertEqual(tab._auto_note.winfo_manager(), 'grid')
+            self.assertTrue(tab._auto_note.cget('text').startswith('* '))
         finally:
             self.root.destroy()
 

@@ -116,8 +116,7 @@ def _port_no(pid):
     except (TypeError, ValueError):
         return None
 
-WRAP_LOCK = 540                # px: the auto link locks (CS / PT / FR / ES wrap, RU keeps one line at +10 %)
-AUTO_NOTE_WRAP = 320            # px: the note under a port row of Autorouting (one port: 102 px too wide at 1280)
+AUTO_NOTE_WRAP = 320            # px: the note below the Autorouting ports (beside a port: 102 px too wide at 1280)
 MASK = '***'                    # leaks.REDACTED: the core's mark for a value it does not send (GCV-2)
 MASKABLE = {'ip': 'ip', 'axip_share': 'share'}          # routing sections the net may get masked -> their page
 MASK_TITLES = {'ip': 'rt_cfg_ip', 'axip_share': 'rt_cfg_axip_share'}
@@ -553,9 +552,8 @@ class ConfigTab(ttk.Frame):
         ttk.Label(box, text=f'{low}…{high}').grid(row=1, column=2, sticky='w')
         param_tip(pt.BEACON_INTERVAL, label, spin)
         ports = ttk.Label(box, text=s('rt_beacon_ports'))
-        ports.grid(row=2, column=0, columnspan=2, sticky='w', pady=(6, 1))
         # the hint behind ⓘ, in a column that is there anyway (user 22.12.: fits 1280x720 with wider fonts)
-        info_icon(box, s('rt_hint_beacon')).grid(row=2, column=2, sticky='e', pady=(6, 1))
+        self._beacon_head = (ports, info_icon(box, s('rt_hint_beacon')))      # gridded with the port rows
         param_tip(pt.BEACON_PORTS, ports)
         self._beacon_box = box
         self._draw_beacon_ports()
@@ -573,15 +571,25 @@ class ConfigTab(ttk.Frame):
             # ports at once (P176 compares the widget paths)
             made.append(ttk.Label(box, text=s('rt_auto_no_ports'), name='no_ports'))
             made[-1].grid(row=3, column=0, columnspan=3, sticky='w')
+        # GCV-2 fit: from 3 ports two a row - one a row, 4 ports made the page 20 px too high (1280x720, +10 %)
+        per_row = 2 if len(choices) > 2 else 1
+        label, info = self._beacon_head
+        if per_row == 2:                    # 'Ports:' and the ⓘ beside the interval: a row less (RU, awthemes)
+            label.grid(row=1, column=3, columnspan=2, sticky='w', padx=(8, 0), pady=1)
+            info.grid(row=1, column=5, sticky='e', pady=1)
+        else:
+            label.grid(row=2, column=0, columnspan=2, sticky='w', padx=0, pady=(6, 1))
+            info.grid(row=2, column=2, sticky='e', pady=(6, 1))
         for index, (port_id, (name, typ)) in enumerate(choices):
+            row, col = 3 + index // per_row, 3 * (index % per_row)
             var = tk.BooleanVar(self)
             check = ttk.Checkbutton(box, text=f'{port_id}: {name} ({typ})', variable=var, command=self._mark)
-            check.grid(row=3 + index, column=0, columnspan=2, sticky='w')
+            check.grid(row=row, column=col, columnspan=2, sticky='w', padx=(8, 0) if col else 0)
             param_tip(pt.BEACON_PORTS, check)
             self._beacon_ports[port_id] = var
             metric = tk.BooleanVar(self)
             check2 = ttk.Checkbutton(box, text='METRIC', variable=metric, command=self._mark)
-            check2.grid(row=3 + index, column=2, sticky='w')
+            check2.grid(row=row, column=col + 2, sticky='w')
             param_tip(pt.BEACON_METRIC, check2)
             self._metric_ports[port_id] = metric
             made += [check, check2]
@@ -843,7 +851,7 @@ class ConfigTab(ttk.Frame):
         self._drop_port_widgets('auto')
         for widget in ports.winfo_children():
             widget.destroy()
-        self._auto_modes = {}           # port_id -> (combobox, note label)
+        self._auto_modes = {}           # port_id -> (combobox, port label: ' *' when the node call is not on it)
         self._auto_holds = {}           # port_id -> StringVar of the C-Text hold ('' = by the port)
         modes = mode_texts(s)
         choices = sorted(self._win.port_choices().items())
@@ -852,16 +860,16 @@ class ConfigTab(ttk.Frame):
         else:
             ttk.Label(ports, text=s('rt_auto_ctext_hold')).grid(row=0, column=2, columnspan=2, sticky='w')
         for number, (port_id, (name, typ)) in enumerate(choices):
-            index = 2 * number + 1          # the note in a row of its own below (a long note made the page too wide)
-            ttk.Label(ports, text=f'{port_id}: {name} ({typ})').grid(row=index, column=0, sticky='w', pady=1)
+            index = number + 1
+            # GCV-2 fit: the note 'node call not on this port' once below the ports, a port marked with ' *' -
+            # a note beside each port made the page too wide, one below each too high (4 ports, +10 % fonts)
+            label = ttk.Label(ports, text=f'{port_id}: {name} ({typ})')
+            label.grid(row=index, column=0, sticky='w', pady=1)
             box = ttk.Combobox(ports, state='readonly', width=14, values=modes)
             box.grid(row=index, column=1, padx=6)
             box.bind('<<ComboboxSelected>>', lambda _e: (self._mark(), self._update_auto_ports()))
             param_tip(pt.AUTO_PORT, box)
-            note = ttk.Label(ports, text='', wraplength=AUTO_NOTE_WRAP, justify=tk.LEFT)
-            note.grid(row=index + 1, column=1, columnspan=3, sticky='w', padx=6)
-            note.grid_remove()              # shown with a text (_update_auto_ports)
-            self._auto_modes[port_id] = (box, note)
+            self._auto_modes[port_id] = (box, label)
             hold = tk.StringVar(self)
             trace_owned(self, hold, 'write', lambda *_a: self._mark())
             spin = ttk.Spinbox(ports, from_=0, to=CTEXT_HOLD_MAX, textvariable=hold, width=4)
@@ -870,6 +878,10 @@ class ConfigTab(ttk.Frame):
             ttk.Label(ports, text=s('rt_auto_ctext_hold_std').format(std)).grid(row=index, column=3, sticky='w')
             param_tip(pt.AUTO_HOLD, spin)
             self._auto_holds[port_id] = hold
+        # named: Tk's automatic names of the rows stay those of a tab that had the ports at once (PRP-136, P176)
+        self._auto_note = ttk.Label(ports, text='', wraplength=AUTO_NOTE_WRAP, justify=tk.LEFT, name='auto_note')
+        self._auto_note.grid(row=len(choices) + 1, column=0, columnspan=4, sticky='w', pady=(2, 0))
+        self._auto_note.grid_remove()       # shown while a port is marked (_update_auto_ports)
 
     def _build_auto_rest(self, row):
         s = self._getTabStr
@@ -897,15 +909,9 @@ class ConfigTab(ttk.Frame):
         self._auto_locks = {}           # lock_export / lock_transit -> BooleanVar
         for index, key in enumerate(('lock_export', 'lock_transit')):
             var = tk.BooleanVar(self)
-            # the text wraps (a check button does not): long languages made the page too wide (PT, CS, FR at +10 %)
-            line = ttk.Frame(limits)
-            line.grid(row=4 + index, column=0, columnspan=3, sticky='w')
-            lock = ttk.Checkbutton(line, variable=var, command=self._mark)
-            lock.grid(row=0, column=0, sticky='nw')
-            text = ttk.Label(line, text=s(f'rt_auto_{key}'), wraplength=WRAP_LOCK, justify=tk.LEFT)
-            text.grid(row=0, column=1, sticky='w')
-            text.bind('<Button-1>', lambda _e, v=var: (v.set(not v.get()), self._mark()), add='+')
-            param_tip(pt.auto_key(key), lock, text)
+            lock = ttk.Checkbutton(limits, text=s(f'rt_auto_{key}'), variable=var, command=self._mark)
+            lock.grid(row=4 + index, column=0, columnspan=3, sticky='w')
+            param_tip(pt.auto_key(key), lock)
             self._auto_locks[key] = var
         ttk.Label(limits, text=s('rt_auto_lock_hint'), wraplength=WRAP_AUTO,
                   justify=tk.LEFT).grid(row=6, column=0, columnspan=3, sticky='w', pady=(2, 0))
@@ -923,16 +929,24 @@ class ConfigTab(ttk.Frame):
         changeable (to switch it off) and is marked."""
         s = self._getTabStr
         node_ports = set(get_station_ports(self._mcfg, self._node_call.get()))
-        for port_id, (box, note) in self._auto_modes.items():
+        marked = False
+        for port_id, (box, label) in self._auto_modes.items():
             mode = box.current()
+            text = label.cget('text').rstrip(' *')
             if port_id in node_ports:
                 box.state(['!disabled'])
-                note.configure(text='')
-                note.grid_remove()
+                label.configure(text=text)
             else:
                 box.state(['!disabled'] if mode > 0 else ['disabled'])
-                note.configure(text=s('rt_auto_port_not_node'))
+                label.configure(text=f'{text} *')
+                marked = True
+        note = getattr(self, '_auto_note', None)
+        if note is not None:
+            note.configure(text=f"* {s('rt_auto_port_not_node')}" if marked else '')
+            if marked:
                 note.grid()
+            else:
+                note.grid_remove()
 
     def _fill_auto(self):
         auto = normalize_auto_cfg(self._cfg.get('auto', {}))
