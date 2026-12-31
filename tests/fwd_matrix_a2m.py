@@ -25,10 +25,8 @@ START, TARGET, HOP2, HOP2_ALIAS, OWN, IN_PEER = 'MD2NOA', 'MD4USR', 'MD2NOB', 'X
 PENDING = 'pending A2-I'
 # deviations A2E-n that the matrix shows red after FWDCONN (KOORDINATION>CORE-297: red test, fix only on Go):
 # case id -> A2E id. Filled from the run of 31.12. (see KNOWN_WHY)
-KNOWN = {f'A2E-2/{cid}': 'A2E-2' for cid in ('TNN-01', 'TNN-03', 'BPQ-01', 'XR-01', 'PK-02', 'TNN-20', 'TNN-21')}
-KNOWN_WHY = {'A2E-2': "progress forms the detection does not know ('Interlink setup', 'Downlink setup', 'WARNING: Loop "
-                      "detected', '*** LOOP DETECTED'): in the short command's window (fwd_connect 6.) such a line "
-                      "uses the window up, the node's answer after it is not taken (fwd_connect._PROGRESS)"}
+KNOWN = {}      # A2E-2 fixed (fwd_connect._PROGRESS, KOORDINATION>CORE-298)
+KNOWN_WHY = {}  # A2E-2 was: progress forms 'Interlink/Downlink setup', 'Loop detected' used the short window up
 
 
 def table() -> dict:

@@ -102,8 +102,12 @@ _END = re.compile(rb'^\s*(?:\*\*\*\s*|' + _NODE + rb'\s*)?(?:(?:busy\s+f(?:ro)?m
                   rb'|disconnected\s+fm|link\s+to\s+\S+\s+lost|node\s*/\s*user\s+unknown)\b'
                   rb'|disconnected\s*$)', re.I)
 # progress lines of a node while it builds the onward connect (TNN 'Link setup...', TheNet/BPQ 'Trying ...',
-# 'Connecting ...'): they do not use up the typed window (6.)
-_PROGRESS = re.compile(rb'^\s*(?:\*\*\*\s*|' + _NODE + rb'\s*)?(?:link\s+setup|trying|connecting|please\s+wait|wait)\b',
+# 'Connecting ...'): they do not use up the typed window (6.); A2E-2 (209 A2-M): also TNN/BPQ/XRouter
+# 'Interlink setup (...)', 'Downlink setup (...)' and TNN's loop warning ('WARNING: Loop detected',
+# '*** LOOP DETECTED'), also behind a bare 'CALL> ' (PK-02; only here: a progress line keeps the window, it never
+# takes an answer)
+_PROGRESS = re.compile(rb'^\s*(?:\*\*\*\s*|' + _NODE + rb'\s*|[A-Za-z0-9#_\-]{1,9}>\s+)?(?:warning:\s*)?'
+                       rb'(?:(?:inter|down)?link\s+setup|loop\s+detected|trying|connecting|please\s+wait|wait)\b',
                        re.I)
 _MONITOR_HEAD = re.compile(rb'^\s*(?:fm\s+\S+\s+to\s|\d{1,2}:\d{2}(?::\d{2})?\s|[A-Za-z0-9\-]{1,9}>[A-Za-z0-9\-]{1,9})',
                            re.I)

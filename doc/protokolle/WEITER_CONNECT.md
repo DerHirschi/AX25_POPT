@@ -247,7 +247,8 @@ When an answer is taken (3.1 step 2 or 3.3):
   unconfirmed. The previous hop goes on the stack (3.3). Logbook line with `(unbestätigt)`; INFO log line with the
   call through `safe_text`. The channel state carries `call_unproven` for the window (DEV-GUI).
 - The window is used up by the first answer, by an end answer (2.2) and by any other non-empty line of the node
-  except a progress line (`Link setup`, `Trying`, `Connecting`, `wait`).
+  except a progress line (`Link setup`, `Interlink setup`, `Downlink setup`, `Trying`, `Connecting`, `wait`) and
+  TNN's loop warning (`WARNING: Loop detected`, `*** LOOP DETECTED`), also behind a node prefix (A2E-2, R83).
 - An expectation (3.1) goes first: an answer that does not fit it is ignored and never falls back to the window.
 
 ### 3.7 Bare answers, read window, end lines, route confirmation, prompts (R83, user decision 31.12.)
