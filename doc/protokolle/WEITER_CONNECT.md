@@ -176,7 +176,9 @@ NET/ROM L4). This is the user's input to our node, not the detection of 2.3.
 
 ### 3.2 Does the answer fit
 
-- Target typed as a call: the call of the answer must be the same, SSID exact (`-0` = none).
+- Target typed as a call: an answer with the same call fits, SSID exact (`-0` = none). An answer with another call
+  is a candidate as below (GCV-107, KOORDINATION>CORE-315 decision A: in the CB net a "call" may be an alias,
+  CORE-304); it counts only when its own prompt confirms it.
 - Target typed as `ALIAS:CALL`: the call part counts, as above.
 - An answer naming the typed word (as call, or as alias in `ALIAS:CALL`) fits.
 - GCV-107 (KOORDINATION>CORE-303/304, user decision 31.12.): an answer **without alias** naming another call than

@@ -439,7 +439,9 @@ def genuine(items: list, state: str, prefix: bytes = b''):
         if state == 'c_offen' and (_ANS[C_TARGET].match(line) or
                                    (_PROG_RE.match(line) and _ANS_IN[C_TARGET].search(line))):
             return f'answer {C_TARGET}'
-        if state == 'c_alias' and _alias_confirmed(items, prefix):
+        # GCV-107 decision A (KOORDINATION>CORE-315): another call answering a typed call is a candidate (in the
+        # CB net a "call" may be an alias, CORE-304); its own prompt or greeting confirms it
+        if state in ('c_offen', 'c_alias') and _alias_confirmed(items, prefix):
             return 'candidate confirmed'
         if state == 'schwach' and _WEAK_ANY.search(line) and (_WEAK_START.match(line) or _PROG_RE.match(line)):
             return 'weak answer'
@@ -447,7 +449,8 @@ def genuine(items: list, state: str, prefix: bytes = b''):
 
 
 def _alias_confirmed(items: list, prefix: bytes) -> bool:
-    """ GCV-107 (TESTWACHE-227): 'C <alias>' with an unknown alias - an answer is a candidate, the hop counts only
+    """ GCV-107 (TESTWACHE-227, CORE-315 A): 'C <word>' (alias or call) with an unknown assignment - an answer is
+        a candidate, the hop counts only
         when a later line or the prompt names its call (over-included: the call anywhere after the answer line) """
     data = to_cr(bytes(prefix) + stream(items))
     lines = data.split(b'\r')
