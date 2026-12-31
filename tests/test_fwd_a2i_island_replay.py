@@ -8,8 +8,8 @@ proposed to the coordinator (expectedFailure until decided):
 - A2I-1: XRouter and Xnet answer 'C <alias with digit>' with the call only ('MD5XRT:XRT5} Connected to MD5TNN',
   '*** connected to MD5LBQ'); target_matches takes a typed word with a digit as a call (GCV-73), so the hop never
   moves there. LinBPQ ('Connected to TNN5:MD5TNN') works.
-- A2I-2: 'Downlink connect needs port number' (LinBPQ) and 'Port number required' (XRouter) leave the expectation
-  open for FWD_CONNECT_WINDOW_S.
+- A2I-2 = GCV-108 (fixed): 'Downlink connect needs port number' (LinBPQ) and 'Port number required' (XRouter)
+  end the expectation (fail).
 - A2I-3: Xnet's '*** reconnected to MD5XNT' after an aborted connect (no hop on the stack) leaves the expectation
   open (M-12 ends it only when a hop is taken off).
 """
@@ -27,11 +27,11 @@ FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures', '
 
 # case: (trace of calls, open expectation at the end)
 EXPECT = {
-    'A_LBQ5': ([], 'MD4USR'),
+    'A_LBQ5': ([], None),                  # GCV-108
     'A_MD5XNT': ([], None),
-    'A_XRT5': ([], 'MD4USR'),
+    'A_XRT5': ([], None),                  # GCV-108
     'B2_LBQ5': ([], None),
-    'B3_LBQ5': ([], 'MD4USR'),
+    'B3_LBQ5': ([], None),                  # GCV-108
     'B_LBQ5': (['MD5TNN'], 'XNT5'),
     'C_R1': ([], 'XNT5'),
     'C_R2': ([], None),
@@ -44,9 +44,6 @@ EXPECT = {
 }
 # proposals (KOORDINATION): case -> (gap, trace, expectation at the end)
 KNOWN = {
-    'A_LBQ5': ('A2I-2', [], None),
-    'A_XRT5': ('A2I-2', [], None),
-    'B3_LBQ5': ('A2I-2', [], None),
     'C_R3': ('A2I-1', ['MD5TNN'], None),
     'C_R4': ('A2I-1', ['MD5LBQ', 'MD5XNT'], None),
     'C_R5': ('A2I-1', ['MD5TNN', 'MD5XNT'], None),

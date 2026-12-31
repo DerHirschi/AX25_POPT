@@ -101,7 +101,9 @@ _BACK = re.compile(rb'^\s*(?:\*\*\*\s*|' + _NODE + rb'\s*)?(?:reconnected\s+to|r
 _END = re.compile(rb'^\s*(?:\*\*\*\s*|' + _NODE + rb'\s*)?(?:(?:busy\s+f(?:ro)?m|failure\s+with|link\s+failure|no\s+route'
                   rb'|node\s+not\s+(?:available|avilabile)|node\s+busy|link\s+table\s+full'
                   rb'|circuit\s+table\s+full|port\s+not\s+in\s+use|failed\s+to\s+connect\s+to|link\s+busy'
-                  rb'|disconnected\s+fm|link\s+to\s+\S+\s+lost|node\s*/\s*user\s+unknown)\b'
+                  rb'|disconnected\s+fm|link\s+to\s+\S+\s+lost|node\s*/\s*user\s+unknown'
+                  # GCV-108 (A2-I island): LinBPQ and XRouter refuse a downlink connect without port number
+                  rb'|downlink\s+connect\s+needs\s+port|port\s+number\s+required)\b'
                   rb'|disconnected\s*$)', re.I)
 # progress lines of a node while it builds the onward connect (TNN 'Link setup...', TheNet/BPQ 'Trying ...',
 # 'Connecting ...'): they do not use up the typed window (6.); A2E-2 (209 A2-M): also TNN/BPQ/XRouter

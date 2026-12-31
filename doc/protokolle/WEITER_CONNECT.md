@@ -104,6 +104,7 @@ Same prefixes as in 2.1 (none, `***`, or a node prefix with `}` or `>`). Then:
 | `Failed to connect to …`, `Link Busy: …`, `Busy fm …`, `Disconnected fm …` (round 50, BBS-84) | answers of a PoPT node: no answer of the destination (N2), the address is in use, refused, the circuit ended |
 | `DISCONNECTED` alone on the line (round 50) | TNN: the connect ended |
 | `Link to X lost`, `Node / User unknown! …` (R83, coordinator 31.12.) | XRouter: the link to the destination broke; TNN: no such destination without a port |
+| `Downlink connect needs port number …` (LinBPQ), `Port number required …` (XRouter) (GCV-108) | port missing |
 
 The round-50 texts are read, like all of 2.2, only while a connect waits for its answer; on a running link they are
 normal text.
