@@ -2001,6 +2001,9 @@ WEB_TLS_FILES = ('tls_cert', 'tls_key')     # REMOTE_SYSTEM (cfg_hits), not coun
 WEB_LIMITS_UP = ('max_gui', 'max_unauth', 'max_conn', 'max_conn_ip', 'idle_s', 'max_s', 'login_deadline_s',
                  'keepalive', 'max_body', 'max_head', 'head_timeout', 'body_timeout', 'abs_hours', 'idle_minutes')
 WEB_LISTS_WIDER = ('allowed_hosts', 'private_nets')     # an entry added (or the list emptied: no limit any more)
+# P100 W3-2 (9a10bf764): who reaches the System-Web (web.sys.net off / home / public) - set only at the core's
+# computer: area_rule refuses any change from the net (web_sys_net_changed), the import keeps the local value
+WEB_CORE_ONLY = ('net',)
 GUI_META_ON = ('remote_system',)        # on from the net: never (it is the gate of the rest)
 GUI_META_OFF = ('step_up',)             # off from the net: never
 # N201: neither on nor off from the net; result_max (fern_gui.md §5.3, SECURITY>CORE-122 KANN 1): no change from the
