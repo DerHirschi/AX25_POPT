@@ -1,0 +1,793 @@
+{
+ "quelle": "R84 PRIO 146 FTP-Feldtest TEST02/03, Phase A (Kernel-IP <-> PoPT KISSTCP), Mitschnitt ax2 2026-12-31; Testrufe MD9xxx, Testnetz 10.0.1.0/24 + 172.16.75.0/24; Daten Zufall",
+ "kernel_ip": "172.16.75.1",
+ "peer_ip": "10.0.1.1",
+ "control_port": 10111,
+ "data_port": 10112,
+ "mss_payload": 184,
+ "data_connection": [
+  {
+   "t": 0.0,
+   "ax25": "MD9IPK>MD9IPP",
+   "sport": 39692,
+   "dport": 10112,
+   "flags": 2,
+   "seq": 528962083,
+   "ack": 0,
+   "len": 0,
+   "ip": "4500003cee3f400040064a6a0a000101ac104b019b0c27801f87522300000000a002ffffb91b0000020401000402080a876cd5e00000000001030309"
+  },
+  {
+   "t": 0.041,
+   "ax25": "MD9IPP>MD9IPK",
+   "sport": 10112,
+   "dport": 39692,
+   "flags": 18,
+   "seq": 3644649116,
+   "ack": 528962084,
+   "len": 0
+  },
+  {
+   "t": 0.041,
+   "ax25": "MD9IPK>MD9IPP",
+   "sport": 39692,
+   "dport": 10112,
+   "flags": 16,
+   "seq": 528962084,
+   "ack": 3644649117,
+   "len": 0,
+   "ip": "45000034ee40400040064a710a000101ac104b019b0c27801f875224d93cee9d80100080e75f00000101080a876cd6083fa4f39e"
+  },
+  {
+   "t": 0.105,
+   "ax25": "MD9IPP>MD9IPK",
+   "sport": 10112,
+   "dport": 39692,
+   "flags": 16,
+   "seq": 3644649117,
+   "ack": 528962084,
+   "len": 184
+  },
+  {
+   "t": 0.105,
+   "ax25": "MD9IPK>MD9IPP",
+   "sport": 39692,
+   "dport": 10112,
+   "flags": 16,
+   "seq": 528962084,
+   "ack": 3644649301,
+   "len": 0,
+   "ip": "45000034ee41400040064a700a000101ac104b019b0c27801f875224d93cef5580100080e61400000101080a876cd6493fa4f3f0"
+  },
+  {
+   "t": 0.105,
+   "ax25": "MD9IPP>MD9IPK",
+   "sport": 10112,
+   "dport": 39692,
+   "flags": 24,
+   "seq": 3644649301,
+   "ack": 528962084,
+   "len": 184
+  },
+  {
+   "t": 0.106,
+   "ax25": "MD9IPK>MD9IPP",
+   "sport": 39692,
+   "dport": 10112,
+   "flags": 16,
+   "seq": 528962084,
+   "ack": 3644649485,
+   "len": 0,
+   "ip": "45000034ee42400040064a6f0a000101ac104b019b0c27801f875224d93cf00d80100080e55c00000101080a876cd6493fa4f3f0"
+  },
+  {
+   "t": 0.107,
+   "ax25": "MD9IPP>MD9IPK",
+   "sport": 10112,
+   "dport": 39692,
+   "flags": 16,
+   "seq": 3644649485,
+   "ack": 528962084,
+   "len": 184
+  },
+  {
+   "t": 0.107,
+   "ax25": "MD9IPK>MD9IPP",
+   "sport": 39692,
+   "dport": 10112,
+   "flags": 16,
+   "seq": 528962084,
+   "ack": 3644649669,
+   "len": 0,
+   "ip": "45000034ee43400040064a6e0a000101ac104b019b0c27801f875224d93cf0c580100080e4a300000101080a876cd64a3fa4f3f0"
+  },
+  {
+   "t": 0.107,
+   "ax25": "MD9IPP>MD9IPK",
+   "sport": 10112,
+   "dport": 39692,
+   "flags": 24,
+   "seq": 3644649669,
+   "ack": 528962084,
+   "len": 184
+  },
+  {
+   "t": 0.107,
+   "ax25": "MD9IPK>MD9IPP",
+   "sport": 39692,
+   "dport": 10112,
+   "flags": 16,
+   "seq": 528962084,
+   "ack": 3644649853,
+   "len": 0,
+   "ip": "45000034ee44400040064a6d0a000101ac104b019b0c27801f875224d93cf17d80100080e3ea00000101080a876cd64b3fa4f3f0"
+  },
+  {
+   "t": 0.108,
+   "ax25": "MD9IPP>MD9IPK",
+   "sport": 10112,
+   "dport": 39692,
+   "flags": 16,
+   "seq": 3644649853,
+   "ack": 528962084,
+   "len": 184
+  },
+  {
+   "t": 0.108,
+   "ax25": "MD9IPK>MD9IPP",
+   "sport": 39692,
+   "dport": 10112,
+   "flags": 16,
+   "seq": 528962084,
+   "ack": 3644650037,
+   "len": 0,
+   "ip": "45000034ee45400040064a6c0a000101ac104b019b0c27801f875224d93cf23580100080e33100000101080a876cd64c3fa4f3f0"
+  },
+  {
+   "t": 0.109,
+   "ax25": "MD9IPP>MD9IPK",
+   "sport": 10112,
+   "dport": 39692,
+   "flags": 24,
+   "seq": 3644650037,
+   "ack": 528962084,
+   "len": 184
+  },
+  {
+   "t": 0.109,
+   "ax25": "MD9IPK>MD9IPP",
+   "sport": 39692,
+   "dport": 10112,
+   "flags": 16,
+   "seq": 528962084,
+   "ack": 3644650221,
+   "len": 0,
+   "ip": "45000034ee46400040064a6b0a000101ac104b019b0c27801f875224d93cf2ed80100080e27800000101080a876cd64d3fa4f3f0"
+  },
+  {
+   "t": 0.109,
+   "ax25": "MD9IPP>MD9IPK",
+   "sport": 10112,
+   "dport": 39692,
+   "flags": 16,
+   "seq": 3644650221,
+   "ack": 528962084,
+   "len": 184
+  },
+  {
+   "t": 0.109,
+   "ax25": "MD9IPK>MD9IPP",
+   "sport": 39692,
+   "dport": 10112,
+   "flags": 16,
+   "seq": 528962084,
+   "ack": 3644650405,
+   "len": 0,
+   "ip": "45000034ee47400040064a6a0a000101ac104b019b0c27801f875224d93cf3a580100080e1c000000101080a876cd64d3fa4f3f0"
+  },
+  {
+   "t": 0.11,
+   "ax25": "MD9IPP>MD9IPK",
+   "sport": 10112,
+   "dport": 39692,
+   "flags": 24,
+   "seq": 3644650405,
+   "ack": 528962084,
+   "len": 184
+  },
+  {
+   "t": 0.11,
+   "ax25": "MD9IPK>MD9IPP",
+   "sport": 39692,
+   "dport": 10112,
+   "flags": 16,
+   "seq": 528962084,
+   "ack": 3644650589,
+   "len": 0,
+   "ip": "45000034ee48400040064a690a000101ac104b019b0c27801f875224d93cf45d80100080e10700000101080a876cd64e3fa4f3f0"
+  },
+  {
+   "t": 0.111,
+   "ax25": "MD9IPP>MD9IPK",
+   "sport": 10112,
+   "dport": 39692,
+   "flags": 16,
+   "seq": 3644650589,
+   "ack": 528962084,
+   "len": 184
+  },
+  {
+   "t": 0.111,
+   "ax25": "MD9IPK>MD9IPP",
+   "sport": 39692,
+   "dport": 10112,
+   "flags": 16,
+   "seq": 528962084,
+   "ack": 3644650773,
+   "len": 0,
+   "ip": "45000034ee49400040064a680a000101ac104b019b0c27801f875224d93cf51580100080e04e00000101080a876cd64f3fa4f3f0"
+  },
+  {
+   "t": 0.112,
+   "ax25": "MD9IPP>MD9IPK",
+   "sport": 10112,
+   "dport": 39692,
+   "flags": 24,
+   "seq": 3644650773,
+   "ack": 528962084,
+   "len": 184
+  },
+  {
+   "t": 0.112,
+   "ax25": "MD9IPK>MD9IPP",
+   "sport": 39692,
+   "dport": 10112,
+   "flags": 16,
+   "seq": 528962084,
+   "ack": 3644650957,
+   "len": 0,
+   "ip": "45000034ee4a400040064a670a000101ac104b019b0c27801f875224d93cf5cd80100080df9500000101080a876cd6503fa4f3f0"
+  },
+  {
+   "t": 0.175,
+   "ax25": "MD9IPP>MD9IPK",
+   "sport": 10112,
+   "dport": 39692,
+   "flags": 16,
+   "seq": 3644650957,
+   "ack": 528962084,
+   "len": 184
+  },
+  {
+   "t": 0.175,
+   "ax25": "MD9IPK>MD9IPP",
+   "sport": 39692,
+   "dport": 10112,
+   "flags": 16,
+   "seq": 528962084,
+   "ack": 3644651141,
+   "len": 0,
+   "ip": "45000034ee4b400040064a660a000101ac104b019b0c27801f875224d93cf68580100080de4800000101080a876cd68f3fa4f446"
+  },
+  {
+   "t": 0.43,
+   "ax25": "MD9IPP>MD9IPK",
+   "sport": 10112,
+   "dport": 39692,
+   "flags": 16,
+   "seq": 3644649117,
+   "ack": 528962084,
+   "len": 184
+  },
+  {
+   "t": 0.43,
+   "ax25": "MD9IPK>MD9IPP",
+   "sport": 39692,
+   "dport": 10112,
+   "flags": 16,
+   "seq": 528962084,
+   "ack": 3644651141,
+   "len": 0,
+   "ip": "45000040ee4c400040064a590a000101ac104b019b0c27801f875224d93cf685b010008016c500000101080a876cd78e3fa4f4460101050ad93cee9dd93cef55"
+  },
+  {
+   "t": 0.947,
+   "ax25": "MD9IPP>MD9IPK",
+   "sport": 10112,
+   "dport": 39692,
+   "flags": 16,
+   "seq": 3644649117,
+   "ack": 528962084,
+   "len": 184
+  },
+  {
+   "t": 0.947,
+   "ax25": "MD9IPK>MD9IPP",
+   "sport": 39692,
+   "dport": 10112,
+   "flags": 16,
+   "seq": 528962084,
+   "ack": 3644651141,
+   "len": 0,
+   "ip": "45000040ee4d400040064a580a000101ac104b019b0c27801f875224d93cf685b010008014c000000101080a876cd9933fa4f4460101050ad93cee9dd93cef55"
+  },
+  {
+   "t": 1.992,
+   "ax25": "MD9IPP>MD9IPK",
+   "sport": 10112,
+   "dport": 39692,
+   "flags": 16,
+   "seq": 3644649117,
+   "ack": 528962084,
+   "len": 184
+  },
+  {
+   "t": 1.992,
+   "ax25": "MD9IPK>MD9IPP",
+   "sport": 39692,
+   "dport": 10112,
+   "flags": 16,
+   "seq": 528962084,
+   "ack": 3644651141,
+   "len": 0,
+   "ip": "45000040ee4e400040064a570a000101ac104b019b0c27801f875224d93cf685b010008010ab00000101080a876cdda83fa4f4460101050ad93cee9dd93cef55"
+  },
+  {
+   "t": 4.054,
+   "ax25": "MD9IPP>MD9IPK",
+   "sport": 10112,
+   "dport": 39692,
+   "flags": 16,
+   "seq": 3644649117,
+   "ack": 528962084,
+   "len": 184
+  },
+  {
+   "t": 4.054,
+   "ax25": "MD9IPK>MD9IPP",
+   "sport": 39692,
+   "dport": 10112,
+   "flags": 16,
+   "seq": 528962084,
+   "ack": 3644651141,
+   "len": 0,
+   "ip": "45000040ee4f400040064a560a000101ac104b019b0c27801f875224d93cf685b0100080089d00000101080a876ce5b63fa4f4460101050ad93cee9dd93cef55"
+  },
+  {
+   "t": 8.088,
+   "ax25": "MD9IPP>MD9IPK",
+   "sport": 10112,
+   "dport": 39692,
+   "flags": 16,
+   "seq": 3644649117,
+   "ack": 528962084,
+   "len": 184
+  },
+  {
+   "t": 8.088,
+   "ax25": "MD9IPK>MD9IPP",
+   "sport": 39692,
+   "dport": 10112,
+   "flags": 16,
+   "seq": 528962084,
+   "ack": 3644651141,
+   "len": 0,
+   "ip": "45000040ee50400040064a550a000101ac104b019b0c27801f875224d93cf685b0100080f8da00000101080a876cf5783fa4f4460101050ad93cee9dd93cef55"
+  },
+  {
+   "t": 16.58,
+   "ax25": "MD9IPP>MD9IPK",
+   "sport": 10112,
+   "dport": 39692,
+   "flags": 16,
+   "seq": 3644649117,
+   "ack": 528962084,
+   "len": 184
+  },
+  {
+   "t": 16.58,
+   "ax25": "MD9IPK>MD9IPP",
+   "sport": 39692,
+   "dport": 10112,
+   "flags": 16,
+   "seq": 528962084,
+   "ack": 3644651141,
+   "len": 0,
+   "ip": "45000040ee51400040064a540a000101ac104b019b0c27801f875224d93cf685b0100080d7ae00000101080a876d16a43fa4f4460101050ad93cee9dd93cef55"
+  },
+  {
+   "t": 32.984,
+   "ax25": "MD9IPP>MD9IPK",
+   "sport": 10112,
+   "dport": 39692,
+   "flags": 16,
+   "seq": 3644649117,
+   "ack": 528962084,
+   "len": 184
+  },
+  {
+   "t": 32.985,
+   "ax25": "MD9IPK>MD9IPP",
+   "sport": 39692,
+   "dport": 10112,
+   "flags": 16,
+   "seq": 528962084,
+   "ack": 3644651141,
+   "len": 0,
+   "ip": "45000040ee52400040064a530a000101ac104b019b0c27801f875224d93cf685b0100080979a00000101080a876d56b83fa4f4460101050ad93cee9dd93cef55"
+  },
+  {
+   "t": 65.247,
+   "ax25": "MD9IPP>MD9IPK",
+   "sport": 10112,
+   "dport": 39692,
+   "flags": 16,
+   "seq": 3644649117,
+   "ack": 528962084,
+   "len": 184
+  },
+  {
+   "t": 65.247,
+   "ax25": "MD9IPK>MD9IPP",
+   "sport": 39692,
+   "dport": 10112,
+   "flags": 16,
+   "seq": 528962084,
+   "ack": 3644651141,
+   "len": 0,
+   "ip": "45000040ee53400040064a520a000101ac104b019b0c27801f875224d93cf685b0100080199300000101080a876dd4bf3fa4f4460101050ad93cee9dd93cef55"
+  },
+  {
+   "t": 120.276,
+   "ax25": "MD9IPK>MD9IPP",
+   "sport": 39692,
+   "dport": 10112,
+   "flags": 17,
+   "seq": 528962084,
+   "ack": 3644651141,
+   "len": 0,
+   "ip": "45000034ee54400040064a5d0a000101ac104b019b0c27801f875224d93cf68580110080092100000101080a876eabb43fa4f446"
+  },
+  {
+   "t": 120.525,
+   "ax25": "MD9IPK>MD9IPP",
+   "sport": 39692,
+   "dport": 10112,
+   "flags": 17,
+   "seq": 528962084,
+   "ack": 3644651141,
+   "len": 0,
+   "ip": "45000034ee55400040064a5c0a000101ac104b019b0c27801f875224d93cf68580110080082800000101080a876eacad3fa4f446"
+  },
+  {
+   "t": 120.773,
+   "ax25": "MD9IPK>MD9IPP",
+   "sport": 39692,
+   "dport": 10112,
+   "flags": 17,
+   "seq": 528962084,
+   "ack": 3644651141,
+   "len": 0,
+   "ip": "45000034ee56400040064a5b0a000101ac104b019b0c27801f875224d93cf68580110080073000000101080a876eada53fa4f446"
+  },
+  {
+   "t": 121.261,
+   "ax25": "MD9IPK>MD9IPP",
+   "sport": 39692,
+   "dport": 10112,
+   "flags": 17,
+   "seq": 528962084,
+   "ack": 3644651141,
+   "len": 0,
+   "ip": "45000034ee57400040064a5a0a000101ac104b019b0c27801f875224d93cf68580110080054800000101080a876eaf8d3fa4f446"
+  },
+  {
+   "t": 122.269,
+   "ax25": "MD9IPK>MD9IPP",
+   "sport": 39692,
+   "dport": 10112,
+   "flags": 17,
+   "seq": 528962084,
+   "ack": 3644651141,
+   "len": 0,
+   "ip": "45000034ee58400040064a590a000101ac104b019b0c27801f875224d93cf68580110080015800000101080a876eb37d3fa4f446"
+  },
+  {
+   "t": 124.253,
+   "ax25": "MD9IPK>MD9IPP",
+   "sport": 39692,
+   "dport": 10112,
+   "flags": 17,
+   "seq": 528962084,
+   "ack": 3644651141,
+   "len": 0,
+   "ip": "45000034ee59400040064a580a000101ac104b019b0c27801f875224d93cf68580110080f99700000101080a876ebb3d3fa4f446"
+  },
+  {
+   "t": 128.157,
+   "ax25": "MD9IPK>MD9IPP",
+   "sport": 39692,
+   "dport": 10112,
+   "flags": 17,
+   "seq": 528962084,
+   "ack": 3644651141,
+   "len": 0,
+   "ip": "45000034ee5a400040064a570a000101ac104b019b0c27801f875224d93cf68580110080ea5700000101080a876eca7d3fa4f446"
+  },
+  {
+   "t": 136.221,
+   "ax25": "MD9IPK>MD9IPP",
+   "sport": 39692,
+   "dport": 10112,
+   "flags": 17,
+   "seq": 528962084,
+   "ack": 3644651141,
+   "len": 0,
+   "ip": "45000034ee5b400040064a560a000101ac104b019b0c27801f875224d93cf68580110080cad700000101080a876ee9fd3fa4f446"
+  },
+  {
+   "t": 152.093,
+   "ax25": "MD9IPK>MD9IPP",
+   "sport": 39692,
+   "dport": 10112,
+   "flags": 17,
+   "seq": 528962084,
+   "ack": 3644651141,
+   "len": 0,
+   "ip": "45000034ee5c400040064a550a000101ac104b019b0c27801f875224d93cf685801100808cd700000101080a876f27fd3fa4f446"
+  },
+  {
+   "t": 183.325,
+   "ax25": "MD9IPK>MD9IPP",
+   "sport": 39692,
+   "dport": 10112,
+   "flags": 17,
+   "seq": 528962084,
+   "ack": 3644651141,
+   "len": 0,
+   "ip": "45000034ee5d400040064a540a000101ac104b019b0c27801f875224d93cf6858011008012d700000101080a876fa1fd3fa4f446"
+  }
+ ],
+ "control": [
+  {
+   "dir": "s>c",
+   "sport": 10111,
+   "dport": 50252,
+   "line": "220 PoPT FTP: no encryption, everything is readable on radio; PRIVAT means only for your call, not confidential. Password field: one-time code. Server time 2026-12-31 19:26 UTC."
+  },
+  {
+   "dir": "c>s",
+   "sport": 50252,
+   "dport": 10111,
+   "line": "USER anonymous"
+  },
+  {
+   "dir": "s>c",
+   "sport": 10111,
+   "dport": 50252,
+   "line": "331 Anonymous: any password."
+  },
+  {
+   "dir": "c>s",
+   "sport": 50252,
+   "dport": 10111,
+   "line": "PASS <masked>"
+  },
+  {
+   "dir": "s>c",
+   "sport": 10111,
+   "dport": 50252,
+   "line": "230 Anonymous: the file area, read only."
+  },
+  {
+   "dir": "c>s",
+   "sport": 50252,
+   "dport": 10111,
+   "line": "TYPE A"
+  },
+  {
+   "dir": "s>c",
+   "sport": 10111,
+   "dport": 50252,
+   "line": "200 ASCII (files are sent as they are)."
+  },
+  {
+   "dir": "c>s",
+   "sport": 50252,
+   "dport": 10111,
+   "line": "PASV"
+  },
+  {
+   "dir": "s>c",
+   "sport": 10111,
+   "dport": 50252,
+   "line": "227 Entering Passive Mode (172,16,75,1,39,128)."
+  },
+  {
+   "dir": "c>s",
+   "sport": 50252,
+   "dport": 10111,
+   "line": "NLST"
+  },
+  {
+   "dir": "s>c",
+   "sport": 10111,
+   "dport": 50252,
+   "line": "150 Listing (2)."
+  },
+  {
+   "dir": "s>c",
+   "sport": 10111,
+   "dport": 50252,
+   "line": "226 Done."
+  },
+  {
+   "dir": "c>s",
+   "sport": 50252,
+   "dport": 10111,
+   "line": "TYPE I"
+  },
+  {
+   "dir": "s>c",
+   "sport": 10111,
+   "dport": 50252,
+   "line": "200 Binary."
+  },
+  {
+   "dir": "c>s",
+   "sport": 50252,
+   "dport": 10111,
+   "line": "PASV"
+  },
+  {
+   "dir": "s>c",
+   "sport": 10111,
+   "dport": 50252,
+   "line": "227 Entering Passive Mode (172,16,75,1,39,128)."
+  },
+  {
+   "dir": "c>s",
+   "sport": 50252,
+   "dport": 10111,
+   "line": "RETR liesmich.txt"
+  },
+  {
+   "dir": "s>c",
+   "sport": 10111,
+   "dport": 50252,
+   "line": "150 liesmich.txt (34 bytes)."
+  },
+  {
+   "dir": "s>c",
+   "sport": 10111,
+   "dport": 50252,
+   "line": "226 Done."
+  },
+  {
+   "dir": "c>s",
+   "sport": 50252,
+   "dport": 10111,
+   "line": "CWD /PRIVAT"
+  },
+  {
+   "dir": "s>c",
+   "sport": 10111,
+   "dport": 50252,
+   "line": "550 No such directory."
+  },
+  {
+   "dir": "c>s",
+   "sport": 50252,
+   "dport": 10111,
+   "line": "QUIT"
+  },
+  {
+   "dir": "s>c",
+   "sport": 10111,
+   "dport": 50252,
+   "line": "221 73."
+  },
+  {
+   "dir": "s>c",
+   "sport": 10111,
+   "dport": 50258,
+   "line": "220 PoPT FTP: no encryption, everything is readable on radio; PRIVAT means only for your call, not confidential. Password field: one-time code. Server time 2026-12-31 19:26 UTC."
+  },
+  {
+   "dir": "c>s",
+   "sport": 50258,
+   "dport": 10111,
+   "line": "USER MD9FTU"
+  },
+  {
+   "dir": "s>c",
+   "sport": 10111,
+   "dport": 50258,
+   "line": "331 Code from your authenticator app, NOT your password. PoPT-H1 7916e9daf16229f24cdb5f1098956780"
+  },
+  {
+   "dir": "c>s",
+   "sport": 50258,
+   "dport": 10111,
+   "line": "PASS <masked>"
+  },
+  {
+   "dir": "s>c",
+   "sport": 10111,
+   "dport": 50258,
+   "line": "230 Logged in as MD9FTU."
+  },
+  {
+   "dir": "c>s",
+   "sport": 50258,
+   "dport": 10111,
+   "line": "PWD"
+  },
+  {
+   "dir": "s>c",
+   "sport": 10111,
+   "dport": 50258,
+   "line": "257 \"/\" is the current directory."
+  },
+  {
+   "dir": "c>s",
+   "sport": 50258,
+   "dport": 10111,
+   "line": "FEAT"
+  },
+  {
+   "dir": "s>c",
+   "sport": 10111,
+   "dport": 50258,
+   "line": "211-Features:"
+  },
+  {
+   "dir": "s>c",
+   "sport": 10111,
+   "dport": 50258,
+   "line": " EPSV\r\n PASV\r\n SIZE\r\n MDTM\r\n REST STREAM\r\n MLSD\r\n UTF8\r\n211 End"
+  },
+  {
+   "dir": "c>s",
+   "sport": 50258,
+   "dport": 10111,
+   "line": "TYPE I"
+  },
+  {
+   "dir": "s>c",
+   "sport": 10111,
+   "dport": 50258,
+   "line": "200 Binary."
+  },
+  {
+   "dir": "c>s",
+   "sport": 50258,
+   "dport": 10111,
+   "line": "PASV"
+  },
+  {
+   "dir": "s>c",
+   "sport": 10111,
+   "dport": 50258,
+   "line": "227 Entering Passive Mode (172,16,75,1,39,128)."
+  },
+  {
+   "dir": "c>s",
+   "sport": 50258,
+   "dport": 10111,
+   "line": "RETR test/f2k.bin"
+  },
+  {
+   "dir": "s>c",
+   "sport": 10111,
+   "dport": 50258,
+   "line": "150 f2k.bin (2048 bytes)."
+  },
+  {
+   "dir": "s>c",
+   "sport": 10111,
+   "dport": 50258,
+   "line": "226 Done."
+  }
+ ]
+}
