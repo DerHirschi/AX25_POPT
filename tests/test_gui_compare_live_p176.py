@@ -497,12 +497,10 @@ PEER_N = {'klein': 2, 'x1': 5, 'x10': 20}           # P's local stations announc
 LIVE_DEADLINE.update({'side:1.routing': 10.0, 'rpage:operation.nodes': 15.0, 'rpage:operation.links': 15.0,
                       'side:1.bbs': 10.0, 'window:pms_fwq_q': 15.0, 'window:pms_msg_center': 15.0,
                       'side:1.tracer': 10.0, 'side:1.prp': 10.0})
-# GCV-32, part of GCV-26 (coordination 31.12., fix CORE-GCV26): snapshot_changed of a local_only snapshot went only to
-# origin local - the remote admin learns a new version from the 30 s safety net (SnapVersions.MAX_AGE_S): ~20 s late.
-# Late steps of these keys are noted (GCLK) and the case skipped; after the fix they must follow within the deadline
-# (acceptance of GCV-26: remove them here)
-KNOWN_LIVE = {'side:1.bbs': 'GCV-26 (GCV-32) bbs.state', 'window:pms_fwq_q': 'GCV-26 (GCV-32) bbs.state',
-              'side:1.tracer': 'GCV-26 (GCV-32) aprs.traces'}
+# KNOWN_LIVE: a late remote step of a key (GCLK, the case skipped) until its fix - GCV-32 (part of GCV-26:
+# snapshot_changed of a local_only snapshot went only to origin local, ~20 s late remotely) was side:1.bbs,
+# window:pms_fwq_q and side:1.tracer; after the fix they follow within the deadline
+KNOWN_LIVE = {}     # GCV-26 (GCV-32) bbs.state / aprs.traces: fixed with CORE-GCV26 (head >= c0180717f), taken out
 # an entry '<key>@<step>' is known for that step only (GCV-35, the channel button's compression mark after the PRP
 # connect: fixed with CORE-501 on c0180717f, taken out)
 
