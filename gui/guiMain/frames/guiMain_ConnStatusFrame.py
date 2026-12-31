@@ -335,6 +335,27 @@ class ConnStatusBar(ttk.Frame):
             self._cs_var.set(shown)
             self._wrap_after_text()
 
+    def update_history(self, tr):
+        """ A12: the load of the remote GUI's histories, n/m channels; hidden when nothing loads """
+        reader = getattr(self._gui_root, 'ui_streams', None)
+        progress = getattr(reader, 'history_progress', None)
+        got = progress() if callable(progress) else None
+        if got is None:
+            shown = ''
+        else:
+            done, total = got
+            shown = tr('qso_hist_load').format(done, total or '?')
+            self._hist_full = tr('qso_hist_load_tip').format(done, total or '?')
+        if shown != self._hist_var.get():
+            self._hist_var.set(shown)
+        packed = bool(self._hist_f.winfo_manager())
+        if shown and not packed:
+            self._hist_f.pack(side='left', expand=False, anchor='center')
+            self._wrap_after_text()                 # TB-FG-5: the tail grew, a second line if one does not fit
+        elif not shown and packed:
+            self._hist_f.pack_forget()
+            self._wrap_after_text()
+
     def update_charset_note(self):
         """ 1-s tasker: the charset note fits the bar again and goes away after CHARSET_NOTE_S """
         if not self._cs_f.winfo_manager():
