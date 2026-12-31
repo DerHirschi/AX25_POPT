@@ -273,6 +273,11 @@ IMPORT_ALLOWED = IMPORT_ALLOWED_LEGACY | IMPORT_PURE
 # only some names: only the names listed here are free, and only as 'from <module> import <name>'; any other name
 # (a driver class, a submodule) and 'import <package>' count
 IMPORT_PURE_NAMES = {
+    # R83 folder rule (cfg/dir_rule): the two checks of a given value (os.path only; the GUI asks them on the core's
+    # computer only, here=True - the core checks every way of storing itself). Not note_set (log and security audit)
+    'cfg.dir_rule': frozenset(('area_refusal', 'area_warning')),
+    # GCV-12/13 (R83): the core's Conflict text the settings window looks for; the remote copy itself stays counted
+    'cfg.cfg_remote_copy': frozenset(('CONFLICT_MARK',)),
     'ax25.ax25_ports': frozenset((
         'PORT_TYPES',       # the port type names, no driver loads (R59 lazy package; AX25DeviceTAB loads all drivers)
     )),

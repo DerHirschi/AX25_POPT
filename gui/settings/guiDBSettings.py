@@ -19,7 +19,6 @@ from gui.settings.cfg_write import cfg_tx
 from gui.settings import core_link
 from gui.settings import db_model as dm
 from gui.settings import sd_mode_model as sdm
-from gui.settings.speech_block import remote_gui
 from gui.settings.port_settings.common import STATE_SYMBOL, show_state
 from gui.settings.settings_base import SettingsTab
 from gui.settings import remote_fields
@@ -248,7 +247,7 @@ class DBSettings(SettingsTab):
 
     def save_config(self) -> bool:
         old_db, old_maint = self.cfg_view().get_db_cfg(), self.cfg_view().get_db_maint_cfg()
-        here = not remote_gui(self)
+        here = not remote_fields.remote_gui(self)
         new_db, new_maint, self.errors = dm.collect(self._form_now(), old_db, old_maint, self._lang, here=here)
         old_sd = self._sd_cfg()
         new_sd, sd_errors = sdm.collect(self._sd_form_now(), old_sd, self._get)

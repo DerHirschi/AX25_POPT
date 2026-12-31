@@ -22,6 +22,7 @@ from tkinter import messagebox, ttk
 from gui.gui_classes.guiCL_info import info_icon
 from gui.guiMain.ask_again import AskAgain, after_again
 from gui.settings import core_link
+from gui.settings.remote_fields import remote_gui
 
 RATE_RANGE = (50, 200)          # as sound.speech.RATE_RANGE (the core answers its own, the block takes that one)
 RATE_DEFAULT = 100
@@ -29,15 +30,6 @@ WRAP = 420
 COMBO_W = 34
 ENGINE_LOCAL, ENGINE_GTTS = 'local', 'gtts'     # as sound.sound_const (the GUI imports no sound module)
 PAGE_KEY = 'gen_tab_speech'     # the inner tab of Settings > General (its title: this string key)
-
-
-def remote_gui(owner) -> bool:
-    """ the GUI is a network client of the core (its config mirror is remote, PRIO 172) """
-    try:
-        from gui.guiMain.ui_access import mirror_of
-        return getattr(mirror_of(owner), 'remote', False) is True
-    except Exception:           # noqa: BLE001  no main window / mirror (tests): this computer
-        return False
 
 
 def voice_choices(info, get) -> list:

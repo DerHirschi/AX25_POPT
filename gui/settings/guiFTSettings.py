@@ -17,7 +17,6 @@ from gui.settings import ft_model as fm
 from gui.settings.port_settings.common import show_state
 from gui.settings.settings_base import SettingsTab
 from gui.settings import remote_fields
-from gui.settings.speech_block import remote_gui
 
 WRAP = 560
 ROW_PAD = 0         # px above/below a field row: 'Receive' has 15 fields and a hint; 1 px was 15 px too tall in the
@@ -192,8 +191,8 @@ class FTSettings(SettingsTab):
             old = self.cfg_view().get_ft_cfg()
             log_cfg = dict(self.cfg_view().get_logging_cfg())
             new, log_on, self.errors = fm.collect(form, old, log_cfg, self._lang, self._form,
-                                                  here=not remote_gui(self))
-            warning = '' if self.errors or remote_gui(self) else fm.dir_warning(old, new, self._lang)
+                                                  here=not remote_fields.remote_gui(self))
+            warning = '' if self.errors or remote_fields.remote_gui(self) else fm.dir_warning(old, new, self._lang)
             if not self.errors:
                 with cfg_tx(self) as tx:
                     if new != old:
