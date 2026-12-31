@@ -107,9 +107,8 @@ class _Chat(PairCase):
         if self.FORM != 'mock':
             s.expect(r'\]>: ' + re.escape(text) + r'\r')
 
-    # KNOWN GCV-44/48 (state 10, TESTWACHE>PLAN-AUTOMATION-3): the lines of one frame become ONE message
-    # ('[MD1TAF]>: hallo //Q') - //Q is not seen. achat.txt: 'Eingegebene Zeilen gehen als APRS-Nachricht hinaus'
-    @unittest.expectedFailure
+    # GCV-78 (state 10, TESTWACHE>CORE-19; was KNOWN GCV-44/48): the lines of one frame were ONE message
+    # ('[MD1TAF]>: hallo //Q') - //Q was not seen. achat.txt: 'Eingegebene Zeilen gehen als APRS-Nachricht hinaus'
     def test_achat_lines_in_one_frame(self):
         s = self._achat('MD1TAF')
         s.send(b'hallo\r//Q\r', eol=b'')

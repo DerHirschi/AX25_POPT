@@ -2109,7 +2109,13 @@ class DefaultCLI(object):
             return
         self._charset_feed(data)
         self._feed_banner(data)
+        self._exec_frame(data)
+
+    def _exec_frame(self, data: bytes):
+        """ one frame (or the rest of one, GCV-78) to the CLI in its state now """
         if self._prefix_lines(data):
+            return
+        if self._line_state_lines(data):
             return
         if not self._splits_frame(data):
             # a dialog started by a line before (SYS, connect ...) gets a held start of a line too
@@ -2192,6 +2198,43 @@ class DefaultCLI(object):
         """ True: this input goes to the state in one piece, never line by line (BOX: forward partner, FWDNEG);
             asked again before each further line of a frame with the rest """
         return False
+
+    def _line_states(self) -> tuple:
+        """ GCV-78: the states in which every line of a frame is one input of its own: ACHAT (every typed line is one
+            APRS message, achat.txt; '//Q' ends the chat) """
+        chat = getattr(self, '_aprs_chat_cmds', None)
+        return (chat.own_state_id,) if chat is not None else ()
+
+    def _line_state_lines(self, data: bytes) -> bool:
+        """ GCV-78 (TESTWACHE>CORE-19, rest of GCV-44/48): in a line state (_line_states) the lines of one frame run
+            one by one - 'hallo' CR '//Q' CR was one message 'hallo //Q', the chat went on. Rule of 6c7094bdb: a
+            half line waits for its end (over the frame border), at most max_frame_lines lines per frame, empty
+            lines left out. A line that leaves the state (//Q) gives the rest of the frame to the state then (the
+            command state takes it line by line again). False: no line state, as before """
+        if self.state_index not in self._line_states():
+            return False
+        state = self.state_index
+        data = self._complete_lines(data)
+        if not data:
+            return True
+        for nr, (line, rest) in enumerate(split_frame_lines(data)):
+            if nr >= self.max_frame_lines:
+                logger.debug(self._logTag + f"CLI: more than {self.max_frame_lines} lines in a frame, rest dropped")
+                self.send_output(f'\r # Max. {self.max_frame_lines} lines per frame\r', env_vars=False)
+                return True
+            self._exec_input(line)
+            new_cli = getattr(self._connection, 'cli', self)
+            if new_cli is not self:
+                if rest and new_cli is not None:
+                    new_cli.cli_exec(rest)
+                return True
+            if self._crone_state_index == 100:
+                return True
+            if self.state_index != state:
+                if rest:
+                    self._exec_frame(rest)
+                return True
+        return True
 
     def _prefix_lines(self, data: bytes) -> bool:
         """ GCV-48 (KOORDINATION>CORE-284): a '//' CLI (user, sysop) in the command state runs every line of a
