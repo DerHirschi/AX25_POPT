@@ -539,7 +539,7 @@ class ConfigTab(ttk.Frame):
     def _build_beacon(self, frame):
         """Status beacon (like TNN Statusbake): interval and the radio ports it goes out on."""
         s = self._getTabStr
-        box = ttk.LabelFrame(frame, text=s('rt_cfg_beacon'), padding=(6, 2))     # GUI-2-139: the right column
+        box = ttk.LabelFrame(frame, text=s('rt_cfg_beacon'), padding=(6, 0))     # GUI-2-139: the right column
         box.grid(row=0, column=1, sticky='nw', padx=4, pady=(4, 0))                # was 16 px too high (RU)
         # the hint behind ⓘ (user 22.12.: the page fits 1280x720 with wider fonts, no scroll bar)
         _default, low, high = BEACON_LIMITS['status_interval']
@@ -574,14 +574,16 @@ class ConfigTab(ttk.Frame):
         # GCV-2 fit: from 3 ports two a row - one a row, 4 ports made the page 20 px too high (1280x720, +10 %)
         per_row = 2 if len(choices) > 2 else 1
         label, info = self._beacon_head
-        label.grid(row=2, column=0, columnspan=2 if per_row == 1 else 1, sticky='w', pady=(6, 1))
+        # over the interval label and its box: alone in column 0 the long FR text made the page too wide
+        head_y = (6, 1) if per_row == 1 else (1, 0)     # two a row: the head row tight (RU, awthemes 12 px high)
+        label.grid(row=2, column=0, columnspan=2, sticky='w', pady=head_y)
         if per_row == 1:
-            info.grid(row=2, column=2, sticky='e', pady=(6, 1))
+            info.grid(row=2, column=2, sticky='e', pady=head_y)
         else:                               # two a row: 'METRIC' once above each column, not beside every box
-            info.grid(row=2, column=1, sticky='e', pady=(6, 1))
+            info.grid(row=2, column=3, sticky='w', padx=(8, 0), pady=head_y)
             for col in (2, 5):
                 made.append(ttk.Label(box, text='METRIC'))
-                made[-1].grid(row=2, column=col, sticky='w', pady=(6, 1))
+                made[-1].grid(row=2, column=col, sticky='w', pady=head_y)
         for index, (port_id, (name, typ)) in enumerate(choices):
             row, col = 3 + index // per_row, 3 * (index % per_row)
             var = tk.BooleanVar(self)
@@ -867,7 +869,8 @@ class ConfigTab(ttk.Frame):
             # a note beside each port made the page too wide, one below each too high (4 ports, +10 % fonts)
             label = ttk.Label(ports, text=f'{port_id}: {name} ({typ})')
             label.grid(row=index, column=0, sticky='w', pady=1)
-            box = ttk.Combobox(ports, state='readonly', width=14, values=modes)
+            # 12: the longest mode text has 11 characters ('THENET (N-)'); 14 made ES 6 px too wide (awthemes)
+            box = ttk.Combobox(ports, state='readonly', width=12, values=modes)
             box.grid(row=index, column=1, padx=6)
             box.bind('<<ComboboxSelected>>', lambda _e: (self._mark(), self._update_auto_ports()))
             param_tip(pt.AUTO_PORT, box)
