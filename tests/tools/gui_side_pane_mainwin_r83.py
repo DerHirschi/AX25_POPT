@@ -5,6 +5,7 @@ for each theme (argv: themes), language and size (1280x720, 1536x810) the main w
 divider dragged to the bottom, the top and the middle; the guard's answer measured from outside: the rest of each
 pane below its tab rows (both levels: Post > BBS in the lower, Set > Kanal in the upper frame). One line
 'RESULT <json>' per window, then os._exit (the core's threads). Environment: GO_ROOT (code).
+In tests/tools: it starts a core and reads argv, discover never loads it (TESTWACHE-184).
 """
 import faulthandler
 import json
@@ -129,19 +130,26 @@ def _tk_init(self, *a, **kw):
 
 tk.Tk.__init__ = _tk_init
 
-themes = sys.argv[1:] or ['default']
-langs = [int(x) for x in os.environ.get('SP_LANGS', ','.join(str(i) for i in range(11))).split(',')]
-for theme in themes:
-    for lang in langs:
-        for width, height in SIZES:
-            POPT_CFG.set_guiCFG_style_name(theme)
-            POPT_CFG.set_guiCFG_language(lang)
-            POPT_CFG.set_guiPARM_main({'gui_parm_main_width': width, 'gui_parm_main_height': height})
-            RESULTS.clear()
-            Probe(core)
-            WINDOWS.clear()
-            row = {'theme': theme, 'lang': lang, 'size': f'{width}x{height}',
-                   'style': STYLE[-1] if STYLE else '', 'got': RESULTS[0] if RESULTS else {'error': 'no measure'}}
-            print('RESULT ' + json.dumps(row), flush=True)
-sys.stdout.flush()
-os._exit(0)
+
+
+def main():
+    themes = sys.argv[1:] or ['default']
+    langs = [int(x) for x in os.environ.get('SP_LANGS', ','.join(str(i) for i in range(11))).split(',')]
+    for theme in themes:
+        for lang in langs:
+            for width, height in SIZES:
+                POPT_CFG.set_guiCFG_style_name(theme)
+                POPT_CFG.set_guiCFG_language(lang)
+                POPT_CFG.set_guiPARM_main({'gui_parm_main_width': width, 'gui_parm_main_height': height})
+                RESULTS.clear()
+                Probe(core)
+                WINDOWS.clear()
+                row = {'theme': theme, 'lang': lang, 'size': f'{width}x{height}', 'style': STYLE[-1] if STYLE else '',
+                       'got': RESULTS[0] if RESULTS else {'error': 'no measure'}}
+                print('RESULT ' + json.dumps(row), flush=True)
+    sys.stdout.flush()
+    os._exit(0)
+
+
+if __name__ == '__main__':
+    main()

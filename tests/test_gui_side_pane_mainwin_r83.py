@@ -3,7 +3,7 @@ import cli  # noqa: F401  (import order: avoids circular imports)
 window at 1280x720 and 1536x810, 11 languages x 6 themes, fonts +10 %: dragged to the bottom, the top and the middle,
 every pane keeps its tab rows whole (both levels: Post > BBS below, Set > Kanal above) - the folded one with its
 margin below them (TAB_MARGIN_PX, the sash taken into account) -
-and the big pane takes the rest of the side frame. The window is built by tests/gui_side_pane_mainwin_r83.py in a
+and the big pane takes the rest of the side frame. The window is built by tests/tools/gui_side_pane_mainwin_r83.py in a
 fresh work folder with a real core (as R81), one process per theme. Prints the tightest rest per position. """
 import json
 import os
@@ -31,7 +31,7 @@ def run_theme(theme, langs=None):
         work = _work_dir(base)
         if awthemes_dir():          # the main window loads them from data/awthemes-10.4.0 of its folder
             os.symlink(awthemes_dir(), os.path.join(work, STYLES_AWTHEMES_PATH))
-        proc = subprocess.run([sys.executable, os.path.join(HERE, 'gui_side_pane_mainwin_r83.py'), theme],
+        proc = subprocess.run([sys.executable, os.path.join(HERE, 'tools', 'gui_side_pane_mainwin_r83.py'), theme],
                               cwd=work, env=env, stdin=subprocess.DEVNULL, capture_output=True,
                               text=True, timeout=1500)
     rows = [json.loads(ln[len('RESULT '):]) for ln in proc.stdout.splitlines() if ln.startswith('RESULT ')]
