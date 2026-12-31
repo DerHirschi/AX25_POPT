@@ -147,8 +147,22 @@ class RoutingWindow:
         if self._role_locked:                # GCV-36, see above
             from gui.guiMain.unread_note import role_refused
             role_refused(self, s('rt_win_title'))
+            self._cover_tabs(s('rt_win_title'))
         if self._present is False:
             self.set_status(s('rt_no_engine'), 'down')
+
+    def _cover_tabs(self, title: str):
+        """ GCV-90: locked for the role - every tab gets the cover of the side pages (GCV-26/36, 'gcv_role_cover'
+        with the shared note text) over its empty tables; the note line under the tabs alone is not seen on a tab
+        (Nodes, Links ...) that is shown or taken by itself """
+        from gui.guiMain.unread_note import role_text
+        text = role_text(title)
+        for tab in self._tabs.values():
+            cover = ttk.Frame(tab, name='gcv_role_cover')
+            ttk.Label(cover, text=text, foreground='red', wraplength=520, justify='center',
+                      anchor='center').place(relx=0.5, rely=0.4, anchor='center')
+            cover.place(relx=0, rely=0, relwidth=1, relheight=1)
+            cover.lift()
 
     def _add_area(self, area: str, title: str, tabs: list):
         """tabs: (key, title, class). A single tab with title None fills the area itself."""
