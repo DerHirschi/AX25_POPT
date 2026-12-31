@@ -3545,6 +3545,16 @@ class AX25Conn:
 
     def handle_N2_fail(self):
         self.l2_end_reason = 'failed'
+        if self.__dict__.get('_own_link_reset'):
+            # GCV-49: our link reset (SABM after FRMR / N(R) error) of an established link got no answer - the
+            # link is lost, it was no connect ('*** Failed to connect to' is the connect way's text, handbook)
+            self.l2_end_cause = f'link reset not answered ({int(self.n2)} SABM)'
+            text = f'\n*** Link to {self.to_call_str} lost (link reset not answered) > Port {self.own_port.port_id}\n'
+            logger.info(f"Conn {self.uid}: link reset not answered by {self.to_call_str} - link lost (DISC)")
+            self.send_to_link(text.encode('ASCII', 'ignore'))
+            self.send_sys_Msg_to_gui(text)
+            self.send_DISC_ctlBuf()
+            return
         to_qso_win = f'\n*** Failed to connect to {self.to_call_str} > ' \
                      f'Port {self.own_port.port_id}\n'
         user_db_ent = self._userDB.get_entry(self.to_call_str, add_new=False)
