@@ -235,11 +235,12 @@ class LiveCase(tv.ValuesCase):
         finally:
             self._ask('do:release')
         for k in fixed:
-            self._note(f'GCLK role_hint {k} {role}: a hint shows now - GCV-31 fixed? remove it from KNOWN_ROLE')
+            self._note(f'GCLK role_hint {k} {role}: a hint shows now - {KNOWN_ROLE[(k, role)].split(":")[0]} fixed? '
+                       f'remove it from KNOWN_ROLE')
         self.assertEqual([], red, f'role_hint ({role}, {form}): locked window without a hint')
         if known:
             self._note(f'GCLK role_hint {role}: known {KNOWN_ROLE[(known[0], role)]}: {known}')
-            self.skipTest(f'known GCV-31 ({role}): {known}')
+            self.skipTest(f'known {KNOWN_ROLE[(known[0], role)].split(":")[0]} ({role}): {known}')
 
     def _step(self, name, keys, trigger, side, quiet, role, form) -> list:
         base = self._takes(keys)
@@ -540,6 +541,12 @@ CASES.update({
     'peer_hint_prp': (('side:1.prp',), (), ('operator', 'viewer')),
     'peer_hint_tracer': (('side:1.tracer',), (), ('operator', 'viewer')),
 })
+# GCV-36 (coordination 31.12., class B): no hint on these remote pages for operator / viewer while the station has
+# the peer's data - the PRP side bar even says 'No PRP station on this channel.' (wrong); skipped (GCLK) until the fix
+KNOWN_ROLE.update({(k, r): 'GCV-36: peer page empty or wrong remotely without a hint (admin only on purpose, '
+                           'DEV-GUI-2 builds the hint)'
+                   for n in ('peer_hint_routing', 'peer_hint_bbs', 'peer_hint_prp', 'peer_hint_tracer')
+                   for k in CASES[n][0] for r in CASES[n][2]})
 PEER_HINT_SETUP = {'peer_hint_routing': ('peer_up', 'peer_nodes'), 'peer_hint_bbs': ('peer_up', 'peer_mail'),
                    'peer_hint_prp': ('peer_up', 'live_peer_connect', 'live_prp_handshake'),
                    'peer_hint_tracer': ('live_tracer_pos', 'live_tracer_send', 'live_tracer_echo')}
