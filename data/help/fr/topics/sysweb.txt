@@ -6,7 +6,7 @@ permet de la gérer, comme la GUI distante. Il est désactivé par défaut et ne
 tourne que sur l'ordinateur de la station (Paramètres › Web › Web système, par
 défaut http://127.0.0.1:10082/).
 Accès seulement dans le programme : base des utilisateurs, indicatif de base du
-sysop, onglet « Remote Rechte », cadre « Accès sysop : GUI distante et web
+sysop, onglet « Remote Rechte », cadre « Accès sysop : GUI à distance et web
 système » : rôle admin, operator ou viewer, puis « Définir le mot de passe … »
 (10 à 128 caractères, au moins 12 pour admin). Sans GUI : PoPT.py
 --set-password <call> --for web --role admin. Jamais par radio, Telnet ou web.

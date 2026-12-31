@@ -6,7 +6,7 @@ geri-la, como a GUI remota. Está desligada por omissão e só corre no computad
 da estação (Definições › Web › Web do sistema, por omissão
 http://127.0.0.1:10082/).
 Acesso só no programa: base de utilizadores, indicativo base do sysop,
-separador "Remote Rechte", quadro "Acesso sysop: GUI remota e web do sistema":
+separador "Remote Rechte", quadro "Sysop: GUI remota e web do sistema":
 papel admin, operator ou viewer, depois "Definir palavra-passe …" (10 a 128
 caracteres, para admin pelo menos 12). Sem GUI: PoPT.py --set-password <call>
 --for web --role admin. Nunca por rádio, Telnet ou web. Enquanto o controlo
