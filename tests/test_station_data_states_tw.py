@@ -10,6 +10,7 @@ The measure is the handbook (doc/AX25_PoPT: "Info und Benutzerangaben", "Steuerz
 - $destName in the C text: the name of the other station if known, else its call.
 Every check of a stored value reads the user DB of S (hook station_data_hooks:udb). Each test has its own call.
 """
+import os
 import re
 import unittest
 
@@ -177,7 +178,8 @@ class _Known(_Base):
         s2.disc()
 
 
-CORE_FORMS = ('mock',)
+# forms of this module; POPT_FUNK_T208_FORMS=mock.real.delay picks some (suite.sh passes POPT_FUNK_* only)
+CORE_FORMS = tuple(f for f in (os.environ.get('POPT_FUNK_T208_FORMS') or 'mock').split('.') if f)
 for _t in (_Unknown, _Overwrite, _Known):
     globals().update(form_classes(_t, CORE_FORMS))
 
