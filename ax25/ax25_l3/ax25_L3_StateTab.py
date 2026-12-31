@@ -11,6 +11,12 @@ from cfg.logger_config import logger
 ###########################################################################
 ###########################################################################
 ###########################################################################
+# GCV-102 (Jagd R83 J83-4): a DISC of the peer again within this time after the DISC we answered with UA is its copy
+# (AXIP, AX-DUPE: the datagram twice): no DM to it - the peer connects again at once after our UA, the DM came after
+# its new SABM and refused it. A repeat after its T1 (our UA lost) comes later and gets DM as before.
+DISC_COPY_S = 2.0
+
+
 class DefaultStat(object):
     stat_index = 0  # ENDE Verbindung wird gelöscht...
 
@@ -172,6 +178,7 @@ class DefaultStat(object):
         """UA, wenn der DISC-Block ohne Poll empfangen wurde."""
         if self._cmd or not self._pf:
             self._ax25conn.send_UA(self._pf)
+            self._ax25conn._peer_disc_at = time.monotonic()     # GCV-102: S1 answers a copy of it with nothing
         self.S1_end_connection()
 
     def _rx_UA(self):
@@ -456,6 +463,13 @@ class S1Frei(DefaultStat):  # INIT RX
         # Handle Incoming Connection
 
     def _rx_DISC(self):
+        conn = self._ax25conn
+        at = getattr(conn, '__dict__', {}).get('_peer_disc_at')
+        if at is not None and time.monotonic() - at < DISC_COPY_S:
+            # GCV-102: the copy of the DISC we answered with UA just now - one copy, no DM, no second end
+            conn._peer_disc_at = None
+            logger.debug(f"Conn {getattr(conn, 'uid', '')}: copy of the DISC after our UA, no DM")
+            return
         self._reject()
         """
         self.ax25conn.send_DM()

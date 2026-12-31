@@ -890,13 +890,19 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         the ended link's object waits for its cleanup in state 1/0 (tx and GUI buffers), the SABM was taken on it:
         UA, state 5, but the old CLI in its old state - no C text, no prompt, the session hung. Now the old object is
         cleaned up at once and the SABM builds a new connection, as any later one. True: the object is gone. Its
-        control frames still waiting (the UA of the DISC): kept, the frame goes to the object as before. """
+        control frames still waiting (the UA of the DISC): kept, the frame goes to the object as before.
+        GCV-102 (Jagd R83 J83-4): a DM still waiting answers a copy of the DISC (AXIP, AX-DUPE) - sent after the
+        new SABM the peer reads it as the refusal of its connect: it is dropped, the SABM builds the new link. """
         if getattr(getattr(ax25_frame, 'ctl_byte', None), 'flag', '') not in ('SABM', 'SABME'):
             return False
         if conn.__dict__.get('_link_ended') is not True or getattr(conn, 'l3_state_id', None) not in (0, 1):
             return False
-        if getattr(conn, 'tx_buf_ctl', None):
-            return False
+        waiting = getattr(conn, 'tx_buf_ctl', None)
+        if waiting:
+            if any(getattr(getattr(f, 'ctl_byte', None), 'flag', '') != 'DM' for f in waiting):
+                return False
+            logger.debug(f"Conn {ax25_frame.addr_uid}: SABM after the end - the DM to a copy of the DISC dropped")
+            conn.tx_buf_ctl = []
         conn.cleanup_force = True
         conn.conn_cleanup()
         uid = str(ax25_frame.addr_uid)
