@@ -418,7 +418,9 @@ KNOWN_ROLE = {(k, r): 'GCV-31: remote shows an empty table instead of a hint (lo
               for k in CASES['role_hint'][0] for r in CASES['role_hint'][2]}
 
 
-NO_HINT = re.compile(r'^\s*(no data|no entries|-|…|\.\.\.)\s*$', re.I)     # an empty view, not a hint
+NO_HINT = re.compile(r'^\s*(no data|no entries|-|…|\.\.\.'
+                     r'|no prp station on this channel\.?)\s*$', re.I)     # an empty view, not a hint
+# (TESTWACHE-205: the PRP side bar's own empty text - with a PRP link at the station it is no hint but wrong)
 
 
 def role_hint(local, remote, key):
