@@ -222,6 +222,25 @@ def _busy_args(reason, on, call: str):
 
 
 
+def drain_left_qso(conn) -> int:
+    """ GCV-104 (Jagd R83 J83-5): a forced cleanup (cleanup_force: shutdown, a SABM right after the DISC, GCV-81)
+        removes the object with lines still in rx_tx_buf_guiData - nobody reads them any more: the QSO stream takes
+        them only on a channel (end_line of connection_manager.end_connection), the QSO store (qso_drain_task, 0.5 s)
+        never again. They go to the QSO store now, as qso_drain_task would have moved them; on a channel with the
+        stream on they stay for end_line. Returns the number of entries moved. Never raises. """
+    handler = getattr(conn, '_popt_handler', None)
+    streamed = getattr(getattr(handler, 'ui_streams', None), 'qso_on', False) is True
+    if streamed and int(getattr(conn, 'ch_index', 0) or 0):
+        return 0
+    get_store = getattr(handler, 'get_qso_store', None)
+    try:
+        store = get_store() if callable(get_store) else None
+        return int(store.drain_conn(conn)) if store is not None else 0
+    except Exception as ex:
+        logger.warning(f"conn_cleanup {getattr(conn, 'uid', '?')}: QSO lines left not kept: {ex!r}")
+        return 0
+
+
 def station_user_db_ent(conn):
     """ the user DB entry of the station (created if new). GCV-91 (handbook 4: UTF-8 is the default): a NEW Telnet
         station - no entry yet, or a held guest's volatile one - gets UTF-8 instead of the entry default CP437; a
@@ -3155,6 +3174,8 @@ class AX25Conn:
         if self.__dict__.get('_cleaned_up'):
             return      # done once already (B-0430: S0 and the port cron in the same round gave two log lines)
         self._cleaned_up = True
+        if getattr(self, 'cleanup_force', False) is True and not self.rx_tx_buf_guiData.is_empty:
+            drain_left_qso(self)        # GCV-104: nobody reads a removed object
         AX25Conn._pp_flush(self, final=True)
         self._link_cleanup()
         self._bbsFwd_disc()
