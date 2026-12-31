@@ -503,9 +503,13 @@ LIVE_DEADLINE.update({'side:1.routing': 10.0, 'rpage:operation.nodes': 15.0, 'rp
 # GCV-26 (GCV-32) bbs.state / aprs.traces: fixed with CORE-GCV26 (head >= c0180717f), taken out.
 # GCV-38 (coordination 31.12., class A): after the PRP disconnect the side bar's CLI-ESC check stays 1 remotely
 # (> 120 s, local 0) - x10 only, 2 of 4 runs: sporadic (absent is no 'fixed')
-KNOWN_LIVE = {'side:1.prp@live_disco': 'GCV-38 PRP side bar CLI-ESC check after the disconnect'}
-KNOWN_LIVE_FORMS = {'side:1.prp@live_disco': ('x10',)}     # entry -> forms it holds in (absent: every form)
-SPORADIC_LIVE = {'side:1.prp@live_disco'}
+# GCV-39 (coordination 31.12., class B): after the PRP disconnect the channel button stays 'MD6...' green remotely
+# (> 96 s, local '1' red) - x10 only, 2 of 7 runs: sporadic
+KNOWN_LIVE = {'side:1.prp@live_disco': 'GCV-38 PRP side bar CLI-ESC check after the disconnect',
+              'main:ch_buttons@live_disco': 'GCV-39 channel button after the PRP disconnect'}
+KNOWN_LIVE_FORMS = {'side:1.prp@live_disco': ('x10',),     # entry -> forms it holds in (absent: every form)
+                    'main:ch_buttons@live_disco': ('x10',)}
+SPORADIC_LIVE = {'side:1.prp@live_disco', 'main:ch_buttons@live_disco'}
 
 
 def _known_live(form) -> dict:
