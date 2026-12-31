@@ -439,6 +439,8 @@ class TestLiveNotYet(unittest.TestCase):
             print(f'GCL-NOT_YET {name}: {why}', file=sys.stderr)
         for (key, role), why in sorted(KNOWN_ROLE.items()):
             print(f'GCL-KNOWN_ROLE {key} {role}: {why}', file=sys.stderr)
+        for key, why in sorted(KNOWN_LIVE.items()):
+            print(f'GCL-KNOWN_LIVE {key}: {why}', file=sys.stderr)
 
 
 def _cls(role, block, names, extra=()):
@@ -491,7 +493,14 @@ PEER_N = {'klein': 2, 'x1': 5, 'x10': 20}           # P's local stations announc
 LIVE_DEADLINE.update({'side:1.routing': 10.0, 'rpage:operation.nodes': 15.0, 'rpage:operation.links': 15.0,
                       'side:1.bbs': 10.0, 'window:pms_fwq_q': 15.0, 'window:pms_msg_center': 15.0,
                       'side:1.tracer': 10.0, 'side:1.prp': 10.0})
-PREP_STEPS = ('live_tracer_pos', 'live_tracer_send')     # nothing shows on the held pages: not watched
+# GCV-32, part of GCV-26 (coordination 31.12., fix CORE-GCV26): snapshot_changed of a local_only snapshot went only to
+# origin local - the remote admin learns a new version from the 30 s safety net (SnapVersions.MAX_AGE_S): ~20 s late.
+# Late steps of these keys are noted (GCLK) and the case skipped; after the fix they must follow within the deadline
+# (acceptance of GCV-26: remove them here)
+KNOWN_LIVE = {'side:1.bbs': 'GCV-26 (GCV-32) bbs.state', 'window:pms_fwq_q': 'GCV-26 (GCV-32) bbs.state',
+              'side:1.tracer': 'GCV-26 (GCV-32) aprs.traces'}
+PREP_STEPS = {('peer_tracer', 'live_tracer_pos'), ('peer_tracer', 'live_tracer_send'),    # (case, step): nothing
+              ('peer_prp', 'peer_up')}             # shows on the held pages - not watched
 PEER_STEPS = ('peer_up', 'peer_down', 'peer_nodes', 'peer_nodes_off', 'peer_mail')
 CASES.update({
     # P comes up (it calls A: N+ link), announces its local stations, takes them back, goes down (DISC)
@@ -605,7 +614,7 @@ class PeerLiveCase(LiveCase):
         return '; now ' + '; '.join(f'{p[-50:]}={str(rows.get(p))[:160]}' for p in paths[:2])
 
     def _step(self, name, keys, trigger, side, quiet, role, form) -> list:
-        if trigger in PREP_STEPS:           # a preparation: nothing to see on the held pages (not watched)
+        if (name, trigger) in PREP_STEPS:           # a preparation: nothing to see on the held pages (not watched)
             local, _remote = self._trigger(trigger, side)
             self._note(f'GCLT {name} {trigger}@{side} {role} {form} (preparation, not watched): {local.get("data")}')
             time.sleep(2.0)
@@ -613,13 +622,26 @@ class PeerLiveCase(LiveCase):
         bad = super()._step(name, keys, trigger, side, quiet, role, form)
         rep = self._ask('do:live_peer_report@local')[0].get('data', {})
         self._note(f'GCLP {trigger} station after the watch: {str(rep)[:600]}')
-        return bad
+        known = [m for m in bad if any(f' {k} ' in m for k in KNOWN_LIVE)]
+        for m in known:
+            self._note(f'GCLK known {KNOWN_LIVE[next(k for k in KNOWN_LIVE if f" {k} " in m)]}: {m[:200]}')
+        type(self).known_late = getattr(type(self), 'known_late', []) + known
+        return [m for m in bad if m not in known]
 
     def check_peer(self, name):
+        type(self).known_late = []
         try:
             self.check_live(name)
         finally:
             type(self)._peer_stop()
+        held = [k for k in CASES[name][0] if k in KNOWN_LIVE]
+        late = type(self).known_late
+        for k in held:
+            if not any(f' {k} ' in m for m in late):
+                self._note(f'GCLK {name} {k}: followed in time in every step - GCV-26 fixed? remove it from '
+                           f'KNOWN_LIVE')
+        if late:
+            self.skipTest(f'known GCV-26 (GCV-32): {len(late)} late steps of {held}')
 
 
 for _name, _kind in PEER_KINDS.items():

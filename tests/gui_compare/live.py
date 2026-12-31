@@ -389,6 +389,14 @@ def _peer_report(core):
     except Exception as ex:      # noqa: BLE001
         out['conns'] = repr(ex)[:200]
     try:
+        bbs = core.get_bbs()
+        snap = dict(bbs.get_status_snapshot() or {}) if bbs is not None else {}
+        out['bbs'] = {k: snap.get(k) for k in ('new', 'hold', 'queue', 'active')}
+        out['bbs']['partners'] = [{k: p.get(k) for k in ('call', 'state', 'q_pn', 'q_bl', 'last_ok')}
+                                  for p in snap.get('partners') or []]
+    except Exception as ex:      # noqa: BLE001
+        out['bbs'] = repr(ex)[:200]
+    try:
         tr = _tracer(core)
         out['traces'] = len(tr.tracer_traces_get()) if tr is not None else None
     except Exception as ex:      # noqa: BLE001
