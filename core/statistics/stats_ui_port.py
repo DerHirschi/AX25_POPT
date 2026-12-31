@@ -52,7 +52,7 @@ ARGS = {'series': {'query'}, 'table': {'table_id', 'start', 'end', 'entity_ids',
         'kpis': {'start', 'end', 'public_only'}, 'events': {'start', 'end', 'kinds', 'public_only'},
         'entities': {'entity_type', 'start', 'end'}, 'snapshot': set(), 'audit': {'start', 'end'},
         'routes': {'start', 'end', 'filters'}, 'route_detail': {'route_id', 'start', 'end'},
-        'conditions': {'public_only'}, 'suggestions': {'force', 'with_hidden', 'rev'}}
+        'conditions': {'public_only'}, 'suggestions': {'force', 'with_hidden', 'with_resolved', 'rev'}}
 QUERY_KEYS = ('metric_ids', 'start', 'end', 'resolution', 'entity_ids')
 READY_EVENT = 'stats_ready'
 DEPTH_MAX = 12

@@ -285,7 +285,7 @@ def facade_core(test, sugs=None):
     core = fake_core()
     hub = StatisticsHub(None, factories=())
     test.addCleanup(hub.stop, 2.0)
-    hub.route_audit = SimpleNamespace(suggestions=lambda force=False, with_hidden=False:
+    hub.route_audit = SimpleNamespace(suggestions=lambda force=False, with_hidden=False, with_resolved=False:
                                       {'open': list(suggestions() if sugs is None else sugs)})
     core.get_statistics = lambda: hub
     core.bbs = FakeBBS()
@@ -389,7 +389,7 @@ class TestFacadeR58(unittest.TestCase):
         calls = []
         state = {'hidden': []}
         engine = SimpleNamespace(
-            suggestions=lambda force=False, with_hidden=False: {
+            suggestions=lambda force=False, with_hidden=False, with_resolved=False: {
                 'open': [s for s in self.sugs if s.id not in state['hidden']],
                 'hidden': [s for s in self.sugs if s.id in state['hidden']]},
             hide=lambda sug, days: calls.append(('hide', sug.id, days)) or state['hidden'].append(sug.id) or True,

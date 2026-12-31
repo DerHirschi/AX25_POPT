@@ -6,6 +6,10 @@ Neu:
 - NETX (BBS-Einstellungen, Partner > NETX): Der Abstand kennt jetzt auch „täglich“ (ab Werk weiter wöchentlich).
   Täglich gibt es kein eigenes Änderungsupdate, der tägliche Lauf bringt die Änderung mit. Ältere PoPT lesen
   „täglich“ als wöchentlich.
+- Routen-Audit: Ein Vorschlag lässt sich als geklärt markieren (Knopf oder Rechtsklick). Er bleibt ohne Frist weg
+  und kommt erst bei einem neuen Vorfall nach der Markierung wieder, bei B3 also bei einem neuen Pfad mit der
+  Schleife. „Geklärte zeigen“ listet sie, „Nicht mehr geklärt“ nimmt das zurück. Geklärte zählen nicht und
+  gehen in keinen Bericht.
 - Routen-Audit: Eine Box, die beim Erzeugen einer Mail zwei R:-Zeilen direkt untereinander schreibt (BCM/obcm),
   gilt nicht mehr als Forward-Schleife (B3). Nur dieselbe Box mit anderen Boxen dazwischen ist eine Schleife.
   Gilt auch für schon gelernte Pfade, ohne Umbau der Datenbank.

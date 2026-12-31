@@ -667,6 +667,8 @@ SELF_CHECKED = {    # writes a setting, but nothing it can set opens the station
     'mh.set_alarm_cfg': 'MH alarm settings (range checked) - no endpoint, no right',
     'routeaudit.hide': 'hides a route audit suggestion for 1..n days (no route changed)',
     'routeaudit.unhide': 'shows a hidden suggestion again',
+    'routeaudit.resolve': 'marks a route audit suggestion resolved (no route changed, KOORDINATION>BBS-296)',
+    'routeaudit.unresolve': 'takes the mark resolved of a suggestion back',
     'routing.audit_set': 'route_audit_cfg thresholds of suggestions - nothing is applied (Security 29.12.)',
     'security.call_block': 'a call block added (stricter; bounds, audited)',
     'security.fix_hint': 'security on / a key file 0600 (stricter, audited)',

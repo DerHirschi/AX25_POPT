@@ -33,7 +33,7 @@ class RouteAuditCfg(unittest.TestCase):
 
     def test_defaults_and_normalize(self):
         cfg = getNew_route_audit_cfg()
-        self.assertEqual(cfg, dict(DEFAULTS, hidden={}, **REPORT_DEFAULTS))
+        self.assertEqual(cfg, dict(DEFAULTS, hidden={}, resolved={}, **REPORT_DEFAULTS))    # resolved: BBS-296
         self.assertIsNot(cfg['hidden'], getNew_route_audit_cfg()['hidden'])
         got = normalize_route_audit_cfg({'window_days': 9999, 'a2_bad_pct': -5, 'n1_changes': '7',
                                          'a2_min_tries': True, 'hidden': {'A1:MD1ABC': [1, 'ab']}, 'x': 1})

@@ -52,6 +52,8 @@ REFRESH_LOG = Throttle(900.0)       # a lasting refresh fault: one log line per 
 TIME_FMT = '%d.%m.%Y %H:%M'
 COL = {c: i for i, c in enumerate(ROUTE_COLUMNS)}
 CC_AREA = 'ax25_routes'     # A16: the area with the connect chain panel (core/statistics/ax25_routes_provider.id)
+NOTE_WRAP = 480             # px: the note above the suggestions (its own line; long languages wrap)
+RESOLVED = 'resolved'        # a row of the suggestions marked resolved (KOORDINATION>BBS-296)
 HIDE_DAYS = 30              # a hidden suggestion comes back after this (core/route_audit/engine.HIDE_DAYS)
 EXPORT_HEADS = ('ra_c_target', 'ra_c_path', 'ra_c_port', 'ra_c_last', 'ra_c_heard', 'ra_c_connects', 'ra_c_ok',
                 'ra_c_quality', 'ra_c_hops')
@@ -248,18 +250,29 @@ class RouteAuditWindow(PoPTToplevel):
         box = self._sug_box = ttk.Frame(body)
         top = ttk.Frame(box)
         top.pack(fill=tk.X, pady=(4, 0))
-        ttk.Label(top, text=s('ra_s_note'), anchor=tk.W).pack(side=tk.LEFT, fill=tk.X, expand=True)
-        self._hidden_var = tk.BooleanVar(top, value=False)
-        ttk.Checkbutton(top, text=s('ra_s_show_hidden'), variable=self._hidden_var,
-                        command=lambda: self.model.set_show_hidden(self._hidden_var.get())).pack(side=tk.RIGHT)
-        self._sug_tree = SortableTree(box, [(c, s(k), w, a) for c, k, w, a in SUG_COLS], height=12,
+        # BBS-296: the note on its own line, the two filter check boxes below it on the right (fit, +10 %: beside
+        # the note they squeezed it to nothing in German / classic at 1280)
+        ttk.Label(top, text=s('ra_s_note'), anchor=tk.W, justify=tk.LEFT,
+                  wraplength=NOTE_WRAP).pack(side=tk.TOP, fill=tk.X)
+        opts = ttk.Frame(box)
+        opts.pack(fill=tk.X)
+        self._hidden_var = tk.BooleanVar(opts, value=False)
+        self._resolved_var = tk.BooleanVar(opts, value=False)     # KOORDINATION>BBS-296
+        ttk.Checkbutton(opts, text=s('ra_s_show_resolved'), variable=self._resolved_var,
+                        command=lambda: self.model.set_show_resolved(self._resolved_var.get())).pack(side=tk.RIGHT)
+        ttk.Checkbutton(opts, text=s('ra_s_show_hidden'), variable=self._hidden_var,
+                        command=lambda: self.model.set_show_hidden(self._hidden_var.get())).pack(side=tk.RIGHT,
+                                                                                                 padx=(0, 8))
+        # height: rows asked for (it grows with the window) - 10, the filter row above took one line (BBS-296 fit)
+        self._sug_tree = SortableTree(box, [(c, s(k), w, a) for c, k, w, a in SUG_COLS], height=10,
                                       translate=False)
         self._sug_tree.pack(fill=tk.BOTH, expand=True, pady=(4, 0))
         # R83 B13 (PLAN 5.3): take over (a draft in the owner's window), the owner's window, hide, copy the reason
         self._sug_tree.row_menu([
             ('action', 'rm_ra_take', self._take_row, lambda v: self._row_take_ok(v.get('#iid'))),
             ('action', 'rm_ra_owner', self._owner_row, lambda v: self._row_jump_ok(v.get('#iid'))),
-            ('action', 'rm_ra_hide', lambda _iid: self._hide_suggestion()),
+            ('action', 'rm_ra_hide', lambda _iid: self._hide_suggestion(), lambda v: self._hide_ok(v.get('#iid'))),
+            ('action', 'rm_ra_resolve', lambda _iid: self._resolve_suggestion()),
             ('action', 'rm_ra_copy_reason', self._copy_reason_row),
             ('sep',),
             ('copy_rows', 'rm_copy_rows')])
@@ -277,6 +290,10 @@ class RouteAuditWindow(PoPTToplevel):
         btns.pack(fill=tk.X)
         self._hide_btn = ttk.Button(btns, text=s('ra_s_hide'), command=self._hide_suggestion, state=tk.DISABLED)
         self._hide_btn.pack(side=tk.LEFT)
+        self._resolve_btn = ttk.Button(btns, text=s('ra_s_resolve'), command=self._resolve_suggestion,
+                                       state=tk.DISABLED)
+        self._resolve_btn.pack(side=tk.LEFT, padx=(8, 0))
+        Tooltip(self._resolve_btn, lambda: s('ra_s_resolve_tip'))
         # R7: greyed without a draft, without the role admin or when the BBS side cannot take it (can_take);
         # the tooltip says why, the undo hint of the draft stands beside it
         self._take_btn = ttk.Button(btns, text=s('ra_s_take'), command=self._take, state=tk.DISABLED)
@@ -678,7 +695,9 @@ class RouteAuditWindow(PoPTToplevel):
     def _show_suggestions(self):
         s = self._getTabStr
         res = self._sug or {}
-        pairs = [(sug, False) for sug in res.get('open') or []] + [(sug, True) for sug in res.get('hidden') or []]
+        # (suggestion, hidden): False open, True hidden, RESOLVED resolved (truthy: no report, no take-over)
+        pairs = [(sug, False) for sug in res.get('open') or []] + [(sug, True) for sug in res.get('hidden') or []] \
+            + [(sug, RESOLVED) for sug in res.get('resolved') or []]
         if self._nav.exists(SUGGESTIONS):
             self._nav.item(SUGGESTIONS, text=f"{s('ra_suggestions')} ({len(res.get('open') or [])})")
         if self.model is None or self.model.area != SUGGESTIONS:
@@ -688,7 +707,7 @@ class RouteAuditWindow(PoPTToplevel):
         for idx, (sug, hidden) in enumerate(pairs):
             title = self._sug_text(sug.title_key, sug.params)
             if hidden:
-                title += ' ' + s('ra_s_hidden_mark')
+                title += ' ' + s('ra_s_resolved_mark' if hidden == RESOLVED else 'ra_s_hidden_mark')
             rows.append((idx, [s(f'ra_s_risk_{sug.risk}'), s(f'ra_kind_{sug.kind}'), sug.rule, title,
                                _time(sug.since)], ('off',) if hidden else
                          ((RISK_TAG[sug.risk],) if RISK_TAG.get(sug.risk) else ())))
@@ -709,13 +728,17 @@ class RouteAuditWindow(PoPTToplevel):
                 if key != 'ra_s_reason' or self._sug_rows:
                     lbl.configure(text='')
             self._hide_btn.configure(state=tk.DISABLED, text=s('ra_s_hide'))
+            self._resolve_btn.configure(state=tk.DISABLED, text=s('ra_s_resolve'))
             self._update_take(None)
             return
         self._sug_info['ra_s_reason'].configure(text=self._sug_text(sug.reason_key, sug.reason_params))
         # the benefit may name the same things as the reason (BBS: the alternative partner, PRIO 87)
         self._sug_info['ra_s_benefit'].configure(text=self._sug_text(sug.benefit_key, sug.reason_params))
         self._sug_info['ra_s_c_risk'].configure(text=s(f'ra_s_risk_{sug.risk}'))
-        self._hide_btn.configure(state=tk.NORMAL, text=s('ra_s_unhide') if hidden else s('ra_s_hide'))
+        self._hide_btn.configure(state=tk.DISABLED if hidden == RESOLVED else tk.NORMAL,
+                                 text=s('ra_s_unhide') if hidden is True else s('ra_s_hide'))
+        self._resolve_btn.configure(state=tk.NORMAL,
+                                    text=s('ra_s_unresolve') if hidden == RESOLVED else s('ra_s_resolve'))
         self._update_take(sug)
 
     # ---------------------------------------------------------------- take over (R7)
@@ -894,9 +917,34 @@ class RouteAuditWindow(PoPTToplevel):
         self._report_dlg = ReportDialog(self, self._getTabStr, chosen)     # R67: settings from the core
         return self._report_dlg
 
-    def _hide_suggestion(self):
+    def _hide_ok(self, iid) -> bool:
+        """ the row menu: a resolved suggestion is not hidden (take the mark back first) """
+        try:
+            return self._sug_rows[int(iid)][1] != RESOLVED
+        except (TypeError, ValueError, IndexError):
+            return False
+
+    def _resolve_suggestion(self):
+        """ KOORDINATION>BBS-296: mark the chosen suggestion resolved or take the mark back """
         sug, hidden = self._chosen_suggestion()
         if sug is None or self._hub is None:
+            return False
+        back = hidden == RESOLVED
+
+        def done(ok, error=''):
+            if not ok:
+                logger.warning(f'Route audit: suggestion {sug.id} not {"taken back" if back else "resolved"}: {error}')
+            if self.model is not None:
+                self.model.select_suggestion('')
+                self.model.suggestions_changed()
+        job, why = core_call_then_try(self, 'routeaudit.unresolve' if back else 'routeaudit.resolve', done, id=sug.id)
+        if not job:
+            done(False, why or 'no connection to the core')
+        return bool(job)
+
+    def _hide_suggestion(self):
+        sug, hidden = self._chosen_suggestion()
+        if sug is None or self._hub is None or hidden == RESOLVED:
             return
         def done(ok, error=''):
             if not ok:

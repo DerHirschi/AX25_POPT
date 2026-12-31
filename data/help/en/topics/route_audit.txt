@@ -35,3 +35,9 @@ B11 Shorter reported way, B12 dead way: only with the NETX automatic mode
     hops than the own way needs (more than 1 hop gained). B12: we send a
     destination via a partner that reports its link there down. Reported
     is reported: nothing is changed.
+Resolved: "Mark as resolved" (button or right click) takes a suggestion
+away without a time limit. It comes back only with a new incident after the
+mark (B3: a new path with the loop) or when its basis changes. An old find
+that is only read in again does not count. "Show resolved" lists them, "No
+longer resolved" takes the mark back. Resolved ones are not counted and go
+into no report to other sysops.

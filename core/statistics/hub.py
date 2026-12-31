@@ -363,7 +363,8 @@ class StatisticsHub:
         if kind == 'suggestions':          # route audit R6 (core/route_audit/engine.py)
             from core.route_audit.engine import get_engine
             return get_engine(self).suggestions(force=bool(args.get('force')),
-                                                with_hidden=bool(args.get('with_hidden')))
+                                                with_hidden=bool(args.get('with_hidden')),
+                                                with_resolved=bool(args.get('with_resolved')))
         raise ValueError(f'unknown kind {kind!r}')
 
     def _ensure_thread(self):

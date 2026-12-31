@@ -35,3 +35,9 @@ B11 Kürzerer gemeldeter Weg, B12 toter Weg: nur mit dem NETX-Automodus
     weniger Hops, als der eigene Weg braucht (mehr als 1 Hop Gewinn).
     B12: wir schicken ein Ziel über einen Partner, der seinen Link dorthin
     als down meldet. Gemeldet ist gemeldet: geändert wird nichts.
+Geklärt: „Als geklärt markieren“ (Knopf oder Rechtsklick) nimmt einen
+Vorschlag ohne Frist weg. Er kommt erst wieder bei einem neuen Vorfall nach
+der Markierung (B3: ein neuer Pfad mit der Schleife) oder wenn sich seine
+Grundlage ändert. Ein alter Fund, der nur neu eingelesen wird, zählt nicht.
+„Geklärte zeigen“ listet sie, „Nicht mehr geklärt“ nimmt das zurück.
+Geklärte zählen nicht und gehen in keinen Bericht an andere Sysops.

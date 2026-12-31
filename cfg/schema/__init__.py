@@ -111,7 +111,7 @@ RUNTIME_SUBKEYS = {
     # last_alive: downtime (A16); alarm_v2: marker of the one-time takeover of the station alarm (R41 S3)
     'mh_cfg':        ('dx_alarm_hist', 'dx_alarm_perma_hist', 'last_alive', 'alarm_v2'),
     # suggestions the sysop hid (PRIO 73 R6, STATISTIK>CONFIG-12)
-    'route_audit_cfg': ('hidden',),
+    'route_audit_cfg': ('hidden', 'resolved'),       # resolved: KOORDINATION>BBS-296
     # PN route pairs the sysop was told about once (bbs_forward.md 3.16, R68, KOORDINATION; DEV-BBS for DEV-Config)
     'bbs_main':      ('pn_route_change_noted', 'pn_route_change_day'),
 }

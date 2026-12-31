@@ -124,6 +124,20 @@ class Suggestion:
     apply: Optional[dict] = None    # R7: {'owner', 'action', 'args', 'undo_hint_key'}; None in R6
     since: Optional[float] = None
     evidence: list = field(default_factory=list)    # [(time, text_key, params)]
+    # KOORDINATION>BBS-296 ('resolved'): the time of the newest incident the suggestion rests on, where it is not
+    # since (B3: since is the oldest path with the loop, last the newest)
+    last: Optional[float] = None
+
+    @property
+    def incident(self) -> Optional[float]:
+        """ the newest incident (engine.is_resolved): last, else the newest evidence time, else since; None: only a
+            change of the basis brings a resolved suggestion back """
+        times = [ev[0] for ev in self.evidence or () if ev and isinstance(ev[0], (int, float))
+                 and not isinstance(ev[0], bool)]
+        for value in ([self.last] if self.last is not None else []) + ([max(times)] if times else []) + [self.since]:
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                return float(value)
+        return None
 
     @property
     def basis_sig(self) -> str:
@@ -553,7 +567,8 @@ def rule_b3(data, now, cfg):
             id=f'B3|bbs|{dest}', kind='bbs', rule='B3', title_key='ra_s_b3', params={'dest': dest},
             reason_key='ra_s_b3_reason' if n == 1 else 'ra_s_b3_reason_n', reason_params=params,
             benefit_key='ra_s_b3_benefit', risk='low', target=('route_audit', dest),
-            basis=('B3', dest) + tuple(boxes), since=min(p['seen'] for p in items)))
+            basis=('B3', dest) + tuple(boxes), since=min(p['seen'] for p in items),
+            last=max(p['seen'] for p in items)))    # BBS-296: a newer path with the loop is a new incident
     return out
 
 

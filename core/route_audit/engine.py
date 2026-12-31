@@ -28,10 +28,13 @@ AREA = 'routes'
 
 
 class RouteAuditEngine:
-    def __init__(self, hub, cfg=None, load=None, save=None, clock=time.time, rules=rl.RULES):
+    def __init__(self, hub, cfg=None, load=None, save=None, clock=time.time, rules=rl.RULES, load_resolved=None,
+                 save_resolved=None):
         self._hub = hub
         self._cfg = dict(cfg or {})
         self._load, self._save = load, save
+        self._load_resolved, self._save_resolved = load_resolved, save_resolved
+        self._resolved = None           # KOORDINATION>BBS-296: {id: [marked, incident or None, basis sig]}
         self._clock = clock
         self._rules = rules
         self._lock = threading.Lock()
@@ -113,6 +116,70 @@ class RouteAuditEngine:
         if old:
             self._store()
 
+    # ---------------------------------------------------------------- resolved (KOORDINATION>BBS-296, user)
+    def _resolved_map(self) -> dict:
+        """ no time limit: a resolved suggestion stays away until an incident newer than the mark (or, without an
+            incident time, a change of its basis); stored as route_audit_cfg 'resolved', at most HIDDEN_MAX """
+        if self._resolved is None:
+            raw = {}
+            if self._load_resolved is not None:
+                try:
+                    raw = self._load_resolved() or {}
+                except Exception:           # storage of another owner: never stop the window
+                    logger.warning('Route audit: resolved suggestions not readable', exc_info=True)
+            out = {}
+            for sid, val in (raw.items() if isinstance(raw, dict) else ()):
+                if isinstance(val, (list, tuple)) and len(val) == 3:
+                    try:
+                        out[str(sid)] = [float(val[0]), None if val[1] is None else float(val[1]), str(val[2])]
+                    except (TypeError, ValueError):
+                        continue
+            self._resolved = out
+        return self._resolved
+
+    def _store_resolved(self):
+        if self._save_resolved is None:
+            return
+        try:
+            self._save_resolved({k: list(v) for k, v in self._resolved.items()})
+        except Exception:                   # storage of another owner: logged, kept in memory
+            log_throttled(logger, logging.WARNING, ('route_audit', 'save_resolved'),
+                          'Route audit: resolved suggestions not saved', exc_info=True)
+
+    def resolve(self, suggestion) -> bool:
+        """ mark a suggestion resolved: away until a newer incident (Suggestion.incident) or a new basis """
+        if not isinstance(suggestion, rl.Suggestion):
+            return False
+        now = self._clock()
+        with self._lock:
+            done = self._resolved_map()
+            done[suggestion.id] = [now, suggestion.incident, suggestion.basis_sig]
+            if len(done) > HIDDEN_MAX:
+                for sid in sorted(done, key=lambda k: done[k][0])[:len(done) - HIDDEN_MAX]:
+                    del done[sid]
+            self._store_resolved()
+        return True
+
+    def unresolve(self, suggestion_id: str) -> bool:
+        with self._lock:
+            done = self._resolved_map()
+            if suggestion_id not in done:
+                return False
+            del done[suggestion_id]
+            self._store_resolved()
+        return True
+
+    def is_resolved(self, suggestion) -> bool:
+        """ resolved and nothing new since: the same basis, no incident newer than the one at the mark (an incident
+            only now known counts when it is after the mark) - an old path read in again is no new incident """
+        entry = self._resolved_map().get(suggestion.id)
+        if not entry or entry[2] != suggestion.basis_sig:
+            return False
+        now_inc = suggestion.incident
+        if now_inc is None:
+            return True
+        return now_inc <= (entry[1] if entry[1] is not None else entry[0])
+
     # ---------------------------------------------------------------- run
     def collect(self, now: float) -> dict:
         """ {route_kind: {'routes': rows, 'facts': dict}} of the available route providers """
@@ -140,8 +207,10 @@ class RouteAuditEngine:
         log_throttled(logger, logging.WARNING, ('route_audit', 'rule', name),
                       f'Route audit: rule {name} failed: {exc!r}')
 
-    def suggestions(self, force: bool = False, with_hidden: bool = False) -> dict:
-        """ {'time', 'open': [Suggestion], 'hidden': [Suggestion] (only with_hidden), 'counts': {risk: n}} """
+    def suggestions(self, force: bool = False, with_hidden: bool = False, with_resolved: bool = False) -> dict:
+        """ {'time', 'open': [Suggestion], 'hidden': [Suggestion] (only with_hidden), 'resolved': [Suggestion]
+            (only with_resolved), 'counts': {risk: n}}; resolved ones are neither open nor hidden, never counted,
+            never reported (sysop_report reads 'open') """
         now = self._clock()
         with self._lock:
             last = self._last
@@ -159,15 +228,17 @@ class RouteAuditEngine:
                 self._last = last
                 self._prune(now)
         with self._lock:
-            open_, hidden = [], []
+            open_, hidden, resolved = [], [], []
             for sug in last[1]:
-                (hidden if self.is_hidden(sug, now) else open_).append(sug)
+                (resolved if self.is_resolved(sug) else hidden if self.is_hidden(sug, now) else open_).append(sug)
         counts = {}
         for sug in open_:
             counts[sug.risk] = counts.get(sug.risk, 0) + 1
         out = {'time': last[0], 'open': open_, 'counts': counts}
         if with_hidden:
             out['hidden'] = hidden
+        if with_resolved:
+            out['resolved'] = resolved
         return out
 
 
@@ -175,7 +246,7 @@ def get_engine(hub):
     """ the engine of a hub, created on first use with route_audit_cfg (thresholds, hidden) """
     engine = getattr(hub, 'route_audit', None)
     if engine is None:
-        load = save = None
+        load = save = load_resolved = save_resolved = None
         cfg = {}
         try:
             from cfg.popt_config import POPT_CFG
@@ -187,12 +258,22 @@ def get_engine(hub):
                     return dict((POPT_CFG.get_CFG_by_key('route_audit_cfg') or {}).get('hidden') or {})
 
                 def save(hidden):
+                    _store_key('hidden', hidden)
+
+                def load_resolved():
+                    return dict((POPT_CFG.get_CFG_by_key('route_audit_cfg') or {}).get('resolved') or {})
+
+                def save_resolved(resolved):
+                    _store_key('resolved', resolved)
+
+                def _store_key(key, value):
                     with CFG_LOCK:
                         cur = dict(POPT_CFG.get_CFG_by_key('route_audit_cfg') or {})
-                        cur['hidden'] = hidden
+                        cur[key] = value
                         POPT_CFG.set_CFG_by_key('route_audit_cfg', cur)
         except ImportError:
             pass                                    # tree without the config: memory only
-        engine = RouteAuditEngine(hub, cfg, load=load, save=save)
+        engine = RouteAuditEngine(hub, cfg, load=load, save=save, load_resolved=load_resolved,
+                                  save_resolved=save_resolved)
         hub.route_audit = engine
     return engine

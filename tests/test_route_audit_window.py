@@ -17,7 +17,8 @@ def facade_calls(test, hub):
     from core.route_audit import ui_port as ra
     from core.routing import routing_ui_port as ru
     core = SimpleNamespace(get_statistics=lambda: hub, get_routing_engine=lambda: None)
-    handlers = {'routing.audit_set': ru._audit_set, 'routeaudit.hide': ra._hide, 'routeaudit.unhide': ra._unhide}
+    handlers = {'routing.audit_set': ru._audit_set, 'routeaudit.hide': ra._hide, 'routeaudit.unhide': ra._unhide,
+                'routeaudit.resolve': ra._resolve, 'routeaudit.unresolve': ra._unresolve}     # BBS-296
     test.facade_log = []
 
     def run(name, args):
@@ -158,15 +159,25 @@ class TestRouteAuditWindow(unittest.TestCase):
             return Suggestion(f'{rule}|ax25|{target}', 'ax25', rule, 'ra_s_a3', {'digi': target}, 'ra_s_a3_reason',
                               {'digi': target, 'days': 40, 'n': 2}, 'ra_s_a3_benefit', risk, basis=(rule, target))
         a, b = sug('A3', 'low', 'MD2DIG'), sug('A2', 'medium', 'MD3DIG')
-        state = {'hidden': set()}
+        state = {'hidden': set(), 'resolved': set()}
 
         class Engine:
-            def suggestions(self, force=False, with_hidden=False):
-                open_ = [x for x in (b, a) if x.id not in state['hidden']]
+            def suggestions(self, force=False, with_hidden=False, with_resolved=False):
+                open_ = [x for x in (b, a) if x.id not in state['hidden'] | state['resolved']]
                 out = {'time': 0.0, 'open': open_, 'counts': {}}
                 if with_hidden:
-                    out['hidden'] = [x for x in (b, a) if x.id in state['hidden']]
+                    out['hidden'] = [x for x in (b, a) if x.id in state['hidden'] - state['resolved']]
+                if with_resolved:
+                    out['resolved'] = [x for x in (b, a) if x.id in state['resolved']]
                 return out
+
+            def resolve(self, x):
+                state['resolved'].add(x.id)
+                return True
+
+            def unresolve(self, sid):
+                state['resolved'].discard(sid)
+                return True
 
             def hide(self, x, days=30):
                 state['hidden'].add(x.id)
@@ -178,7 +189,7 @@ class TestRouteAuditWindow(unittest.TestCase):
         self.hub.route_audit = Engine()
         facade_calls(self, self.hub)
         self.hub.run_job = lambda kind, pid, args, orig=self.hub.run_job: (
-            self.hub.route_audit.suggestions(args.get('force'), args.get('with_hidden'))
+            self.hub.route_audit.suggestions(args.get('force'), args.get('with_hidden'), args.get('with_resolved'))
             if kind == 'suggestions' else orig(kind, pid, args))
         self.win._nav.selection_set('suggestions')
         self.root.update()
@@ -203,6 +214,33 @@ class TestRouteAuditWindow(unittest.TestCase):
         self.assertTrue(self.pump(lambda: state['hidden'] == set()))
         self.assertEqual([n for n, _a in self.facade_log], ['routeaudit.hide', 'routeaudit.unhide'])
         self.assertEqual(self.facade_log[0][1]['days'], 30)
+        # KOORDINATION>BBS-296: resolved - away without a time limit, 'Show resolved' lists it, the mark goes back
+        s = self.win._getTabStr
+        self.assertTrue(self.pump(lambda: len(tree.get_children()) == 2))
+        tree.selection_set('1')
+        self.root.update()
+        self.assertEqual(str(self.win._resolve_btn.cget('text')), s('ra_s_resolve'))
+        self.assertTrue(self.win._resolve_suggestion())
+        self.assertTrue(self.pump(lambda: state['resolved'] == {a.id}))
+        self.win._hidden_var.set(False)
+        self.win.model.set_show_hidden(False)
+        self.assertTrue(self.pump(lambda: len(tree.get_children()) == 1))         # not open, not hidden
+        self.assertIn('(1)', self.win._nav.item('suggestions', 'text'))
+        self.win._resolved_var.set(True)
+        self.win.model.set_show_resolved(True)
+        self.assertTrue(self.pump(lambda: len(tree.get_children()) == 2))
+        self.assertIn(s('ra_s_resolved_mark'), tree.item('1', 'values')[3])
+        self.assertFalse(self.win._hide_ok('1'))                                    # row menu: no hide
+        self.assertTrue(self.win._hide_ok('0'))
+        tree.selection_set('1')
+        self.root.update()
+        self.assertEqual((str(self.win._resolve_btn.cget('text')), str(self.win._hide_btn.cget('state'))),
+                         (s('ra_s_unresolve'), 'disabled'))
+        self.win._hide_suggestion()                                                 # counter: does nothing
+        self.assertEqual(self.facade_log[-1][0], 'routeaudit.resolve')
+        self.win._resolve_suggestion()
+        self.assertTrue(self.pump(lambda: state['resolved'] == set()))
+        self.assertEqual([n for n, _a in self.facade_log][-2:], ['routeaudit.resolve', 'routeaudit.unresolve'])
 
     def test_lasting_refresh_fault_logged_once(self):
         # CLEANUP R39 T1: a refresh that fails every minute must not write a line every minute

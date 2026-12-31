@@ -142,7 +142,7 @@ def _suggestions(value):
     if not isinstance(value, dict):
         return value
     out = dict(value)
-    for key in ('open', 'hidden'):
+    for key in ('open', 'hidden', 'resolved'):
         if isinstance(out.get(key), list):
             out[key] = [SimpleNamespace(**raw) if isinstance(raw, dict) else raw for raw in out[key]]
     return out
