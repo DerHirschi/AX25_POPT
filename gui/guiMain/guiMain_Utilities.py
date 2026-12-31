@@ -12,7 +12,7 @@ from gui.guiMain.guiMain_ViewMode import ACCEL_FULLSCREEN, ACCEL_MENUBAR
 from gui.guiMain import menubar_model as mb
 from gui import gui_modules
 from gui.guiMain.frames import text_font, text_wrap
-from gui.guiMain.ui_access import core_call, core_query, mirror_of, remote, snapshot
+from gui.guiMain.ui_access import core_call, core_query, mirror_of, remote, snapshot, snapshot_pending
 
 
 
@@ -29,6 +29,10 @@ def module_menu_entries(utils) -> list:
 
 # R81: the reason a greyed 'close GUI only' names (PoPT_GUI_Main(gui_only=...)) -> its text
 GUI_ONLY_REASONS = {'no_console': 'gui_only_off_no_console', 'no_prompt': 'gui_only_off_no_prompt'}
+
+
+AUTO_FWD_AGAIN_MS = 150     # BBS-303: bbs.state still being fetched from a remote core - asked again
+AUTO_FWD_TRIES = 40         # ... at most this often (6 s), then as without a BBS
 
 
 class GuiUtilities:
@@ -877,9 +881,20 @@ class GuiUtilities:
         self._inp_txt.see("end")
 
     # ===================================
-    def _do_pms_autoFWD(self):
+    def _do_pms_autoFWD(self, _tries: int = 0):
         # BBS init failed (DEV-Core STARTREIHENFOLGE P4): no dialog. S2 (GUI-177): snapshot bbs.state
-        if not (snapshot(self._root_cl, 'bbs.state') or {}).get('on'):
+        from gui.guiMain.ui_access import login_offers
+        if login_offers('bbs.state') is False:
+            # BBS-303: a remote operator / viewer - bbs.state is admin; the note instead of no dialog without a word
+            from gui.guiMain.unread_note import RoleNoteWin
+            RoleNoteWin(self._root_cl, get_strTab('bbs_fwd_now_title', POPT_CFG.get_guiCFG_language()))
+            return
+        state = snapshot(self._root_cl, 'bbs.state')
+        if state is None and _tries < AUTO_FWD_TRIES and snapshot_pending(self._root_cl, 'bbs.state'):
+            # BBS-303 (P176): the remote GUI has no copy before its first fetch is back - the dialog came never
+            self._main_win.after(AUTO_FWD_AGAIN_MS, lambda: self._do_pms_autoFWD(_tries + 1))
+            return
+        if not (state or {}).get('on'):
             return
         # R34 (DEV-BBS): 'Start forward now ...', all partners preselected = the former 'Start AutoFWD'
         from gui.bbs_gui.guiBBS_fwd_start import FwdStartDialog
