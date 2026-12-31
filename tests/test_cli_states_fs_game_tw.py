@@ -15,6 +15,7 @@ connect. The yardstick is the manual (doc/AX25_PoPT.odt) and the CLI help (data/
   sys.txt. Five positions of the password, the answer may carry other characters before and after, PoPT does not
   say whether it was right; LOGOUT ends the sysop status. From the 5th failed try of a call PoPT does not compare
   for 30 s (doubling up to 1 h), silently: the station still gets its query.
+Forms: mock (the hard case), real and delay (tests/cli_states_harness.py).
 The state numbers (20/21/30/50) are those of the plan TESTWACHE>KOORDINATION-455. Each test has its own user call,
 so a session never carries over. The SYS password is made up here, in the test only.
 """
@@ -30,6 +31,9 @@ PW = 'Qx7tE3mz9Kp2'                 # the SYS password of the test users (made u
 GRANT_WAIT_TEST = 3                 # PUT: seconds the test instance waits for the file (manual: 120)
 FS_PROMPT = r'FS:/[^\r>]*>'
 LOBBY_END = r'={20,}\r'             # the lobby picture ends with its lower rule
+# leaving the lobby / a table: the line of the game server, then the prompt (a //cmd in the lobby leaves a prompt
+# of its own behind, so EXIT waits for its own line)
+LEFT = r'(?i)(?:left the lobby|lobby verlassen|left table|tisch \d+ verlassen)[^\r]*\r'
 SYS_QUERY = r'(\d+) (\d+) (\d+) (\d+) (\d+)\r'
 SYSOP_ONLY = 'DUMP'                 # CLI reference "Sysop und Diagnose": only after the SYS login
 REFUSED = r'Invalid command|Ungültig|unbekannt|Unknown'
@@ -55,11 +59,15 @@ def wrong_answer(query: str) -> str:
     return 'ZZ0ZZ'
 
 
-class _Fs(PairCase):
-    USERS = {'MD1TFA': _basic(), 'MD1TFB': _basic(), 'MD1TFC': _basic(), 'MD1TFD': _basic(),
-             'MD1TFE': _basic(), 'MD1TFF': {}, 'MD1TFH': _sysop(), 'MD1TFI': _basic()}
-    S_CFG = {'ft': {'share_enabled': True, 'share_upload_enabled': True}, 'files': FILES}
-    S_PATCHES = {'ax25.ax25_ft.share_upload.GRANT_WAIT_S': GRANT_WAIT_TEST}
+FS_USERS = {'MD1TFA': _basic(), 'MD1TFB': _basic(), 'MD1TFC': _basic(), 'MD1TFD': _basic(),
+            'MD1TFE': _basic(), 'MD1TFF': {}, 'MD1TFH': _sysop(), 'MD1TFI': _basic()}
+GAME_USERS = {'MD1TGA': {}, 'MD1TGB': {}, 'MD1TGC': {}, 'MD1TGD': {}, 'MD1TGE': {}, 'MD1TGF': {}, 'MD1TGG': {}}
+SYS_USERS = {'MD1TSA': _sysop(), 'MD1TSB': _sysop(), 'MD1TSC': _sysop(), 'MD1TSD': _sysop(), 'MD1TSE': {},
+             'MD1TSF': _sysop(), 'MD1TSG': _sysop(), 'MD1TSH': _sysop()}
+
+
+class _FsTests:
+    """ state 30 (mixed into _M2: one pair per form for all three parts, the start of S costs the most) """
 
     def fs(self, s):
         out = s.cmd('FS', until=FS_PROMPT)
@@ -177,8 +185,8 @@ class TestFsPutTimeHandbook(unittest.TestCase):
         self.assertEqual(values, [120])
 
 
-class _Game(PairCase):
-    USERS = {'MD1TGA': {}, 'MD1TGB': {}, 'MD1TGC': {}, 'MD1TGD': {}, 'MD1TGE': {}, 'MD1TGF': {}, 'MD1TGG': {}}
+class _GameTests:
+    """ states 21 (lobby) and 20 (table) """
 
     def lobby(self, s):
         out = s.cmd('GAME', until=LOBBY_END)
@@ -194,8 +202,8 @@ class _Game(PairCase):
     def test_lobby_enter_exit(self):
         s = self.pair.connect('MD1TGA', NODE_CALL)
         self.assertIn('MD1TGA', self.lobby(s), 'the lobby lists who is in it')
-        s.cmd('EXIT', until=PROMPT[NODE_CALL])
-        self.assertEqual(self.pair.srv_state('MD1TGA', NODE_CALL), 1)
+        s.cmd('EXIT', until=LEFT)
+        self.assertEqual(self.pair.wait_srv_state('MD1TGA', 1, NODE_CALL), 1)
         s.send('Q')
         self.assertTrue(s.wait_gone())
 
@@ -204,7 +212,7 @@ class _Game(PairCase):
         self.lobby(s)
         self.assertIn('OP :', s.cmd('//OP', until=r'OP :[^\r]*\r'))
         self.assertEqual(self.pair.wait_srv_state('MD1TGB', 21, NODE_CALL, t=3), 21)
-        s.cmd('EXIT', until=PROMPT[NODE_CALL])
+        s.cmd('EXIT', until=LEFT)
         s.send('Q')
         self.assertTrue(s.wait_gone())
 
@@ -214,7 +222,7 @@ class _Game(PairCase):
         self.lobby(s)
         s.cmd('MH', until=r'\r')
         self.assertEqual(self.pair.wait_srv_state('MD1TGC', 21, NODE_CALL, t=3), 21)
-        s.cmd('EXIT', until=PROMPT[NODE_CALL])
+        s.cmd('EXIT', until=LEFT)
         s.send('Q')
         self.assertTrue(s.wait_gone())
 
@@ -222,7 +230,7 @@ class _Game(PairCase):
         s = self.pair.connect('MD1TGD', NODE_CALL)
         self.assertIn('1 | 2 | 3', self.table(s))
         self.assertIn('4 | 5 | 6', s.cmd('.', until=r'7 \| 8 \| 9\r'))
-        s.cmd('EXIT', until=PROMPT[NODE_CALL] + '|' + LOBBY_END)
+        s.cmd('EXIT', until=LEFT)
         self.assertNotEqual(self.pair.srv_state('MD1TGD', NODE_CALL), 20, 'EXIT leaves the table')
         s.disc()
         self.assertTrue(self.pair.srv_gone('MD1TGD'))
@@ -232,7 +240,7 @@ class _Game(PairCase):
         self.table(s)
         self.assertIn('OP :', s.cmd('//OP', until=r'OP :[^\r]*\r'))
         self.assertEqual(self.pair.wait_srv_state('MD1TGE', 20, NODE_CALL, t=3), 20)
-        s.cmd('EXIT', until=PROMPT[NODE_CALL] + '|' + LOBBY_END)
+        s.cmd('EXIT', until=LEFT)
         s.disc()
         self.assertTrue(self.pair.srv_gone('MD1TGE'))
 
@@ -242,7 +250,7 @@ class _Game(PairCase):
         self.table(s)
         s.cmd('MH', until=r'\r')
         self.assertEqual(self.pair.wait_srv_state('MD1TGG', 20, NODE_CALL, t=3), 20)
-        s.cmd('EXIT', until=PROMPT[NODE_CALL] + '|' + LOBBY_END)
+        s.cmd('EXIT', until=LEFT)
         s.disc()
         self.assertTrue(self.pair.srv_gone('MD1TGG'))
 
@@ -257,14 +265,13 @@ class _Game(PairCase):
         back = s2.cmd('GAME', until=r'(?i)tic-tac-toe[^\r]*\r|' + LOBBY_END)
         self.assertRegex(back, r'(?i)tic-tac-toe', 'GAME did not lead back to the kept seat')
         self.assertEqual(self.pair.wait_srv_state('MD1TGF', 20, NODE_CALL, t=3), 20)
-        s2.cmd('EXIT', until=PROMPT[NODE_CALL] + '|' + LOBBY_END)
+        s2.cmd('EXIT', until=LEFT)
         s2.disc()
         self.assertTrue(self.pair.srv_gone('MD1TGF'))
 
 
-class _Sys(PairCase):
-    USERS = {'MD1TSA': _sysop(), 'MD1TSB': _sysop(), 'MD1TSC': _sysop(), 'MD1TSD': _sysop(), 'MD1TSE': {},
-             'MD1TSF': _sysop(), 'MD1TSG': _sysop(), 'MD1TSH': _sysop()}
+class _SysTests:
+    """ state 50 (SYS login, BayCom method) """
 
     def query(self, s, dest=NODE_CALL):
         q = s.cmd('SYS', until=SYS_QUERY)
@@ -354,6 +361,7 @@ class _Sys(PairCase):
 
     def test_five_failures_on_the_link(self):
         """ help sys.txt: 'Login not allowed' after 5 failed tries on this connection """
+        self.not_in_delay()
         s = self.pair.connect('MD1TSG', NODE_CALL)
         for _ in range(5):
             q = self.query(s)
@@ -368,6 +376,7 @@ class _Sys(PairCase):
         """ manual (Login-Wartezeit und Regeln je Dienst): from the 5th failed try of a call PoPT does not compare
         its answers for 30 s, silently - on a new connect the station still gets its query, and a right answer
         within the 30 s gives no login """
+        self.not_in_delay()
         s = self.pair.connect('MD1TSH', NODE_CALL)
         for _ in range(5):
             q = self.query(s)
@@ -383,9 +392,19 @@ class _Sys(PairCase):
         self.assertTrue(s2.wait_gone())
 
 
-globals().update(form_classes(_Fs, forms=('mock',)))
-globals().update(form_classes(_Game, forms=('mock',)))
-globals().update(form_classes(_Sys, forms=('mock',)))
+class _M2(_FsTests, _GameTests, _SysTests, PairCase):
+    USERS = dict(FS_USERS, **GAME_USERS, **SYS_USERS)
+    S_CFG = {'ft': {'share_enabled': True, 'share_upload_enabled': True}, 'files': FILES}
+    S_PATCHES = {'ax25.ax25_ft.share_upload.GRANT_WAIT_S': GRANT_WAIT_TEST}
+
+    def not_in_delay(self):
+        """ the counters of failed SYS tries do not depend on the timing: mock and real only (10+ round trips,
+        25 s in delay - the module stays below the block time) """
+        if self.FORM == 'delay':
+            self.skipTest('a counter test: mock and real')
+
+
+globals().update(form_classes(_M2))
 
 
 if __name__ == '__main__':
