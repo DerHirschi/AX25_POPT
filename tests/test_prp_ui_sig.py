@@ -112,6 +112,7 @@ class StoreTest(unittest.TestCase):
         b2 = self._store(os.path.join(self.dir, 'b.json'))                     # after a restart
         self.assertFalse(b2.verify(A, B, 1, 1, ctr, b'x', tag))
 
+    @unittest.skipIf(os.name == 'nt', 'Windows has no POSIX mode bits (chmod sets only read-only); the key file is protected by the ACL of the user profile')
     def test_file_mode_0600(self):
         self._pair()
         self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o600)
