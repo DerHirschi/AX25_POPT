@@ -17,7 +17,25 @@ def _bbs_themes(gui):
     """ PRIO 163: BBS settings > General > 'Themes ...' - the dialog Bulletin themes (the settings window stays, the
         driver closes only the dialog; the next open lifts it) """
     win = _tm(gui).open_settings_window('pms_all_sett')
-    return win._tab_list['general_settings'].open_themes()
+    dlg = win._tab_list['general_settings'].open_themes()
+    # KOORDINATION 31.12. (TESTWACHE-205): the counts come with the first answer of bbs.themes_preview - on a slow
+    # host (ws2, Pis) the remote dialog was taken before it, the count column empty instead of 0. The driver waits
+    # while busy() (drive._settle_take, at most SETTLE_MAX_S): until that answer (or the BBS off / a refusal said)
+    if dlg is not None and not hasattr(dlg, 'busy'):
+        def busy():
+            return not getattr(dlg, 'preview', None) and not getattr(dlg, '_off', False) and \
+                not _said(dlg)
+        dlg.busy = busy
+    return dlg
+
+
+def _said(dlg) -> bool:
+    """ the themes dialog shows a reason (no preview, a refused value): it will not count, nothing to wait for """
+    import tkinter as tk
+    try:
+        return bool(str(dlg._note.cget('text')).strip())
+    except (AttributeError, tk.TclError):
+        return False
 
 
 def _bbs_reach(gui):
