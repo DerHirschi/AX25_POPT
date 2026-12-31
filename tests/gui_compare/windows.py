@@ -45,6 +45,17 @@ def _bbs_reach(gui):
     return win._tab_list['fwd_settings'].open_reach('MD2BBS')
 
 
+def _bbs_man_route(gui):
+    """ B39 (KOORDINATION>PLAN-AUTOMATION-57 E3): BBS window > Coordination > PoPT boxes > 'Fixed routes ...' - the
+        dialog (the window stays, the driver closes only the dialog); busy() until bbs.man_routes answered """
+    _tm(gui).open_window('bbs_window')
+    win = getattr(_tm(gui), 'bbs_win', None)
+    if win is None:
+        return None
+    win.show('coord', 'boxes')
+    return win.open_man_route()
+
+
 def _bbs_window_tab(area: str, key: str):
     """ PRIO 120 cuts 1-3: one tab of the BBS window (the case 'window:bbs_window' takes the overview) - opened
         over the menu way, then show(area, key); the window is the new Toplevel """
@@ -326,6 +337,7 @@ DIALOGS = {
     'window:guestbook_entries': _guestbook,
     'window:tnc_term_commands': _tnc_term_commands,
     'window:role_note': _role_note,         # GCV-31/36: RoleNoteWin
+    'bbs:man_route': _bbs_man_route,        # B39: the fixed routes of the BBS window
 }
 DIALOGS.update({f'bbs:window_{key}': _bbs_window_tab(area, key) for area, key in BBS_WINDOW_TABS})
 WINDOWS.update({key: (fnc, None) for key, fnc in DIALOGS.items()})

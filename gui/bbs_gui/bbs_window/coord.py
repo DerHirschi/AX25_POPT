@@ -10,7 +10,8 @@ a mixin of BBSWindow (window.py builds and asks the tab in front, every REFRESH_
 - PoPT boxes: FWDNEG runs and results (bbs.fwdneg_status, fwdneg_model.status_rows), the step lines of the runs
   (bbs.fwdneg_log since_seq, the newest STEPS_KEPT) and the drafts (bbs.fwdneg_drafts). 'Negotiate ...' opens the
   dialog of the BBS settings (partner tab): start, one-time code and taking a draft stay there (the settings are
-  not doubled, sketch "Die Einstellungen bleiben").
+  not doubled, sketch "Die Einstellungen bleiben"). B39: 'Fixed routes ...' opens man_route_dlg.ManRouteDialog
+  (bbs.man_routes / man_route_set / man_route_del, KOORDINATION>PLAN-AUTOMATION-57 E3: a dialog, no tab).
 
 Read only here; nothing waits in the Tk thread.
 """
@@ -109,6 +110,7 @@ class CoordTabs:
         bar = self._box_bar = ttk.Frame(frame)
         bar.pack(fill=tk.X)
         ttk.Button(bar, text=tr('bw_box_negotiate'), command=self.open_fwdneg).pack(side=tk.LEFT)
+        ttk.Button(bar, text=tr('mr_button'), command=self.open_man_route).pack(side=tk.LEFT, padx=(6, 0))
         self._box_note = ttk.Label(bar, text='')
         self._box_note.pack(side=tk.LEFT, padx=8)
         pane = ttk.PanedWindow(frame, orient=tk.VERTICAL)
@@ -193,9 +195,27 @@ class CoordTabs:
         tab._fwdneg()
         return tab._fwdneg_win
 
+    def open_man_route(self, kind: str = '', value: str = ''):
+        """ B39: the dialog 'Fixed routes ...' (one per window, lifted when open); kind/value fill its form """
+        from gui.bbs_gui.bbs_window.man_route_dlg import ManRouteDialog
+        dlg = getattr(self, '_route_win', None)
+        try:
+            if dlg is not None and dlg.winfo_exists():
+                dlg.lift()
+            else:
+                dlg = self._route_win = ManRouteDialog(self)
+        except tk.TclError:
+            dlg = self._route_win = ManRouteDialog(self)
+        if value:
+            dlg.preset(kind or 'call', value)
+        return dlg
+
     def _close_coord(self):
         if getattr(self, '_wp', None) is not None:
             self._wp.close()
+        if getattr(self, '_route_win', None) is not None:
+            self._route_win.close()
 
     def _coord_busy(self) -> bool:
-        return getattr(self, '_wp', None) is not None and self._wp.busy()
+        dlg = getattr(self, '_route_win', None)
+        return (getattr(self, '_wp', None) is not None and self._wp.busy()) or (dlg is not None and dlg.busy())
