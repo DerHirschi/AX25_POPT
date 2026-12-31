@@ -242,7 +242,7 @@
     "getippt": "C MD4USR",
     "ziel": "MD4USR",
     "port": "axip",
-    "vorschlag": "Q-WC 2.2 nennt den Text nicht. Der Knoten baut nichts auf und wartet auf einen neuen Befehl; das Warten bis 180 s wuerde ein spaeteres fremdes 'connected to MD4USR' noch nehmen. Daher fail."
+    "entschieden": "Koordination 31.12. (CORE-FWDCONN-R83): ja, auch \"Link to X lost\" beendet eine offene Erwartung als fail, ohne Wechsel. Frueherer Vorschlag: Q-WC 2.2 nennt den Text nicht. Der Knoten baut nichts auf und wartet auf einen neuen Befehl; das Warten bis 180 s wuerde ein spaeteres fremdes 'connected to MD4USR' noch nehmen. Daher fail."
    },
    {
     "id": "TNN-23",
@@ -1531,7 +1531,7 @@
      "...\\r[17] MD2NOA> ",
      "...\\r[18] MD2NOA> "
     ],
-    "wirkung": "variabler Prompt (Uhrzeit, Zaehler): nicht gelernt; Bestaetigung nur ueber das Rufzeichen MD2NOA in der Zeile (Punkt 3), nicht ueber Prompt-Gleichheit",
+    "wirkung": "variabler Prompt (Uhrzeit, Zaehler): als Muster gelernt (feste Teile, Ziffernfelder variabel: MD2NOA #:#:#> und [#] MD2NOA>), nie als fester String (Koordination 31.12., wie gebaut); Bestaetigung ueber das Rufzeichen MD2NOA in der Zeile (Punkt 3) oder den gelernten Musterprompt",
     "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/fwd_connect.py:239-250 (FwdConnect hat keinen Prompt-Zustand je Verbindung/Hop)"
    },
    {
@@ -1767,7 +1767,7 @@
    ],
    "erwartet": "answer (nach_C, C MD4USR)",
    "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)",
-   "vorschlag": "Lesart der Testwache: nur wenn die Zeile mit einer Fortschrittsform beginnt und der Rest mit *** oder Knotenpraefix; sonst bleibt der Zeilenanfang Pflicht",
+   "entschieden": "Koordination 31.12. (CORE-FWDCONN-R83): ja, nur waehrend einer offenen Erwartung, mit der normalen Zielpruefung. Frueherer Vorschlag: Lesart der Testwache: nur wenn die Zeile mit einer Fortschrittsform beginnt und der Rest mit *** oder Knotenpraefix; sonst bleibt der Zeilenanfang Pflicht",
    "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/fwd_connect.py:66 (_ANSWER mit ^ verankert): Code none"
   },
   {
@@ -2141,7 +2141,7 @@
     "MD4USR"
    ],
    "quelle": "VORSCHLAG",
-   "vorschlag": "Q-WC regelt das nicht. Der Befehl galt dem Knoten MD4USR, der nicht mehr da ist: die Erwartung soll mit dem back enden."
+   "entschieden": "Koordination 31.12. (CORE-FWDCONN-R83): ja. Frueherer Vorschlag: Q-WC regelt das nicht. Der Befehl galt dem Knoten MD4USR, der nicht mehr da ist: die Erwartung soll mit dem back enden."
   },
   {
    "id": "M-11",

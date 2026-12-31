@@ -50,6 +50,9 @@ a mail, a foreign station's text): the link took a call it never connected to. N
    c) end: 'Link to X lost', 'Disconnected fm X', '*** X disconnected' with X the CURRENT call (and a hop below
       it): the hop goes, the link is back on the hop below, unproven as after a reconnect. During an expectation
       such a line stays the end answer of 1.
+      KOORDINATION 31.12. (proposals TNN-22, M-12, V-18): 'Node / User unknown!' and 'Link to X lost' end an open
+      expectation (fail); a back line ends it too; during an expectation an answer may follow a progress text in
+      the same line ('Link setup to X ...*** connected to X'), with the normal destination check.
    d) the call changes at once (channel, live path), the ROUTE (live edge, NETZ_LAGEBILD 3.3) only after the
       next lines confirm it (RouteCheck): the expected call in a following line or prompt, or the prompt learnt
       for it. Another call in the prompt, a prompt without it, ROUTE_CHECK_LINES lines or ROUTE_CHECK_S without
@@ -96,7 +99,8 @@ _BACK = re.compile(rb'^\s*(?:\*\*\*\s*|' + _NODE + rb'\s*)?(?:reconnected\s+to|r
 _END = re.compile(rb'^\s*(?:\*\*\*\s*|' + _NODE + rb'\s*)?(?:(?:busy\s+f(?:ro)?m|failure\s+with|link\s+failure|no\s+route'
                   rb'|node\s+not\s+(?:available|avilabile)|node\s+busy|link\s+table\s+full'
                   rb'|circuit\s+table\s+full|port\s+not\s+in\s+use|failed\s+to\s+connect\s+to|link\s+busy'
-                  rb'|disconnected\s+fm|link\s+to\s+\S+\s+lost)\b|disconnected\s*$)', re.I)
+                  rb'|disconnected\s+fm|link\s+to\s+\S+\s+lost|node\s*/\s*user\s+unknown)\b'
+                  rb'|disconnected\s*$)', re.I)
 # progress lines of a node while it builds the onward connect (TNN 'Link setup...', TheNet/BPQ 'Trying ...',
 # 'Connecting ...'): they do not use up the typed window (6.)
 _PROGRESS = re.compile(rb'^\s*(?:\*\*\*\s*|' + _NODE + rb'\s*)?(?:link\s+setup|trying|connecting|please\s+wait|wait)\b',
@@ -171,6 +175,19 @@ def parse_bare_connect(line: bytes):
     if not (is_call(call) or _NUMBER_CALL.fullmatch(call)):
         return None
     return call, alias
+
+
+# V-18 (KOORDINATION 31.12.): 'Link setup to X ...*** connected to X' - the node's status behind its own progress
+# text in the same line, only while our connect waits (onward_rx)
+_STATUS_IN_LINE = re.compile(rb'(?:\*\*\*\s*|' + _NODE + rb'\s*)(?:re)?connected\s+to\s', re.I)
+
+
+def answer_after_progress(line: bytes):
+    """ V-18: (again, call, alias) of an answer that follows a progress text in the same line, else None """
+    if not is_progress_line(line):
+        return None
+    m = _STATUS_IN_LINE.search(line, 1)
+    return parse_answer(line[m.start():]) if m is not None else None
 
 
 def parse_end_hop(line: bytes):

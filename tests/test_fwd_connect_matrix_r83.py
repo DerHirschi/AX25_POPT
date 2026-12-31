@@ -117,12 +117,59 @@ class TestByHand(_Link):
             self.assertTrue(self.link.rx(b'*** Connected to BOX:MD6BBS\r'))
         self.assertEqual((self.link.call(), self.link.stack()), ('MD6BBS', ['MD2NOA']))
 
-    @unittest.skipUnless(VORSCHLAG, 'M-12 is a proposal')
     def test_m12_back_ends_an_open_expectation(self):
+        """ decided 31.12. (KOORDINATION, CORE-FWDCONN-R83) """
         self.link.hop('MD4USR')
         self.link.send('C MD5USR')
         self.assertTrue(self.link.rx(b'*** reconnected to MD2NOA\r'))
+        self.assertIsNone(self.link.fwd.expect)
         self.assertFalse(self.link.rx(b'*** connected to MD5USR\r'))
+        self.assertEqual((self.link.call(), self.link.stack()), ('MD2NOA', []))
+
+    def test_m12_counter_check_without_back(self):
+        self.link.hop('MD4USR')
+        self.link.send('C MD5USR')
+        self.assertTrue(self.link.rx(b'*** connected to MD5USR\r'))
+
+
+class TestDecided(_Link):
+    """ the proposals decided 31.12. (KOORDINATION, CORE-FWDCONN-R83): TNN-22, 'Link to X lost' as fail, V-18 """
+
+    def test_tnn22_unknown_ends_the_expectation(self):
+        self.link.send('C MD4USR')
+        self.assertFalse(self.link.rx(b'Node / User unknown! Please specify port ... CONNECT MD4USR axip\r'))
+        self.assertIsNone(self.link.fwd.expect)
+        self.assertFalse(self.link.rx(b'*** connected to MD4USR\r'))
+        self.assertEqual(self.link.call(), 'MD2NOA')
+
+    def test_link_lost_ends_the_expectation(self):
+        self.link.send('C MD4USR')
+        self.assertFalse(self.link.rx(b'MD2NOB:XRA} Link to MD4USR lost\r'))
+        self.assertIsNone(self.link.fwd.expect)
+        self.assertFalse(self.link.rx(b'*** connected to MD4USR\r'))
+
+    def test_v18_status_behind_progress(self):
+        self.link.send('C MD4USR')
+        self.assertTrue(self.link.rx(b'Link setup to MD4USR ...*** connected to MD4USR\r'))
+        self.assertEqual((self.link.call(), self.link.stack()), ('MD4USR', ['MD2NOA']))
+
+    def test_v18_with_node_prefix(self):
+        self.link.send('C MD4USR')
+        self.assertTrue(self.link.rx(b'Trying MD4USR NOA:MD2NOA} Connected to MD4USR\r'))
+
+    def test_v18_only_with_the_expectation_and_its_target(self):
+        self.assertFalse(self.link.rx(b'Link setup to MD4USR ...*** connected to MD4USR\r'))      # no C
+        self.link.send('C MD4USR')
+        self.assertFalse(self.link.rx(b'Link setup to MD9BAD ...*** connected to MD9BAD\r'))      # other target
+        self.assertFalse(self.link.rx(b'Hallo ...*** connected to MD4USR\r'))                    # no progress
+        self.assertEqual(self.link.call(), 'MD2NOA')
+        self.assertIsNotNone(self.link.fwd.expect)
+
+    def test_v18_no_back_line_behind_progress(self):
+        self.link.hop('MD4USR')
+        self.link.send('C MD5USR')
+        self.assertFalse(self.link.rx(b'Link setup to MD5USR ...*** reconnected to MD2NOA\r'))
+        self.assertEqual(self.link.call(), 'MD4USR')
 
 
 class TestBare(_Link):

@@ -99,6 +99,7 @@ Same prefixes as in 2.1 (none, `***`, or a node prefix with `}` or `>`). Then:
 | `Port not in use` | the port of the connect is off |
 | `Failed to connect to …`, `Link Busy: …`, `Busy fm …`, `Disconnected fm …` (round 50, BBS-84) | answers of a PoPT node: no answer of the destination (N2), the address is in use, refused, the circuit ended |
 | `DISCONNECTED` alone on the line (round 50) | TNN: the connect ended |
+| `Link to X lost`, `Node / User unknown! …` (R83, coordinator 31.12.) | XRouter: the link to the destination broke; TNN: no such destination without a port |
 
 The round-50 texts are read, like all of 2.2, only while a connect waits for its answer; on a running link they are
 normal text.
@@ -309,12 +310,14 @@ CORE-FWDCONN-R83 (`fwd_connect.py` rules 7a-7e). Expectation table of the Testwa
      oldest goes first.
    - Nothing is written to disk. A new link starts empty.
    - A learnt prompt confirms the route of its hop (3.7.4) and ends a read window.
-6. **Proposals of the table that are not built.** They stay open until the coordinator or the user decides:
-   - TNN-22: `Node / User unknown! Please specify port …` as fail;
-   - M-12: a back ends an open expectation;
-   - V-18: a status after a progress text in the same line.
-
-   The test runs the proposals only with `POPT_FUNK_FWD_VORSCHLAG=1`.
+6. **Proposals decided by the coordinator 31.12., built as follows:**
+   - TNN-22: `Node / User unknown! …` ends an open expectation as fail, without a change. `Link to X lost` does
+     the same during an expectation (2.2).
+   - M-12: a back line (3.3) ends an open expectation. The command went to the hop that is gone.
+   - V-18: only while an expectation is open, an answer may follow a progress text in the same line
+     (`Link setup to X ...*** connected to X`, also with a node prefix). The normal destination check (3.2)
+     applies. A back line behind a progress text never counts.
+   - PR-02: a variable prompt is learnt as a pattern (3.7.5), and the table says so now.
 
 ## 4. States
 

@@ -27,7 +27,9 @@ die von den Stationen, die nicht das Standard '*** connected to' kennen."
 `text` ist die Zeile ohne Zeilenende. Der Test hängt `\r` an, außer die Variante (V-04, V-05, V-09) sagt etwas
 anderes. Ein Eintrag mit `vorschlag` ist eine Erwartung der Testwache ohne Quelle oder gegen die Spec. Sie gilt erst,
 wenn Koordination oder Nutzer sie bestätigen. Der Test sollte sie bis dahin als `expectedFailure` bzw. `skipUnless`
-führen (Regel "Tests zu zurückgehaltenen Fixes").
+führen (Regel "Tests zu zurückgehaltenen Fixes"). Ein bestätigter Vorschlag trägt statt `vorschlag` den Schlüssel
+`entschieden` (Koordination 31.12., CORE-FWDCONN-R83: TNN-22, M-12, V-18) und gilt wie jede andere Erwartung.
+PR-02 folgt seit demselben Tag dem gebauten Stand: Ein variabler Prompt wird als Muster gelernt.
 
 Standardkontext: PoPT (MD1ABC) baut den Link zu MD2NOA. Der Knoten meldet sich als `NOA:MD2NOA`, der gespeicherte
 Alias des Start-Hops ist leer (wie in `test_ax25_weiter_connect_spec8`). Ziel ist MD4USR. Bei `nach_hop2` sitzt

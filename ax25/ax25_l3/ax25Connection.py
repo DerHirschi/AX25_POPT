@@ -19,7 +19,7 @@ from ax25.ax25_l3.ax25Pid8 import Pid8Reassembler, segment, PID_SEGMENT
 from ax25.ax25_l3.rnr_courtesy import (COURTESY_BOOL, COURTESY_INT, NO_COURTESY_PORT_TYPES, REASONS, STATES,
                                        Courtesy, courtesy_cfg)
 from ax25.ax25_l3.fwd_connect import (answer_by_alias, by_alias, fwd_state, is_end_answer, is_progress_line, norm_call,
-                                      parse_answer, parse_bare_connect, parse_end_hop,
+                                      parse_answer, parse_bare_connect, parse_end_hop, answer_after_progress,
                                       target_matches, alias_hop_is_own)
 from cfg.constant import TAG_QSO_PRP_STATUS_RX, TAG_QSO_PRP_STATUS_TX, CLI_TYP_PIPE, CLI_TYP_NO_CLI, CLI_TYP_TASK_FWD, \
     CLI_TYP_TNC, CLI_TYP_NODE, CLI_TYP_CONVERSE, CLI_TYP_MCAST
@@ -284,10 +284,14 @@ def _onward_line(conn, fwd, line: bytes, now: float) -> bool:
             fwd.expect = None
             return False
         found = parse_bare_connect(line) if fwd.expecting(now) is not None else None
+        if found is None and fwd.expecting(now) is not None:
+            answer = answer_after_progress(line)        # V-18: '... Link setup ...*** connected to X'
+            if answer is not None and answer[0]:
+                answer = None                           # only the answer to our C, no back line
         if found is not None:
             # 7a: a bare 'Connected to' only while our own connect waits (Linux NET/ROM, unknown nodes)
             answer, bare = (False, found[0], found[1]), True
-        else:
+        elif answer is None:
             end_call = parse_end_hop(line) if fwd.expecting(now) is None else None
             if end_call is None:
                 if fwd.typed(now) and line.strip() and not is_progress_line(line):
@@ -320,6 +324,10 @@ def _onward_line(conn, fwd, line: bytes, now: float) -> bool:
         unproven = hop[2] is not False if len(hop) > 2 else True
         reconnect = True
         fwd.typed_used()                # CORE-35 KANN: the reconnect is the answer to the line before it
+        if fwd.expect is not None:
+            # M-12 (KOORDINATION 31.12.): the command went to the hop that is gone, its expectation ends
+            logger.debug(f"Conn {uid}: onward connect to {fwd.expect['target']} ends with the way back")
+            fwd.expect = None
     else:
         again, call, alias = answer
         expect = fwd.expecting(now)
