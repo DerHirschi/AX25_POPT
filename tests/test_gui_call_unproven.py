@@ -76,6 +76,18 @@ class TestChannelButton(TkCase):
         self.assertEqual(frame.shown_text(3), 'MD1AAA')
         self.assertEqual(frame._tip_text(3), '')
 
+    def test_mark_goes_when_free(self):
+        """ GCV-74 (206-F): the connection of an unproven call ends - the free button and its tooltip say nothing
+        of it any more """
+        conns = {3: conn('MD1AAA', True)}
+        top, frame = self.build(1400, conns)
+        self.assertEqual(frame._tip_text(3), cb.unproven_tip())
+        del conns[3]
+        frame.ch_btn_status_update()
+        top.update()
+        self.assertEqual(frame.shown_text(3), '3')
+        self.assertEqual(frame._tip_text(3), '')
+
 
 if __name__ == '__main__':
     unittest.main()

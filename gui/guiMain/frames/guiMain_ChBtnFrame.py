@@ -128,6 +128,7 @@ class ChBtnFrame(ttk.Frame):
                             if self._con_btn_dict[i][0].cget('bg') != 'green4':
                                 self._con_btn_dict[i][0].configure(bg='green4')
             else:
+                self._unproven[i] = False       # GCV-74: a free channel's tooltip says nothing of the last call
                 self._set_comp_mark(i, None)
                 self._set_conv_mark(i, '')
                 self._show_text(i, str(i))
