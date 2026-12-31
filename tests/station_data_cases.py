@@ -477,6 +477,51 @@ class _States(_Base):
         s.wait_gone()
 
 
+class _UdsImport(_Base):
+    """ known station from a UDB GET file (handbook "User-DB: UDB GET ...": "Import: Kommt eine solche Datei von
+        genau der Station, deren Rufzeichen im Kopf steht, landet sie in einer Vorschau. PoPT uebernimmt nichts von
+        selbst, nur was der Sysop dort auswaehlt"). Then the station is known at the SYSOP station """
+    USERS = {'MD1TUA': _user(), 'MD1TUC': _user(), 'MD1TUD': _user()}
+    BOX_PEER = 'MD2TUB'
+
+    def imp(self, records, sender=None, link=None, apply=True):
+        return self.pair.hook('station_data_hooks:uds_import', sender=sender or self.BOX_PEER,
+                              link=link or self.BOX_PEER, records=records, apply=apply)
+
+    def test_preview_first_then_known(self):
+        got = self.imp([['MD1TUA', {'name': 'Udo', 'qth': 'Udorf', 'loc': 'JO43DD'}]], apply=False)
+        self.assertTrue(got['rid'], got)
+        self.assertEqual(self.udb('MD1TUA')['Name'], '')                # nothing taken by itself
+        got = self.imp([['MD1TUA', {'name': 'Udo', 'qth': 'Udorf', 'loc': 'JO43DD'}]])
+        self.assertEqual(got['err'], '', got)
+        self.stored('MD1TUA', Name='Udo', QTH='Udorf', LOC='JO43DD')
+        s = self.start('MD1TUA')
+        sid = re.search(SID, s.ctext)
+        self.assertIsNotNone(sid, s.ctext)
+        self.assertFalse(sid.group(0).endswith('?}'), sid.group(0))
+        self.assertIn('HELLO Udo CTX-END', s.ctext)
+        s.send('{WinSTOP-1.05-4}')
+        before = self.line(s, '//N', r'Name: Udo\r')
+        self.assertNotIn('//SI', before)
+        s.disc()
+
+    def test_other_sender_than_the_link_refused(self):
+        got = self.imp([['MD1TUC', {'name': 'Falsch'}]], sender='MD2TUX', link=self.BOX_PEER)
+        self.assertFalse(got['rid'], got)
+        self.assertEqual(self.udb('MD1TUC')['Name'], '')
+
+    def test_own_value_of_the_station_stays(self):
+        """ a value the station set itself (source U, rank above the file's C) is not replaced by the import """
+        s = self.start('MD1TUD')
+        self.line(s, '//N Selbst', r': Selbst\r')
+        s.disc()
+        self.stored('MD1TUD', Name='Selbst')
+        got = self.imp([['MD1TUD', {'name': 'Fremd', 'qth': 'Fremdort'}]])
+        self.assertTrue(got['rid'], got)
+        d = self.stored('MD1TUD', QTH='Fremdort')
+        self.assertEqual(d['Name'], 'Selbst', d)
+
+
 # two groups, one module each per form: every module under 5 min (delay on ws2)
 TEMPLATES = (_Unknown, _Lines, _Overwrite, _Known, _Charset)
-TEMPLATES_B = (_Limits, _Remote, _States)
+TEMPLATES_B = (_Limits, _Remote, _States, _UdsImport)

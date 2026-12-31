@@ -130,3 +130,26 @@ def events_mark(core):
 
 def events_since(core, mark):
     return _EV[int(mark):]
+
+
+# ---- a UDB GET file (<BBS>_udb_<YYMMDD>.uds, UserDB/sync/udb_file) received at S: preview, then the sysop's choice
+def uds_import(core, sender, link, records, apply=True):
+    """ records [[call, {key: value}]] (uds1 keys name/qth/loc) as a UDS1 FILE of sender, received over a link of
+        link (ax25_ft.ft_udb.review, the receive path); apply: the sysop takes every line of the preview.
+        -> {'rid', 'reason', 'err', 'n'} """
+    import time
+    from ax25.ax25_ft import ft_udb
+    from UserDB.sync import uds1
+    from UserDB.sync.hub import get_hub
+    now = int(time.time())
+    recs = [uds1.Record(call, tuple(uds1.Field(k, v, now - 100, 'U') for k, v in sorted(fields.items())))
+            for call, fields in records]
+    data = uds1.encode('FILE', sender, now, {}, recs)
+    path = os.path.abspath('tw208_%s_%d.uds' % (sender, len(_EV)))
+    with open(path, 'wb') as fh:
+        fh.write(data)
+    rid, reason = ft_udb.review(path, link)
+    out = {'rid': rid, 'reason': reason, 'err': None, 'n': 0}
+    if rid and apply:
+        out['err'], out['n'] = get_hub(core).apply(rid)
+    return out
