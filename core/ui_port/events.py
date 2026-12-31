@@ -203,17 +203,17 @@ class Subscription:
             return False
 
     def _may_see_snapshot(self, name) -> bool:
-        """ snapshot_changed to a client: a local_only snapshot only to origin local (KOORDINATION R66), and only to a
-            role that may read the snapshot's query (SECURITY>CORE-36). Unknown name or role: local only, admin """
-        q = _snapshot_of(name)
-        local_only = q is None or getattr(q, 'local_only', True) is not False
-        if local_only and self.origin != 'local':
-            return False
-        need = getattr(q, 'role', None) if q is not None else None
-        try:
-            return rank(self.role) >= rank(need if need is not None else 'admin')
-        except ValueError:
-            return False
+        """ snapshot_changed to a client that may read the snapshot - the same check as reading it
+            (queries.may_read_snapshot: role SECURITY>CORE-36, local_only R66 - open to a network admin as far as
+            the net_admin table allows, GCV-26 / KOORDINATION>CORE-GCV26 -, no secret answer to the net). Unknown
+            name or role: nobody but local admin """
+        if _snapshot_of(name) is None:
+            try:
+                return self.origin == 'local' and rank(self.role) >= rank('admin')
+            except ValueError:
+                return False
+        from core.ui_port.queries import may_read_snapshot      # late, as _snapshot_of
+        return may_read_snapshot(name, self.origin, self.role)
 
     def _fields_for(self, kind: str, fields: dict) -> dict:
         """ a slow query's result goes only to the asking client (CORE-94): a subscription without a client (the
