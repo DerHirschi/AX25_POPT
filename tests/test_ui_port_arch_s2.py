@@ -235,6 +235,7 @@ IMPORT_PURE = frozenset((
     'fnc.mon_decode',                   # from the legacy list, proven pure (R63): payload text of the monitor
     'fnc.date_fmt',                     # PRIO 184 rest d: the GUI's date format (stdlib only, style set by the GUI)
     'fnc.line_end',                     # GCV-66: the line end rule (zeilenende.md) for hold view / route model (re only)
+    'fnc.charset_detect',               # PRIO 211: Auto charset of bytes for bbs.bbs_msg_charset (codecs + constants)
 ))
 # modules a pure module may load (same proof), never a GUI import of their own (CONFIG-94, decision A): their functions
 # read files, POPT_CFG or the core when called - an import from gui/ keeps counting as runtime_import

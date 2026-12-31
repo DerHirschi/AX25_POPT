@@ -42,6 +42,7 @@ class _TestRoleOperator(RoleCase):
         'aprs.userdb_typ': 'local_only, not offered to this role over the network',
         'automation.rules_list': 'local_only, not offered to this role over the network',
         'automation.rules_schema': 'local_only, not offered to this role over the network',
+        'bbs.addressee_charset': 'local_only, not offered to this role over the network',
         'bbs.attach_files': 'local_only, not offered to this role over the network',
         'bbs.attach_folder': 'local_only, not offered to this role over the network',
         'bbs.attach_pending': 'local_only, not offered to this role over the network',

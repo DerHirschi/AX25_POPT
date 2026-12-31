@@ -43,6 +43,7 @@ QUERY_ARGS = {
     'automation.rules_get': {'rule_id': 'gc1'},
     'automation.rules_list': {},
     'automation.rules_schema': {},
+    'bbs.addressee_charset': {'call': 'MD2AAA'},   # PRIO 211: Auto of the compose window (two fields, read only)
     'bbs.attach_files': {},
     'bbs.attach_folder': {},
     'bbs.attach_get': {'name': 'md2nod'},
