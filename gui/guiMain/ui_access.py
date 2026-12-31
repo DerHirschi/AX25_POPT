@@ -1033,12 +1033,28 @@ def _snapshot_later(owner, client, name: str, version: int, cache: dict, hit) ->
     def done(ok, _error, value):
         pending.pop(name, None)
         if ok:
+            old = cache.get(name)
             cache[name] = (asked, value)
+            if old is None or old[1] != value:
+                _snapshot_came(owner, name)
     pending[name] = now
     if core_query_async(owner, name, done) > 0:
         return True
     pending.pop(name, None)
     return False
+
+
+def _snapshot_came(owner, name: str):
+    """ GCV-27: a snapshot fetched without waiting came with a new value - the main window draws what it drew from
+        the held one at an event (the channel buttons at a status change: the operator's button stayed '1' and red
+        after a connect, one change behind) """
+    fnc = getattr(main_of(owner), 'snapshot_came', None)
+    if callable(fnc):
+        try:
+            fnc(name)
+        except Exception as ex:     # noqa: BLE001  a drawing error must not lose the answer
+            log_throttled(logger, logging.WARNING, ('ui_access_snapshot_came', name),
+                          f"GUI: snapshot {name!r} came, not drawn: {ex!r}")
 
 
 def snapshot_pending(owner, name: str) -> bool:
