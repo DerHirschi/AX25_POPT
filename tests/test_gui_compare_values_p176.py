@@ -80,13 +80,10 @@ KNOWN_ERRORS = {'noapply_page_stat_settings': "KeyError('digi_cfg')"}      # GCV
 SPORADIC = {('settings:port', '.!scrollnotebook.!frame.!frame.!label3')}     # GCV-11
 KNOWN = {
     # GCV-1 (route check remote without the core's values from the live form on): fixed by e19cd9938
+    # GCV-2 (AXIP sharing remote the factory values): fixed by the routing places of leaks.py (31.12.)
 # GCV-6 / GCV-7 / GCV-10 (redaction rules took share_* / handshake_*): fixed by 381a6a69e + 055811752 (31.12.)
 # GCV-8 (APRS settings save unchanged changed be_tracer_wide): fixed on 055811752 (31.12., local and remote)
 # GCV-23 (RX-Echo, MCast: the page read by a query of its own, unread for good): fixed by CfgMirror.settle (31.12.)
-    ('rpage:config.config', '.!notebook.!frame7.*'): (
-        ('klein', 'x1', 'x10'),
-        'GCV-2 (30.12.): routing > configuration > AXIP sharing - remote the factory values (switches, anomalies, '
-        'window, recheck 1-3), the other sub tabs show the core'),
     ('settings:port', '.!scrollnotebook.!frame.!frame.!label3'): (
         ('klein', 'x1', 'x10'),
         'GCV-11 (31.12.): settings > port, status line - remote "port not initialised" while the port runs; '

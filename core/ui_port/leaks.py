@@ -473,7 +473,7 @@ def redact_secrets(value, _ctx=None):
     '***' (SECRET_KEY, KEY_MATERIAL, NEVER_READ), the addresses stay; a bool, None or '' stays (a state, A13) """
     if isinstance(value, dict) or hasattr(value, 'items'):
         return {k: (v if v is None or isinstance(v, bool) or v == '' else REDACTED)
-                if _secret(k, _ctx) or isinstance(k, str) and (KEY_MATERIAL.search(k) or _never_read(k))
+                if _secret(k, _ctx) or isinstance(k, str) and (KEY_MATERIAL.search(k) or _never_read_at(k, _ctx))
                 else redact_secrets(v, _child_ctx(value, k, _ctx))
                 for k, v in value.items()}
     if isinstance(value, (list, tuple)):
@@ -501,6 +501,14 @@ def _never_read(k) -> bool:
     return isinstance(k, str) and bool(NEVER_READ.search(k) or ADDR_KEY.search(k) and _NEVER_READ_ADDR.search(k))
 
 
+def _never_read_at(k, ctx) -> bool:
+    """ _never_read, but a section of the routing area (axip_share: 'sha' of 'share' before the anchor) goes down -
+    only its fields are checked (GCV-2, the part _NEVER_READ_ADDR leaves to DEV-GUI) """
+    if ctx == _IN_ROUTING and k in ROUTING_SECTIONS:
+        return False
+    return _never_read(k)
+
+
 def _masked_key(k, v, ctx=None) -> bool:
     return isinstance(k, str) and bool(_secret(k, ctx) or _addr(k, ctx, v)) and not (v is None
                                                                                        or isinstance(v, bool))
@@ -524,7 +532,7 @@ def _reveal(value, path, paths, ctx=None):
                 out[k] = REDACTED
                 continue
             if _masked_key(k, v, ctx):
-                if _never_read(k):
+                if _never_read_at(k, ctx):
                     out[k] = REDACTED
                     continue
                 paths.append(sub)
