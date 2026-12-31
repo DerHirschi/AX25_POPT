@@ -78,6 +78,16 @@ def shows_local_config(win) -> bool:
     return not getattr(mirror_of(win), 'remote', False)
 
 
+def _holds_input(tab) -> bool:
+    """ GCV-45: the page has input of the user (has_changes); a page that cannot tell, or fails asking: False """
+    check = getattr(tab, 'has_changes', None)
+    try:
+        return bool(check()) if callable(check) else False
+    except Exception as ex:         # noqa: BLE001  a page that cannot tell blocks no save
+        logger.debug(f'Settings: has_changes of {type(tab).__name__} failed: {ex!r}')
+        return False
+
+
 class SettingsMain(tk.Toplevel):
 
     def __init__(self, root_win):
@@ -554,6 +564,8 @@ class SettingsMain(tk.Toplevel):
         error_tab       = ''
         unread = getattr(self, '_built_unread', {})
         skipped = [name for name in self._tab_list if unread.get(name)]
+        # GCV-45 (Testwache 471): a skipped page that holds input loses it - _save_btn says so, no praise
+        self._lost_pages = [name for name in skipped if _holds_input(self._tab_list.get(name))]
         if skipped:
             self._root_win.sysMsg_to_monitor(get_strTab('cfg_page_unread_skipped', self._lang).format(
                 pages=', '.join(get_strTab(name, self._lang).strip() for name in skipped)))
@@ -629,6 +641,14 @@ class SettingsMain(tk.Toplevel):
         error_tab = self._save_cfg()    # cfg.set saves soon (core; port files too), the GUI does not wait
         if error_tab:
             self._show_error_tab(error_tab)
+            return False
+        lost = getattr(self, '_lost_pages', None) or []
+        if lost:
+            # GCV-45: input on a page whose core values were not read was not saved - a dialog in the window (not
+            # only the monitor line), no praise, the window stays open (OK does not close it)
+            pages = ', '.join(get_strTab(name, self._lang).strip() for name in lost)
+            messagebox.showwarning(get_strTab('settings', self._lang),
+                                   get_strTab('cfg_page_unread_lost', self._lang).format(pages=pages), parent=self)
             return False
         self._root_win.sysMsg_to_monitor(lob_gen(self._lang))
         if getattr(self, '_kept_pages', None):
