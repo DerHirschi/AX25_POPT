@@ -118,13 +118,13 @@ class TestBoxesDrawnAgain(_Tk):
 
     def test_settings_saved_redraws_too(self):
         """ a port set up locally in the settings: update_mon_port_id (called after the save) redraws """
-        from gui.guiMain.frames.guiMain_TabbedSideFrame import TabbedSideFrame
+        from gui.guiMain.frames.guiMain_TabbedSideFrame import SideTabbedFrame
         main = _Main(self.root)
         side = self._side(main)
         side._port_ids = lambda: ['0', '1']
         side._mon_call_ent = mock.MagicMock()
         with mock.patch.object(gm, 'mirror_of', return_value=_mirror([0, 1])):
-            TabbedSideFrame.update_mon_port_id(side)
+            SideTabbedFrame.update_mon_port_id(side)
         self.assertEqual(self._labels(side), ['Port 0', 'Port 1'])
 
 

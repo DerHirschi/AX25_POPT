@@ -112,7 +112,12 @@ class _GuiStub:
     """PoPT_GUI_Main attributes for _save_GUIvars/_init_GUI_vars_fm_CFG: unknown ones are vars/mocks."""
     def __init__(self):
         self.mon_port_on_vars = {0: _Var(True), 1: _Var(True), 2: _Var(True)}
+        self._mon_ports_off = set()         # GCV-21: the stored 'monitor off'
         self.mon_filter = MonitorFilter()
+
+    def _mon_ports_off_now(self):
+        from gui.guiMain import guiMain as gm
+        return gm.PoPT_GUI_Main._mon_ports_off_now(self)
         self.channel_index = 1
         self.text_size = 13
         self.connect_history = {}
