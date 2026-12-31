@@ -10,6 +10,9 @@ from cfg.bundled import bundled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from gui.settings.cfg_write import cfg_tx, mirror_of, unknown_of
+from gui.settings.remote_pages import REMOTE_PAGES
+from cfg.cfg_remote_copy import CONFLICT_MARK
+from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings import settings_view_keep as view_keep
 from fnc.str_fnc import get_strTab, lob_gen
 from gui.settings.cfg_transfer.tab import ConfigTransferTab
@@ -43,6 +46,8 @@ from gui.settings import settings_nav
 # R41 (user 22.12.): navigation column like the statistics window instead of the side tabs (settings_nav.py)
 # the page shown last, kept over a restart (KOORDINATION 22.12.; window state, DEV-Config)
 PAGE_KEY = 'gui_parm_settings_page'
+UNREAD_ROUND_MS = 1000      # how often the window looks whether those values came
+COVER_WRAP = 520            # px: the reason on the cover of such a page (GCV-20)
 
 
 
@@ -160,6 +165,11 @@ class SettingsMain(tk.Toplevel):
         if shows_local_config(self):
             ttk.Label(btn_frame, text=get_strTab('cfg_remote_local_note', self._lang), foreground='red',
                       wraplength=640).pack(side=tk.LEFT, padx=(16, 8))
+        # GUI-323: the shown page was built before the core's values of its areas came (remote GUI under load)
+        self._unread_note = ttk.Label(btn_frame, text='', foreground='red')
+        self._unread_full = ''
+        Tooltip(self._unread_note, lambda: self._unread_full)
+        self._built_unread = {}             # page name -> areas not read from the core when it was built
 
         ###########################################
         # navigation column + page area; a page is built when it is first shown
@@ -266,6 +276,7 @@ class SettingsMain(tk.Toplevel):
 
     def _page_built(self, name: str, page):
         self._tab_list[name] = page
+        SettingsMain._take_unread(self, name)
         views = getattr(self, '_views', None)
         if views and name in views:
             view_keep.give_back(page, views.pop(name))
@@ -310,6 +321,12 @@ class SettingsMain(tk.Toplevel):
     def _after_saved(self, failed: list, reinit_tr: bool, set_tag: bool):
         """ the core took the transaction over (or refused parts of it: failed) """
         unknown = unknown_of(failed)        # PRIO 98 (fern_gui.md 5.2a): no answer - not "failed", read again
+        # GCV-13: the station holds other values than the window read (cfg.patch expect) - nothing was written;
+        # the areas are read again and the pages built again on them (GUI-323 covers them until they came)
+        conflict = sorted({str(what) for what, error in failed if CONFLICT_MARK in str(error) and what not in unknown})
+        failed = [(what, error) for what, error in failed if str(what) not in conflict]
+        if conflict:
+            SettingsMain._conflict(self, conflict)
         refused = sorted({str(what) for what, _error in failed if what not in unknown})
         for key, names in (('cfg_settings_not_saved', refused), ('cfg_result_unknown', unknown)):
             if names:
@@ -322,7 +339,7 @@ class SettingsMain(tk.Toplevel):
             alive = False
         if refused:
             SettingsMain._say_refused(self, failed, unknown, alive)
-        if reinit_tr or unknown:   # New Station | Station deleted | PRIO 98: the mirror forgot unknown areas
+        if reinit_tr or unknown or conflict:   # New Station | Station deleted | PRIO 98: forgot unknown areas
             if alive:
                 self._reinit_tabs()
             self._root_win.tabbed_sideFrame.update_mon_port_id()
@@ -347,6 +364,18 @@ class SettingsMain(tk.Toplevel):
         lines = lines[:SettingsMain.REFUSED_LINES] + ([f'+ {more}'] if more > 0 else [])
         return '\n'.join(lines)
 
+    def _conflict(self, areas):
+        mirror = mirror_of(self)
+        again = getattr(mirror, 'read_again', None)
+        if callable(again):
+            again(areas)
+        text = get_strTab('cfg_conflict_reload', self._lang).format(areas=', '.join(areas))
+        self._root_win.sysMsg_to_monitor(text)
+        try:
+            messagebox.showwarning(get_strTab('settings', self._lang), text, parent=self)
+        except Exception as ex:     # noqa: BLE001  no Tk (tests, closed): the monitor line stays
+            logger.warning(f'Settings: conflict not shown: {ex!r}')
+
     def _say_refused(self, failed, unknown, alive: bool):
         """ the refusal where the user looks: a warning over the settings window (or the main window once it
         was closed with OK) - the monitor line alone was easy to miss, a remote save looked saved """
@@ -357,13 +386,91 @@ class SettingsMain(tk.Toplevel):
         except Exception as ex:     # noqa: BLE001  no Tk (tests, quit): the monitor line stays
             logger.warning(f'Settings: refusal not shown: {ex!r}')
 
+    # ---- KOORDINATION>GUI-323 (GCV-12, GCV-9): a page without the core's values is not saved
+    def _take_unread(self, name: str):
+        """ the areas of a page just built that the remote copy did not hold yet (it shows factory values) """
+        unread = getattr(self, '_built_unread', None)
+        if unread is None:
+            unread = self._built_unread = {}
+        page = REMOTE_PAGES.get(name)
+        mirror = mirror_of(self)
+        missing = mirror.unread(page.areas) if page is not None and page.kind != 'gui' else []
+        if missing:
+            unread[name] = missing
+            logger.info(f"Settings: page {name} built before the core's {', '.join(missing)} came - not saved")
+            # GCV-20: no factory values shown as the core's - the page is covered (refused for the role: for good)
+            key = 'cfg_page_admin_only' if mirror.refused(missing) else 'cfg_page_unread_note'
+            SettingsMain._cover(self, name, key, missing)
+        else:
+            unread.pop(name, None)
+        SettingsMain._show_unread(self)
+        if missing and not getattr(self, '_unread_round_on', False):
+            self._unread_round_on = True
+            self.after(UNREAD_ROUND_MS, lambda: SettingsMain._unread_round(self))
+
+    def _cover(self, name: str, key: str, areas):
+        """ a cover over the page with the reason: its widgets (factory values) stay hidden until it is built again """
+        page = self._tab_list.get(name)
+        if page is None or not hasattr(page, 'winfo_exists'):
+            return
+        try:
+            cover = ttk.Frame(page)
+            cover.place(relx=0, rely=0, relwidth=1, relheight=1)
+            ttk.Label(cover, text=get_strTab(key, self._lang).format(areas=', '.join(areas)), foreground='red',
+                      wraplength=COVER_WRAP, justify='center').place(relx=0.5, rely=0.3, anchor='center')
+            cover.lift()
+        except tk.TclError:
+            pass                            # the page went meanwhile: nothing to cover
+
+    def _show_unread(self):
+        note = getattr(self, '_unread_note', None)
+        if note is None:
+            return
+        missing = getattr(self, '_built_unread', {}).get(self._tabControl.select() or '')
+        try:
+            if missing:
+                note.configure(text=get_strTab('cfg_page_unread_short', self._lang))
+                self._unread_full = get_strTab('cfg_page_unread_note', self._lang).format(areas=', '.join(missing))
+                if not note.winfo_manager():
+                    note.pack(side=tk.LEFT, padx=(16, 8))
+            elif note.winfo_manager():
+                note.configure(text='')
+                note.pack_forget()
+        except tk.TclError:
+            pass                            # closed meanwhile: nothing to show
+
+    def _unread_round(self):
+        """ once their values came: the pages built without them are built again, unless they hold input """
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        unread = getattr(self, '_built_unread', {})
+        mirror = mirror_of(self)
+        came = [name for name, areas in unread.items() if not mirror.unread(areas)]
+        if came and not any(SettingsMain._page_changed(self, name) for name in came):
+            for name in came:
+                unread.pop(name, None)
+            self._reinit_tabs()             # the views come back (view_keep); built pages take their state again
+        SettingsMain._show_unread(self)
+        if unread:
+            self.after(UNREAD_ROUND_MS, lambda: SettingsMain._unread_round(self))
+        else:
+            self._unread_round_on = False
+
     def _save_tabs(self):
         """ save_config of every built tab -> (first tab with errors, tabs need a redraw, text tags changed) """
         reinit_tr       = False
         set_tag         = False
         error_tab       = ''
+        unread = getattr(self, '_built_unread', {})
+        skipped = [name for name in self._tab_list if unread.get(name)]
+        if skipped:
+            self._root_win.sysMsg_to_monitor(get_strTab('cfg_page_unread_skipped', self._lang).format(
+                pages=', '.join(get_strTab(name, self._lang).strip() for name in skipped)))
         for strTab_name, tab in self._tab_list.items():
-            if not (hasattr(tab, 'save_config')):
+            if not (hasattr(tab, 'save_config')) or strTab_name in skipped:
                 continue
             saved = tab.save_config()
             if getattr(tab, 'errors', None) and not error_tab:

@@ -579,6 +579,31 @@ class CfgMirror:
         remote.ensure(area)
         return self.cfg
 
+    def unread(self, areas) -> list:
+        """ KOORDINATION>GUI-323: of areas (a settings page's) those the remote copy has not read from the core
+            yet - a reader got the factory value (stand-in, or a data area not asked yet). [] locally """
+        remote = self._remote
+        if remote is None:
+            return []
+        return sorted(a for a in areas if isinstance(a, str) and a not in GUI_AREAS and not remote.holds(a))
+
+    def read_again(self, areas):
+        """ GCV-13: after a Conflict of cfg.patch - the areas are read from the core again (remote GUI) """
+        remote = self._remote
+        if remote is None:
+            return
+        for area in areas:
+            remote.read_again(area)
+            self.drop(area)
+
+    def refused(self, areas) -> list:
+        """ GCV-20: of areas those the core refused to give this login (cfg.get 'needs role ...'); [] locally """
+        remote = self._remote
+        if remote is None:
+            return []
+        failed = getattr(remote, 'failed', {}) or {}
+        return sorted(a for a in self.unread(areas) if 'needs role' in str(failed.get(a, '')))
+
     @property
     def epoch(self):
         """ the core's epoch of the copy (remote GUI; cfg.set / cfg.patch send it), None locally """

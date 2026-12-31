@@ -159,6 +159,40 @@ def keep_marks(old, new):
     return new
 
 
+_NONE = object()
+
+
+def value_at(wire, path: str):
+    """ the value at a patch path ('a.0.b') in a wire form, _NONE if there is none (a new key) """
+    node = wire
+    for part in path.split('.'):
+        if isinstance(node, dict):
+            if part in node:
+                node = node[part]
+            elif part.lstrip('-').isdigit() and int(part) in node:
+                node = node[int(part)]
+            else:
+                return _NONE
+        elif isinstance(node, list) and part.isdigit() and int(part) < len(node):
+            node = node[int(part)]
+        else:
+            return _NONE
+    return node
+
+
+def expect_of(old_wire, changes: dict) -> dict:
+    """ GCV-13: cfg.patch expect - {path: the value read there} for every path that had one """
+    out = {}
+    for path in changes:
+        value = value_at(old_wire, path)
+        if value is not _NONE:
+            out[path] = copy.deepcopy(value)
+    return out
+
+
+CONFLICT_MARK = 'read the area again'     # the core's Conflict text (core/ui_port/cfg_port.CONFLICT_TEXT)
+
+
 def patch_changes(old_wire, new_wire) -> dict:
     """ {'a.b.0': value} - the paths that change old_wire into new_wire (both wire form); {} when equal.
     NoPatch when the area cannot go as paths: the root itself changed, too many paths, a path too long, or a
@@ -258,6 +292,15 @@ class RemoteCopy:
 
     def holds(self, area) -> bool:
         return area in self.loaded
+
+    def read_again(self, area: str):
+        """ GCV-13: the core refused a patch (Conflict: the station holds other values) - the copy forgets the
+            area (a window built now waits for it, GUI-323) and reads it again """
+        if area in self._gui_areas or area not in self._areas:
+            return
+        with self.cfg._cfg_lock:
+            self.loaded.discard(area)
+        self.prefetch((area,))
 
     def ensure(self, area: str):
         """ a read of an area the copy does not hold yet: a config area now (one request), a data area in the
@@ -471,8 +514,13 @@ class RemoteCopy:
         else:
             if not changes:
                 return None, None
-            return 'cfg.patch', {'area': area, 'changes': changes, 'base_version': int(base_version),
-                                 'epoch': epoch}
+            # GCV-13 (core 406beffc3): per path the value this copy read - the core refuses the patch (Conflict)
+            # where the station holds another one now, instead of writing over it
+            args = {'area': area, 'changes': changes, 'base_version': int(base_version), 'epoch': epoch}
+            expect = expect_of(old, changes)
+            if expect:
+                args['expect'] = expect
+            return 'cfg.patch', args
         return 'cfg.set', {'area': area, 'value': keep_marks(old, value_wire), 'base_version': int(base_version),
                            'epoch': epoch}
 

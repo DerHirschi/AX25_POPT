@@ -355,6 +355,83 @@ _FULL_R83_CHECK_REMOTE = {
         'nic nie zmieniono – nic nie zapisano', 'nada alterado – nada guardado', 'nulla modificato – nulla salvato',
         'ничего не изменено – ничего не сохранено', 'нічого не змінено – нічого не збережено',
         'nada cambiado – nada guardado'),
+    # KOORDINATION>GUI-323 (GCV-12/9): a settings page built before the core's values of its areas came
+    'cfg_page_unread_note': (
+        'Diese Seite zeigt Vorgaben: der Stand des Kerns ({areas}) war beim Öffnen noch nicht geladen. Sie wird nicht '
+        'gespeichert und baut sich neu auf, sobald er da ist.',
+        'This page shows defaults: the core\'s values ({areas}) were not loaded when it opened. It is not saved and '
+        'builds again once they came.',
+        'Deze pagina toont standaardwaarden: de stand van de kern ({areas}) was bij het openen nog niet geladen. Ze '
+        'wordt niet opgeslagen en wordt opnieuw opgebouwd zodra die er is.',
+        'Cette page montre les valeurs par défaut : l\'état du noyau ({areas}) n\'était pas chargé à l\'ouverture. '
+        'Elle n\'est pas enregistrée et se reconstruit dès qu\'il arrive.',
+        'Tato stránka ukazuje výchozí hodnoty: stav jádra ({areas}) nebyl při otevření načten. Neukládá se a '
+        'sestaví se znovu, jakmile dorazí.',
+        'Ta strona pokazuje wartości domyślne: stan rdzenia ({areas}) nie był wczytany przy otwarciu. Nie jest '
+        'zapisywana i odbuduje się, gdy dotrze.',
+        'Esta página mostra predefinições: o estado do núcleo ({areas}) não estava carregado ao abrir. Não é '
+        'guardada e reconstrói-se assim que chegar.',
+        'Questa pagina mostra i valori predefiniti: lo stato del nucleo ({areas}) non era caricato all\'apertura. '
+        'Non viene salvata e si ricostruisce appena arriva.',
+        'Эта страница показывает значения по умолчанию: состояние ядра ({areas}) при открытии ещё не загружено. '
+        'Она не сохраняется и перестроится, как только оно придёт.',
+        'Ця сторінка показує типові значення: стан ядра ({areas}) під час відкриття ще не завантажено. Вона не '
+        'зберігається й перебудується, щойно він надійде.',
+        'Esta página muestra valores por defecto: el estado del núcleo ({areas}) no estaba cargado al abrirla. No '
+        'se guarda y se reconstruye en cuanto llegue.'),
+    # GCV-20: cfg.get refused for the role (operator / viewer): the page is covered, never factory values shown
+    'cfg_page_admin_only': (
+        'Nur für admin sichtbar: der Kern gibt diese Werte ({areas}) dieser Rolle nicht. Die Seite ist gesperrt.',
+        'Visible to admin only: the core does not give these values ({areas}) to this role. The page is locked.',
+        'Alleen zichtbaar voor admin: de kern geeft deze waarden ({areas}) niet aan deze rol. De pagina is '
+        'vergrendeld.',
+        'Visible pour admin seulement : le noyau ne donne pas ces valeurs ({areas}) à ce rôle. La page est '
+        'verrouillée.',
+        'Viditelné jen pro admin: jádro tyto hodnoty ({areas}) této roli nedává. Stránka je zamčená.',
+        'Widoczne tylko dla admin: rdzeń nie podaje tych wartości ({areas}) tej roli. Strona jest zablokowana.',
+        'Visível só para admin: o núcleo não dá estes valores ({areas}) a esta função. A página está bloqueada.',
+        'Visibile solo per admin: il nucleo non fornisce questi valori ({areas}) a questo ruolo. La pagina è '
+        'bloccata.',
+        'Видно только для admin: ядро не выдаёт эти значения ({areas}) этой роли. Страница заблокирована.',
+        'Видно лише для admin: ядро не видає ці значення ({areas}) цій ролі. Сторінку заблоковано.',
+        'Visible solo para admin: el núcleo no da estos valores ({areas}) a este rol. La página está bloqueada.'),
+    # GCV-13: cfg.patch refused - the station holds other values than the window read (expect)
+    'cfg_conflict_reload': (
+        'Werte wurden inzwischen geändert ({areas}) - nichts gespeichert, die Seite lädt neu.',
+        'Values were changed meanwhile ({areas}) - nothing saved, the page loads again.',
+        'Waarden zijn intussen gewijzigd ({areas}) - niets opgeslagen, de pagina laadt opnieuw.',
+        'Les valeurs ont changé entre-temps ({areas}) - rien enregistré, la page se recharge.',
+        'Hodnoty se mezitím změnily ({areas}) - nic neuloženo, stránka se načte znovu.',
+        'Wartości zmieniły się w międzyczasie ({areas}) - nic nie zapisano, strona wczytuje się ponownie.',
+        'Os valores foram alterados entretanto ({areas}) - nada guardado, a página recarrega.',
+        'I valori sono stati cambiati nel frattempo ({areas}) - nulla salvato, la pagina si ricarica.',
+        'Значения тем временем изменены ({areas}) - ничего не сохранено, страница загружается заново.',
+        'Значення тим часом змінено ({areas}) - нічого не збережено, сторінка завантажується знову.',
+        'Los valores se cambiaron entretanto ({areas}) - nada guardado, la página se recarga.'),
+    'cfg_page_unread_short': (
+        '⚠ Vorgaben: Stand des Kerns fehlt - wird nicht gespeichert',
+        '⚠ Defaults: the core\'s values are missing - not saved',
+        '⚠ Standaard: stand van de kern ontbreekt - niet opgeslagen',
+        '⚠ Défauts : état du noyau absent - non enregistré',
+        '⚠ Výchozí: stav jádra chybí - neukládá se',
+        '⚠ Domyślne: brak stanu rdzenia - nie zapisywane',
+        '⚠ Predefinições: falta o estado do núcleo - não guardado',
+        '⚠ Predefiniti: manca lo stato del nucleo - non salvato',
+        '⚠ По умолчанию: нет состояния ядра - не сохраняется',
+        '⚠ Типові: немає стану ядра - не зберігається',
+        '⚠ Por defecto: falta el estado del núcleo - no se guarda'),
+    'cfg_page_unread_skipped': (
+        'Einstellungen: {pages} nicht gespeichert - Stand des Kerns beim Öffnen nicht geladen',
+        'Settings: {pages} not saved - the core\'s values were not loaded when the page opened',
+        'Instellingen: {pages} niet opgeslagen - stand van de kern bij openen niet geladen',
+        'Paramètres : {pages} non enregistré(s) - état du noyau non chargé à l\'ouverture',
+        'Nastavení: {pages} neuloženo - stav jádra při otevření nenačten',
+        'Ustawienia: {pages} nie zapisano - stan rdzenia przy otwarciu nie wczytany',
+        'Definições: {pages} não guardado - estado do núcleo não carregado ao abrir',
+        'Impostazioni: {pages} non salvato - stato del nucleo non caricato all\'apertura',
+        'Настройки: {pages} не сохранено - состояние ядра при открытии не загружено',
+        'Налаштування: {pages} не збережено - стан ядра під час відкриття не завантажено',
+        'Ajustes: {pages} no guardado - estado del núcleo no cargado al abrir'),
 }
 
 
