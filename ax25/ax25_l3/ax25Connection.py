@@ -2629,7 +2629,9 @@ class AX25Conn:
             self._end_linked_side(link, 'digi link ended', unlink=True)
         elif reconnect:
             # a user connected out of our CLI: back to the CLI of that link
-            if all((hasattr(link, 'send_sys_Msg_to_gui'), hasattr(link, 'my_call_str'))):
+            if getattr(link, 'downlink', False) is True:
+                pass        # GCV-51: the downlink's end ends the circuit; the user's node says the reconnect
+            elif all((hasattr(link, 'send_sys_Msg_to_gui'), hasattr(link, 'my_call_str'))):
                 # TODO ?? Why to LINKCONN GUI ?  CHANNEL ?
                 back_to = AX25Conn._reconnect_name(link)      # unbound: stand-ins of tests
                 link.send_sys_Msg_to_gui(f'*** Reconnected to {back_to}')
@@ -4185,6 +4187,11 @@ class AX25Conn:
                     self.is_digi = True
                     return
 
+            if getattr(self.LINK_Connection, 'downlink', False) is True:
+                # GCV-51: the L/L+ downlink of a NET/ROM circuit says no line of its own - the node where the
+                # user typed 'C <dest>' says '*** Connected to' once the circuit is up (its connect ack follows
+                # this UA: DownlinkCLI state 5); before, the user read the line twice
+                return
             self.send_to_link(
                 f'\r*** Connected to {self.to_call_str}\r'.encode('ASCII', 'ignore')
             )

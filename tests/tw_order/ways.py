@@ -326,7 +326,6 @@ class WaysMore:
         s.check(once=('*** Reconnected to ZZZ3:MD3ZZZ', '*** Reconnected to NOD2:MD2NOD', 'CTX-T target'),
                 not_before=(('CTX-T', f'{H.TGT}\r'),))
 
-    @known('GCV-51', "the downlink node says its own '*** Connected to' and '*** Reconnected to ZZZ3'")
     def test_09_downlink(self):
         """ 'C TGT1' at N: NET/ROM L4 to Z, Z makes the AX.25 downlink to MD1TGT (an L link of Z) """
         s = Session(self, self.net, 9)
