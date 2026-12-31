@@ -26,6 +26,7 @@ AREA_MODULES = (
     'schedule.sched_ui_port',                # DEV-AX25 (Fern-S2 C, GUI Q12): next planned run
     'ax25.ax25_ports.mcast_ui_port',         # DEV-AX25 (Fern-S2 F): MCast server
     'ax25.ax25_ports.dama_ui_port',          # DEV-AX25 (Fern-S2, GUI-2 g): DAMA window, MH window
+    'core.ui_port.history',                 # DEV-Core (A12 / PRIO 169): qso/mon history, pre.get / pre.set
     'core.security.security_ui_port',       # DEV-Security: security.lines (system schema, SECURITY-117)
     'core.security.security_ui_window',     # DEV-Security (R63): the security window (window, cfg, archive ...)
     'core.security.security_ui_cmd',        # DEV-Security (R63 C): the security window's commands (ban, cfg_set ...)
