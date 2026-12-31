@@ -117,6 +117,15 @@ locale e bloccata; il passaggio a una sessione remota lo segnala e non
 termina la stazione. Scrivete le opzioni per intero: --start da solo è
 ambiguo (--start-blocked, --start-local), PoPT si ferma allora con un
 errore.
+Cronologie: il nucleo tiene il testo QSO di ogni canale, il monitor e il
+testo prescritto. Ogni GUI, la locale come quella remota, parte vuota e
+prende tutto dal nucleo; entrambe mostrano lo stesso. Il nucleo salva le
+cronologie in data/history/ (leggibile solo dal proprietario, ogni 15 minuti
+e alla chiusura, solo se qualcosa è cambiato), così sopravvivono a un
+riavvio. Le righe con password vi sono solo come ***. Le connessioni chiuse
+le vede in rete solo un admin (ogni accesso una volta nell'audit), un
+operator solo le sue in corso. Tutte le GUI di un canale condividono il
+testo prescritto.
 Nella finestra principale il simbolo ⌨ in alto nella barra delle icone mostra
 l'accesso della GUI remota: grigio = spento, verde = attivo, arancione = almeno
 una GUI remota connessa. Il suggerimento indica il numero, per un admin anche

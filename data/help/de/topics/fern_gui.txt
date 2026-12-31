@@ -125,14 +125,6 @@ Anmelden noch nach dem Speichern der Port-Einstellungen. Eine mit
 oder ein Admin, wenn an der Station „Shell, Rechner und Dateien fern
 erlauben“ an ist, und das nur ausdrücklich (Bestätigung); das steht im
 Audit (ports_release_remote) und als Hinweis an der Station.
-Im Hauptfenster zeigt das Symbol ⌨ oben in der Symbolleiste den
-Fern-GUI-Zugang: grau = aus, grün = an, orange = mindestens eine Fern-GUI
-angemeldet. Der Tooltip nennt die Anzahl, für einen Admin auch Rufzeichen,
-Rolle und seit wann, an der Station selbst Port und TLS; ein Klick öffnet das
-System-Schema. Kommt an der Station eine Fern-GUI dazu oder geht eine, steht
-eine Zeile im Monitor. Die Fern-GUI zeigt das Symbol auch (sie zählt sich mit),
-rechts daneben ihre Anmeldung „⇄ Rufzeichen Rolle“: rot = getrennt; ein Klick
-verbindet mit einer anderen Station oder nach der Trennung neu.
 Verläufe: Der Kern hält den QSO-Text jedes Kanals, den Monitor und den
 Vorschreibtext. Jede GUI, die lokale wie die Fern-GUI, beginnt leer und holt
 alles vom Kern; beide zeigen dasselbe. Der Kern sichert die Verläufe in
@@ -141,3 +133,11 @@ nur wenn sich etwas geändert hat), so überstehen sie einen Neustart.
 Passwortzeilen stehen dort nur als ***. Beendete Verbindungen sieht über das
 Netz nur ein admin (jede Anmeldung einmal im Audit), ein operator nur seine
 laufenden. Den Vorschreibtext teilen alle GUIs eines Kanals.
+Im Hauptfenster zeigt das Symbol ⌨ oben in der Symbolleiste den
+Fern-GUI-Zugang: grau = aus, grün = an, orange = mindestens eine Fern-GUI
+angemeldet. Der Tooltip nennt die Anzahl, für einen Admin auch Rufzeichen,
+Rolle und seit wann, an der Station selbst Port und TLS; ein Klick öffnet das
+System-Schema. Kommt an der Station eine Fern-GUI dazu oder geht eine, steht
+eine Zeile im Monitor. Die Fern-GUI zeigt das Symbol auch (sie zählt sich mit),
+rechts daneben ihre Anmeldung „⇄ Rufzeichen Rolle“: rot = getrennt; ein Klick
+verbindet mit einer anderen Station oder nach der Trennung neu.

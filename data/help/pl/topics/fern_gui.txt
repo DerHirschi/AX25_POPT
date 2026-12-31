@@ -110,6 +110,14 @@ Po starcie z --start-blocked także restart uruchamia stację lokalnie i
 zablokowaną; przejście do sesji zdalnej to zgłasza i nie kończy stacji.
 Opcje pisz w całości: samo --start jest niejednoznaczne (--start-blocked,
 --start-local), PoPT kończy się wtedy błędem.
+Historie: rdzeń trzyma tekst QSO każdego kanału, monitor i tekst
+przygotowany. Każde GUI, lokalne jak i zdalne, zaczyna puste i bierze
+wszystko z rdzenia; oba pokazują to samo. Rdzeń zapisuje historie w
+data/history/ (czytelne tylko dla właściciela, co 15 minut i przy
+zakończeniu, tylko gdy coś się zmieniło), więc przetrwają restart. Wiersze
+z hasłem są tam tylko jako ***. Zakończone połączenia widzi przez sieć tylko
+admin (każde logowanie raz w audycie), operator tylko swoje trwające. Tekst
+przygotowany dzielą wszystkie GUI jednego kanału.
 W oknie głównym symbol ⌨ u góry paska ikon pokazuje dostęp zdalnego GUI: szary
 = wyłączony, zielony = włączony, pomarańczowy = zalogowane co najmniej jedno
 zdalne GUI. Podpowiedź podaje liczbę, dla admina także znak, rolę i od kiedy,

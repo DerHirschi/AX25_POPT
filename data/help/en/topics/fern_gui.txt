@@ -120,14 +120,6 @@ login nor after saving the port settings. A station held closed by
 admin while "Allow shell, computer and files remotely" is on at the
 station, and only expressly (confirmation); that is in the audit
 (ports_release_remote) and a notice at the station.
-In the main window the symbol ⌨ at the top of the icon bar shows the remote GUI
-access: grey = off, green = on, orange = at least one remote GUI logged in. The
-tooltip gives the number, for an admin also call, role and since when, at the
-station itself port and TLS; a click opens the system schema. When a remote GUI
-logs in or out at the station, a line appears in the monitor. The remote GUI
-shows the symbol too (it counts itself), and at its right its login "⇄ call
-role": red = disconnected; a click connects to another station or again after
-the disconnect.
 Histories: the core keeps the QSO text of every channel, the monitor and the
 pre-write text. Every GUI, the local one as the remote one, starts empty and
 takes it all from the core; both show the same. The core saves the
@@ -136,3 +128,11 @@ at the end, only when something changed), so they survive a restart.
 Password lines are only *** there. Ended connections are seen over the net
 by an admin only (each login once in the audit), an operator sees only his
 running ones. All GUIs of a channel share the pre-write text.
+In the main window the symbol ⌨ at the top of the icon bar shows the remote GUI
+access: grey = off, green = on, orange = at least one remote GUI logged in. The
+tooltip gives the number, for an admin also call, role and since when, at the
+station itself port and TLS; a click opens the system schema. When a remote GUI
+logs in or out at the station, a line appears in the monitor. The remote GUI
+shows the symbol too (it counts itself), and at its right its login "⇄ call
+role": red = disconnected; a click connects to another station or again after
+the disconnect.

@@ -125,6 +125,15 @@ local et bloquée ; le passage à une session distante le signale et
 n'arrête pas la station. Écrivez les options en entier : --start seul est
 ambigu (--start-blocked, --start-local), PoPT s'arrête alors sur une
 erreur.
+Historiques : le noyau garde le texte QSO de chaque canal, le moniteur et le
+texte pré-écrit. Chaque GUI, la locale comme la GUI distante, démarre vide et
+prend tout du noyau ; les deux montrent la même chose. Le noyau sauvegarde
+les historiques dans data/history/ (lisible par le propriétaire seul, toutes
+les 15 minutes et à la fin, seulement si quelque chose a changé), ainsi ils
+survivent à un redémarrage. Les lignes de mot de passe n'y sont que ***.
+Les connexions terminées ne sont vues par le réseau que par un admin (chaque
+connexion une fois dans l'audit), un operator ne voit que les siennes en
+cours. Toutes les GUI d'un canal partagent le texte pré-écrit.
 Dans la fenêtre principale, le symbole ⌨ en haut de la barre d'icônes montre
 l'accès GUI distante : gris = coupé, vert = actif, orange = au moins une GUI
 distante connectée. L'infobulle donne le nombre, pour un admin aussi indicatif,

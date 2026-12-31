@@ -118,6 +118,15 @@ Iniciado con --start-blocked, también un reinicio inicia la estación
 en local y bloqueada; el cambio a una sesión remota lo avisa y no termina
 la estación. Escriba las opciones completas: --start solo es ambiguo
 (--start-blocked, --start-local), PoPT se detiene entonces con un error.
+Historiales: el núcleo guarda el texto QSO de cada canal, el monitor y el
+texto preescrito. Cada GUI, la local como la GUI remota, empieza vacía y lo
+toma todo del núcleo; ambas muestran lo mismo. El núcleo guarda los
+historiales en data/history/ (legible solo por el propietario, cada 15
+minutos y al terminar, solo si algo cambió), así sobreviven a un reinicio.
+Las líneas de contraseña están ahí solo como ***. Las conexiones terminadas
+solo las ve por la red un admin (cada inicio de sesión una vez en la
+auditoría), un operator solo las suyas en curso. Todas las GUI de un canal
+comparten el texto preescrito.
 En la ventana principal, el símbolo ⌨ arriba en la barra de iconos muestra el
 acceso de la GUI remota: gris = apagado, verde = activo, naranja = al menos una
 GUI remota conectada. La ayuda emergente indica el número, para un admin

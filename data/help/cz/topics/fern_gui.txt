@@ -103,6 +103,13 @@ Při spuštění s --start-blocked spustí i restart stanici místně a
 zablokovanou; přechod na vzdálenou relaci to oznámí a stanici neukončí.
 Volby pište celé: samotné --start je nejednoznačné (--start-blocked,
 --start-local), PoPT pak skončí s chybou.
+Historie: jádro drží text QSO každého kanálu, monitor a předepsaný text.
+Každé GUI, místní i vzdálené, začíná prázdné a vše bere z jádra; obě ukazují
+totéž. Jádro ukládá historie do data/history/ (čitelné jen pro vlastníka,
+každých 15 minut a při ukončení, jen když se něco změnilo), takže přežijí
+restart. Řádky s heslem jsou tam jen jako ***. Ukončená spojení vidí přes síť
+jen admin (každé přihlášení jednou v auditu), operator jen svá běžící.
+Předepsaný text sdílejí všechna GUI jednoho kanálu.
 V hlavním okně ukazuje symbol ⌨ nahoře v liště symbolů přístup vzdáleného GUI:
 šedá = vypnuto, zelená = zapnuto, oranžová = přihlášeno alespoň jedno vzdálené
 GUI. Tooltip uvádí počet, pro admina také značku, roli a od kdy, na samotné

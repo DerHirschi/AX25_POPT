@@ -118,6 +118,14 @@ Gestart met --start-blocked start ook een herstart het station lokaal
 en geblokkeerd; de wissel naar een sessie op afstand meldt dat en beëindigt
 het station niet. Schrijf opties volledig uit: --start alleen is
 dubbelzinnig (--start-blocked, --start-local), PoPT stopt dan met een fout.
+Verlopen: de kern houdt de QSO-tekst van elk kanaal, de monitor en de
+voorschrijftekst. Elke GUI, de lokale net als de remote GUI, begint leeg en
+haalt alles bij de kern; beide tonen hetzelfde. De kern bewaart de verlopen in
+data/history/ (alleen leesbaar voor de eigenaar, elke 15 minuten en bij het
+afsluiten, alleen als er iets veranderd is), zo overleven ze een herstart.
+Wachtwoordregels staan daar alleen als ***. Beëindigde verbindingen ziet over
+het net alleen een admin (elke login eenmaal in de audit), een operator alleen
+zijn lopende. De voorschrijftekst delen alle GUI's van een kanaal.
 In het hoofdvenster toont het symbool ⌨ bovenaan in de symboolbalk de toegang
 voor de GUI op afstand: grijs = uit, groen = aan, oranje = minstens één GUI op
 afstand aangemeld. De tooltip noemt het aantal, voor een admin ook roepnaam,
