@@ -102,6 +102,7 @@ class Streams:
         self._pump_lock = threading.Lock()   # a connection's buffer read + ring (core tasker, port threads)
         self.history = None             # A12: core/ui_port/history.History (files, pre-write texts)
         self.history_read = set()       # A12 MUSS 2: client ids of net logins with their 'history read' audit
+        self.monitor_read = set()       # A12 (CORE-490): the same for 'monitor_read'
 
     def qso_ring(self, ch_id: int) -> SeqRing:
         with self._lock:
@@ -428,12 +429,40 @@ def _chan_mine(core, client):
     return net_chan.mine(core, client)
 
 
-@query('monitor', role='viewer', args={'since': (int, 0)}, local_only=True)
-def _monitor(core, since):
-    """ the monitored frames after 'since' (the first read switches the monitor stream on) """
+@query('monitor', role='admin', args={'since': (int, 0)}, local_only=False, with_client=True)
+def _monitor(core, since, client=''):
+    """ the monitored frames after 'since' (the first read switches the monitor stream on). A12 (KOORDINATION
+    CORE-271, the user's decision, N172): from the net an admin only (the decorator's role: operator and viewer refused
+    before this runs), one audit line 'monitor_read' per login; addresses ('axip') '***' unless the admin is on TLS
+    or loopback (the answer's redaction, secret_gate.standing) """
     st = streams(core)
     st.mon_on = True
-    return st.mon.read(since)
+    got = st.mon.read(since)
+    if client and got.get('entries'):
+        from core.ui_port import net_chan
+        rec = net_chan.client_rec(core, client)
+        if rec is not None and rec.origin != 'local':
+            _monitor_audit(st, rec, len(got['entries']))
+    return got
+
+
+def _monitor_audit(st, rec, n: int):
+    """ A12: one audit line 'monitor_read' per net login (the count of the first read, no content) """
+    rid = str(getattr(rec, 'id', '') or '')
+    said = st.monitor_read
+    if not rid or rid in said:
+        return
+    try:
+        from core.security import get_security
+        from cfg.log_helpers import safe_text
+        get_security().audit('gui', 'monitor_read', by=safe_text(str(getattr(rec, 'account', '') or '?'), 12),
+                             login=rid, n=int(n))
+    except Exception as ex:     # noqa: BLE001  the audit never breaks the read; the next read tries again
+        log_throttled(logger, logging.WARNING, ('monitor_audit',), f'UI streams: monitor audit failed: {ex!r}')
+        return
+    if len(said) > 10000:
+        said.clear()
+    said.add(rid)
 
 
 @command('qso.note', role='operator', local_only=True, args={'ch_id': int, 'text': str})

@@ -28,7 +28,7 @@ KIND_ROLE = {
     'cfg_changed': 'admin',             # names config areas (cfg.* is local only anyway)
     'qso_new': 'operator',              # channel and sequence number only (qso() itself is operator)
     'pre_changed': 'operator',          # A12: channel, rev, writer id, sent - the text only via pre.get (net_chan)
-    'mon_new': 'viewer',
+    'mon_new': 'admin',                 # A12 (KOORDINATION>CORE-271): the monitor is admin only from the net
     'port_cfg_applied': 'admin',        # answer to port.* (admin, local only)
     'bbs_attach_changed': 'operator',
     'bbs_changed': 'operator',          # forward partners and their state (calls)

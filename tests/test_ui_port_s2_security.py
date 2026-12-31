@@ -53,6 +53,7 @@ NET_QUERIES = {'channels', 'ports', 'channel',
                'onewire.available', 'onewire.sensors',     # SECURITY>CONFIG-36: read only, operator
                'qso', 'chan.mine',                         # PRIO 108, as above (chan.mine: G1)
                'qso.history_index', 'pre.get',             # A12 (PRIO 169): admin only / net_chan
+               'monitor',                                  # A12 (CORE-271): admin, audited, addresses masked
                'converse.user_store',                      # SECURITY>CORE-116: admin
                'ext.carrier',                              # KOORDINATION R83 N3: admin
                'linkprobe.requests', 'linkprobe.known', 'linkprobe.blocked', 'linkprobe.settings',  # SECURITY>CORE-118

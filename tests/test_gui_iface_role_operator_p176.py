@@ -92,7 +92,6 @@ class _TestRoleOperator(RoleCase):
         'mh_axip': 'local_only, not offered to this role over the network',
         'mh_bandwidth': 'local_only, not offered to this role over the network',
         'mh_recent': 'local_only, not offered to this role over the network',
-        'monitor': 'local_only, not offered to this role over the network',
         'net.graph': 'local_only, not offered to this role over the network',
         'net.live_edges': 'local_only, not offered to this role over the network',
         'net.nr_route': 'local_only, not offered to this role over the network',

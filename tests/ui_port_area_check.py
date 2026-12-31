@@ -42,6 +42,7 @@ NET_RELEASED = frozenset((     # names DEV-Security released for the network (S3
     'bbs.hold_log', 'bbs.rx_errors', 'bbs.rx_error_read', 'bbs.rx_error_delete', 'bbs.fwdneg_log',
     'bbs.route_auto_undo',                          # KOORDINATION>BBS-587 F3 (NETX stage 2, admin, audited)
     'ext.carrier', 'ext.carrier_release',           # KOORDINATION R83 N3 (admin, audited; Security R84)
+    'pre.get', 'pre.set',       # A12 / PRIO 169 (Security review D1-D4, KOORDINATION>CORE-271 picked): operator
 ))
 
 
