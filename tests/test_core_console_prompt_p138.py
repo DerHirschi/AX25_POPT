@@ -8,6 +8,7 @@ import os
 import sys
 import threading
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -65,7 +66,8 @@ class TestAllowed(unittest.TestCase):
         self.assertTrue(cp.prompt_allowed(False, _Tty(), _Tty()))
         self.assertFalse(cp.prompt_allowed(False, _Tty(False), _Tty()))
         self.assertFalse(cp.prompt_allowed(False, _Tty(), _Tty(False)))
-        self.assertFalse(cp.prompt_allowed(False, None, _Tty()))
+        with mock.patch.object(cp.sys, 'stdin', None):     # None = sys.stdin; a console window (Windows) is a tty
+            self.assertFalse(cp.prompt_allowed(False, None, _Tty()))
 
     def test_no_prompt(self):
         self.assertFalse(cp.prompt_allowed(True, _Tty(), _Tty()))
