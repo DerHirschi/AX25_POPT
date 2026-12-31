@@ -56,8 +56,12 @@ class _Flow(_Dialog):
             return job
         self.ui.call = call
 
+    operator = False            # the remote operator (R74 G4): never stores an address
+
     def connect_typed(self, dest, host=ADDR[0]):
         win = self.open()
+        if self.operator:
+            win._operator = True
         win._call_txt_inp_var.set(dest)
         win._set_port_index(2)
         win._axip_ip_var.set(host)
@@ -145,6 +149,19 @@ class TestConnectRefused(_Flow):
         self.connect_typed('MD7NEW')
         self.assertFalse(self.ui.calls_named('userdb.set_axip'))
         self.assertIsNone(self.db.get_entry('MD7NEW', add_new=False))
+
+
+class TestOperatorNeverStores(_Flow):
+    """ R74 G4 (test_gui_operator_qso_r74): a remote operator connects with a typed address, but never writes it
+    to the core's UserDB - the behaviour the source check of the dialog held before """
+    answers = False
+    operator = True
+
+    def test_operator_never_stores(self):
+        self.connect_typed('MD7NEW')
+        self.assertFalse(self.ui.calls_named('userdb.set_axip'))
+        self.assertEqual(self.db.get_AXIP('MD7NEW'), ('', 0))
+        self.assertEqual(len([n for n, _a, _j in self.ui.calls if n == 'chan.connect']), 1)     # it connects
 
 
 class TestOrder(_Flow):
