@@ -62,6 +62,9 @@ def parse_args(argv=None, nogui_default=None):
     setup.add_argument('--lang', help="language, e.g. DE or EN")
     setup.add_argument('--cli', type=str.upper, choices=('SYSOP', 'NODE', 'BOX'), default=None,
                        help="--setup: CLI of the new station (default SYSOP); --add-station: required")
+    setup.add_argument('--regio', default=None, metavar='H-ADR',
+                       help="--setup/--add-station with --cli BOX: the region of the box, hierarchical address like "
+                            "#HH.DEU.EU (the BBS call becomes the station's call)")
     tools = parser.add_argument_group('console tools (run instead of PoPT and exit; stop PoPT first)')
     tools.add_argument('--export-cfg', metavar='FILE', help="export the configuration (JSON, without secrets)")
     tools.add_argument('--import-cfg', metavar='FILE', help="import a configuration export (backup first)")
@@ -302,7 +305,7 @@ def tool_option_error(args) -> str:
     return ''
 
 
-SETUP_OPTS = ('setup', 'call', 'name', 'locator', 'qth', 'lang', 'cli')
+SETUP_OPTS = ('setup', 'call', 'name', 'locator', 'qth', 'lang', 'cli', 'regio')
 
 
 def setup_opts_lost(args, gui: bool, tool: bool) -> list:
@@ -365,7 +368,7 @@ def run_console_tools(args):
         # H5 (CORE>CLI-10): local only, audit line in the module
         from core.console_station import run_add_station
         return run_add_station(POPT_CFG, args.add_station, cli=args.cli, name=args.name or '',
-                               ports=args.station_ports, dry_run=args.dry_run)
+                               ports=args.station_ports, dry_run=args.dry_run, regio=args.regio or '')
     if args.set_level:
         from core.console_access import run_set_level
         return run_set_level(*args.set_level)

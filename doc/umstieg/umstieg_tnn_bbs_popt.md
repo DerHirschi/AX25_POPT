@@ -82,11 +82,16 @@ Passwörter (Sysop, PRP, Telnet) werden **nicht** übertragen, sondern auf dem n
    Ohne GUI kommen die weiteren Stationen und Ports so dazu (PoPT gestoppt; jeder Aufruf erledigt ein
    Werkzeug, die Änderungen gelten mit dem nächsten Start):
    ```
-   python3 PoPT.py --add-station MD1BBS --cli BOX --port 0 --dry-run   # erst ansehen
-   python3 PoPT.py --add-station MD1BBS --cli BOX --port 0
+   python3 PoPT.py --add-station MD1BBS --cli BOX --port 0 --regio '#HH.DEU.EU' --dry-run   # erst ansehen
+   python3 PoPT.py --add-station MD1BBS --cli BOX --port 0 --regio '#HH.DEU.EU'
    python3 PoPT.py --bbs-partner MD2BBS,0,203.0.113.30,10094           # Forward-Partner über AXIP
    ```
    Die Ports zählen ab 0: Der Port aus Schritt 2 ist Port 0, ein weiterer `--add-port` wird Port 1.
+   Mit `--cli BOX` wird das Rufzeichen der Station auch das BBS-Rufzeichen (wenn noch keins gesetzt ist), und
+   `--regio` setzt die Region der Box (hierarchische Adresse ohne Rufzeichen, z. B. `#HH.DEU.EU`). Ohne Region
+   antwortet die Box nur mit „BBS not set up yet“; der Abschluss des Aufrufs sagt das und nennt den Weg. Die Region
+   lässt sich auch später setzen: `python3 PoPT.py --setup --call MD1BBS --cli BOX --regio '#HH.DEU.EU'`
+   (oder BBS-Einstellungen > Allgemein, auch in der Fern-GUI). Dasselbe gilt für `--setup … --cli BOX`.
    `--setup` mit einem Werkzeug wie `--add-port` richtet nur ein und endet; mit `--nogui` statt eines Werkzeugs
    startet PoPT danach im Vordergrund.
    `--add-port` meldet die Nummer („Port 0 added …“).

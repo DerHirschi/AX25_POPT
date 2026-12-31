@@ -14,7 +14,8 @@ Imported by PoPT.py only (local console, never over the air, Telnet or Web). No 
 stdlib only (Python >= 3.8).
 """
 from cfg.cfg_fnc import is_safe_call_dirname
-from cfg.constant import CFG_data_path, CFG_usertxt_path, CLI_TYP_BOX, CLI_TYP_NODE, CLI_TYP_SYSOP
+from cfg.constant import CFG_data_path, CFG_MAIN_data_file, CFG_usertxt_path, CLI_TYP_BOX, CLI_TYP_NODE, \
+    CLI_TYP_SYSOP
 from cfg.default_config import getNew_station_cfg
 from cfg.logger_config import logger
 from core.console_files import check_writable, FileWatch
@@ -82,8 +83,9 @@ def _station_file(call: str) -> str:
     return f'{CFG_data_path}{CFG_usertxt_path}{call}/stat{call}.popt'
 
 
-def run_add_station(cfg, call, cli=None, name='', ports='', dry_run=False, out=print) -> int:
-    """ --add-station CALL --cli NODE|BOX|SYSOP [--name N] [--port ID[,ID]] [--dry-run] -> 0 / 2 """
+def run_add_station(cfg, call, cli=None, name='', ports='', dry_run=False, out=print, regio='') -> int:
+    """ --add-station CALL --cli NODE|BOX|SYSOP [--name N] [--port ID[,ID]] [--regio H-ADR] [--dry-run] -> 0 / 2
+        GCV-106: BOX sets the BBS call (= CALL, if none is set) and the region (--regio) too """
     call = clean_call(call)
     if not validate_ax25Call(call) or not is_safe_call_dirname(call):
         out(f"Station not added: invalid call '{call}'")
@@ -91,6 +93,13 @@ def run_add_station(cfg, call, cli=None, name='', ports='', dry_run=False, out=p
     typ = cli_typ(cli)
     if typ is None:
         out(f"Station not added: --cli is needed, one of {', '.join(CLI_CHOICES)}")
+        return EXIT_ERROR
+    from bbs import bbs_console_box as box
+    regio, error = box.check(regio)
+    if regio and typ != CLI_TYP_BOX:
+        error = '--regio only goes with --cli BOX'
+    if error:
+        out(f"Station not added: {error}")
         return EXIT_ERROR
     if cfg.get_stat_CFG_fm_call(call):
         out(f"Station not added: {call} is already set up (nothing changed)")
@@ -116,7 +125,9 @@ def run_add_station(cfg, call, cli=None, name='', ports='', dry_run=False, out=p
     stat_cfg['stat_parm_Name'] = name
     stat_cfg['stat_parm_cli']  = typ
     port_files = [f'{CFG_data_path}port{p}.popt' for p in port_ids]
-    watch = FileWatch([_station_file(call)] + port_files)
+    is_box = typ == CLI_TYP_BOX
+    main_files = [CFG_data_path + CFG_MAIN_data_file] if is_box else []      # GCV-106: bbs_main
+    watch = FileWatch([_station_file(call)] + port_files + main_files)
     if not cfg.set_stat_CFG_fm_conf(stat_cfg):
         out("Station not added: configuration refused")
         return EXIT_ERROR
@@ -129,6 +140,9 @@ def run_add_station(cfg, call, cli=None, name='', ports='', dry_run=False, out=p
             return EXIT_ERROR
     if port_ids:
         cfg.save_PORT_CFG_to_file()
+    notes = box.set_box(cfg, call, regio) if is_box else []
+    if is_box:
+        cfg.save_MAIN_CFG_to_file()
     flushed = cfg.flush_saves(SAVE_TIMEOUT_S)
     missing = watch.not_written()
     if missing or not flushed:
@@ -139,5 +153,7 @@ def run_add_station(cfg, call, cli=None, name='', ports='', dry_run=False, out=p
     out(f"Station {call} added ({cli_word}), {where}." +
         ('' if port_ids else ' No port answers for it yet: add it to a port in the GUI (port settings).') +
         ('' if audited else ' Note: audit line not written (see log).'))
+    for note in notes:
+        out(f"Note: {note}")
     logger.info(f"Console-Station: station {call} ({cli_word}) added, {where}")
     return EXIT_OK
