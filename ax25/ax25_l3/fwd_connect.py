@@ -135,6 +135,9 @@ PROMPTS_PER_HOP = 4
 PROMPT_HOPS = 8
 _PROMPT_CANDIDATES = 8
 _PROMPT_END = frozenset('>}]:#$?')
+# GCV-101: the side stop of a box (PoPT op_prompt_0/1 in all languages: ' # (A)=Cancel, ... (Return)=continue -->')
+_SIDE_STOP = re.compile(r'-->\s*$|\(A\)\s*=', re.I)
+_SIDE_STOP_ANSWER = 1           # a side stop answer: Return, or one letter (A, O, R ...)
 _ART_RUN = re.compile(r'([^\w\s])\1{3,}')
 _WORDS = re.compile(r'[A-Z0-9][A-Z0-9\-]*')
 _DIGIT_FIELD = re.compile(r'(?<![A-Za-z0-9\-])\d+(?![A-Za-z0-9])')
@@ -247,6 +250,11 @@ def prompt_shape(tail: bytes):
     if not any(c.isalnum() for c in text) or is_ascii_art(text):
         return None
     return text
+
+
+def is_side_stop(text: str) -> bool:
+    """ GCV-101: the page stop of a box in the middle of a text ('(A)=Cancel, (O)=continue ... -->'): no prompt """
+    return bool(_SIDE_STOP.search(str(text or '')))
 
 
 def prompt_pattern(text: str) -> str:
@@ -447,6 +455,7 @@ class FwdConnect:
         self.rx_broken = False      # ... does not start at a line start (too long, data passed by: rx_gap)
         self.rx_mon_carry = False   # the last line of the last frame was a monitor head: skip the next line
         self.read_until = 0.0       # 7b: a read command of ours, its text is no node's line until the prompt
+        self.side_stop = False      # GCV-101: the last frame end was the side stop of a box
         self.prompts = PromptBook()  # 7e
         self.route = None           # 7d: RouteCheck of the last call change
         self.route_result = None    # 7d: 'confirmed' / 'uncertain' of the last finished check (tests, log)
@@ -466,8 +475,10 @@ class FwdConnect:
             if i == 0 and first_broken:
                 continue
             target = command_target(line)
-            if line.strip():
+            if line.strip() and not (self.side_stop and len(line.strip()) <= _SIDE_STOP_ANSWER):
+                # GCV-101: the answer to a side stop (Return, A, O) reads on: the window stays
                 self.read_until = now + READ_WINDOW_S if is_read_command(line) else 0.0
+            self.side_stop = False
             if target:
                 self.expect_target(target, now)
             elif line.strip():
@@ -580,6 +591,9 @@ class FwdConnect:
         """ 7b/7d/7e: the tail of the frame (no CR yet) is looked at as a prompt: it learns the prompt of the hop,
             ends a read window and decides an open route check. Returns the decided check or None """
         text = prompt_shape(self.rx_buf) if not self.rx_broken else None
+        if text is not None and is_side_stop(text):
+            self.side_stop = True       # GCV-101: a page of the text we read, no prompt: never learnt
+            text = None
         if text is None:
             if self.route is not None and now > self.route.until:
                 return self.route_done('uncertain')

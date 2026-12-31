@@ -276,7 +276,10 @@ CORE-FWDCONN-R83 (`fwd_connect.py` rules 7a-7e). Expectation table of the Testwa
      - the next prompt of the remote side (a frame ending in a prompt-shaped tail, 3.7.5) that names the
        current call, or a learnt prompt of a hop of the link (this one or one below). GCV-100 (Jagd R83 J83-1): a
        bare prompt-shaped frame end in the middle of the text (`see https:`, `Subject:`, `what do you think?` cut
-       by paclen) does not end the window and is not learnt;
+       by paclen) does not end the window and is not learnt. GCV-101 (J83-2): the side stop of a box
+       (`(A)=Cancel, (O)=continue …, (Return)=continue -->`, a tail with `(A)=` or ending in `-->`) is no prompt:
+       it keeps the window open and is never learnt; the answer to it (Return or one letter: A, O, R) is no
+       "other line" of ours;
      - our next other line;
      - `READ_WINDOW_S` (600 s).
    - Connect answers to an open expectation are not affected by the read window.
