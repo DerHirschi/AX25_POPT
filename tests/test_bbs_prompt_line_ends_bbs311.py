@@ -64,10 +64,9 @@ class _PromptLineEnds(PairCase):
         self.assertTrue(got.startswith(b'one\rtwo\r\rend\r'), got)
         self.assertNotIn(b'\n', got)
 
-    @unittest.expectedFailure
     def test_lfcr_lines(self):
-        """ KNOWN (GCV-66, DEV-Core): the frame line split of the CLI (GCV-44/48)
-            takes LF CR as two line ends - the title is empty, the mail cancelled. BBS-311 rule 2: one line end """
+        """ GCV-66 (DEV-Core, fixed): the frame line split of the CLI (GCV-44/48) took LF CR as two line ends -
+            the title was empty, the mail cancelled. BBS-311 rule 2: one line end """
         got = self._sp('T311D x', [('SP %s\n\rT311D x\n\rone\n\rtwo\n\r/EX\n\r' % TO).encode()], 'MD1TLD')
         self.assertTrue(got.startswith(b'one\rtwo\r'), got)
 
