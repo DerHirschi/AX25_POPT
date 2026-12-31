@@ -34,15 +34,6 @@ cases.ALLOWED.update({
     ('side:2.plot', 'empty'): 'the BW plot lives in one side frame only',
     ('side:1.plot', 'empty'): 'the BW plot lives in one side frame only',
 })
-# GCV-21 (31.12., class B, sporadic 3/5 klein): side monitor > filter - the remote GUI has no port check boxes when
-# its mirror had no ports yet while the side frame was built (built once from mon_port_on_vars, never again)
-_GCV21 = ('GCV-21 (31.12.): side monitor filter - remote without the port check boxes (built before the mirror had '
-          'its ports, never rebuilt)')
-for _n in mainwin.SIDES:
-    for _i in range(2, 10):         # .!checkbutton is 'Filter active', the ports follow as checkbutton2, 3, ...
-        _k = (f'side:{_n}.monitor', f'.!notebook.!frame2.!labelframe2.!checkbutton{_i}')
-        tv.KNOWN[_k] = (ALL_FORMS, _GCV21)
-        tv.SPORADIC.add(_k)
 # live: the monitor text (system lines with times, frames of the loop port)
 windows.VOLATILE.update({'main:monitor': ('.!text',)})
 # live: the schema header's throughput (TESTWACHE-202, 31.12.) - local '–' while its port_stat source is skipped

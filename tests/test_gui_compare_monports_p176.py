@@ -1,13 +1,13 @@
 """
-GCV-22 probe (TESTWACHE-202, 31.12.): the stored 'monitor off' of a port (gui_main_parm gui_cfg_mon_ports_off) in a
+GCV-21 / GCV-22 regression (TESTWACHE-202, 31.12.): the stored 'monitor off' of a port (gui_main_parm gui_cfg_mon_ports_off) in a
 remote GUI. guiMain makes mon_port_on_vars from the mirror's port configs while it is built; in a remote GUI that copy
 may not be there yet (GCV-21: no port check boxes). Then the stored list is cut to the known ports on load
 (normalize_ports_off) and the GUI's own save (_save_GUIvars, as on close) writes the list without the port.
 
 Both sides start with GC_PORTS_OFF=0 in this computer's own GUI config (seed.seed_ports_off); after START_WAIT_S the
 action do:mon_ports reports per side: ports at build, stored before, variables, check boxes, stored after the save.
-Red: a side whose save lost port 0. Only with POPT_FUNK_GC_PROBE22=1 (a probe, not part of the suites), through
-AGENTS/tools/suite.sh (GUI, two PoPT processes). LINE_S 0.1: the slow line of the comparison (copy late more often).
+Red: a side whose save lost port 0, or a remote side without the port check box (GCV-21). Fixed by 2d7a89ea9 (10 of
+10 runs green on fe2be489e, 31.12.) - kept as the regression; through AGENTS/tools/suite.sh (GUI, two PoPT processes). LINE_S 0.1: the slow line of the comparison (copy late more often).
 """
 import os
 import sys
@@ -22,7 +22,6 @@ from gui_compare.run import Pair  # noqa: E402
 START_WAIT_S = 8.0
 
 
-@unittest.skipUnless(os.environ.get('POPT_FUNK_GC_PROBE22') == '1', 'GCV-22 probe: POPT_FUNK_GC_PROBE22=1')
 @unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class _Probe(unittest.TestCase):
     LINE_S = 0.0
@@ -46,6 +45,7 @@ class _Probe(unittest.TestCase):
         lost = [side for side, d in got.items() if 0 in d.get('stored_before', []) and
                 0 not in d.get('stored_after', [])]
         self.assertEqual([], lost, f'monitor off of port 0 lost by the save: {got}')
+        self.assertEqual(['Port 0'], got['remote'].get('boxes'), f'GCV-21: remote port check boxes: {got}')
 
 
 class TestMonPortsLine0(_Probe):

@@ -88,50 +88,14 @@ KNOWN = {
         ('klein', 'x1', 'x10'),
         'GCV-11 (31.12.): settings > port, status line - remote "port not initialised" while the port runs; '
         'settings.port_live answers too late (0.5 s query timeout) and the page never asks again (sporadic)'),
-    ('settings:port', '*'): (
-        ('x10',),
-        'GCV-12 (31.12.): x10 only - the remote GUI has no stations, no ports and the APRS factory values (stations / ports / aprs_ais not in its mirror)'),
-    ('settings:stat_settings', '*'): (
-        ('x10',),
-        'GCV-12 (31.12.): x10 only - the remote GUI has no stations, no ports and the APRS factory values (stations / ports / aprs_ais not in its mirror)'),
-    ('settings:converse_settings', '.!notebook.!frame2.!frame.!treeview'): (
-        ('x10',),
-        'GCV-12 (31.12.): x10 only - the remote GUI has no stations, no ports and the APRS factory values (stations / ports / aprs_ais not in its mirror)'),
-    ('settings:converse_settings', '.!notebook.!frame2.!labelframe.!combobox2'): (
-        ('x10',),
-        'GCV-12 (31.12.): x10 only - the remote GUI has no stations, no ports and the APRS factory values (stations / ports / aprs_ais not in its mirror)'),
-    ('settings:mqtt_settings', '.!notebook.!frame.!label2'): (
-        ('x10',),
-        'GCV-12 (31.12.): x10 only - the remote GUI has no stations, no ports and the APRS factory values (stations / ports / aprs_ais not in its mirror)'),
-    ('sett:aprs_sett', '*'): (
-        ('x10',),
-        'GCV-12 (31.12.): x10 only - the remote GUI has no stations, no ports and the APRS factory values (stations / ports / aprs_ais not in its mirror)'),
-    ('noapply_page_port', '*'): (
-        ('klein', 'x1', 'x10'),
-        'GCV-13 (31.12., class C): settings > port, OK unchanged - the AXIP port\'s parm_baud / parm_kiss_is_on '
-        'normalized (local too, seed artefacts; a KISSTCP port keeps every field); GCV-19 (class B, remote only): '
-        'port.apply_cfg reinit + port.unblock_all after the unchanged OK (and guestbook of GCV-9)'),
-    ('noapply_page_stat_settings', '*'): (
-        ('klein', 'x1', 'x10'),
-        'GCV-14 (31.12.): settings > stations, OK unchanged in the remote GUI - stat.texts_save with '
-        'deletes, digi_cfg written; GCV-18: with station texts the OK raises KeyError(digi_cfg), nothing saved'),
-    ('sett:pms_all_sett', '.!frame.!navnotebook.!frame.!bbs_fwd_portsettings.*'): (
-        ('x10',),
-        'GCV-12 (31.12.): x10 only - BBS settings > forward ports remote "No radio ports set up." (no ports in the '
-        'remote mirror)'),
-    ('sett:pms_all_sett', '.!frame.!navnotebook.!frame.!bbsmailbeaconsettings.*'): (
-        ('x10',),
-        'GCV-12 (31.12.): x10 only - BBS settings > mail beacon remote without port tabs (no ports in the mirror)'),
     ('menu:user_db', '.!frame.!frame.!frame.!frame2.!treeview'): (
         ('x10',),
         'GCV-17 (31.12.): menu > user DB, x10 - the remote list stays empty (local 500 rows of 2073), no hint'),
-    ('noapply_sett_all_sett', '*'): (
-        ('klein', 'x1', 'x10'),
-        'GCV-9 (30.12.): settings window, OK unchanged in the remote GUI before every page was shown - cfg.patch '
-        'guestbook, 4 guestbook values back to their defaults'),
     # 'Apply' without a change (check_noapply, key 'noapply_<target>'): GCV-3 (remote Apply wrote the shown factory
     # values) and GCV-5 (Apply unchanged saved the config) fixed by the GUI guard 88264aadc - the lists are as on the
     # integration head e78b10b5b
+    # GCV-9 / GCV-12 (x10: stations, ports, converse, MQTT, APRS, BBS forward ports + mail beacon) / GCV-13 / GCV-14 /
+    # GCV-19: fixed by 3ad6801ff + 2b59f475a + 7228e1821 (checked on fe2be489e, 31.12., TESTWACHE-202)
 }
 
 # wanted differences (not under the shrink rule): (window key, path) -> (forms, reason)
