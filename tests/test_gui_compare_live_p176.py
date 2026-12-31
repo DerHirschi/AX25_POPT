@@ -775,9 +775,34 @@ def onewire_pins() -> set:
 
 
 def _pull(line: str) -> str:
+    return pin_state(line)[1] or 'pn'
+
+
+def pin_state(line: str) -> tuple:
+    """ (function, pull, level) of one 'pinctrl get' line - '17: op -- pd | lo // GPIO17 = output',
+        '17: ip    pn | hi // ...'; the drive field (dh / dl / --) is not kept: it follows the level of an output.
+        ('', '', '') when the line cannot be read """
     import re
-    m = re.match(r'^\s*\d+:\s*\S+\s+(?:d[hl]\s+)?(p[udn])\b', line)
-    return m.group(1) if m else 'pn'
+    m = re.match(r'^\s*\d+:\s*(\S+)\s+(?:(?:d[hl]|--)\s+)?(p[udn])?\s*\|\s*(hi|lo)\b', str(line or ''))
+    return (m.group(1), m.group(2) or '', m.group(3)) if m else ('', '', '')
+
+
+def pin_restore(pin: str, before: str) -> list:
+    """ KOORDINATION 31.12. (Pi 2: GPIO17 'op -- pd | lo' before, 'ip pn | lo' after): the pin back to exactly the
+        state read before - function, pull and, for an output, its level; then read back. -> the differences
+        (empty: restored) """
+    func, pull, level = pin_state(before)
+    if not func:
+        return [f'state before not readable: {before!r}']
+    args = [func] + ([pull] if pull else [])
+    if func == 'op':
+        args.append('dh' if level == 'hi' else 'dl')
+    pinctrl('set', pin, *args)
+    after = pinctrl('get', pin)
+    want, got = pin_state(before), pin_state(after)
+    if func != 'op':                # an input's level is the line's, not ours
+        want, got = want[:2], got[:2]
+    return [] if want == got else [f'pin {pin} not back: before {before!r}, after {after!r} (set {args})']
 
 
 @unittest.skipUnless(__import__('shutil').which('pinctrl'), 'GPIO case: a Raspberry Pi with pinctrl (SUITE_PI=pi2)')
@@ -806,18 +831,20 @@ class TestLiveGpio(LiveCase):
             raise
 
     @classmethod
-    def _gpio_back(cls):
-        if GPIO_OUT.isdigit():
-            pinctrl('set', GPIO_PIN, 'dl')
-            pinctrl('set', GPIO_PIN, 'ip', _pull(getattr(cls, 'pin_before', '')))
-        print(f'GCLG pin {GPIO_PIN} after: {pinctrl("get", GPIO_PIN)!r}', file=sys.stderr)
+    def _gpio_back(cls) -> list:
+        problems = pin_restore(GPIO_PIN, getattr(cls, 'pin_before', '')) if GPIO_OUT.isdigit() else []
+        print(f'GCLG pin {GPIO_PIN} after: {pinctrl("get", GPIO_PIN)!r} (before {getattr(cls, "pin_before", "")!r})'
+              f'{"; " + "; ".join(problems) if problems else ""}', file=sys.stderr)
+        return problems
 
     @classmethod
     def tearDownClass(cls):
         try:
             super().tearDownClass()
         finally:
-            cls._gpio_back()
+            problems = cls._gpio_back()
+        if problems:            # red: the pin is not in the state it had before the test
+            raise AssertionError(f'GPIO{GPIO_PIN} not restored: {problems}')
 
     def _after_trigger(self, trigger):
         time.sleep(0.3)
