@@ -21,9 +21,10 @@ from ax25.ax25_l3.rnr_courtesy import (COURTESY_BOOL, COURTESY_INT, NO_COURTESY_
 from ax25.ax25_l3.fwd_connect import (by_alias, fwd_state, is_end_answer, is_progress_line, norm_call, parse_answer,
                                       target_matches, alias_hop_is_own)
 from cfg.constant import TAG_QSO_PRP_STATUS_RX, TAG_QSO_PRP_STATUS_TX, CLI_TYP_PIPE, CLI_TYP_NO_CLI, CLI_TYP_TASK_FWD, \
-    CLI_TYP_TNC, CLI_TYP_NODE
+    CLI_TYP_TNC, CLI_TYP_NODE, CLI_TYP_CONVERSE, CLI_TYP_MCAST
 from classes.CLbuffers import ByteArrayBuffer, ListBuffer
 from cli.cli_frontends.cliConv import ConverseCLI
+from cli.cli_frontends.cliConvLink import CLI_TYP_CONV_LINK
 from cli import CLI_OPT, NoneCLI
 from ax25.ax25_util.pipe_endpoint import ConnPipeEndpoint
 from ax25.ax25_l2.ax25dec_enc import AX25Frame, describe_frmr, bl2str, mod8_i_frame_on_eax
@@ -45,6 +46,7 @@ from fnc.str_fnc import conv_time_DE_str
 from prp import PRPremote
 from ax25.ax25_ft.ax25FileTransfer import FileTransport, ft_rx_header_lookup, ft_discard_rx
 from ax25.ax25_ft.ft_transport import ft_link_end
+from ax25.ax25_ft.share_upload import pending_grant
 from ax25.ax25_comp.conn_comp import ConnComp, default_family as comp_default_family, station_allows
 from fnc.loc_fnc import locator_distance
 from core.boxmail.hub import boxmail_link_end, boxmail_tap
@@ -147,6 +149,11 @@ def _norm_call(call) -> str:
     call = str(call or '').strip().upper()
     return call[:-2] if call.endswith('-0') else call
 
+
+# GCV-61: a file transfer header or COMP request of the peer is expected in the command state of the CLI only
+_TRIGGER_CLI_STATE = 1
+_NO_CLI_STATE = object()
+_TRIGGER_QUIET_CLIS = frozenset((CLI_TYP_CONVERSE, CLI_TYP_MCAST, CLI_TYP_CONV_LINK))   # every line is chat there
 
 # EAX.25 (PLAN_PROTOKOLL P3): window limits per modulus. Modulo 128 at most 63 (half the modulus, PE1CHL:
 # frames out of order can be told from old ones; resequencing needs it)
@@ -857,11 +864,12 @@ class AX25Conn:
             return read_plain(int(self.parm_PacLen))
         return self.comp.payload(int(self.parm_PacLen), read_plain)
 
-    def _comp_rx(self, data) -> bytearray:
+    def _comp_rx(self, data, requests: bool = True) -> bytearray:
         """ COMP unpack; an error in the decoder (Security review COMP B6) leaves the data as it came and is logged
-            throttled: one broken frame of the peer does not end the receive path of the link """
+            throttled: one broken frame of the peer does not end the receive path of the link. requests False
+            (GCV-61): no //COMP / #HUF# request of the peer is read, unpacking and switching off still act """
         try:
-            return bytearray(self.comp.rx(data))
+            return bytearray(self.comp.rx(data, requests=requests))
         except Exception as ex:
             log_throttled(logger, logging.WARNING, ('comp_rx', getattr(self, 'uid', '')),
                           f"Conn {getattr(self, 'uid', '')}: COMP unpacking failed, data passed on as received: {ex!r}")
@@ -1723,8 +1731,9 @@ class AX25Conn:
             self._drop_no_text(pid, data)
             return
         """ COMP: unpack, handle //COMP and #HUF# lines (text only; a link/digi passes it on unchanged) """
+        triggers = self._rx_triggers_allowed()      # GCV-61: FT headers and COMP requests only where one is expected
         if self.comp is not None and int(self._rx_pid) == 0xF0:
-            data = self._comp_rx(data)
+            data = self._comp_rx(data, requests=triggers)
             if not data:
                 return
         """ BBS/PMS-FWD """
@@ -1737,7 +1746,8 @@ class AX25Conn:
             self.rx_buf_last_data = bytearray()
             self._fwd_rx_gap()
             return
-        self._ft_check_incoming_ft(data)
+        if triggers:
+            self._ft_check_incoming_ft(data)
         if self._ft_handle_rx(data):
             self.rx_buf_last_data = bytearray()
             self._fwd_rx_gap()
@@ -2436,6 +2446,29 @@ class AX25Conn:
 
     ########################################
     # File Transfer
+    def _rx_triggers_allowed(self) -> bool:
+        """ GCV-61 (KOORDINATION>PRP-159/160, user rule): a file transfer header (#BIN#/AutoBIN, #DIDADIT#, YAPP
+        SI/RI; 7PLUS parts are collected from stored mails, 7plus.md, not here) or a COMP request (//COMP 1,
+        #HUF:ON#) of the peer starts something only where one is expected - in the command state of the CLI, or
+        while an own command waits for the file (FS PUT / UPLOAD: the upload grant). Never in a mail text,
+        Converse, a chat, a game, the lobby or another text state: there it stays text and goes on to the CLI.
+        A connection whose peer no CLI serves (the operator's terminal, or an object without a state machine)
+        takes them as before. A CLI state that is there but cannot be read counts as not expected (fail closed). """
+        cli = getattr(self, 'cli', None)
+        name = getattr(cli, 'cli_name', None)
+        if name in _TRIGGER_QUIET_CLIS:
+            return False                    # Converse, MCast chat, a converse link: every line is chat
+        state = getattr(cli, 'state_index', _NO_CLI_STATE)
+        if state is _NO_CLI_STATE or isinstance(cli, NoneCLI):
+            return True
+        try:
+            state = int(state)
+        except (TypeError, ValueError):
+            return False
+        if state == _TRIGGER_CLI_STATE:
+            return True
+        return pending_grant(self) is not None
+
     def _ft_check_incoming_ft(self, data):
         if self.app_bind is not None:
             return
