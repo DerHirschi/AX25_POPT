@@ -1,6 +1,8 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Fern-GUI: Die BBS-Übersicht (neu / gehalten / heute abgelehnt) zeigt nach dem Anmelden gleich die Zähler.
+  Bisher blieb bis zu 30 s der Stand vom Login stehen, ohne Zähler (GCV-33).
 - Routen-Audit: Eine Box, die beim Erzeugen einer Mail zwei R:-Zeilen direkt untereinander schreibt (BCM/obcm),
   gilt nicht mehr als Forward-Schleife (B3). Nur dieselbe Box mit anderen Boxen dazwischen ist eine Schleife.
   Gilt auch für schon gelernte Pfade, ohne Umbau der Datenbank.

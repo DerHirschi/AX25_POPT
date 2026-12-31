@@ -1017,6 +1017,17 @@ def _snapshot_later(owner, client, name: str, version: int, cache: dict, hit) ->
     return False
 
 
+def snapshot_pending(owner, name: str) -> bool:
+    """ GCV-33: the remote GUI holds the last value of the snapshot while ONE fetch of its newer version is out
+    (_snapshot_later) - True then, so a window can count as busy instead of showing the held one as current.
+    Locally (no asynchronous fetch) always False """
+    client = client_of(owner)
+    if client is None:
+        return False
+    sent = client.__dict__.get('_gui_snap_pending', {}).get(name)
+    return sent is not None and time.monotonic() - sent < SNAP_PENDING_MAX_S
+
+
 def held_snapshot(owner, name: str):
     """ the snapshot as the window read it last (snapshot()), without asking the core - None if it was never read
     (R68: the quit question counts the connections from it, no wait in the Tk thread) """

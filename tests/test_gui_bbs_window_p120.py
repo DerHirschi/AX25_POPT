@@ -7,6 +7,7 @@ with its counter test. Invented calls only.
 """
 import cli  # noqa: F401  (import order)
 import tkinter as tk
+import time
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -180,6 +181,30 @@ class Window(unittest.TestCase):
         self.assertTrue(self.win.busy())                                          # first snapshot still out
         self.win.refresh()
         self.assertFalse(self.win.busy())
+
+    def test_held_overview_while_its_newer_version_is_out(self):
+        # GCV-33: the remote GUI held the login's bbs.state (no counts) while the newer one was fetched - busy()
+        # says so, and the overview is drawn again soon (not only with the next refresh 2 s later)
+        from gui.bbs_gui.bbs_window import window as wmod
+        from gui.guiMain import ui_access
+        self.win.show('diag', 'events')
+        out = {'pending': True}
+        with mock.patch.object(ui_access, 'snapshot_pending', lambda _o, name: out['pending'] and name == 'bbs.state'), \
+                mock.patch.object(wmod, 'OVERVIEW_AGAIN_MS', 1):
+            self.win.refresh()
+            self.assertTrue(self.win.busy())
+            self.assertIsNotNone(self.win._overview_again)
+            out['pending'] = False
+            shown = []
+            with mock.patch.object(self.win._overview, 'update_snapshot', lambda snap: shown.append(snap)):
+                for _ in range(20):
+                    self.tk_root.update()
+                    if shown:
+                        break
+                    time.sleep(0.01)
+            self.assertTrue(shown)                                          # drawn again without a refresh
+            self.assertFalse(self.win.busy())
+            self.assertIsNone(self.win._overview_again)
 
     def test_only_the_tab_in_front_asks(self):
         self.win.show('diag', 'events')

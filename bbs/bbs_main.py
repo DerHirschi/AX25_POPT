@@ -220,6 +220,9 @@ class BBS:
         self._var_task_5sec         = time.time()   + 5
         self._var_task_60sec        = time.time()   + 30
         self._var_task_fwdQ_timer   = time.time()   + 30
+        # GCV-33: the overview's counts (new / hold / refused today) at once, not 30 s after the start - three
+        # COUNTs, a step of the plain queue in the core tasker (never the Tk thread); the 60 s task keeps them
+        self._tasker_q.append('_status_counts')
         #####################
         BBS_LOG.info(self._logTag + 'Init Auto Mail Tasks')
         self._init_scheduled_tasks()

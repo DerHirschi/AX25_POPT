@@ -26,6 +26,7 @@ from gui.guiToplevelBase import PoPTToplevel
 from gui.routing.common import SortableTree
 
 REFRESH_MS = 2000
+OVERVIEW_AGAIN_MS = 150     # GCV-33: the overview again once the remote fetch of bbs.state is out
 STATUS_TIME = '%H:%M:%S'
 TABLE_H = 12                    # rows of a diagnose table (fits 1280x720 with the detail below)
 DETAIL_H = 6
@@ -81,6 +82,7 @@ class BBSWindow(CoordTabs, PoPTToplevel):
         """ PRIO 176: a query of this window is out """
         return bool(self._pending) or bool(getattr(self, '_fwdq', None) and self._fwdq.busy()) \
             or getattr(self, '_overview_wait', False) \
+            or ui_access.snapshot_pending(self._root_win, 'bbs.state') \
             or self._coord_busy()
 
     def visible_tab(self) -> tuple:
@@ -166,6 +168,12 @@ class BBSWindow(CoordTabs, PoPTToplevel):
             except tk.TclError:
                 pass                    # already gone with the window
             self._after = None
+        again, self._overview_again = getattr(self, '_overview_again', None), None
+        if again is not None:
+            try:
+                self.after_cancel(again)
+            except tk.TclError:
+                pass
         for ticket in list(self._pending.values()):
             if ticket > 0:
                 ui_access.core_query_cancel(self._root_win, ticket)
@@ -208,11 +216,22 @@ class BBSWindow(CoordTabs, PoPTToplevel):
     def _ask_overview(self):
         snap = ui_access.snapshot(self._root_win, 'bbs.state')
         self._overview_wait = snap is None      # PRIO 176: the remote GUI's first snapshot is still out
+        if ui_access.snapshot_pending(self._root_win, 'bbs.state') and not getattr(self, '_overview_again', None):
+            # GCV-33: the remote GUI showed the held snapshot (its login's, without the counts) until the next
+            # refresh - its newer version is out: drawn as soon as it is here, not 2 s later
+            self._overview_again = self.after(OVERVIEW_AGAIN_MS, self._overview_once_more)
         if snap is None:
             return
         self._overview.update_snapshot(snap if snap.get('on') else None)
         if not snap.get('on') and self.visible_tab()[1] == 'overview':
             self.set_status(self._tr('bw_off'))
+
+    def _overview_once_more(self):
+        self._overview_again = None
+        try:
+            self._ask_overview()
+        except tk.TclError:
+            pass                                # closed meanwhile
 
     def _overview_select(self, area: str, key: str):
         manager = getattr(self._root_win, 'toplevel_manager', None)
