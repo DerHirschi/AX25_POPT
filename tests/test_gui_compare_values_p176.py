@@ -77,12 +77,12 @@ NOTE_NAME = 'gcv20_unread_note'          # gui/guiMain/unread_note.NOTE_NAME (no
 # known findings whose press raises in the remote GUI (the part of the error text that must be in it)
 KNOWN_ERRORS = {'noapply_page_stat_settings': "KeyError('digi_cfg')"}      # GCV-18, with station texts
 # known findings that do not show in every run (timing): absent is no 'fixed' - they leave KNOWN by hand
-SPORADIC = {('settings:port', '.!scrollnotebook.!frame.!frame.!label3'),     # GCV-11
-            ('settings:MCast', '.!frame5.!label')}                          # GCV-23
+SPORADIC = {('settings:port', '.!scrollnotebook.!frame.!frame.!label3')}     # GCV-11
 KNOWN = {
     # GCV-1 (route check remote without the core's values from the live form on): fixed by e19cd9938
 # GCV-6 / GCV-7 / GCV-10 (redaction rules took share_* / handshake_*): fixed by 381a6a69e + 055811752 (31.12.)
 # GCV-8 (APRS settings save unchanged changed be_tracer_wide): fixed on 055811752 (31.12., local and remote)
+# GCV-23 (RX-Echo, MCast: the page read by a query of its own, unread for good): fixed by CfgMirror.settle (31.12.)
     ('rpage:config.config', '.!notebook.!frame7.*'): (
         ('klein', 'x1', 'x10'),
         'GCV-2 (30.12.): routing > configuration > AXIP sharing - remote the factory values (switches, anomalies, '
@@ -91,14 +91,6 @@ KNOWN = {
         ('klein', 'x1', 'x10'),
         'GCV-11 (31.12.): settings > port, status line - remote "port not initialised" while the port runs; '
         'settings.port_live answers too late (0.5 s query timeout) and the page never asks again (sporadic)'),
-    ('settings:RX-Echo', '.!frame.!label'): (
-        ('klein', 'x1', 'x10'),
-        'GCV-23 (31.12.): settings > RX-Echo remote - always "This page shows defaults: the core\'s values (rx_echo_cfg) '
-        'were not loaded" (the page reads settings.rx_echo, never the mirror area; OK leaves the page out)'),
-    ('settings:MCast', '.!frame5.!label'): (
-        ('klein', 'x1', 'x10'),
-        'GCV-23 (31.12.): settings > MCast remote - "shows defaults (mcast_cfg not loaded)" while no other reader '
-        'loaded the mirror area (the page reads get_mcast_cfgs, never the area; sporadic in this class)'),
     ('menu:user_db', '.!frame.!frame.!frame.!frame2.!treeview'): (
         ('x10',),
         'GCV-17 (31.12.): menu > user DB, x10 - the remote list stays empty (local 500 rows of 2073), no hint'),
