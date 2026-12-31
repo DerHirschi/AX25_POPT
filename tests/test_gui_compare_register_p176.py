@@ -36,6 +36,20 @@ class TestRegister(unittest.TestCase):
     def test_menu_keys_are_compared(self):
         self.assertEqual([], sorted(v for v in gw.MENU_KEY.values() if v not in self.keys))
 
+    def test_every_side_page_and_main_part(self):
+        """ TESTWACHE-202 (31.12.): every page of side_pages.PAGES in both side frames, the main window parts -
+            compared by test_gui_compare_main_p176 (its blocks hold every key once) """
+        from gui.guiMain.frames.side_pages import PAGES
+        from gui_compare import mainwin
+        main = mainwin.keys()
+        missing = [f'side:{n}.{p}' for n in mainwin.SIDES for p in PAGES if f'side:{n}.{p}' not in main]
+        self.assertEqual([], missing, 'side page without its key (tests/gui_compare/mainwin.py)')
+        for key in main:
+            gw.opener(key)
+        import test_gui_compare_main_p176 as tm
+        blocks = [k for name in dir(tm) if name.startswith('TestMainAdmin') for k in getattr(tm, name).KEYS]
+        self.assertEqual(sorted(main), sorted(blocks), 'main keys not in the blocks of test_gui_compare_main_p176')
+
     def test_every_key_opens(self):
         for key in self.keys:
             gw.opener(key)

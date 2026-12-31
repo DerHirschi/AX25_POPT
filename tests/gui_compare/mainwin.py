@@ -14,6 +14,7 @@ window stays. A part that is no widget of its own (channel button colours, tab r
 frame of the proxy (a 'virtual' take), new on every take. Restoring (a page hidden again, the status bar details) is
 bound to the proxy's <Destroy>.
 """
+import re
 import tkinter as tk
 
 SIDES = (1, 2)
@@ -39,8 +40,15 @@ def _virtual(top, lines):
         except tk.TclError:
             pass
     frame = tk.Frame(top)
+    seen = set()
     for n, line in enumerate(lines):
-        tk.Label(frame, text=str(line), name=f'l{n:03d}').pack()
+        # a line (path, text) is named after its widget path: an extra widget on one side moves no other line
+        path, text = line if isinstance(line, tuple) else (f'l{n:03d}', line)
+        name = re.sub(r'[^a-z0-9]+', '_', str(path).lower()).strip('_')[-60:] or f'l{n:03d}'
+        while name in seen:
+            name += '_'
+        seen.add(name)
+        tk.Label(frame, text=str(text), name=name).pack()
     top._gc_virtual = frame
     return frame
 
@@ -55,17 +63,20 @@ def _opt(widget, *names):
     return ''
 
 
-def _looks(widget, depth=0, out=None):
-    """ text, colours and state of every button / label below widget - what snap does not keep (channel buttons) """
+def _looks(widget, depth=0, out=None, root=None):
+    """ text, colours and state of every button / label below widget - what snap does not keep (channel buttons):
+        [(path below widget, line)] """
     out = [] if out is None else out
+    root = str(widget) if root is None else root
     try:
         cls = widget.winfo_class()
         if cls in ('Button', 'TButton', 'Label', 'TLabel', 'Checkbutton', 'TCheckbutton', 'Menubutton'):
-            out.append(f"{'  ' * depth}{cls} '{_opt(widget, 'text')}' bg={_opt(widget, 'background', 'bg')} "
-                       f"fg={_opt(widget, 'foreground', 'fg')} state={_opt(widget, 'state')} "
-                       f"relief={_opt(widget, 'relief')} style={_opt(widget, 'style')}")
+            out.append((str(widget)[len(root):] or 'self',
+                        f"{cls} '{_opt(widget, 'text')}' bg={_opt(widget, 'background', 'bg')} "
+                        f"fg={_opt(widget, 'foreground', 'fg')} state={_opt(widget, 'state')} "
+                        f"relief={_opt(widget, 'relief')} style={_opt(widget, 'style')}"))
         for child in widget.winfo_children():
-            _looks(child, depth + 1, out)
+            _looks(child, depth + 1, out, root)
     except tk.TclError:
         pass
     return out
@@ -227,6 +238,61 @@ def _tab_lines(gui, n):
     return out
 
 
+def _menu_lines(lines, depth=0):
+    out = []
+    for kind, label, enabled, payload in lines:
+        out.append(f"{'  ' * depth}{kind} '{label}' {'on' if enabled else 'grey'}")
+        if kind == 'cascade':
+            out += _menu_lines(payload, depth + 1)
+    return out
+
+
+def _row_menu_lines(gui, n, page):
+    """ the row menus (gui_classes.guiCL_row_menu.RowMenu) of every table of the page, for its first row: entries
+        and greyed state as RowMenu.lines gives them - the menu is not posted, nothing runs """
+    sf = _side(gui, n)
+    frame = getattr(sf, '_pages', {}).get(page) if sf is not None else None
+    if frame is None:
+        return ['no page']
+    out, stack = [], [frame]
+    while stack:
+        w = stack.pop()
+        menu = getattr(w, '_popt_row_menu', None)
+        if menu is not None:
+            rows = w.get_children('')
+            path = str(w)[len(str(frame)):]
+            if not rows:
+                out.append((path, 'no rows'))
+            else:
+                try:
+                    out.append((path, ' | '.join(_menu_lines(menu.lines(rows[0])))))
+                except Exception as ex:             # noqa: BLE001 - shown as the take, both sides alike
+                    out.append((path, f'lines failed: {ex!r}'))
+        try:
+            stack.extend(w.winfo_children())
+        except tk.TclError:
+            pass
+    return sorted(out) or ['no row menu']
+
+
+def _side_row_menu(n, page):
+    def open_(gui):
+        top = {}
+        page_open = _side_page(n, page)(gui)        # the page selected (data loaded), restored with its proxy
+
+        def page_fn(_name):
+            page_open.show_tab(page)
+            return _virtual(top['w'], _row_menu_lines(gui, n, page))
+        top['w'] = _proxy(gui, f'side {n} {page} row menu', page=page_fn,
+                          restore=lambda: page_open.destroy() if page_open.winfo_exists() else None)
+        return top['w']
+    return open_
+
+
+# side pages with a row menu (RowMenu on their tables); the others have none
+ROW_MENU_PAGES = ('connects', 'mh', 'tracer')
+
+
 def _side_tabs(n):
     return _virtual_window(lambda gui: _tab_lines(gui, n), f'side {n} tabs')
 
@@ -237,6 +303,7 @@ def keys() -> list:
     for n in SIDES:
         out.append(f'side:{n}.tabs')
         out += [f'side:{n}.{page}' for page in PAGES]
+        out += [f'side:{n}.{page}.rowmenu' for page in ROW_MENU_PAGES]
     return out
 
 
@@ -250,4 +317,6 @@ def opener(kind, name):
     n = int(n)
     if page == 'tabs':
         return _side_tabs(n), 'tabs'
+    if page.endswith('.rowmenu'):
+        return _side_row_menu(n, page[:-len('.rowmenu')]), 'rowmenu'
     return _side_page(n, page), page

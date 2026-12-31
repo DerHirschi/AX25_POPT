@@ -209,6 +209,12 @@ MENU = {
     'menu:sysop_msg': lambda gui: gui.open_sysop_msg(),       # PRIO 184 (a): Connections > Message to all
     # R83 GCV-4: remote window only (Connections > Release ports (start block)) - the dialog itself, both sides
     'menu:port_release': lambda gui: _port_release(gui),
+    # KOORDINATION 31.12. (TESTWACHE-202, NOT_YET down): over the menu's own handlers (guiMain_Utilities)
+    'menu:net_lagebild': lambda gui: gui._guiUtils._open_net_lagebild(),     # route audit on the Lagebild frame
+    'menu:uds_partners': lambda gui: gui._guiUtils._open_uds_partners(),     # UserDB sync partners (admin only)
+    'menu:bbs_fwd_routes': lambda gui: gui._guiUtils._open_fwd_routes(),     # route audit, frame FWD routes
+    'menu:bbs_auto_fwd': lambda gui: gui._guiUtils._do_pms_autoFWD(),        # 'Start forward now' dialog
+    'menu:modules': lambda gui: gui._guiUtils._open_modules(),               # GUI modules window
 }
 WINDOWS.update({key: (fnc, None) for key, fnc in MENU.items()})
 # dialogs over a button of a window (no menu id, no window key of their own) - GUI-281
@@ -327,6 +333,8 @@ MENU_KEY = {
     'remote_port_release': 'menu:port_release',  # R83 GCV-4
     'cmd_log': 'window:cmd_log',                # PRIO 184 (rest c): window 'Command log'
     'plot_export': 'window:plot_export',        # PRIO 184 (rest e): window 'Plot export'
+    'net_lagebild': 'menu:net_lagebild', 'uds_partners': 'menu:uds_partners', 'bbs_fwd_routes': 'menu:bbs_fwd_routes',
+    'bbs_auto_fwd': 'menu:bbs_auto_fwd', 'modules': 'menu:modules',     # TESTWACHE-202 (31.12.)
 }
 MENU_ACTION = frozenset((
     'disconnect', 'disconnect_all', 'port_unblock_all', 'port_block_ignore_all', 'port_block_reject_all', 'restart',
@@ -340,9 +348,4 @@ NOT_YET = {         # menu id -> why it is not compared yet (only shrinks)
     'wizard_port': 'wizard', 'wizard_beacon': 'wizard', 'wizard_aprs': 'wizard', 'wizard_node': 'wizard',
     'wizard_netrom': 'wizard', 'wizard_tnn': 'wizard', 'wizard_converse': 'wizard', 'wizard_bbs': 'wizard',
     'wizard_fwd': 'wizard', 'wizard_access': 'wizard',
-    'modules': 'module choice dialog - next stage',
-    'net_lagebild': 'net picture window - next stage',
-    'uds_partners': 'UDS partners window - next stage',
-    'bbs_fwd_routes': 'BBS forward routes window - next stage',
-    'bbs_auto_fwd': 'BBS auto forward window - next stage',
 }

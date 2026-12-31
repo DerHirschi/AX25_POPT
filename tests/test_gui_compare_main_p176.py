@@ -17,7 +17,24 @@ sys.path.insert(0, HERE)
 import test_gui_compare_values_p176 as tv  # noqa: E402  (module only: its classes stay out of this module)
 from gui_compare import mainwin  # noqa: E402
 
+from gui_compare import cases, windows  # noqa: E402
+
 MAIN_KEYS = tuple(mainwin.keys())
+ALL_FORMS = ('klein', 'x1', 'x10')
+# the remote GUI's own marker in the alarm frame: the remote session (call and role) - only the remote GUI has one
+tv.ALLOWED_DIFF.update({
+    ('main:alarm', '.!label'): (ALL_FORMS, 'remote session marker (call, role) of the remote GUI'),
+    ('main:alarm_looks', '.label'): (ALL_FORMS, 'remote session marker (call, role) of the remote GUI'),
+})
+# empty on both sides in the seed (no channel connected, nothing written ahead, one plot page)
+cases.ALLOWED.update({
+    ('main:qso', 'empty'): 'no channel connected in the seed: QSO view empty on both sides',
+    ('main:pre_txt', 'empty'): 'nothing written ahead in the seed',
+    ('side:2.plot', 'empty'): 'the BW plot lives in one side frame only',
+    ('side:1.plot', 'empty'): 'the BW plot lives in one side frame only',
+})
+# live: the monitor text (system lines with times, frames of the loop port)
+windows.VOLATILE.update({'main:monitor': ('.!text',)})
 PARTS = 3
 
 
