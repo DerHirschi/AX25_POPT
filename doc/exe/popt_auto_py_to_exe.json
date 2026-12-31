@@ -719,6 +719,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_port_release"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.string_tab_printer"
     },
     {
