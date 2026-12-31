@@ -683,6 +683,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_man_route"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.string_tab_meshtastic"
     },
     {
