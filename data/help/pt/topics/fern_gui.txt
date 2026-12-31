@@ -95,6 +95,20 @@ regista um nome recusado no registo (endereços só ocultos). O cliente indica o
 motivo de uma recusa: nome não permitido, sem TLS para um endereço público só
 depois do aviso, sessão recusada (palavra-passe, conta ou travão) ou já
 demasiadas GUI remotas.
+Monitor: na GUI remota só um admin vê o monitor, com as mesmas linhas que no
+computador do núcleo. Para operator e viewer fica vazio com a linha «Monitor
+bloqueado: na GUI remota só para admin.»; o separador lateral Monitor e o
+monitor da estação dizem o mesmo. Se a GUI remota se atrasar (o núcleo guarda
+as últimas 2000 linhas), o monitor mostra «— n linhas do monitor perdidas
+(buffer do núcleo cheio) —».
+Ligação perdida: quando a sessão termina, a janela principal mostra em cima uma
+faixa «Ligação ao núcleo perdida (motivo, hora) – os dados mostrados estão
+desatualizados.» com o botão «Voltar a ligar …». Os títulos de todas as janelas
+dizem «sem ligação – estado hh:mm». Até lá as definições não gravam nada («Sem
+ligação ao núcleo – nada guardado. Primeiro voltar a ligar»). «Voltar a ligar
+…» (também no menu Ligações) abre o pedido de palavra-passe para a mesma
+estação; com um certificado novo o botão diz «Voltar a ligar (novo certificado)
+…».
 @sub START
 Início: local ou sessão remota. A escolha ao iniciar vem desligada de
 fábrica. Quando está ligada, o PoPT pergunta em cada início com GUI, mesmo

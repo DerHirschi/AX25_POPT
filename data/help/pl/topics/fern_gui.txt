@@ -89,6 +89,20 @@ portu dostępu. Odrzuconą nazwę stacja zapisuje w logu (adresy tylko
 zamaskowane). Klient podaje powód odmowy: nazwa niedozwolona, bez TLS do adresu
 publicznego tylko po ostrzeżeniu, logowanie odrzucone (hasło, konto lub
 hamulec) albo już za dużo zdalnych GUI.
+Monitor: w zdalnym GUI monitor widzi tylko admin, z tymi samymi wierszami co na
+komputerze rdzenia. Dla operator i viewer pozostaje pusty z wierszem „Monitor
+zablokowany: w zdalnym GUI tylko dla admin.”; boczna zakładka Monitor i monitor
+stacji mówią to samo. Gdy zdalne GUI nie nadąża (rdzeń trzyma ostatnie 2000
+wierszy), monitor pokazuje „— n linii monitora utracono (bufor rdzenia pełny)
+—”.
+Połączenie utracone: gdy logowanie się kończy, okno główne pokazuje u góry
+pasek „Połączenie z rdzeniem przerwane (powód, czas) – pokazane dane są
+nieaktualne.” z przyciskiem „Połącz ponownie …”. Tytuły wszystkich okien mówią
+„brak połączenia – stan hh:mm”. Do tego czasu ustawienia nic nie zapisują
+(„Brak połączenia z rdzeniem – nic nie zapisano. Najpierw połącz ponownie”).
+„Połącz ponownie …” (także w menu Połączenia) otwiera okno hasła dla tej samej
+stacji; z nowym certyfikatem przycisk brzmi „Połącz ponownie (nowy certyfikat)
+…”.
 @sub START
 Start: lokalnie lub sesja zdalna. Wybór przy starcie jest fabrycznie
 wyłączony. Gdy jest włączony, PoPT pyta przy każdym starcie z GUI, także bez

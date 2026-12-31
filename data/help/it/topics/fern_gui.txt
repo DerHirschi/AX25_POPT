@@ -95,6 +95,20 @@ rifiutato nel log (indirizzi solo mascherati). Il client indica il motivo di un
 rifiuto: nome non permesso, senza TLS verso un indirizzo pubblico solo dopo
 l’avviso, accesso rifiutato (password, account o freno) o già troppe GUI
 remote.
+Monitor: nella GUI remota solo un admin vede il monitor, con le stesse righe
+del computer del core. Per operator e viewer resta vuoto con la riga «Monitor
+bloccato: nella GUI remota solo per admin.»; la scheda laterale Monitor e il
+monitor di stazione lo dicono anche. Se la GUI remota resta indietro (il core
+tiene le ultime 2000 righe), il monitor mostra «— n righe del monitor perse
+(buffer del core pieno) —».
+Connessione persa: quando l'accesso termina, la finestra principale mostra in
+alto una banda «Connessione al core persa (motivo, ora) – i dati mostrati non
+sono aggiornati.» con il pulsante «Riconnetti …». I titoli di tutte le finestre
+dicono «nessuna connessione – stato hh:mm». Fino ad allora le impostazioni non
+salvano nulla («Nessuna connessione al core – nulla salvato. Prima
+riconnettersi»). «Riconnetti …» (anche nel menu Connessioni) apre la richiesta
+della password per la stessa stazione; con un nuovo certificato il pulsante
+dice «Riconnetti (nuovo certificato) …».
 @sub START
 Avvio: locale o sessione remota. La scelta all'avvio è disattivata di
 fabbrica. Quando è attiva, PoPT chiede a ogni avvio con GUI, anche senza una

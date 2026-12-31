@@ -95,6 +95,20 @@ La estación anota un nombre rechazado en el registro (direcciones solo
 ocultas). El cliente indica el motivo de un rechazo: nombre no permitido, sin
 TLS a una dirección pública solo después del aviso, inicio rechazado
 (contraseña, cuenta o freno) o ya demasiadas GUI remotas.
+Monitor: en la GUI remota solo un admin ve el monitor, con las mismas líneas
+que en el ordenador del núcleo. Para operator y viewer queda vacío con la línea
+«Monitor bloqueado: en la GUI remota solo para admin.»; la pestaña lateral
+Monitor y el monitor de estación lo dicen también. Si la GUI remota se retrasa
+(el núcleo guarda las últimas 2000 líneas), el monitor muestra «— n líneas del
+monitor perdidas (búfer del núcleo lleno) —».
+Conexión perdida: cuando la sesión termina, la ventana principal muestra arriba
+una banda «Conexión con el núcleo perdida (motivo, hora) – los datos mostrados
+están desactualizados.» con el botón «Volver a conectar …». Los títulos de
+todas las ventanas dicen «sin conexión – estado hh:mm». Mientras tanto los
+ajustes no guardan nada («Sin conexión con el núcleo – nada guardado. Primero
+vuelva a conectar»). «Volver a conectar …» (también en el menú Conexiones) abre
+la petición de contraseña para la misma estación; con un certificado nuevo el
+botón dice «Volver a conectar (certificado nuevo) …».
 @sub START
 Inicio: local o sesión remota. La elección al iniciar viene desactivada de
 fábrica. Cuando está activada, PoPT pregunta en cada inicio con GUI, incluso

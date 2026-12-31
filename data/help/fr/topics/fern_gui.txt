@@ -102,6 +102,20 @@ nom refusé dans le journal (adresses masquées). Le client donne la raison d'un
 refus : nom non permis, sans TLS vers une adresse publique seulement après
 l’avertissement, connexion refusée (mot de passe, compte ou frein) ou déjà trop
 de GUI à distance.
+Moniteur : dans la GUI distante, seul un admin voit le moniteur, avec les mêmes
+lignes que sur l'ordinateur du noyau. Pour operator et viewer il reste vide
+avec la ligne «Moniteur verrouillé : dans la GUI distante réservé à admin.» ;
+l'onglet latéral Moniteur et le moniteur de station le disent aussi. Si la GUI
+distante prend du retard (le noyau garde les 2000 dernières lignes), le
+moniteur affiche «— n lignes du moniteur perdues (tampon du noyau plein) —».
+Connexion perdue : quand la connexion se termine, la fenêtre principale affiche
+en haut une bande «Connexion au noyau perdue (raison, heure) – les données
+affichées sont périmées.» avec le bouton «Se reconnecter …». Les titres de
+toutes les fenêtres indiquent «pas de connexion – état hh:mm». D'ici là, les
+réglages n'enregistrent rien («Pas de connexion au noyau – rien enregistré. Se
+reconnecter d’abord»). «Se reconnecter …» (aussi dans le menu Connexions) ouvre
+la demande de mot de passe pour la même station ; avec un nouveau certificat le
+bouton s'appelle «Se reconnecter (nouveau certificat) …».
 @sub START
 Démarrage : local ou session distante. Le choix au démarrage est désactivé
 par défaut. Quand il est activé, PoPT demande à chaque démarrage avec GUI,
