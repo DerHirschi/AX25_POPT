@@ -1,0 +1,40 @@
+# PoPT CLI-Hilfe (msgcenter, de) - Zeilen <= 79, siehe data/help/README.txt
+@short Nachrichten-Center: Ordner, Zeilenmenü, Halten, Zeichensatz Auto
+@see BBS_WINDOW, BBS_SETTINGS, SIGNATURES, ATTACHMENTS
+Menü PMS/BBS > „Nachrichten-Center“. Lokal und in der Fern-GUI gleich.
+Ordner:
+  Eigene Post    Eingang, Wichtig, Bulletins, Entwürfe, Vorlagen,
+                 Ausgang (wartet), Gesendet, Archiv, Papierkorb.
+  BBS-Verwaltung (nur admin) Alle PN, Alle Bulletins, die
+                 Forward-Warteschlange mit ihren Partnern und Gehalten
+                 (Hold). In Entwürfe, Ausgang, Gesendet und Vorlagen zeigt
+                 die Spalte „Größe“ die Größe der Mail.
+Zeilenmenü (Rechtsklick in der Mailliste):
+  „Mail speichern …“, „Als Vorlage speichern“ (braucht ein eigenes
+  PMS-Rufzeichen), „Alle als gelesen markieren“ (fragt vorher).
+  „BID kopieren“ und „Absenderadresse kopieren“ (volle Adresse, z. B.
+  MD2ABC@MD2BBB.#HH.DEU.EU) in die Zwischenablage des Rechners, an dem du
+  sitzt; in allen Ordnern.
+Halten von Hand (Knopf „Halten“ und Zeilenmenü, nur BBS-Verwaltung, admin):
+  Geht nur, solange für die Mail noch ein Forward offen ist. Die offenen
+  Forwards an alle Partner verlassen die Warteschlange, schon gesendete
+  bleiben. Die Mail wartet in „Gehalten (Hold)“ mit dem Grund „von Hand“;
+  das Hold-Protokoll des BBS-Fensters nennt die Forwards „aus
+  Warteschlange“. Freigeben oder Verwerfen wie bei jeder gehaltenen Mail;
+  nach dem Freigeben wird neu geleitet. Läuft gerade ein Forward, steht im
+  Menü grau „Halten (Forward läuft gerade – später erneut versuchen)“,
+  ohne offenen Forward „Halten (kein offener Forward)“. Jedes Halten steht
+  im BBS-Log, im Hold-Protokoll und im Audit.
+Zeichensatz „Auto“ (Vorgabe) bei PR-Mails:
+  Lesen      je Mail erkannt: gültiges UTF-8 = UTF-8, Umlaute nur in der
+             Latin-1-Form = Latin-1 (mit € cp1252), sonst CP437. Reines
+             ASCII braucht keine Entscheidung.
+  Schreiben  die Auswahl unten rechts zeigt „Auto (…)“ mit dem Satz der
+             Mail. Reihenfolge: von Hand gesetzter Zeichensatz der
+             Zielstation (User-DB), bei einer Antwort der der Mail, der
+             erkannte der Zielstation, sonst UTF-8. Neuer Empfänger =
+             neu gesetzt.
+  Selbst     eine eigene Wahl gilt für diese Mail und bleibt, auch beim
+             Empfängerwechsel; „Auto (…)“ schaltet zurück. Die User-DB
+             ändert sich dadurch nicht.
+  Bulletins bleiben wie bisher: Antwort im Satz der Mail, sonst UTF-8.
