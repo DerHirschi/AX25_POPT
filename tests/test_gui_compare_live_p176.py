@@ -343,6 +343,11 @@ class LiveCase(tv.ValuesCase):
             self._note(f'GCLS settings {key} {role} {form}: remote page moved {len(moved)} {moved[:4]} '
                        f'(new value {new} shown: {any(new in str(_rows(now[1], key).get(p)) for p in moved)}), '
                        f'local page moved {len(l_moved)}; remote title {now[1].get("title", "")!r}')
+            # GCV-70: the cover of GCV-20 ('Visible to admin only ... locked' for operator / viewer: cfg.get is admin
+            # only; 'not loaded yet' under load) is the hint - the page shows no value as the core's
+            cover = sorted(str(v)[:160] for p, v in _rows(now[1], key).items() if p.rsplit('.', 1)[-1] == tv.NOTE_NAME)
+            if cover:
+                self._note(f'GCLH settings {key} {role} {form}: the remote page is covered: {cover[0]}')
             t_press = time.time()
             pressed = self._ask(f'do:press:{key}@remote')[1].get('data', {})
             time.sleep(tv.LATE_S)
@@ -356,7 +361,7 @@ class LiveCase(tv.ValuesCase):
         if role == 'admin' and str(after.get('value')) != new:
             problems.append(f'class A: the remote OK of the stale page wrote {after.get("value")!r} back '
                             f'(core had {new})')
-        if not shown and not dialogs:
+        if not shown and not dialogs and not cover:
             problems.append(f'class B: the remote page silently shows the old value after {self._deadline(key)} s')
         self.assertEqual([], problems, f'settings {key} ({role}, {form})')
 
