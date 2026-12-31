@@ -44,7 +44,7 @@ class FText_Tab(ttk.Frame):
         self._enc_var = tk.StringVar(self, entry['enc'])
         box = ttk.Combobox(status, textvariable=self._enc_var, values=list(ENCODINGS), state='readonly', width=9)
         box.grid(row=0, column=1, sticky='w')
-        box.bind('<<ComboboxSelected>>', lambda _e: self.update_status())
+        box.bind('<<ComboboxSelected>>', lambda _e=None: self.update_status())
         self._status = ttk.Label(status, anchor='e', justify='right')
         self._status.grid(row=0, column=2, sticky='e')
         self.update_status()

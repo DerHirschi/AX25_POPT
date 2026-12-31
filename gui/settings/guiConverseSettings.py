@@ -234,7 +234,8 @@ class ConverseSettings(SettingsTab):
         ttk.Button(grid, text=self._get('cv_lim_reset'), command=self.reset_limits).grid(
             row=half + 1, column=0, columnspan=3, sticky='w', pady=(6, 0))
         self._lim_fitting = False
-        parent.bind('<Configure>', lambda _e: self._fit_limits(), add='+')   # only the tab's size (no loop over the grid)
+        # only the tab's size (no loop over the grid)
+        parent.bind('<Configure>', lambda _e=None: self._fit_limits(), add='+')
 
     def _fit_limits(self):
         """ GUI-2-131 (R79 fit at 1200x660, +10 % fonts): the two columns of GUI-2-101 were 13-58 px too wide at the
@@ -387,7 +388,7 @@ class ConverseSettings(SettingsTab):
         scroll = ttk.Scrollbar(frame, orient='vertical', command=self._tree.yview)
         scroll.grid(row=0, column=1, sticky='ns')
         self._tree.configure(yscrollcommand=scroll.set)
-        self._tree.bind('<<TreeviewSelect>>', lambda _e: self._on_select())
+        self._tree.bind('<<TreeviewSelect>>', lambda _e=None: self._on_select())
         # the columns share the width of the list: with wider fonts they were 13-34 px wider than the list and
         # the state cut off unseen (GUI-2 tree fit R45)
         base = [(col, width) for col, _key, width in columns]

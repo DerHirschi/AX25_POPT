@@ -383,7 +383,7 @@ class WebSettings(SettingsTab):
         bar = ttk.Scrollbar(frame, orient='vertical', command=tree.yview)
         bar.grid(row=1, column=1, sticky='ns')
         tree.configure(yscrollcommand=bar.set)
-        tree.bind('<<TreeviewSelect>>', lambda _e: self._acc_buttons_state())
+        tree.bind('<<TreeviewSelect>>', lambda _e=None: self._acc_buttons_state())
         self._acc_tree = tree
         buttons = ttk.Frame(frame)
         buttons.grid(row=2, column=0, columnspan=2, sticky='w', pady=(6, 0))
@@ -608,7 +608,7 @@ class WebSettings(SettingsTab):
         ttk.Button(buttons, text=self._get('web_acc_ok'), command=ok).pack(side='left', padx=(0, 4))
         ttk.Button(buttons, text=self._get('web_acc_abort'), command=win.destroy).pack(side='left')
         rows[0 if not chosen else 1][1].focus_set()
-        win.bind('<Escape>', lambda _e: win.destroy())
+        win.bind('<Escape>', lambda _e=None: win.destroy())
 
     # ------------------------------------------------------------------ running state (KOORDINATION>WEB-7)
     def _sys_unavailable(self):

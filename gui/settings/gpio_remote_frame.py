@@ -181,7 +181,7 @@ class RemoteGpioFrame(ttk.LabelFrame):
         ttk.Label(pin, text=get('rg_s_sens_pin')).pack(side='left')
         self._sens_pin = ttk.Combobox(pin, values=[], state='readonly', width=4)
         self._sens_pin.pack(side='left', padx=(4, 0))
-        self._sens_pin.bind('<<ComboboxSelected>>', lambda _e: self._sens_pin_chosen())
+        self._sens_pin.bind('<<ComboboxSelected>>', lambda _e=None: self._sens_pin_chosen())
         # value, count and note on a line of their own (wraps; the row above keeps the width of the pin grid)
         self._sens_info = ttk.Label(grid, text='', wraplength=STATUS_WRAP - 100, justify='left')
         self._sens_info.grid(row=row + 1, column=0, columnspan=6, sticky='w')
@@ -194,7 +194,7 @@ class RemoteGpioFrame(ttk.LabelFrame):
         ttk.Label(grid, text=self._get(model.FIELD_KEY[key])).grid(row=row, column=col, sticky='w')
         entry = ttk.Entry(grid, textvariable=self._vars[key], width=width)
         entry.grid(row=row, column=col + 1, sticky='w', padx=(4, GAP), pady=1)
-        entry.bind('<FocusOut>', lambda _e: self._show_status())
+        entry.bind('<FocusOut>', lambda _e=None: self._show_status())
         self._entries[key] = entry
 
     def _greys(self):

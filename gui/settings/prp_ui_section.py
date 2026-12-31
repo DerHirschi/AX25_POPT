@@ -100,7 +100,7 @@ class PRPUISection(ttk.LabelFrame):
         self.tree.heading('a', text=get_str('prp_ui_call'))
         self.tree.heading('b', text=get_str('prp_ui_call'))
         self.tree.grid(row=4, column=0, columnspan=4, sticky='we', padx=15)
-        self.tree.bind('<<TreeviewSelect>>', lambda _e: self._on_select())
+        self.tree.bind('<<TreeviewSelect>>', lambda _e=None: self._on_select())
 
         own_lbl = ttk.Label(self, text=get_str('prp_ui_own'))
         own_lbl.grid(row=5, column=0, sticky='w', padx=15, pady=2)

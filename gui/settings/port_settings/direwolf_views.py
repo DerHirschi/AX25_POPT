@@ -136,7 +136,7 @@ class DirewolfView:
         self._hint_frame = ttk.Frame(frame)
         self._hint_frame.grid(row=row, column=0, columnspan=3, sticky='we', pady=(4, 0))
         self._hint_frame.columnconfigure(0, weight=1)
-        self._hint_frame.bind('<Configure>', lambda _e: self._fit_hints(), add='+')
+        self._hint_frame.bind('<Configure>', lambda _e=None: self._fit_hints(), add='+')
         row += 1
         return frame
 
@@ -524,7 +524,7 @@ class DirewolfView:
             text = self._get(key).format(*args) + ' – ' + self._get('dw_chk_all')
             show_state(label, 'down' if key == 'dw_chk_more_err' else 'wait', text)
             for seq in ('<Button-1>', '<Return>', '<space>'):
-                label.bind(seq, lambda _e: self._show_all_hints())
+                label.bind(seq, lambda _e=None: self._show_all_hints())
             Tooltip(label, self._get('dw_chk_title'))
             self._hint_rows.append((label, label.cget('text')))
         self._fit_hints()
@@ -554,7 +554,7 @@ class DirewolfView:
         win.title(self._get('dw_chk_title'))
         win.transient(self.prog_frame.winfo_toplevel())
         win.protocol('WM_DELETE_WINDOW', self._close_hints)
-        win.bind('<Escape>', lambda _e: self._close_hints())
+        win.bind('<Escape>', lambda _e=None: self._close_hints())
         self._hints_win = win
         self._fill_hints_win()
 

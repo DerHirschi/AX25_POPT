@@ -43,7 +43,7 @@ class CarrierDialog:
         top.transient(owner)
         top.protocol('WM_DELETE_WINDOW', self.close)
         top.busy = lambda: self._loading     # GUI-300: P176 takes the window once the answer is in
-        top.bind('<Escape>', lambda _e: self.close())
+        top.bind('<Escape>', lambda _e=None: self.close())
         ttk.Label(top, text=get('cg_intro'), wraplength=WRAP, justify='left').grid(
             row=0, column=0, sticky='w', padx=12, pady=(10, 6))
         self._list = ttk.Frame(top)

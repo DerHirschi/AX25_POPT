@@ -221,7 +221,7 @@ class PortSetTab:
         self._state_label.grid(row=0, column=4, sticky='we')
         self._state_full = ''
         Tooltip(self._state_label, lambda: self._state_full)
-        head.bind('<Configure>', lambda _e: self._fit_state(), add='+')
+        head.bind('<Configure>', lambda _e=None: self._fit_state(), add='+')
         self._head = head
         if self._remote:
             type_box.configure(state='disabled')        # the port type is set at the station only

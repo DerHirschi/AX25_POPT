@@ -98,7 +98,7 @@ class RxEchoSettings(SettingsTab):
         scroll = ttk.Scrollbar(frame, orient='vertical', command=self._tree.yview)
         scroll.grid(row=0, column=1, sticky='ns')
         self._tree.configure(yscrollcommand=scroll.set)
-        self._tree.bind('<<TreeviewSelect>>', lambda _e: self._load_selected())
+        self._tree.bind('<<TreeviewSelect>>', lambda _e=None: self._load_selected())
         self._empty = ttk.Label(frame, text=self._get('cfg_echo_empty'), foreground=state_color(self, 'off'))
 
     def _fill_list(self):

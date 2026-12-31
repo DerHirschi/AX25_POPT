@@ -46,7 +46,7 @@ class TxLockDialog:
         top.transient(parent.winfo_toplevel())
         top.protocol('WM_DELETE_WINDOW', self.close)
         top.busy = lambda: self._loading     # GUI-300: P176 takes the window once the answer is in
-        top.bind('<Escape>', lambda _e: self.close())
+        top.bind('<Escape>', lambda _e=None: self.close())
         top.columnconfigure(1, weight=1)
         ttk.Label(top, text=get('dw_tl_intro'), wraplength=WRAP, justify='left').grid(
             row=0, column=0, columnspan=2, sticky='w', padx=12, pady=(10, 6))
@@ -96,7 +96,7 @@ class TxLockDialog:
         self._first_var = tk.StringVar(frame)
         self._first = ttk.Combobox(first, textvariable=self._first_var, state='readonly', width=16)
         self._first.grid(row=0, column=0, sticky='w')
-        self._first.bind('<<ComboboxSelected>>', lambda _e: self._take())
+        self._first.bind('<<ComboboxSelected>>', lambda _e=None: self._take())
         self._first_note = ttk.Label(first, text=get('dw_tl_first_off'))      # grey as text too (GUI-2 rule)
         self._first_note.grid(row=0, column=1, sticky='w', padx=(6, 0))
         self._hold = self._entry(frame, 5, 'dw_tl_hold')
@@ -109,7 +109,7 @@ class TxLockDialog:
         box = ttk.Combobox(frame, textvariable=var, state='readonly', values=texts,
                            width=max(len(t) for t in texts) + 2)
         box.grid(row=row, column=1, sticky='w', pady=2)
-        box.bind('<<ComboboxSelected>>', lambda _e: self._take())
+        box.bind('<<ComboboxSelected>>', lambda _e=None: self._take())
         box.choices = dict(zip(texts, values))
         box.texts = dict(zip(values, texts))
         return box
@@ -119,8 +119,8 @@ class TxLockDialog:
         var = tk.StringVar(frame)
         entry = ttk.Entry(frame, textvariable=var, width=8)
         entry.grid(row=row, column=1, sticky='w', pady=2)
-        entry.bind('<FocusOut>', lambda _e: self._take())
-        entry.bind('<KeyRelease>', lambda _e: self._take())
+        entry.bind('<FocusOut>', lambda _e=None: self._take())
+        entry.bind('<KeyRelease>', lambda _e=None: self._take())
         entry.var = var
         return entry
 

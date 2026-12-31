@@ -81,7 +81,7 @@ class DxModeSettings(SettingsTab):
         ttk.Label(page, text=self._get('dxs_port') + ':').grid(row=0, column=0, sticky='w', pady=2)
         self._port_pick = ttk.Combobox(page, values=[text for _p, text in self._ports], state='readonly', width=30)
         self._port_pick.grid(row=0, column=1, columnspan=2, sticky='w', padx=(6, 0), pady=2)
-        self._port_pick.bind('<<ComboboxSelected>>', lambda _e: self._show_port(self._port_pick.current()))
+        self._port_pick.bind('<<ComboboxSelected>>', lambda _e=None: self._show_port(self._port_pick.current()))
         for row, key in enumerate(dm.PORT_KEYS, start=1):
             low, high = PORT_PARAM_LIMITS[key]
             ttk.Label(page, text=key.upper().replace('_', ' ') + ':').grid(row=row, column=0, sticky='w', pady=2)

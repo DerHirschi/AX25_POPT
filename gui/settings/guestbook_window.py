@@ -86,7 +86,7 @@ class GuestbookWindow(tk.Toplevel):
         except tk.TclError:
             pass
         self.protocol('WM_DELETE_WINDOW', self.close)
-        self.bind('<Escape>', lambda _e: self.close())
+        self.bind('<Escape>', lambda _e=None: self.close())
         self._build()
         if self._allowed:
             self.refresh()
@@ -115,8 +115,8 @@ class GuestbookWindow(tk.Toplevel):
         self.tree.configure(yscrollcommand=bar.set)
         self.tree.grid(row=0, column=0, sticky='nsew')
         bar.grid(row=0, column=1, sticky='ns')
-        self.tree.bind('<<TreeviewSelect>>', lambda _e: self._update_buttons())
-        self.tree.bind('<Delete>', lambda _e: self.delete_selected())
+        self.tree.bind('<<TreeviewSelect>>', lambda _e=None: self._update_buttons())
+        self.tree.bind('<Delete>', lambda _e=None: self.delete_selected())
         self._msg = ttk.Label(page, text='', wraplength=WRAP, justify=tk.LEFT)
         self._msg.grid(row=2, column=0, sticky='w', pady=(4, 0))
         # what the selection does
@@ -146,7 +146,7 @@ class GuestbookWindow(tk.Toplevel):
         self.btn_add = ttk.Button(add, text=self._tr('gbw_add'), command=self.add_entry)
         self.btn_add.grid(row=0, column=4, sticky='e')
         self._text_var.trace_add('write', lambda *_a: self._text_changed())
-        self.text_entry.bind('<Return>', lambda _e: self.add_entry())
+        self.text_entry.bind('<Return>', lambda _e=None: self.add_entry())
         # the window
         low = ttk.Frame(page)
         low.grid(row=5, column=0, sticky='we', pady=(8, 0))
