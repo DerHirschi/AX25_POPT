@@ -23,6 +23,9 @@ from gui.settings.settings_base import SettingsTab
 class RxEchoSettings(SettingsTab):
     def __init__(self, tabctl, root_win=None):
         SettingsTab.__init__(self, tabctl, root_win, padding=(14, 8))
+        # GCV-23: the stored rules over the config mirror too - the remote copy reads rx_echo_cfg, the page is not
+        # one built on factory values (it merges them on a save anyway)
+        self.cfg_view().get_rx_echo_links()
         state = core_link.query(root_win, 'settings.rx_echo')
         state = state if isinstance(state, dict) else {}            # no core: nothing runs, nothing to edit
         echo_ports = {int(p) for p in state.get('ports') or ()}

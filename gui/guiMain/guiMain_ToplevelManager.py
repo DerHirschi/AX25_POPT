@@ -36,6 +36,7 @@ from gui.route_audit.window import RouteAuditWindow
 from gui.cmdlog.window import CmdLogWindow
 from gui.plot_export.window import PlotExportWindow
 from gui.planner.window import PlannerWin
+from gui.guiMain import unread_note
 from gui.guiMain.guiMain_MonFilterWin import MonFilterWin
 from gui.guiMain.guiMain_QsoExportWin import QsoExportWin
 from gui.prp.admin.admin_window import PRPAdminWindow as PRP_AdminGUI
@@ -143,7 +144,11 @@ def _build_window(manager, name: str, build) -> bool:
         next one tries again) """
     before = dict(vars(manager))
     try:
-        build()
+        with unread_note.watch(manager._gui_root) as seen:         # GCV-20: the core's areas it reads
+            build()
+        for attr, value in list(vars(manager).items()):
+            if isinstance(value, tk.Misc) and value is not before.get(attr):
+                unread_note.mark(value, seen, manager._gui_root)
         return True
     except Exception as ex:     # noqa: BLE001 - any error of a window's build: it must not stay half open
         logger.error(f"GUI: window {name} not opened: {ex!r}", exc_info=True)
@@ -380,9 +385,12 @@ class ToplevelManager:
             return open_win
         self._settings_opening = win_key
         try:
-            win = settings_win(self._gui_root)
+            with unread_note.watch(self._gui_root) as seen:        # GCV-20
+                win = settings_win(self._gui_root)
         finally:
             self._settings_opening = ''
+        if _win_alive(win):
+            unread_note.mark(win, seen, self._gui_root)
         if _win_alive(win):
             self._settings_wins.pop(win_key, None)
             self._settings_wins[win_key] = win
@@ -552,7 +560,9 @@ class ToplevelManager:
         if not hasattr(self.routingTab_win, 'lift') and self.module_hidden('routing', 'menu'):
             return
         if not hasattr(self.routingTab_win, 'lift'):
-            RoutingWindow(self._gui_root)       # over the facade only (NETROM-121)
+            with unread_note.watch(self._gui_root) as seen:        # GCV-20: its tabs are built here
+                RoutingWindow(self._gui_root)       # over the facade only (NETROM-121)
+            unread_note.mark(self.routingTab_win, seen, self._gui_root)
         else:
             self.routingTab_win.lift()
         if area and hasattr(self.routingTab_win, 'show'):

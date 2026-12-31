@@ -408,6 +408,29 @@ _FULL_R83_CHECK_REMOTE = {
         'Значения тем временем изменены ({areas}) - ничего не сохранено, страница загружается заново.',
         'Значення тим часом змінено ({areas}) - нічого не збережено, сторінка завантажується знову.',
         'Los valores se cambiaron entretanto ({areas}) - nada guardado, la página se recarga.'),
+    'cfg_win_unread_note': (        # GCV-20: a window built without the core's values (not loaded yet)
+        'Dieses Fenster zeigt Vorgaben: der Stand des Kerns ({areas}) war beim Öffnen nicht geladen. Es ist nur '
+        'lesbar - bitte schließen und neu öffnen.',
+        'This window shows defaults: the core\'s values ({areas}) were not loaded when it opened. It is read only - '
+        'please close and open it again.',
+        'Dit venster toont standaardwaarden: de stand van de kern ({areas}) was bij het openen niet geladen. Het is '
+        'alleen-lezen - sluit en open het opnieuw.',
+        'Cette fenêtre affiche des valeurs par défaut : l\'état du noyau ({areas}) n\'était pas chargé à l\'ouverture. '
+        'Elle est en lecture seule - fermez-la et rouvrez-la.',
+        'Toto okno ukazuje výchozí hodnoty: stav jádra ({areas}) nebyl při otevření načten. Je jen pro čtení - '
+        'zavřete ho a otevřete znovu.',
+        'To okno pokazuje wartości domyślne: stan rdzenia ({areas}) nie był wczytany przy otwarciu. Jest tylko do '
+        'odczytu - zamknij je i otwórz ponownie.',
+        'Esta janela mostra predefinições: o estado do núcleo ({areas}) não estava carregado ao abrir. É só de '
+        'leitura - feche-a e abra-a de novo.',
+        'Questa finestra mostra valori predefiniti: lo stato del nucleo ({areas}) non era caricato all\'apertura. '
+        'È di sola lettura - chiuderla e riaprirla.',
+        'Это окно показывает значения по умолчанию: состояние ядра ({areas}) не было загружено при открытии. Только '
+        'чтение - закройте и откройте снова.',
+        'Це вікно показує типові значення: стан ядра ({areas}) не був завантажений під час відкриття. Лише '
+        'читання - закрийте й відкрийте знову.',
+        'Esta ventana muestra valores por defecto: el estado del núcleo ({areas}) no estaba cargado al abrirla. Es '
+        'de solo lectura - ciérrela y ábrala de nuevo.'),
     'cfg_page_unread_short': (
         '⚠ Vorgaben: Stand des Kerns fehlt - wird nicht gespeichert',
         '⚠ Defaults: the core\'s values are missing - not saved',

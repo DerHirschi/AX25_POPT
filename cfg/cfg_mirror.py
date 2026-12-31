@@ -49,6 +49,7 @@ the area (set_area -> the area setter). Removing a port or station record is ref
 Without a client (no UI port: tests, a window without the main window) the areas are applied here through
 apply_set, synchronously, the same checks as the core's cfg.set.
 """
+import contextlib
 import copy
 import datetime
 import functools
@@ -607,8 +608,26 @@ class CfgMirror:
             return self.cfg
         if area in GUI_AREAS:
             return _main_cfg()
+        for seen in getattr(self, '_watch', ()):
+            if threading.current_thread() is threading.main_thread():
+                seen.add(area)          # GCV-20: a window being built reads it (reads())
         remote.ensure(area)
         return self.cfg
+
+    @contextlib.contextmanager
+    def reads(self):
+        """ GCV-20: the core's areas the GUI thread read meanwhile (a window being built), a set filled while the
+        block runs; locally always empty """
+        seen = set()
+        if self._remote is None:
+            yield seen
+            return
+        watch = self.__dict__.setdefault('_watch', [])
+        watch.append(seen)
+        try:
+            yield seen
+        finally:
+            watch.remove(seen)
 
     def unread(self, areas) -> list:
         """ KOORDINATION>GUI-323: of areas (a settings page's) those the remote copy has not read from the core
