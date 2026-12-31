@@ -53,6 +53,7 @@ INVENTORY = {
     'gui/bbs_gui/bbs_settings/guiBBS_Passive_Settings.py': (AGAIN, 'bbs.passive_stats'),
     'gui/bbs_gui/bbs_settings/guiBBS_Suggest.py': (AGAIN, 'bbs.suggestions'),
     'gui/bbs_gui/bbs_settings/import_line.py': (AGAIN, 'bbs.import_state'),
+    'gui/bbs_gui/bbs_window/man_route_dlg.py': (USER, 'bbs.man_routes on open and after each set/delete (B39): no answer - said in the status line, the next action asks'),
     'gui/bbs_gui/bbs_window/window.py': (TICK, 'every tab asked again on each refresh (REFRESH_MS), PRIO 120'),
     'gui/bbs_gui/guiBBS_fwd_q.py': (TICK, 'the connect history asked on each refresh'),
     'gui/bbs_gui/guiBBS_fwd_start.py': (AGAIN, 'bbs.fwd_partners of the start dialog; fwd all: one-shot'),
