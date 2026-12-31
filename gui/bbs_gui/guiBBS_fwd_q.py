@@ -13,6 +13,7 @@ from gui.bbs_gui import bbs_t346_model as t346
 from gui.bbs_gui.bbs_async_snap import AsyncSnap, call_soon
 from gui.bbs_gui.bbs_fwd_jump import show_in_route_audit
 from gui.bbs_gui.bbs_pages import PageReader
+from gui.bbs_gui.bbs_window.queue_menu import QueueMenu
 from gui.bbs_gui.guiBBS_fwd_start import StartWatch, partner_rows_soon, pick_calls, result_text
 from gui.gui_classes.guiCL_popup import popup_menu
 from gui.guiMain import ui_access
@@ -104,7 +105,7 @@ def heading_widths(tree, pad: int = HEAD_PAD):
 GIVEN_UP_FILTER = 'given up'              # R83: the filter of the rows 'Offer again' takes
 GIVEN_UP_FLAGS = ('EL', 'EO', 'EE')       # = BBS.FWD_GIVEN_UP (test keeps them equal)
 
-class FwdQPanel:
+class FwdQPanel(QueueMenu):
     """ PRIO 120 cut 2: the three tabs of the forward queue (Queue, Partner/Routes, Statistic) and their logic, built
         into frames the host gives - the BBS window (Operation > Queue / Partner / Statistics, FwdQEmbed). PRIO 120
         (KOORDINATION>PLAN-AUTOMATION-57 E1): the old window BBS_fwd_Q is gone, its key opens the BBS window; the
@@ -235,6 +236,9 @@ class FwdQPanel:
         self._tree.column("tx_timer", anchor='w', stretch=tk.NO, width=125)
         heading_widths(self._tree)
         self._tree.bind('<<TreeviewSelect>>', self._entry_selected)
+        # PRIO 120 rest (E4, KOORDINATION>PLAN-AUTOMATION-61): copy BID / sender, hold by hand, fixed route
+        self._init_queue_menu()
+        bind_menu(self._tree, self._queue_menu_at, add=None)
         ###
         ttk.Button(btn_frame,
                   text=self._getTabStr('start_fwd'),

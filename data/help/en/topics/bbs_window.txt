@@ -9,17 +9,30 @@ Operation > Overview: the state of the box as in the side panel, with all
   click on a partner: FWD now, block, unblock. A click on a partner jumps
   to Operation > Partner.
 Operation > Queue: the forward queue (FWD-ID, BID, from, to, to BBS, type,
-  subject, size, flag, time), filter active/all/given up. Buttons: start
-  FWD (the rows chosen, else all partners), delete, offer again, WP query,
-  no-route hints. The line above the status line tells why a forward did
-  (not) start.
+  subject, size, flag, time), filter active/all/given up. The buttons in
+  the bar above the list: start FWD (the rows chosen, else all partners),
+  delete, WP query, no-route hints; the filter on the right; "Offer
+  again" under the list. The line above the status line tells why a
+  forward did (not) start.
+  Right click on a row: "Copy BID", "Copy sender address" (to the
+  clipboard of this computer), "Hold" and "Fixed route for this box ...".
+  Hold holds the mail by hand, as in the message center: its open
+  forwards to all partners leave the queue, the mail waits in Hold
+  (reason "by hand") for release or discard. It works only with an open
+  forward and not while a forward of the mail runs; then the line is
+  grey and names the reason. The core's answer shows in the line under
+  the buttons. "Fixed route ..." opens the dialog "Fixed routes ..." with
+  the target box of the mail (without a box: the target call).
   Given up (flag EL): the partner answered the offer with "=" (later) or
   not at all for 24 h or 120 times; it is not offered to that partner any
   more and the sysop gets a PN. Likewise EO (resume at an offset) and EE
   (error). The filter "given up" shows these rows, "Offer again" releases
   the chosen ones.
-Operation > Partner: choose port and partner; port block, counters, the
-  partner's details and the view Next-Q / FWD-Q / connections.
+Operation > Partner: on the left the partner list (call, port, state as
+  a word, Q PN/BL, errors), sorted by port and call. A click on a partner
+  shows on the right the port block, counters, the partner's details and
+  the view Next-Q / FWD-Q / connections. Next and last run are in the
+  overview. Right click: show routes in the audit.
 Operation > Statistics: per partner or the connection history (BOX/FWD).
   "Delete statistics ..." asks first.
   Columns, each RX/TX: M mails, P personal, B bulletins, H held, R rejected,
@@ -54,5 +67,9 @@ Coordination > PoPT boxes: runs and results of the negotiation (FWDNEG),
   below the steps of the chosen run (else of all) and the drafts.
   "Negotiate partner ..." opens the dialog of the BBS settings; start,
   one-time code and taking a draft stay there.
+  "Fixed routes ..." (admin only): fixed BBS routes "target via partner".
+  The list shows kind (call or box), target and partner. Set adds or
+  changes a route, "Delete ..." asks first. For a PN a fixed route comes
+  before the H rules, the back route and AutoPath.
 Only the tab in front asks the core, every 2 seconds. The status line
 shows the time of the last answer or the failure.

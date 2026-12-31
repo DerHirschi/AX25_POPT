@@ -65,10 +65,10 @@ class OldKey(unittest.TestCase):
         with mock.patch.object(tm, '_build_window', build), \
                 mock.patch.object(tm.ToplevelManager, 'module_hidden', lambda _s, _k: False), \
                 mock.patch.object(tm, 'window_refused', lambda k: k == 'bbs_window'), \
-                mock.patch.object(tm.ToplevelManager, '_say_needs_admin') as say:
+                mock.patch.object(tm.ToplevelManager, '_open_role_note') as note:
             man.open_window('pms_fwq_q')
         self.assertEqual(man.built, [])
-        say.assert_called_once()
+        note.assert_called_once_with('bbs_window')          # GCV-31/36: the role note of the BBS window
         self.assertEqual(tm.WINDOW_NEEDS['pms_fwq_q'], tm.WINDOW_NEEDS['bbs_window'])
 
     def test_bbs_module_off_hides_it(self):

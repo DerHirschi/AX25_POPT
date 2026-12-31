@@ -10,16 +10,30 @@ Betrieb > Übersicht: der Stand der Box wie in der Seitenleiste, mit allen
   auf einen Partner springt nach Betrieb > Partner.
 Betrieb > Warteschlange: die Forward-Warteschlange (FWD-ID, BID, von, an,
   an BBS, Typ, Betreff, Größe, Flag, Zeit), Filter aktiv/alle/given up.
-  Knöpfe: FWD starten (gewählte Zeilen, sonst alle Partner), Löschen,
-  Erneut anbieten, WP-Abfrage, Hinweise ohne Weg. Die Zeile über der
+  Knöpfe in der Leiste über der Liste: FWD starten (gewählte Zeilen, sonst
+  alle Partner), Löschen, WP-Abfrage, Hinweise ohne Weg; rechts der
+  Filter; „Erneut anbieten“ unter der Liste. Die Zeile über der
   Statuszeile sagt, warum ein Forward (nicht) startete.
+  Rechtsklick auf eine Zeile: „BID kopieren“, „Absenderadresse kopieren“
+  (in die Zwischenablage dieses Rechners), „Halten“ und „Feste Route für
+  diese Box …“. Halten hält die Mail von Hand an, wie im
+  Nachrichten-Center: Ihre offenen Forwards an alle Partner gehen aus der
+  Warteschlange, die Mail wartet im Hold (Grund „von Hand“) auf Freigeben
+  oder Verwerfen. Das geht nur mit offenem Forward und nicht, während
+  ein Forward der Mail läuft; dann ist die Zeile grau und nennt den
+  Grund. Was der Kern antwortet, steht in der Zeile unter den Knöpfen.
+  „Feste Route …“ öffnet den Dialog „Feste Routen …“ mit der Ziel-Box
+  der Mail (ohne Box: dem Ziel-Rufzeichen).
   Aufgegeben (Flag EL): der Partner antwortete 24 h lang oder 120 Mal mit
   „=“ (später) oder gar nicht auf das Angebot; die Mail wird ihm nicht mehr
   angeboten, der Sysop bekommt eine PN. Ebenso EO (Fortsetzen ab Offset)
   und EE (Fehler). Filter „given up“ zeigt diese Zeilen, „Erneut anbieten“
   gibt die gewählten wieder frei.
-Betrieb > Partner: Port und Partner wählen; Port-Block, Zähler, Angaben
-  des Partners und die Ansicht Next-Q / FWD-Q / Verbindungen.
+Betrieb > Partner: links die Partnerliste (Rufzeichen, Port, Zustand als
+  Wort, Q PN/BL, Fehler), sortiert nach Port und Rufzeichen. Klick auf
+  einen Partner zeigt rechts Port-Block, Zähler, Angaben des Partners
+  und die Ansicht Next-Q / FWD-Q / Verbindungen. Nächster und letzter
+  Lauf stehen in der Übersicht. Rechtsklick: Routen im Audit zeigen.
 Betrieb > Statistik: je Partner oder der Verbindungsverlauf (BOX/FWD).
   „Statistik löschen …“ fragt vorher.
   Spalten je RX/TX: M Mails, P persönliche, B Bulletins, H gehaltene,
@@ -56,5 +70,9 @@ Koordinierung > PoPT-Boxen: Läufe und Ergebnisse der Aushandlung (FWDNEG),
   darunter die Schritte des gewählten Laufs (sonst aller) und die Entwürfe.
   „Partner aushandeln …“ öffnet den Dialog der BBS-Einstellungen; Start,
   Einmal-Code und Übernahme eines Entwurfs bleiben dort.
+  „Feste Routen …“ (nur Admin): feste BBS-Routen „Ziel über Partner“.
+  Die Liste zeigt Art (Rufzeichen oder Box), Ziel und Partner. Setzen
+  legt eine Route an oder ändert sie, „Löschen …“ fragt vorher. Für PN
+  geht eine feste Route vor H-Regeln, Rückweg und AutoPath.
 Nur der sichtbare Reiter fragt den Kern, alle 2 Sekunden. Die Statuszeile
 unten zeigt die Uhrzeit der letzten Antwort oder den Fehler.
