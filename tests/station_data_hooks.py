@@ -6,6 +6,9 @@ made-up QTH and locator, loopback.
   setup_sysop(cfg)     a SYSOP station SYS_CALL (User CLI, prefix '//') on port 0 of S, own name SYS_NAME, own QTH and
                        locator (Einstellungen > Station > Allgemein), a C text that shows $destName
   udb(core, call)      the user DB fields of call at S (Name, QTH, LOC, Encoding, Distance, Software, TYP)
+  local_entry(core, call), remote_entry(core, call)   query userdb.entry as admin: local GUI way / remote GUI
+                       way (real gui listener of S on 127.0.0.1, http login, like tests/gui_compare)
+  events_mark(core), events_since(core, mark)   the kinds of the ui events of S (status line, notices ...)
 """
 import os
 
@@ -41,3 +44,89 @@ def udb(core, call):
     if ent is None:
         return None
     return {f: getattr(ent, f, None) for f in FIELDS}
+
+
+# ---- the user DB entry as the GUI asks for it (query userdb.entry, admin): local and over the remote GUI way
+REMOTE_ADMIN = 'MD4ADM'
+REMOTE_PW = 'gc-test-only-Q7x'          # test password of tests/gui_compare/accounts.py, test logins only
+_NET = {}
+
+
+def local_entry(core, call):
+    """ userdb.entry as the local GUI asks (origin local, role admin) """
+    from core.ui_port.clients import registry
+    from core.ui_port.queries import run_query
+    if 'local' not in _NET:
+        _NET['local'] = registry(core).register('local', 'admin').id
+    return run_query(core, 'local', 'admin', 'userdb.entry', {'call': call}, client=_NET['local'])
+
+
+def _listener(core):
+    """ the real gui listener of S on 127.0.0.1 (port 0), test accounts like tests/gui_compare/station.py """
+    if 'port' not in _NET:
+        from core.ui_port.net.api import GuiApi
+        from web.gui_listener import GuiListener
+        from test_gui_listener_loopback_r66 import Sec
+        from test_gui_net_api_r66 import Accounts, Lock
+        from test_web_server import make_hook
+        sec, acc = Sec(), Accounts()
+        acc.users[REMOTE_ADMIN] = ['admin', REMOTE_PW, 'h9a', False]
+        api = GuiApi(core, get_security=lambda: sec, login_fn=acc.login, account_fn=acc.state, lock=Lock())
+        lis = GuiListener(dict(enabled=True, host='127.0.0.1', port=0, head_timeout=5.0, body_timeout=5.0,
+                               login_deadline_s=5.0, max_unauth=8), core=core, api=api,
+                          security=make_hook('gui', sec))
+        lis.cfg['port'] = 0
+        problem = lis.start()
+        assert problem == '', problem
+        _NET['lis'], _NET['port'] = lis, lis.address[1]
+    return _NET['port']
+
+
+def _post(conn, port, path, body, token=None):
+    from core.ui_port import wire
+    h = {'Host': '127.0.0.1:%d' % port, 'Content-Type': 'application/json; charset=utf-8'}
+    if token:
+        h['Authorization'] = 'Bearer ' + token
+    conn.request('POST', path, body=wire.dumps(body).encode(), headers=h)
+    r = conn.getresponse()
+    text = r.read()
+    return r.status, (wire.loads(text) if text else None)
+
+
+def remote_entry(core, call):
+    """ userdb.entry over the remote GUI way: http login as admin at the real listener, then the query """
+    import http.client
+    port = _listener(core)
+    conn = http.client.HTTPConnection('127.0.0.1', port, timeout=10)
+    try:
+        status, a = _post(conn, port, '/gui/v1/login', {'call': REMOTE_ADMIN, 'password': REMOTE_PW,
+                                                       'proto': ['gui/1'], 'popt_ver': '', 'client': 'tw208'})
+        assert status == 200, (status, a)
+        status, b = _post(conn, port, '/gui/v1/query', {'name': 'userdb.entry', 'args': {'call': call}},
+                          a['token'])
+        assert status == 200, (status, b)
+        return b
+    finally:
+        conn.close()
+
+
+# ---- events of the core to the user interface (status line, notices ...): recorded, wording never checked
+_EV = []
+
+
+def events_mark(core):
+    """ records every ui event of S from now on (once); -> the current count (a mark for events_since) """
+    ev = core.ui_events
+    if not getattr(ev, '_tw208_rec', False):
+        orig = ev.publish
+
+        def publish(kind, **fields):
+            _EV.append(str(kind))
+            return orig(kind, **fields)
+        ev.publish = publish
+        ev._tw208_rec = True
+    return len(_EV)
+
+
+def events_since(core, mark):
+    return _EV[int(mark):]
