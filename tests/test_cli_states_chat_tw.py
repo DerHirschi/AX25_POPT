@@ -25,7 +25,7 @@ from cli_states_harness import PairCase, form_classes, NODE_CALL, PROMPT
 TALK_IDLE_TEST = 40                 # s: TALK_IDLE of the test instance (handbook: 10 minutes); above every other wait
 IDLE_END = ': no input'             # the end by idle time names its reason (the other ends must not be this one)
 BEACON_RIGHT = ('MD1TBB', 'MD1TBC', 'MD1TBD', 'MD1TBE', 'MD1TBF')    # get beacon_sysop by the setup hook
-ACHAT_USERS = ('MD1TAA', 'MD1TAB', 'MD1TAC', 'MD1TAD', 'MD1TAE')
+ACHAT_USERS = ('MD1TAA', 'MD1TAB', 'MD1TAC', 'MD1TAD', 'MD1TAE', 'MD1TAF')
 
 
 def grant_beacon_right(_cfg):
@@ -58,14 +58,15 @@ class _Chat(PairCase):
     def _achat(self, call):
         s = self.pair.connect(call, NODE_CALL)
         s.send('ACHAT MD2XYZ')
-        s.expect(r'MD2XYZ')
+        # the whole entry: title, help line, the recent messages (a ' # ...' line) - then the chat waits
+        s.expect(r'MD2XYZ[\s\S]*?\r # [^\r]*\r\r')
         self.assertEqual(self._state(call, 10), 10, '%s %r' % (self.pair.srv_clis(), s.rest()))
         return s
 
     def test_achat_enter_help_exit(self):
         """ entry: title with the target, state 10; //H shows the help; //Q leaves with exactly one prompt """
         s = self._achat('MD1TAA')
-        help_text = s.cmd('//H', until=r'//EXIT|//Q')
+        help_text = s.cmd('//H', until=r'//WIDE[^\r]*\r')       # the help page names //WIDE, the entry does not
         self.assertRegex(help_text, r'//EXIT|//Q')
         self.assertEqual(self._state('MD1TAA', 10), 10)
         mark = len(s.all_text())
@@ -90,14 +91,31 @@ class _Chat(PairCase):
         s = self._achat('MD1TAC')
         mark = len(s.all_text())
         s.send('OP')
+        self._message_out(s, 'OP')
         s.send('//H')
-        s.expect(r'//EXIT|//Q')
+        s.expect(r'//WIDE[^\r]*\r')
         self.assertNotIn('OP :', s.all_text()[mark:])
         self.assertEqual(self._state('MD1TAC', 10), 10)
         s.send('//Q')
         s.expect(PROMPT[NODE_CALL])
         s.disc()
         self.assertTrue(self.pair.srv_gone('MD1TAC'))
+
+    def _message_out(self, s, text):
+        """ the chat line went out as an APRS message: S shows it as '[<own>]>: <text>' (no prompt in the chat);
+            in the test instance without an APRS service nothing comes - then the next line waits for nothing """
+        if self.FORM != 'mock':
+            s.expect(r'\]>: ' + re.escape(text) + r'\r')
+
+    # KNOWN GCV-44/48 (state 10, TESTWACHE>PLAN-AUTOMATION-3): the lines of one frame become ONE message
+    # ('[MD1TAF]>: hallo //Q') - //Q is not seen. achat.txt: 'Eingegebene Zeilen gehen als APRS-Nachricht hinaus'
+    @unittest.expectedFailure
+    def test_achat_lines_in_one_frame(self):
+        s = self._achat('MD1TAF')
+        s.send(b'hallo\r//Q\r', eol=b'')
+        s.expect(PROMPT[NODE_CALL])
+        self.assertEqual(self._state('MD1TAF', 1), 1)
+        s.disc()
 
     def test_achat_switch_target(self):
         """ //ACHAT <call>: another target, still in the chat """
@@ -171,8 +189,9 @@ class _Chat(PairCase):
         sa.disc()
         sb.disc()
 
-    # KNOWN TW207-M1-F1 (mock, real and delay): the talk mode notices the gone partner only at the next own line
-    # (cli_cmd_tnn.talk_state); handbook talk.txt: 'wenn die Station geht, endet es von selbst'
+    # KNOWN GCV-62 (TW207-M1-F1, mock, real and delay): the talk mode notices the gone partner only at the next own
+    # line (cli_cmd_tnn.talk_state); handbook talk.txt: 'wenn die Station geht, endet es von selbst'. Fix 52a0b8b23
+    # (fix/auto-r83-talk-end): after its pick this test is green - take the expectedFailure out then
     @unittest.expectedFailure
     def test_talk_partner_goes_ends_by_itself(self):
         """ handbook: 'wenn die Station geht, endet es von selbst' - without a line of the user """
@@ -201,10 +220,13 @@ class _Chat(PairCase):
         """ the talking user leaves; the next link starts in 0/1; the partner keeps its session """
         sa, sb = self._talk('MD1TTK', 'MD1TTL')
         sa.disc()
+        # both ends of the old link gone first: a PoPT terminal (real/delay) else takes the next SSID (MD1TTK-1)
+        self.assertTrue(sa.wait_gone(), 'old link of the user side still there')
         self.assertTrue(self.pair.srv_gone('MD1TTK'), self.pair.srv_clis())
         self.assertIn('OP :', sb.cmd('OP'))
         sa2 = self.pair.connect('MD1TTK', NODE_CALL)
-        self.assertEqual(self.pair.srv_state('MD1TTK', NODE_CALL), 1)
+        # the new link: wait for its CLI (the old one may still be in the list a moment on a slow host)
+        self.assertEqual(self._state('MD1TTK', 1), 1, self.pair.srv_clis())
         sa2.disc()
         sb.disc()
 
