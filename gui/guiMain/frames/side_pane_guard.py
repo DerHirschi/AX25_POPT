@@ -10,6 +10,7 @@ KOORDINATION>GUI-330 (user 31.12.): the sash goes down (or up) to that, not to a
 TAB_MARGIN_PX = 4       # below the tab rows: the row is never cut, its lower border stays visible
 FALLBACK_PX = 30        # before the first draw (no tab row measured yet): one tab row
 NESTED_TOP_PX = 8       # a notebook this close to the top of a page is the page's own second tab row
+SASH_MAX_PX = 12        # the sash between the panes (theme dependent, ~4-6 px); more is a layout not done yet
 
 
 def _first_notebook(widget, depth: int = 3):
@@ -66,11 +67,18 @@ def keep_panes(pw) -> bool:
     except Exception:       # noqa: BLE001 - the window is being destroyed
         return False
     low_up, low_down = min_height(total, tab_rows(upper)), min_height(total, tab_rows(lower))
+    # the sash itself takes a few px between the panes: the lower pane is total - pos - sash high (DIREWOLF-76:
+    # without it the lower frame kept 0 px below its tab rows in the main window, the upper one TAB_MARGIN_PX)
+    try:
+        sash = max(0, total - upper.winfo_height() - lower.winfo_height())
+    except Exception:       # noqa: BLE001 - the window is being destroyed
+        sash = 0
+    sash = min(sash, SASH_MAX_PX)
     if pos < low_up:
         pw.sashpos(0, low_up)
         return True
-    if total - pos < low_down:
-        pw.sashpos(0, total - low_down)
+    if total - pos - sash < low_down:
+        pw.sashpos(0, total - low_down - sash)
         return True
     return False
 
