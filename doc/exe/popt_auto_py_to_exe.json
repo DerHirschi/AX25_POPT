@@ -787,6 +787,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_userdb_known"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.string_tab_voice"
     },
     {
