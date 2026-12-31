@@ -52,6 +52,14 @@ class TestClean(Base):
             self.assertIn(before, out)
         self.db.note_local_edit.assert_not_called()
 
+    def test_only_the_first_word_gcv47(self):
+        """ handbook NAME/QTH/...: "Gespeichert wird nur das erste Wort" - before the words were glued together """
+        for method, attr in FIELDS:
+            self.set(method, b' Max  Mustermann ')
+            self.assertEqual(getattr(self.ent, attr).lower(), 'max', attr)
+        self.set('cmd_set_qth', b'\x07 Bad Homburg')      # a control char before it does not lose the value
+        self.assertEqual(self.ent.QTH, 'Bad')
+
     def test_plain_text_as_before(self):
         self.set('cmd_set_name', b'Hans')
         self.set('cmd_set_pr_mail', b'md1usr@md1bbs.#by.deu.eu')

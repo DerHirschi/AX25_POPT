@@ -338,10 +338,12 @@ class CliCmdUserDB(CliModulBase):
     # ============================================
     # USERDB>CLI-16: text a station sends for its own field - printable, one line, view length
     def _field_text(self, attr: str, upper: bool = False) -> str:
-        """ cleaned first parameter for a field of the station itself, '' = nothing to store """
+        """ cleaned first parameter for a field of the station itself, '' = nothing to store. Only the first word
+            is stored (handbook NAME/QTH/LOC/ZIP/EMAIL/PRMAIL/WEB, and #NAM#/#QTH#/#LOC# "wie NAME, QTH und LOC";
+            GCV-47: the blanks were removed, 'Max Mustermann' became 'MaxMustermann') """
         enc = self._get_encoding()
-        text = self._parameter[0].decode(enc[0], enc[1])
-        text = clean_user_field(attr, text.replace(' ', ''))
+        words = clean_user_field(attr, self._parameter[0].decode(enc[0], enc[1])).split()
+        text = words[0] if words else ''
         if upper:
             text = text.upper()
         if attr == 'LOC':

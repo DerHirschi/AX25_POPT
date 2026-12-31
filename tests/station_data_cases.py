@@ -100,10 +100,9 @@ class _Unknown(_Base):
         self.stored('MD1TSD', Name='Max', QTH='Bad')
         s.disc()
 
-    @unittest.expectedFailure
     def test_only_the_first_word_control_lines(self):
-        """ KNOWN GCV-47 (B208-1): stored 'MaxMustermann' / 'BadHomburg' (blanks removed, cli_cmd_userDB._field_text).
-            #NAM#/#QTH# store "wie NAME und QTH" = the first word """
+        """ GCV-47 (B208-1, fixed): stored were 'MaxMustermann' / 'BadHomburg' (blanks removed,
+            cli_cmd_userDB._field_text). #NAM#/#QTH# store "wie NAME und QTH" = the first word """
         s = self.start('MD1TSE')
         self.line(s, '#NAM# Max Mustermann', r'Max[^\r]*\r')
         self.line(s, '#QTH# Bad Homburg', r'Bad[^\r]*\r')
