@@ -30,10 +30,19 @@ QUERY_MASKS = {
     # folder in 'shown', remote True; the last import as locally
     'bbs.import_state': 'no import folder of the PoPT computer over the network (KOORDINATION>BBS-230)',
     # SECURITY>BBS-105 (read by Security for NETX): addresses and host names of a report as '***' over the network
-    'netrep.get': 'via / bbs of the report masked over the network (SECURITY>BBS-105)',
+    'netrep.get': 'via / bbs of the report masked over the network without standing (SECURITY>BBS-105)',
     # KOORDINATION>BBS-226 (Security 770, Security reading pending): the bind address of each mail server '***'
-    'bbs.mailsrv_state': 'bind of the mail servers masked over the network (KOORDINATION>BBS-226)',
+    'bbs.mailsrv_state': 'bind of the mail servers masked over the network without standing (KOORDINATION>BBS-226)',
 }
+# host masking R83 point 6 (524991df1, released): these answers are plain for a remote admin with standing (TLS or
+# loopback, net_mask.plain_ok) as locally - a mask there is a difference; without standing ('***') as before
+QUERY_PLAIN_WITH_STANDING = {'netrep.get', 'bbs.mailsrv_state'}
+
+
+def standing(role: str = '', clear_net: bool = False) -> bool:
+    """ does the remote GUI of the comparison have standing (secret_gate.standing): admin (the pair's default role)
+        on loopback - the listener without clear_net; the comparison has no TLS listener """
+    return (role or 'admin') == 'admin' and not clear_net
 # Security's reading of P176 R79 (SECURITY>KOORDINATION-770, KOORDINATION go R80): no plain text without P137
 # (secrets_plain on a safe transport, step-up) - the comparison logs in without it. Only for a station run as
 # clear_net (GC_CLEAR_NET, N199 without TLS outside loopback): on loopback the addresses are plain by rule (R80 run)
@@ -135,9 +144,10 @@ def window_verdict(key: str, path: str, local, remote, clear_net: bool = True) -
     return 'masked'
 
 
-def query_verdict(name: str, local: dict, remote: dict) -> str:
-    """ the same for a query answer (iface.record): 'masked', 'leak' or '' """
-    if name not in QUERY_MASKS:
+def query_verdict(name: str, local: dict, remote: dict, has_standing: bool = False) -> str:
+    """ the same for a query answer (iface.record): 'masked', 'leak' or ''. has_standing: a name of
+        QUERY_PLAIN_WITH_STANDING is no mask then - '' (the caller compares; a '***' there is a difference) """
+    if name not in QUERY_MASKS or (has_standing and name in QUERY_PLAIN_WITH_STANDING):
         return ''
     if remote.get('ok') and '***' not in remote.get('value', '') and remote.get('value') == local.get('value') \
             and local.get('ok') and local.get('value'):
