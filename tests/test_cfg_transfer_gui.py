@@ -82,6 +82,9 @@ class StringTableTest(unittest.TestCase):
         from cfg.logger_config import LOG_LIMITS
         used |= {'cfg_gen_log_' + key for key in LOG_LIMITS}     # built in the general tab
         used.add('cfg_transfer_tab')
+        # GCV-12/13/20/28 (R83): texts of the settings window in the GUI table of R83 (cfg/string_tab_gui_r83.py)
+        from cfg.string_tab_gui_r83 import STR_TABLE_GUI_R83
+        used -= set(STR_TABLE_GUI_R83)
         self.assertEqual(sorted(used - set(STR_TABLE_CONFIG)), [])
         self.assertEqual(sorted(set(STR_TABLE_CONFIG) - used), [])
 

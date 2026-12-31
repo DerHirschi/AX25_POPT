@@ -124,7 +124,9 @@ class GuiCallerTest(unittest.TestCase):
         win = MagicMock(_lang=0)
         win._save_cfg.return_value = None
         cfg = self._cfg()
-        with patch.object(mod, 'POPT_CFG', cfg):
+        # GUI-2-176: a MagicMock main window counts as a lost remote login (OK then writes nothing) - here it is there
+        with patch.object(mod, 'POPT_CFG', cfg), \
+                patch('gui.remote_connect.remote_link.is_lost', return_value=False):
             self.assertTrue(mod.SettingsMain._save_btn(win))
         win._save_cfg.assert_called_once_with()
         cfg.request_save.assert_not_called()
