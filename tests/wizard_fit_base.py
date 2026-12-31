@@ -157,7 +157,8 @@ def measure(theme: str, scale: float, wizard_ids=None) -> list:
                         win = WizardWindow(run, master=root, lang_key='', lang=0)
                         win.win.geometry(f'{WIN_W}x{WIN_H}+0+0')
                     win.run = run
-                    for lang in all_langs():
+                    # POPT_FUNK_FIT_PART='i.n': every n-th language (slow host, Mac: one theme > 90 min)
+                    for lang in __import__('fit_parts').env_slice(all_langs(), 'langs'):
                         win._lang = lang
                         win.render()
                         for where, dx, dy in overflow(win.win):
