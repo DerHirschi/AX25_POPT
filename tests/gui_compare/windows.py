@@ -274,6 +274,9 @@ def opener(key: str):
         return (lambda gui: _tm(gui).open_settings_window(name)), None
     if kind == 'settings':
         return (lambda gui: _tm(gui).open_settings_window('all_sett')), name
+    if kind in ('main', 'side'):                # main window parts and side frame pages (gui_compare/mainwin.py)
+        from gui_compare import mainwin
+        return mainwin.opener(kind, name)
     raise KeyError(key)
 
 
