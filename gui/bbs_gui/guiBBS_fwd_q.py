@@ -1,5 +1,6 @@
 import time
 from collections import deque
+from collections.abc import Mapping
 import tkinter as tk
 from datetime import datetime
 from tkinter import ttk, messagebox, Menu
@@ -21,7 +22,10 @@ import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 # R46 (PRIO 28): the connection history table keeps the newest rows only - it grew for as long as the window
 # was open (days in live operation), and every sort moved all rows
 CONN_HIS_MAX_ROWS = 2000
-NOTE_WRAP = 140             # GUI-281: the reroute note under the buttons (the button column is 150 px)
+COUNTER_COLS = 3            # PRIO 120 rest 1b: the counter grid beside the partner list
+INFO_COLS = 2               # PRIO 120 rest 1b: the partner values beside the list (were 3 columns)
+PLIST_H = 14                # rows of the partner list (50 partners scroll in it)
+NOTE_WRAP = 900             # GUI-281: the reroute note under the button bar (PRIO 120 rest 1b: one line over the list)
 FWD_Q_POLL_S = 5            # R46: seconds between two reads of the forward queue (a filter change reads at once)
 CONN_HIST_QUERY = 'mh.conn_hist'    # DEV-Statistik's query (Fern-GUI S2); BOX / FWD are filtered here
 CONN_HIST_PAGES = 10                # pages of mh.conn_hist read in one update
@@ -184,10 +188,12 @@ class FwdQPanel:
             'tx_timer',
         )
 
-        # R42 fit: buttons and scrollbar are packed first (right side), the list takes the room left; packed after
-        # the list they were pushed 6 px out of the window by its fixed column widths (theme clam, +10 %)
-        btn_frame = ttk.Frame(tree_frame, width=150)
-        btn_frame.pack(side='right', fill='y', expand=False)
+        # PRIO 120 rest 1b (sketch: "Knopfleiste oben statt rechts"): the buttons in a bar above the list, the
+        # list takes the whole width (R42: bars and scrollbar are packed before the list, it takes the room left)
+        btn_frame = ttk.Frame(tree_frame)
+        btn_frame.pack(side='top', fill='x', pady=(0, 4))
+        note_bar = ttk.Frame(tree_frame)
+        note_bar.pack(side='top', fill='x')
         # R83 user finding: a mail given up after '=' / no answer too long (EL, EO, EE) goes out again. A bar under
         # the list (it takes the height from the list), not in the button column: that one is full at 1280x720
         reoffer_bar = ttk.Frame(tree_frame)
@@ -233,18 +239,18 @@ class FwdQPanel:
         ttk.Button(btn_frame,
                   text=self._getTabStr('start_fwd'),
                   command=self._do_fwd
-                  ).pack(padx=5, pady=5)
+                  ).pack(side='left', padx=(0, 5))
         ttk.Button(btn_frame,
                    text=self._getTabStr('delete'),
                    command=self._del_fwd_id
-                   ).pack(padx=5)
+                   ).pack(side='left', padx=5)
         # KOORDINATION>GUI-281 (R80): BBS T4 (WP query runs) and T6 (possible "no route" answers) - dialogs over a
         # button, no new tab
-        ttk.Button(btn_frame, text=self._getTabStr('bbs_fq_wp_btn'), command=self.open_wp_ask).pack(padx=5, pady=(5, 0))
+        ttk.Button(btn_frame, text=self._getTabStr('bbs_fq_wp_btn'), command=self.open_wp_ask).pack(side='left', padx=5)
         ttk.Button(btn_frame, text=self._getTabStr('bbs_fq_hints_btn'),
-                   command=self.open_noroute_hints).pack(padx=5, pady=(5, 0))
+                   command=self.open_noroute_hints).pack(side='left', padx=5)
         filter_f = ttk.Frame(btn_frame)
-        filter_f.pack(fill='x', padx=5)
+        filter_f.pack(side='right', padx=5)
         ttk.Label(filter_f, text='Filter: ').pack(side='left', anchor='w')
         opt = ['active', 'active', ' all', GIVEN_UP_FILTER]
         ttk.OptionMenu(filter_f,
@@ -252,8 +258,8 @@ class FwdQPanel:
                        *opt,
                        command=lambda e: self._update_fwdQ_tree(force_update=True)).pack(side='left')
         # GUI-281 (BBS T3): what the core says of the chosen row's automatic reroute
-        self._note_label = ttk.Label(btn_frame, text='', wraplength=NOTE_WRAP, justify='left')
-        self._note_label.pack(fill='x', padx=5, pady=(8, 0))
+        self._note_label = ttk.Label(note_bar, text='', wraplength=NOTE_WRAP, justify='left')
+        self._note_label.pack(fill='x', padx=5, pady=(0, 4))
         self._build_routes(route_frame)
         ##########################################################################################
         # Statistic/Counter TREE
@@ -516,29 +522,46 @@ class FwdQPanel:
 
     ###########################################
     # Routes tab (PRIO 87 R4): one port and one partner at a time, chosen in two switches
-    def _build_routes(self, frame):
+    def _build_routes(self, outer):
+        """ PRIO 120 rest 1b (sketch Betrieb > Partner): left the partner list (call, port, state, Q, errors -
+            every partner of every port), right the details of the chosen one; the list replaces the port
+            and partner comboboxes (their variables stay: select_partner, the counters) """
+        from gui.bbs_gui.bbs_window import partner_list_model as plm
         s = self._getTabStr
+        self._port_sel_var = tk.StringVar(self, value='')
+        self._bbs_sel_var = tk.StringVar(self, value='')
+        left = ttk.Frame(outer)
+        left.pack(side='left', fill='y', padx=(0, 6))
+        self._plist = ttk.Treeview(left, columns=tuple(c[0] for c in plm.COLS), show='headings', height=PLIST_H,
+                                   selectmode='browse')
+        for key, text_key, width in plm.COLS:
+            self._plist.heading(key, text=s(text_key))
+            self._plist.column(key, width=width, stretch=tk.NO, anchor='w')
+        heading_widths(self._plist)
+        for tag, colour in (('up', '#2e7d32'), ('wait', '#b26a00'), ('down', '#c62828')):
+            self._plist.tag_configure(tag, foreground=colour)
+        plist_y = ttk.Scrollbar(left, orient='vertical', command=self._plist.yview)
+        self._plist.configure(yscrollcommand=plist_y.set)
+        plist_y.pack(side='right', fill='y')
+        self._plist.pack(side='left', fill='y')
+        self._plist.bind('<<TreeviewSelect>>', lambda _e: self._plist_chosen(), add='+')
+        self._plist_rows = []
+        frame = ttk.Frame(outer)
+        frame.pack(side='left', fill='both', expand=True)
         bar = ttk.Frame(frame)
         bar.pack(side='top', fill='x', pady=(4, 2))
-        ttk.Label(bar, text='Port:').pack(side='left')
-        self._port_sel_var = tk.StringVar(self, value='')
-        self._port_box = ttk.Combobox(bar, textvariable=self._port_sel_var, state='readonly', width=5)
-        self._port_box.pack(side='left', padx=(2, 10))
-        self._port_box.bind('<<ComboboxSelected>>', lambda _e: self._port_chosen())
-        ttk.Label(bar, text='BBS:').pack(side='left')
-        self._bbs_sel_var = tk.StringVar(self, value='')
-        self._bbs_box = ttk.Combobox(bar, textvariable=self._bbs_sel_var, state='readonly', width=10)
-        self._bbs_box.pack(side='left', padx=(2, 10))
-        self._bbs_box.bind('<<ComboboxSelected>>', lambda _e: self._partner_chosen())
         menu = Menu(self, tearoff=False)
         menu.add_command(label=s('bbs_fwdw_audit'), command=self._show_in_audit)
         self._partner_menu = menu
-        for widget in (self._bbs_box, frame):
+        for widget in (self._plist, frame):
             bind_menu(widget, self._partner_menu_at, add=None)     # GUI-2-166 (Mac M2)
+        # two rows beside the partner list (one row was 27 px too wide at 1280, RU, classic, +10 %)
+        bar2 = ttk.Frame(frame)
+        bar2.pack(side='top', fill='x', pady=(0, 2))
         ttk.Button(bar, text="Reset Block", command=self._do_block_reset).pack(side='left', padx=2)
         ttk.Button(bar, text="Reset Timeout", command=self._do_timeout_reset).pack(side='left', padx=2)
-        ttk.Button(bar, text=s('start_fwd'), command=self._do_fwd_to).pack(side='left', padx=2)
-        ttk.Button(bar, text=s('bbs_fwdw_audit'), command=self._show_in_audit).pack(side='left', padx=2)
+        ttk.Button(bar2, text=s('start_fwd'), command=self._do_fwd_to).pack(side='left', padx=2)
+        ttk.Button(bar2, text=s('bbs_fwdw_audit'), command=self._show_in_audit).pack(side='left', padx=2)
 
         grid = ttk.Frame(frame)
         grid.pack(side='top', fill='x', pady=(2, 4))
@@ -548,20 +571,26 @@ class FwdQPanel:
             ('mail_pn_rx', 'mail_pn_tx', 'mail_bl_rx', 'mail_bl_tx', 'mail_bytes_rx', 'bytes_tx'),
             ('mail_rx_hold', 'mail_tx_hold', 'mail_rx_rej', 'mail_tx_rej', 'mail_rx_error', 'mail_tx_error'),
         )
-        for col, names in enumerate(columns):
-            grid.columnconfigure(col, weight=1, uniform='route_counters')
-            for row, name in enumerate(names):
-                var = self._route_vars[name] = tk.StringVar(self, value='')
-                ttk.Label(grid, textvariable=var, anchor='w').grid(row=row, column=col, sticky='w', padx=(0, 12))
+        # PRIO 120 rest 1b: beside the partner list the 24 counters stand in COUNTER_COLS columns (were 4 - too wide
+        # for 1280 next to the list); the same order, column by column
+        names = [name for col in columns for name in col]
+        per_col = -(-len(names) // COUNTER_COLS)
+        for col in range(COUNTER_COLS):
+            grid.columnconfigure(col, weight=1)       # not uniform: each column as wide as its longest counter
+        for n, name in enumerate(names):
+            var = self._route_vars[name] = tk.StringVar(self, value='')
+            ttk.Label(grid, textvariable=var, anchor='w').grid(row=n % per_col, column=n // per_col, sticky='w',
+                                                              padx=(0, 8))
         # PRIO 101 c: the values of the partner (BBS.fwd_partner_info) in two rows of their own under the counters,
         # own columns - a fifth counter column, or the counters' columns, made the tab too wide for 1280 px
         info = ttk.Frame(frame)
         info.pack(side='top', fill='x', pady=(0, 4))
-        for col in range(3):
+        for col in range(INFO_COLS):
             info.columnconfigure(col, weight=1, uniform='route_info')
         for n, name in enumerate(INFO_NAMES):
             var = self._route_vars[name] = tk.StringVar(self, value='')
-            ttk.Label(info, textvariable=var, anchor='w').grid(row=n // 3, column=n % 3, sticky='w', padx=(0, 12))
+            ttk.Label(info, textvariable=var, anchor='w').grid(row=n // INFO_COLS, column=n % INFO_COLS, sticky='w',
+                                                              padx=(0, 12))
 
         view_bar = ttk.Frame(frame)
         view_bar.pack(side='top', fill='x', pady=(2, 2))
@@ -617,27 +646,42 @@ class FwdQPanel:
         self._route_view = view
         self._update_route_table()
 
-    def _port_values(self, state) -> list:
-        return [str(p) for p in sorted(state.get('ports', {}), key=lambda p: (str(type(p)), p))]
-
-    def _partners_of(self, state, port: str) -> list:
-        return sorted(call for call, port_id in state.get('partners', {}).items() if str(port_id) == port)
-
     def _fill_route_choices(self, state):
-        """ the two switches follow the config (a partner added or moved shows at once, nothing grows) """
-        self._partner_ports = {call: str(port_id) for call, port_id in state.get('partners', {}).items()}
-        ports = self._port_values(state)
-        self._port_box.configure(values=ports)
-        if self._port_sel_var.get() not in ports:
-            self._port_sel_var.set(ports[0] if ports else '')
-        calls = self._partners_of(state, self._port_sel_var.get())
-        self._bbs_box.configure(values=calls)
-        if self._bbs_sel_var.get() not in calls:
-            self._bbs_sel_var.set(calls[0] if calls else '')
-        self._no_partner_lbl.configure(text='' if calls else self._getTabStr('bbs_fwdw_no_partner'))
+        """ the partner list follows the config (a partner added or moved shows at once, nothing grows); the
+            chosen one stays chosen, else the first """
+        from gui.bbs_gui.bbs_window import partner_list_model as plm
+        self._partner_ports = {str(call).upper(): str(port_id) for call, port_id in state.get('partners', {}).items()}
+        snap = ui_access.snapshot(self._root_win, 'bbs.state')
+        rows = plm.rows(state, snap if isinstance(snap, Mapping) else {}, self._getTabStr)
+        if rows != self._plist_rows:
+            self._plist_rows = rows
+            keep = set(self._plist.get_children())
+            want = [iid for iid, _v, _t in rows]
+            for iid in keep - set(want):
+                self._plist.delete(iid)
+            for n, (iid, values, tags) in enumerate(rows):
+                if self._plist.exists(iid):
+                    self._plist.item(iid, values=values, tags=tags)
+                    self._plist.move(iid, '', n)
+                else:
+                    self._plist.insert('', n, iid=iid, values=values, tags=tags)
+        call = self._bbs_sel_var.get()
+        if call not in self._partner_ports:
+            call = rows[0][0] if rows else ''
+        self._bbs_sel_var.set(call)
+        self._port_sel_var.set(self._partner_ports.get(call, ''))
+        if call and self._plist.selection() != (call,):
+            self._plist.selection_set(call)
+            self._plist.see(call)
+        self._no_partner_lbl.configure(text='' if rows else self._getTabStr('bbs_fwdw_no_partner'))
 
-    def _port_chosen(self):
-        self._bbs_sel_var.set('')
+    def _plist_chosen(self):
+        sel = self._plist.selection()
+        call = sel[0] if sel else ''
+        if not call or call == self._bbs_sel_var.get():
+            return
+        self._bbs_sel_var.set(call)
+        self._port_sel_var.set(self._partner_ports.get(call, ''))
         self._update_routes()
 
     def _partner_chosen(self):

@@ -7066,6 +7066,8 @@ from cfg.string_tab_bbs_window import STR_TABLE_BBS_WINDOW  # noqa: E402
 STR_TABLE.update(STR_TABLE_BBS_WINDOW)
 from cfg.string_tab_man_route import STR_TABLE_MAN_ROUTE  # noqa: E402 - B39 (DEV-Plan-Automation)
 STR_TABLE.update(STR_TABLE_MAN_ROUTE)
+from cfg.string_tab_fwdq_p120 import STR_TABLE_FWDQ_P120  # noqa: E402 - PRIO 120 rest (DEV-Plan-Automation)
+STR_TABLE.update(STR_TABLE_FWDQ_P120)
 # DEV-BBS R83 A6 NETX automatic mode stage 2, see cfg/string_tab_netx_auto.py
 from cfg.string_tab_netx_auto import STR_TABLE_NETX_AUTO  # noqa: E402
 STR_TABLE.update(STR_TABLE_NETX_AUTO)
