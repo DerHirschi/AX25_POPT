@@ -1147,6 +1147,10 @@ _DE_EN_K7C = {
     'cfg_ow_col_state': ('Zustand', 'State'),
     'cfg_ow_found_yes': ('gefunden', 'found'),
     'cfg_ow_missing': ('nicht gefunden', 'not found'),
+    'cfg_ow_err_crc': ('Fehler: CRC', 'Error: CRC'),                       # R83 GCV-24
+    'cfg_ow_err_io': ('Fehler: Lesen', 'Error: read'),
+    'cfg_ow_err_bad': ('Fehler: Wert', 'Error: value'),
+    'cfg_ow_power_on': ('85 °C verworfen', '85 °C dropped'),               # R83 GCV-25: power-on value
     # ------------------------------------------------------------ tab GPIO (K7)
     'cfg_gpio_update': ('Aktualisieren', 'Refresh'),
     'cfg_gpio_pin_setup': ('Pin einrichten …', 'Set up pin …'),
@@ -1351,6 +1355,15 @@ _TR_K7C = {
                          'знайдено', 'encontrado'),
     'cfg_ow_missing': ('niet gevonden', 'introuvable', 'nenalezeno', 'nie znaleziono', 'não encontrado',
                        'non trovato', 'не найден', 'не знайдено', 'no encontrado'),
+    'cfg_ow_err_crc': ('Fout: CRC', 'Erreur : CRC', 'Chyba: CRC', 'Błąd: CRC', 'Erro: CRC', 'Errore: CRC',
+                       'Ошибка: CRC', 'Помилка: CRC', 'Error: CRC'),
+    'cfg_ow_err_io': ('Fout: lezen', 'Erreur : lecture', 'Chyba: čtení', 'Błąd: odczyt', 'Erro: leitura',
+                      'Errore: lettura', 'Ошибка: чтение', 'Помилка: читання', 'Error: lectura'),
+    'cfg_ow_err_bad': ('Fout: waarde', 'Erreur : valeur', 'Chyba: hodnota', 'Błąd: wartość', 'Erro: valor',
+                       'Errore: valore', 'Ошибка: число', 'Помилка: число', 'Error: valor'),
+    'cfg_ow_power_on': ('85 °C verworpen', '85 °C rejeté', '85 °C zahozeno', '85 °C odrzucono',
+                        '85 °C descartado', '85 °C scartato', '85 °C отброшено', '85 °C відкинуто',
+                        '85 °C descartado'),
     'cfg_gpio_update': ('Vernieuwen', 'Actualiser', 'Obnovit', 'Odśwież', 'Atualizar', 'Aggiorna', 'Обновить',
                         'Оновити', 'Actualizar'),
     'cfg_gpio_pin_setup': ('Pin instellen …', 'Configurer la broche …', 'Nastavit pin …', 'Ustaw pin …',

@@ -47,6 +47,7 @@ HISTORY_KINDS = (TEMPERATURE, PRESSURE, HUMIDITY, PERCENT, LOAD, LEVEL)
 
 OK = 'ok'
 ERROR = 'error'
+MISSING = 'missing'             # R83: a configured sensor is gone from its bus (1-Wire)
 STALE_FACTOR = 3                # a value older than 3 intervals is not shown any more
 
 SYS_PATH = '/sys'
@@ -54,9 +55,9 @@ PROC_PATH = '/proc'
 
 
 class Reading:
-    __slots__ = ('name', 'value', 'kind', 'source', 'time', 'status', 'max_age')
+    __slots__ = ('name', 'value', 'kind', 'source', 'time', 'status', 'max_age', 'reason')
 
-    def __init__(self, name, value, kind, source, ts, status=OK, max_age=None):
+    def __init__(self, name, value, kind, source, ts, status=OK, max_age=None, reason=''):
         self.name = name
         self.value = value
         self.kind = kind
@@ -64,6 +65,7 @@ class Reading:
         self.time = ts
         self.status = status
         self.max_age = max_age
+        self.reason = reason              # R83: why status is not ok ('crc', 'eio', 'power_on', ...)
 
     def to_dict(self) -> dict:
         return {k: getattr(self, k) for k in self.__slots__}
@@ -77,9 +79,9 @@ class SensorStore:
         self._data = {}
         self._clock = clock
 
-    def set(self, name: str, value, kind: str, source: str, max_age=None):
+    def set(self, name: str, value, kind: str, source: str, max_age=None, status=OK, reason=''):
         with self._lock:
-            self._data[name] = Reading(name, value, kind, source, self._clock(), OK, max_age)
+            self._data[name] = Reading(name, value, kind, source, self._clock(), status, max_age, reason)
 
     def mark_error(self, source: str):
         """ the source failed: its values stay, status 'error' (they age out with max_age) """
@@ -390,12 +392,15 @@ class OneWireSource(SensorSource):
     values of fnc/one_wire_fnc (W1), so the 1-Wire settings tab keeps working. """
     id = '1wire'
 
-    def __init__(self, get_cfg=None, get_interval=None, read_temp=None, is_device=None, set_old=None):
+    def __init__(self, get_cfg=None, get_interval=None, read_temp=None, is_device=None, set_old=None,
+                 read_w1=None):
         from cfg.popt_config import POPT_CFG
         from fnc import one_wire_fnc
         self._get_cfg = get_cfg or POPT_CFG.get_1wire_sensor_cfg
         self._get_interval = get_interval or POPT_CFG.get_1wire_loop_timer
         self._read_temp = read_temp or one_wire_fnc.get_1wire_temperature
+        # R83: (°C or None, reason) per sensor; an injected read_temp keeps the old (°C, °F)/() reader
+        self._read_w1 = read_w1 or (None if read_temp else one_wire_fnc.read_1wire)
         self._is_device = is_device or one_wire_fnc.is_1wire_device
         self._set_old = set_old or one_wire_fnc.set_1wire_value
 
@@ -415,10 +420,22 @@ class OneWireSource(SensorSource):
             dev = (sens_cfg or {}).get('device_path', '')
             if not dev:
                 continue
-            temp = self._read_temp(dev)
-            val = temp[0] if temp else None
+            name = text_var.lstrip('$')
+            if self._read_w1 is None:                    # an injected legacy reader: (°C, °F) or ()
+                temp = self._read_temp(dev)
+                val = temp[0] if temp else None
+                self._set_old(text_var, val)
+                out.append((name, val, TEMPERATURE))
+                continue
+            try:                                         # R83 GCV-24: per sensor, the others go on
+                val, reason = self._read_w1(dev)
+            except Exception as ex:                      # noqa: BLE001 - never one sensor for all
+                val, reason = None, type(ex).__name__
             self._set_old(text_var, val)
-            out.append((text_var.lstrip('$'), val, TEMPERATURE))
+            if val is not None:
+                out.append((name, val, TEMPERATURE))
+            else:
+                out.append((name, None, TEMPERATURE, MISSING if reason == 'missing' else ERROR, str(reason)))
         return out
 
 
@@ -516,8 +533,8 @@ class SensorManager:
                           throttle=self._throttle)
             return
         max_age = interval * STALE_FACTOR
-        for name, value, kind in values:
-            self.store.set(name, value, kind, src.id, max_age)
+        for name, value, kind, *state in values:        # state: (status, reason) - R83, 1-Wire per sensor
+            self.store.set(name, value, kind, src.id, max_age, *state)
             if kind in HISTORY_KINDS and value is not None:
                 self.history.add(name, kind, value)
         self.store.drop_source(src.id, keep={v[0] for v in values})

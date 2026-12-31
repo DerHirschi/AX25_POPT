@@ -24,6 +24,7 @@ class OneWireSettings(SettingsTab):
         SettingsTab.__init__(self, tabctl, root_win, padding=(14, 8))
         self._sensors = model.merge_sensors(self.cfg_view().get_1wire_sensor_cfg(), {})
         self._readings = {}
+        self._notes = {}                # R83: {device path: why no value} from onewire.sensors
         self._max_sensors = 0
         self._reading = False
         self._start = (model.mapping(self._sensors), str(self.cfg_view().get_1wire_loop_timer()))
@@ -93,6 +94,7 @@ class OneWireSettings(SettingsTab):
         error = answer.get('error', '') if ok else (error or 'no connection to the core')
         if ok and not error:
             self._readings = dict(answer.get('readings') or {})
+            self._notes = dict(answer.get('notes') or {})       # an older core sends none
             self._max_sensors = int(answer.get('max') or 0)
             self._sensors = model.merge_sensors(self._sensors, self._readings, self._max_sensors)
         if error:               # AP-10 B9: the reason (rights on the bus, module missing), not "no sensor"
@@ -115,7 +117,7 @@ class OneWireSettings(SettingsTab):
                     value_text = fmt_temperature(float(value))
                 except ValueError:
                     value_text = str(value)
-            state = self._get('cfg_ow_found_yes') if found else self._get('cfg_ow_missing')
+            state = self._get(model.state_key(found, self._notes.get(path)))
             self._tree.insert('', tk.END, values=(var, path, value_text, state))
 
     def remove_missing(self):

@@ -194,8 +194,10 @@ class SensorStatProvider(StatProvider):
             value = self._store.value(name)
             age = round(max(0.0, now - rd.time), 1)
             status = rd.status if value is not None or rd.value is None else 'stale'
-            if rd.value is None:
+            if rd.value is None and rd.status == se.OK:
                 status = 'n/a'
+            elif rd.status != se.OK and getattr(rd, 'reason', '') not in ('', rd.status):
+                status = f'{rd.status} ({rd.reason})'      # R83: 'error (crc)', 'error (power_on)'
             rows.append([name, value, STORE_UNIT.get(rd.kind, ''), age, status])
         return rows
 
