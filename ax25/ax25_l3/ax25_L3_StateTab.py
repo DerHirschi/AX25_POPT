@@ -178,7 +178,7 @@ class DefaultStat(object):
         """UA, wenn der DISC-Block ohne Poll empfangen wurde."""
         if self._cmd or not self._pf:
             self._ax25conn.send_UA(self._pf)
-            self._ax25conn._peer_disc_at = time.monotonic()     # GCV-102: S1 answers a copy of it with nothing
+            self._ax25conn._peer_disc_at = time.time()      # GCV-102: S1 answers a copy of it with nothing
         self.S1_end_connection()
 
     def _rx_UA(self):
@@ -465,7 +465,7 @@ class S1Frei(DefaultStat):  # INIT RX
     def _rx_DISC(self):
         conn = self._ax25conn
         at = getattr(conn, '__dict__', {}).get('_peer_disc_at')
-        if at is not None and time.monotonic() - at < DISC_COPY_S:
+        if at is not None and 0 <= time.time() - at < DISC_COPY_S:
             # GCV-102: the copy of the DISC we answered with UA just now - one copy, no DM, no second end
             conn._peer_disc_at = None
             logger.debug(f"Conn {getattr(conn, 'uid', '')}: copy of the DISC after our UA, no DM")
