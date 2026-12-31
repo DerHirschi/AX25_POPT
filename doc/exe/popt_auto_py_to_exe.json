@@ -667,6 +667,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_fwdq_p120"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.string_tab_guestbook"
     },
     {
