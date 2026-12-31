@@ -1,6 +1,7 @@
 """
-TESTWACHE-207: the mail writing tests of test_cli_states_bbs_tw.py (mock-up form there) in the counter-check forms:
-real (two PoPT instances over AXIP on localhost, TXD 0 / T2 0) and delay (relay with DELAY_S). PoPT as the user's
+TESTWACHE-207: the mail writing tests of test_cli_states_bbs_tw.py (mock-up form there) in the counter-check form
+real (two PoPT instances over AXIP on localhost, TXD 0 / T2 0); the delay form: test_cli_states_bbs_delay_tw.py
+(one module each: both together run over 5 min on ws2). PoPT as the user's
 terminal joins lines typed quickly into one frame, so the typed-ahead test is the frame case of the mock-up there
 (KNOWN GCV-44) and is skipped here.
 """
@@ -16,7 +17,7 @@ class _BbsForms(_Bbs):
         pass
 
 
-globals().update(form_classes(_BbsForms, forms=('real', 'delay')))
+globals().update(form_classes(_BbsForms, forms=('real',)))
 
 if __name__ == '__main__':
     unittest.main()
