@@ -306,8 +306,10 @@ class PageStack(ttk.Frame):
         self._nav = ttk.Treeview(self, show='tree', selectmode='browse', style='SettingsNav.Treeview')
         self._nav.grid(row=0, column=0, sticky='ns', padx=(0, 8))
         self._nav.bind('<<TreeviewSelect>>', self._nav_selected)
-        self._nav.bind('<Home>', lambda _e: self._select_end(0))
-        self._nav.bind('<End>', lambda _e: self._select_end(-1))
+        # the event is optional: a P176 run called the Home command once without one (a Tcl command name used again
+        # by Tkinter, id + 'lambda', for a stale WM_DELETE_WINDOW) - a TypeError instead of nothing (GCV, 31.12.)
+        self._nav.bind('<Home>', lambda _e=None: self._select_end(0))
+        self._nav.bind('<End>', lambda _e=None: self._select_end(-1))
         self._area = ttk.Frame(self)
         self._area.grid(row=0, column=1, sticky='nsew')
         self._area.columnconfigure(0, weight=1)
