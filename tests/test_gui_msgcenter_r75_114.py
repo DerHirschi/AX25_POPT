@@ -114,8 +114,9 @@ class TestSaveTemplate(_Win):
         self.assertEqual((row['to_call'], row['to_bbs'], row['typ']), ('MD2ABC', 'MD2BBS', 'P'))
         self.assertEqual(row['subject'], 'Treffen')
         self.assertIn('Samstag passt.', row['msg'])
-        self.base.pump(self.win, until=lambda: self.win._status.cget('text') == self.win._getTabStr(
-            'mc_template_saved'))
+        # GCV-105: the save reads the tree again; the note stays beside its counts
+        self.base.pump(self.win, until=lambda: self.win._status.cget('text').endswith(self.win._getTabStr(
+            'mc_template_saved')))
 
     def test_refused_says_why(self):
         self.client.fail = {'bbs.template_save': 'from_call: not an own call'}

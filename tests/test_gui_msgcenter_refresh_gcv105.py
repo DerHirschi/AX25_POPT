@@ -107,6 +107,18 @@ class TestCenterTemplateRefresh(_r75._Win):
                 'mc_template_saved'))
         told.assert_called_once_with()
 
+    def test_saved_note_stays_beside_the_new_counts(self):
+        """ the real refresh: the tree read writes the counts, the note 'template saved' stays beside them once """
+        saved = self.win._getTabStr('mc_template_saved')
+        self.assertTrue(self.win.save_as_template('0'))
+        self.base.pump(self.win, until=lambda: any(n == 'bbs.template_save' for n, _a in self.client.queries))
+        self.base.pump(self.win, until=lambda: self.win._status.cget('text').endswith(saved))
+        text = self.win._status.cget('text')
+        self.assertNotEqual(text, saved)                                # the counts of the new read are there too
+        self.assertEqual(self.win._write_note, '')                      # shown once
+        self.win._refresh_tree()
+        self.base.pump(self.win, until=lambda: not self.win._status.cget('text').endswith(saved))
+
     def test_refused_no_refresh(self):
         self.client.fail = {'bbs.template_save': 'from_call: not an own call'}
         with mock.patch.object(type(self.win), 'on_bbsTab_select') as told:

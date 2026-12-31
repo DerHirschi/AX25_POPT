@@ -297,6 +297,7 @@ class MessageCenter(PoPTToplevel):
         self._bbs_on = True
         self._tips = []
         self._write_error = ''
+        self._write_note = ''                # GCV-105: shown once beside the counts of the next tree read
         self._windows = 0
         self._loading = None                # GUI-168: token of the list query on its way
         self._list_error = None             # why the last list read failed (shown with 'no data')
@@ -621,7 +622,9 @@ class MessageCenter(PoPTToplevel):
         else:
             text = self._getTabStr('mc_status').format(
                 *(status.get(k) if status.get(k) is not None else '–' for k in ('new', 'queue', 'active', 'hold')))
-        self._status.configure(text=f'{text}    {self._write_error}' if self._write_error else text)
+        extra = self._write_error or self._write_note
+        self._write_note = ''
+        self._status.configure(text=f'{text}    {extra}' if extra else text)
 
     def show_tree(self, items):
         """ the tree from folder_model items; open branches and the selection stay """
@@ -863,7 +866,9 @@ class MessageCenter(PoPTToplevel):
             if self._closing or not self.winfo_exists():
                 return
             if ok:
-                self.on_bbsTab_select()             # GCV-105: the templates folder with its new count
+                # GCV-105: the templates folder with its new count; the note stays beside the counts of that read
+                self._write_note = self._getTabStr('mc_template_saved')
+                self.on_bbsTab_select()
             self._status.configure(text=self._getTabStr('mc_template_saved') if ok else
                                    f"{self._getTabStr('mc_rm_template_failed')} {error or ''}".strip())
 
