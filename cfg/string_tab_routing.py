@@ -4290,8 +4290,8 @@ STR_TABLE_ROUTING = {
         'tylko trasy przez mierzone łącza',
         'apenas rotas por ligações medidas',
         'solo percorsi su collegamenti misurati',
-        'только маршруты через измеряемые линки',
-        'лише маршрути через вимірювані лінки',
+        'только через измеренные линки',     # GCV-72: the row was 19 px too wide (Pi fonts +10 %)
+        'лише через виміряні лінки',
         'solo rutas por enlaces medidos',
     ),
     'rt_f_hide_no_route': (
