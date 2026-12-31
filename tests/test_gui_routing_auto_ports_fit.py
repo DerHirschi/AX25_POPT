@@ -29,12 +29,12 @@ class TestFitPorts(unittest.TestCase):
         except tk.TclError:
             raise unittest.SkipTest('Tk not available')
         cls.root.withdraw()
-        from fit_rest import Tracker
-        cls.track = Tracker('routing config tab, 1 and 4 ports (GCV-2)')
+        cls.track = {}                      # page index -> fit_rest.Tracker (the pages differ in what they ask)
 
     @classmethod
     def tearDownClass(cls):
-        cls.track.report()
+        for index in sorted(cls.track):
+            cls.track[index].report()
         cls.root.destroy()
 
     def build(self, lang, width, height, ports):
@@ -71,7 +71,12 @@ class TestFitPorts(unittest.TestCase):
                         for _ in range(2):
                             top.update()
                         rows += [(lang, count, width, tab._nb.tab(page, 'text'), r) for r in guiCL_fit.overflow(top)]
-                        self.track.add((lang, f'{width}x{height}', tab._nb.tab(page, 'text').strip()), top)
+                        index = tab._nb.index(page)
+                        if index not in self.track:
+                            from fit_rest import Tracker
+                            self.track[index] = Tracker(f'routing config tab, 1 and 4 ports (GCV-2) page {index}')
+                        self.track[index].add((lang, f'{width}x{height}', tab._nb.tab(page, 'text').strip()),
+                                              tab._nb.nametowidget(page))     # the page asks, not the notebook
                     top.destroy()
         return rows
 

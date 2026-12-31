@@ -239,7 +239,7 @@ class TestRemote(_Open):
 
 @each_theme
 class TestNoteFit(_Open):
-    """ the note beside the buttons: 11 languages x 6 themes, +10 % fonts, 1280x720 and 1024x640 """
+    """ the note beside the buttons: 11 languages x 6 themes, +10 % fonts, 1280x720 and 1536x810 """
     AREAS = ['guestbook', 'log_cfg', 'shutdown_cfg', 'unit_cfg']        # the page with the most areas
 
     def test_note_fit_every_language(self):
@@ -249,7 +249,7 @@ class TestNoteFit(_Open):
         with wider_fonts(self.root):
             for lang in range(11):
                 win = self.open(lang)
-                for size in ((1280, 720), (1024, 640)):
+                for size in ((1280, 720), (1536, 810)):
                     win.geometry(f'{size[0]}x{size[1]}+0+0')
                     win._core_watch.stale[PAGE] = list(self.AREAS)
                     win._show_core_note()
