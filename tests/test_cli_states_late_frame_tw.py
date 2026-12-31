@@ -11,7 +11,7 @@ from cli_states_harness import PairCase, BOX_CALL, NODE_CALL, T
 
 
 class LateFrame(PairCase):
-    USERS = {'MD1TLA': {}, 'MD1TLB': {}, 'MD1TLC': {}, 'MD1TLD': {}}
+    USERS = {'MD1TLA': {}, 'MD1TLB': {}, 'MD1TLC': {}, 'MD1TLD': {}, 'MD1TLE': {}, 'MD1TLF': {}}
     FORM = 'mock'
 
     def _ended(self, call, dest=NODE_CALL, by_server=False):
@@ -25,13 +25,18 @@ class LateFrame(PairCase):
         return s.link.lk
 
     def _no_channel(self, call, secs=3.0):
-        """ no connection of call at S within secs (polled) """
+        """ no connection of call at S within secs (polled), and in the log of S no second channel of the call
+        (a channel of a few ms shows there only: '*** Disconnected fm <call>' once, of the real link) """
         end = time.monotonic() + secs
+        n_log = None
         while time.monotonic() < end:
             got = [c for c in self.pair.srv_clis() if call in (c['dest'].split('-')[0], c['own'].split('-')[0])]
             if got:
                 return got
             time.sleep(0.05)
+        n_log = self.pair.s.log().count('Disconnected fm %s ' % call) + self.pair.s.log().count('Disconnected to %s ' % call)
+        if n_log > 1:
+            return ['%d channel ends of %s in the log of S' % (n_log, call)]
         return []
 
     def test_i_frame_poll_after_user_disc(self):
@@ -52,6 +57,33 @@ class LateFrame(PairCase):
         lk.raw(0x11, True)                                         # RR N(R)=0 P=1
         self.assertTrue(lk.wait_event('DM', at, T), 'no DM to the late RR: %r' % lk.events)
         self.assertEqual(self._no_channel('MD1TLC'), [])
+
+    def test_disc_after_user_disc(self):
+        """ a repeated DISC (the UA was lost): DM, no channel """
+        lk = self._ended('MD1TLE')
+        at = time.monotonic()
+        lk.raw(0x53, True)                                         # DISC P=1
+        self.assertTrue(lk.wait_event('DM', at, T) or lk.wait_event('UA', at, 1), 'no answer: %r' % lk.events)
+        self.assertEqual(self._no_channel('MD1TLE'), [])
+
+    def test_burst_while_disc_in_flight(self):
+        """ the user sends DISC while the server still sends a long answer; I frames of the user in flight right
+        behind the DISC (as with a delay on the way) - one channel end only, no new channel """
+        s = self.pair.connect('MD1TLF', NODE_CALL)
+        lk = s.link.lk
+        s.send('HELP ALL')
+        s.expect(r'Help|HELP')
+        with lk.cv:
+            lk.state = 'disc'
+            lk._tx(0x53, True)                                     # DISC P=1
+            for ns in range(3):
+                lk._tx((lk.vr << 5) | ((lk.vs + ns) % 8) << 1, True, bytes([0xF0]) + b'in flight\r')
+            lk.t1_at = time.monotonic() + lk.t1
+        lk.cv.acquire()
+        lk.cv.wait_for(lambda: lk.state == 'closed', T)
+        lk.cv.release()
+        self.assertTrue(self.pair.srv_gone('MD1TLF'), self.pair.srv_clis())
+        self.assertEqual(self._no_channel('MD1TLF'), [])
 
     def test_i_frame_after_server_end(self):
         lk = self._ended('MD1TLD', BOX_CALL, by_server=True)
