@@ -260,7 +260,7 @@ decision again (test `test_ptt_gpio_link_r81`).
   - A bus pin, a pin of the PoPT GPIO tool, the PTT or DCD GPIO of a managed Dire Wolf, the pin of another port
     or a pin the kernel refuses is not taken.
   - Rule 7 is unchanged.
-  - Guide: `doc/direwolf_dcd_gpio.md`. Tests: `tests/test_gpio_edges_p99.py`, `tests/test_gpio_edge_service_p99.py`.
+  - Guide: `doc/anleitungen/direwolf_dcd_gpio.md`. Tests: `tests/test_gpio_edges_p99.py`, `tests/test_gpio_edge_service_p99.py`.
   - The port switch over the source is DEV-TNC's (`ax25/ax25_ports/tx_confirm_port.py`), with the factory values
     and the settings entries.
 

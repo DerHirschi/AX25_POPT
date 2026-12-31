@@ -142,7 +142,7 @@ def write_pack(folder: str, info: dict, texts_by_area: dict):
     cfg.lang_packs (the test checks the round trip) """
     from cfg.lang_packs import EXT, INFO_FILE
     os.makedirs(folder, exist_ok=True)
-    head = '# PoPT language pack - data only, never code (doc/specs/sprachpakete.md, doc/sprachpaket_neu.md)\n'
+    head = '# PoPT language pack - data only, never code (doc/specs/sprachpakete.md, doc/anleitungen/sprachpaket_neu.md)\n'
     with open(os.path.join(folder, INFO_FILE), 'w', encoding='utf-8') as f:
         f.write(head + 'INFO = {' + ', '.join(f'{k!r}: {info[k]!r}' for k in ('code', 'name', 'flag', 'index'))
                 + '}\n')

@@ -226,10 +226,10 @@ ENTRIES = [
     P(_PORT + 'parm_dcd_source', 'ax25.kiss', ('Quelle „Kanal belegt“', 'Source "channel busy"'),
       ('Nur KISS-Port. Woher PoPT weiß, dass eine andere Station den Kanal belegt (für „T1 halten bei fremdem '
        'Träger“): die DCD-Zeilen einer verwalteten Dire-Wolf-Instanz (ab Werk), die DCD- oder Squelch-Leitung des '
-       'Funkgeräts an einem GPIO-Eingang, oder aus (nie belegt). Anleitung: doc/direwolf_dcd_gpio.md.',
+       'Funkgeräts an einem GPIO-Eingang, oder aus (nie belegt). Anleitung: doc/anleitungen/direwolf_dcd_gpio.md.',
        'KISS port only. Where PoPT learns that another station holds the channel (for "Hold T1 on a foreign '
        'carrier"): the DCD lines of a managed Dire Wolf instance (factory), the DCD or squelch line of the radio '
-       'on a GPIO input, or off (never busy). Guide: doc/direwolf_dcd_gpio.md.'),
+       'on a GPIO input, or off (never busy). Guide: doc/anleitungen/direwolf_dcd_gpio.md.'),
       'choice', choices=(('dw_lines', ('DCD-Zeilen von Dire Wolf', 'DCD lines of Dire Wolf')),
                          ('gpio', ('GPIO-Eingang', 'GPIO input')), ('off', ('aus', 'off'))),
       restart=True, protect='access_port', owner=_OWNER),
@@ -256,11 +256,11 @@ ENTRIES = [
               ('Nur mit Sendebestätigung „PTT-Leitung am GPIO“: BCM-Nummer des Eingangs, an dem die PTT-Leitung des '
                'Funkgeräts liegt (über Optokoppler). Nur lesen; PoPT lehnt Bus-Pins, Pins des GPIO-Werkzeugs, '
                'PTT/DCD-Pins von Dire Wolf und Pins anderer Ports ab. Nicht, wenn die verwaltete Dire-Wolf-Instanz '
-               'die PTT selbst über GPIO schaltet. -1 = keiner (ab Werk). Anleitung: doc/direwolf_dcd_gpio.md.',
+               'die PTT selbst über GPIO schaltet. -1 = keiner (ab Werk). Anleitung: doc/anleitungen/direwolf_dcd_gpio.md.',
                'Only with TX confirmation "PTT line on GPIO": BCM number of the input that carries the PTT line of '
                'the radio (through an optocoupler). Read only; PoPT refuses bus pins, pins of the GPIO tool, '
                'PTT/DCD pins of Dire Wolf and pins of other ports. Not when the managed Dire Wolf instance keys '
-               'the PTT through GPIO itself. -1 = none (factory). Guide: doc/direwolf_dcd_gpio.md.')),
+               'the PTT through GPIO itself. -1 = none (factory). Guide: doc/anleitungen/direwolf_dcd_gpio.md.')),
     _port_bool('parm_ptt_gpio_active_low', 'ax25.kiss', ('PTT aktiv-tief', 'PTT active low'),
                ('Nur mit „PTT-Leitung am GPIO“: an = Sender an bei 0 V (Optokoppler mit Pull-up, ab Werk).',
                 'Only with "PTT line on GPIO": on = transmitting at 0 V (optocoupler with pull-up, factory).')),

@@ -2,7 +2,7 @@
 
 Ältere PoPT-Versionen haben empfangene Mails mit einem fehlerhaften Kopf-Parser zerlegt. Einige Mails stehen
 deshalb falsch in der Datenbank. Neue Mails speichert PoPT richtig. Das Werkzeug
-[`doc/Scripts/bbs_cleanup_b017.py`](Scripts/bbs_cleanup_b017.py) sucht die alten Fälle, zählt sie und repariert
+[`doc/Scripts/bbs_cleanup_b017.py`](../Scripts/bbs_cleanup_b017.py) sucht die alten Fälle, zählt sie und repariert
 sie auf Wunsch. Es ist für einen einzigen Lauf gedacht; ein zweiter Lauf ändert nichts mehr.
 
 ## Wann ist es nötig?

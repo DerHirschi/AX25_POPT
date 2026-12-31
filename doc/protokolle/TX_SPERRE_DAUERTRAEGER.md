@@ -6,7 +6,7 @@
 | Owner | DEV-Direwolf |
 | Code N2 | `core/ext_process/tx_lock.py` (the lock, pure), `cfg/txlock_cfg.py` (config key, limits), `core/ext_process/core_setup.py` (`apply_txlock`: at the start, before the ports), `core/ext_process/ext_ui_port.py` (`ext.txlock`, `ext.txlock_set`), `gui/settings/port_settings/txlock_model.py` / `txlock_views.py` (dialog), port part in `ax25/ax25_ports/ax25Port.py` (`_radio_out`, `_txlock_hold`, `is_frame_pending`) and `tx_confirm_port.py` (sources) |
 | Tests N2 | `tests/test_tx_lock_p182.py`, `tests/test_tx_lock_port_p182.py`, `tests/test_txlock_n2_r83.py`, `tests/test_gui_dw_txlock_fit_r83.py`, P176 `window:dw_txlock` |
-| User guide | `doc/direwolf_tx_sperre.md` |
+| User guide | `doc/anleitungen/direwolf_tx_sperre.md` |
 | Sketches | `DEV-Direwolf/planung/SKIZZE_GPIO_STATUS_TXSPERRE.md` (2.x, 7.x), `SKIZZE_N3_DAUERTRAEGER.md` |
 
 ## Kurzfassung (Deutsch)
@@ -80,7 +80,7 @@ does not show the Dire Wolf groups of the port settings; the net way is the faca
 |---|---|
 | Code | `ax25/ax25_ports/carrier_guard.py` (guard, pure, constants, registry), `ax25/ax25_ports/carrier_port.py` (`CarrierPortMixin`: KISSSerial, KissTCP, SixPackSerial), `ax25/ax25_ports/ax25Port_6PACK.py` (6PACK source and stage 2), `ax25/ax25_l2/ax25_6pack.py` (`SixPackLink.tx_stuck_s`), `core/ext_process/ext_ui_port.py` (`ext.carrier`, `ext.carrier_release`), `gui/settings/port_settings/carrier_model.py` / `carrier_views.py` (state dialog), field `carrier_max` in `protocol_model` / `tab.py` |
 | Tests | `tests/test_carrier_n3_r83.py`, `tests/test_gui_carrier_fit_r83.py`, P176 `window:carrier` |
-| User guide | `doc/direwolf_dauertraeger.md` |
+| User guide | `doc/anleitungen/direwolf_dauertraeger.md` |
 
 ### 2.1 Setting and constants
 

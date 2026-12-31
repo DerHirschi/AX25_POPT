@@ -32,7 +32,7 @@ Unten steht der Zustand als Text, etwa „Sperre an: 1 Regel(n)“, dazu je Port
 - **Senden:** Die Zeilen „PTT n = 0/1“, die Dire Wolf mit `-d o` schreibt (Haken „Dire Wolf meldet PTT (-d o)“
   der Instanz). Dazu zählt der Moment, in dem PoPT einen Frame an Dire Wolf gibt, auch bevor die PTT-Zeile kommt.
 - **Empfang:** Die Zeilen „DCD n = 0/1“ von Dire Wolf oder die DCD-Leitung an einem GPIO-Eingang (siehe
-  `doc/direwolf_dcd_gpio.md`).
+  `doc/anleitungen/direwolf_dcd_gpio.md`).
 - Kommt von einem Port nichts mehr, weil seine Instanz gestoppt wurde, sperrt er auch nichts mehr. Ein gestoppter
   Port kann ohnehin nicht senden.
 

@@ -52,13 +52,13 @@ Vor jedem Schritt eine vollständige Sicherung beider Systeme anlegen und an ein
   ```
   Das Passwort kommt aus `--mysql-password-file` oder wird abgefragt, nie auf der Befehlszeile.
   Zurückspielen bei gestopptem PoPT in eine neue, leere Datenbank (`CREATE DATABASE popt_db_restore`,
-  GRANT wie in `doc/mysql_setup.txt`, Abschnitt 2):
+  GRANT wie in `doc/anleitungen/mysql_setup.txt`, Abschnitt 2):
   ```
   python3 -I tools/popt_dbtool.py --mysql-db popt_db_restore import ORDNER --apply
   ```
-  Danach unter Einstellungen › System › Datenbank, Reiter „Speicherort“, den Datenbanknamen auf `popt_db_restore` stellen (siehe `doc/mysql_setup.txt`, Abschnitt 3); das gilt nach einem Neustart. Ein Fehler
+  Danach unter Einstellungen › System › Datenbank, Reiter „Speicherort“, den Datenbanknamen auf `popt_db_restore` stellen (siehe `doc/anleitungen/mysql_setup.txt`, Abschnitt 3); das gilt nach einem Neustart. Ein Fehler
   macht den Import ganz rückgängig; die alte Datenbank bleibt unberührt, bis du sicher bist. Ein
-  `mariadb-dump` geht weiterhin (siehe `doc/mysql_setup.txt`, Abschnitt 5).
+  `mariadb-dump` geht weiterhin (siehe `doc/anleitungen/mysql_setup.txt`, Abschnitt 5).
 
 Passwörter (Sysop, PRP, Telnet) werden **nicht** übertragen, sondern auf dem neuen System neu gesetzt.
 

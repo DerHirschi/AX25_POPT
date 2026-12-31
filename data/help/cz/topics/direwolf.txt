@@ -17,4 +17,4 @@ automatizace nebo pravidla, pin PTT/DCD Dire Wolf, pin jiného portu. Je-li
 při startu přesto obsazen, port použije řádky DCD z Dire Wolf; bezpečnostní
 centrum uvede port, pin a důvod.
 Nikdy nepřivádějte 5 V nebo 12 V přímo na pin: optočlen, viz návod
-doc/direwolf_dcd_gpio.md.
+doc/anleitungen/direwolf_dcd_gpio.md.

@@ -1,7 +1,7 @@
 # Umstieg: TNN-Knoten → PoPT-Knoten (Entwurf)
 
 Ein TheNetNode-Knoten (TNN) wird durch PoPT ersetzt. Ausführliche Einzelschritte (Dire Wolf,
-TNB-Import, Texte, Converse) stehen in `doc/umstieg_tnn_bbs_popt.md`; diese Anleitung ist der kurze,
+TNB-Import, Texte, Converse) stehen in `doc/umstieg/umstieg_tnn_bbs_popt.md`; diese Anleitung ist der kurze,
 allgemeine Weg ohne zusätzliche Mailbox.
 
 | Beispiel | Bedeutung |
@@ -47,7 +47,7 @@ Mit GUI: Menüleiste › Assistenten › Einrichtung & Assistenten … (Port-Ass
 
 - **Funk über Dire Wolf (KISS-TCP):** Dire Wolf nur auf `127.0.0.1` und mit `KISSPORT 0` vor dem
   eigenen KISS-Port, kein Digipeater/Bake/IGate in Dire Wolf. Oder Porttyp DIREWOLF: PoPT startet und
-  überwacht Dire Wolf selbst. Einzelheiten: `doc/umstieg_tnn_bbs_popt.md`, Abschnitt 3.
+  überwacht Dire Wolf selbst. Einzelheiten: `doc/umstieg/umstieg_tnn_bbs_popt.md`, Abschnitt 3.
 - **AXIP:** UDP 10094; die Adressen der Nachbarn (z. B. MD2ABC → 198.51.100.20 Port 10094) kommen aus
   dem TNB-Import (Abschnitt 4) oder werden aus empfangenen Frames gelernt.
 - **Firewall:** nach außen nur AXIP (UDP 10094), Telnet (TCP 10095) falls gewünscht und bewusst
@@ -66,7 +66,7 @@ python3 -m core.routing.tnb_import /pfad/zur/kopie/tnn179.tnb 0=1 5=0
 Routing-Prüfung ansehen.
 
 Vorher klären, ob Funktionen gebraucht werden, die PoPT nicht hat (IPCONV, TOP, PACSAT, GRAPH, TRACE,
-DXCLUSTER als Befehl, TNN-`C!`); Liste und Ersatz: `doc/umstieg_tnn_bbs_popt.md`, Abschnitt 4.
+DXCLUSTER als Befehl, TNN-`C!`); Liste und Ersatz: `doc/umstieg/umstieg_tnn_bbs_popt.md`, Abschnitt 4.
 
 ## 5. Texte und Converse
 

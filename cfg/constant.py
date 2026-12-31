@@ -33,7 +33,7 @@ MAX_PORTS           = 10       #
 MAX_SYSOP_CH        = 30       #
 SERVICE_CH_START    = 11       # Service Channels Start Channel
 MAX_MCAST_CH        = 30       # Max Virtual MCast Channels
-""" doc/PoPT/mysql_setup.txt """
+""" doc/anleitungen/mysql_setup.txt """
 MYSQL       = False    # MYSQL/SQLITE
 MYSQL_USER  = 'popt'
 MYSQL_PASS  = '83g6u45908k91HG2jhj5jeGG'

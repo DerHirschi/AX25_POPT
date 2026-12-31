@@ -1,6 +1,6 @@
 """
 P99 B step 2 (KOORDINATION, diff DEV-TNC TNC>AX25-31): factory values, limits and schema of parm_dcd_*.
-Factory dcd_source dw_lines (doc/direwolf_dcd_gpio.md), pin -1 (none), read only inputs.
+Factory dcd_source dw_lines (doc/anleitungen/direwolf_dcd_gpio.md), pin -1 (none), read only inputs.
 """
 import unittest
 

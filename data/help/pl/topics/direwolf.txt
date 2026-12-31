@@ -18,4 +18,4 @@ pin automatyki GPIO lub reguły, pin PTT/DCD Dire Wolf, pin innego portu.
 Jeśli mimo to jest zajęty przy starcie, port bierze linie DCD z Dire Wolf;
 centrum bezpieczeństwa podaje port, pin i powód.
 Nigdy nie podawaj 5 V ani 12 V bezpośrednio na pin: transoptor, zob.
-instrukcję doc/direwolf_dcd_gpio.md.
+instrukcję doc/anleitungen/direwolf_dcd_gpio.md.

@@ -22,7 +22,7 @@ Fern-GUI als `***` maskiert, solange der Schalter „Geheimnisse ohne TLS“ (Ei
 öffentlichen Adresse steht im Audit, und die Fern-GUI fragt nach, bevor sie ohne TLS zu einer öffentlichen Adresse
 verbindet. Empfohlen bleiben TLS, VPN oder ein SSH-Tunnel.
 
-Englische Fassung: `doc/remote_gui_tls_en.md`.
+Englische Fassung: `doc/anleitungen/remote_gui_tls_en.md`.
 
 ## 1. Zertifikat erzeugen
 

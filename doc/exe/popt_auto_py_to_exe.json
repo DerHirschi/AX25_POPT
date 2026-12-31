@@ -71,7 +71,7 @@
     },
     {
       "optionDest": "datas",
-      "value": "doc/meshtastic_install.txt;doc"
+      "value": "doc/anleitungen/meshtastic_install.txt;doc"
     },
     {
       "optionDest": "hiddenimports",

@@ -545,7 +545,7 @@ FACADE_ITEMS['wizard.apply'] = _wizard_items
 # SAFE_REMOTE: it only says 'no file, no program') stands in exactly one of these three, with its reason
 # (tests/test_ui_port_net_admin_setter_inventory_r80, Testwache).
 # Every network command gets its audit line in commands._audit_net (name, arguments redacted). doc: see
-# doc/fern_gui_setter_inventar.md
+# doc/specs/fern_gui_setter_inventar.md
 NOT_A_SETTER = {    # writes no config area: running state, a reload of the stored config, a file of its own data
     'aprs.wx_delete_all': 'deletes the stored WX packets (APRS data, no setting)',
     'aprs.wx_delete_call': 'deletes the stored WX packets of one call',

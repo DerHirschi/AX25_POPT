@@ -1582,8 +1582,8 @@ _ACKW = {
         'Fuente "canal ocupado"',
     ),
     't2e_dcd_source_tip': (
-        'Woher PoPT weiß, dass eine andere Station den Kanal belegt (für „T1 halten bei fremdem Träger“): die DCD-Zeilen von Dire Wolf (ab Werk), ein GPIO-Eingang an der DCD- bzw. Squelch-Leitung des Funkgeräts, oder aus. Nicht Dire Wolfs eigener DCD-Ausgang. Anleitung: doc/direwolf_dcd_gpio.md.',
-        'Where PoPT learns that another station holds the channel (for "Hold T1 on a foreign carrier"): the DCD lines of Dire Wolf (factory), a GPIO input on the radio\'s DCD or squelch line, or off. Not Dire Wolf\'s own DCD output. Guide: doc/direwolf_dcd_gpio.md.',
+        'Woher PoPT weiß, dass eine andere Station den Kanal belegt (für „T1 halten bei fremdem Träger“): die DCD-Zeilen von Dire Wolf (ab Werk), ein GPIO-Eingang an der DCD- bzw. Squelch-Leitung des Funkgeräts, oder aus. Nicht Dire Wolfs eigener DCD-Ausgang. Anleitung: doc/anleitungen/direwolf_dcd_gpio.md.',
+        'Where PoPT learns that another station holds the channel (for "Hold T1 on a foreign carrier"): the DCD lines of Dire Wolf (factory), a GPIO input on the radio\'s DCD or squelch line, or off. Not Dire Wolf\'s own DCD output. Guide: doc/anleitungen/direwolf_dcd_gpio.md.',
         'Waar PoPT van weet dat een ander station het kanaal bezet (voor "T1 vasthouden"): de DCD-regels van Dire Wolf (standaard), een GPIO-ingang op de DCD- of squelchlijn van de zender, of uit. Niet de eigen DCD-uitgang van Dire Wolf.',
         "D'où PoPT sait qu'une autre station occupe le canal (pour « Maintenir T1 ») : les lignes DCD de Dire Wolf (par défaut), une entrée GPIO sur la ligne DCD ou squelch de la radio, ou désactivé. Pas la sortie DCD propre de Dire Wolf.",
         'Odkud PoPT ví, že kanál obsadila jiná stanice (pro „Držet T1“): řádky DCD z Dire Wolf (výchozí), vstup GPIO na lince DCD nebo squelch rádia, nebo vypnuto. Ne vlastní výstup DCD Dire Wolf.',

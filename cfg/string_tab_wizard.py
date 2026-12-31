@@ -344,11 +344,11 @@ _DE_EN_NL = {
         'Er wordt via LoRa in de mesh verzonden: je bakens en UI-frames, met pauzes en een uurbudget tegen '
         'overbelasting. Verbindingen gaan niet via de mesh.'),
     'wz_note_mesh_lib': (
-        'Für Meshtastic fehlt das Python-Paket „meshtastic“ (doc/meshtastic_install.txt). Ohne es startet der Port '
+        'Für Meshtastic fehlt das Python-Paket „meshtastic“ (doc/anleitungen/meshtastic_install.txt). Ohne es startet der Port '
         'nicht; alternativ in den Port-Einstellungen den eingebauten Treiber wählen.',
-        'The Python package "meshtastic" is missing for Meshtastic (doc/meshtastic_install.txt). Without it the '
+        'The Python package "meshtastic" is missing for Meshtastic (doc/anleitungen/meshtastic_install.txt). Without it the '
         'port does not start; or choose the built-in driver in the port settings.',
-        'Voor Meshtastic ontbreekt het Python-pakket "meshtastic" (doc/meshtastic_install.txt). Zonder start de '
+        'Voor Meshtastic ontbreekt het Python-pakket "meshtastic" (doc/anleitungen/meshtastic_install.txt). Zonder start de '
         'poort niet; of kies de ingebouwde driver in de poortinstellingen.'),
     'wz_pw_stations_title': ('Stationen auf dem Port', 'Stations on the port', 'Stations op de poort'),
     'wz_pw_stations_help': ('Welche deiner Stationen sollen auf diesem Port erreichbar sein?',

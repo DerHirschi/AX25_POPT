@@ -21,7 +21,7 @@ aus. Zu jedem Port steht die letzte Auslösung dabei. Bei einem gesperrten Port 
 | Port | Quelle |
 |---|---|
 | KISS mit Dire Wolf von PoPT | die Zeilen `PTT n = 1` / `PTT n = 0`, die Dire Wolf mit `-d o` schreibt (Schalter „Sendebestätigung“ der Instanz). Das gilt auch, wenn die Sendebestätigung des Ports aus ist. |
-| KISS mit PTT-Leitung am GPIO | der PTT-Eingang des Ports (Sendebestätigung „PTT-Leitung am GPIO“, siehe `doc/direwolf_dcd_gpio.md`), nur lesend |
+| KISS mit PTT-Leitung am GPIO | der PTT-Eingang des Ports (Sendebestätigung „PTT-Leitung am GPIO“, siehe `doc/anleitungen/direwolf_dcd_gpio.md`), nur lesend |
 | 6PACK | der Sendezähler des 6PACK-Protokolls: Meldet der TNC so lange kein fertiges Paket, gilt die PTT als hängend |
 
 Hat ein Port keine dieser Quellen, kann PoPT nicht messen. Dann steht beim Start eine WARNING im Log, und im Dialog

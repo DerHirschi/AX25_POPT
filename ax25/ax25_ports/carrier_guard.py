@@ -14,7 +14,7 @@ Stages (the port runs them, this module says when):
     'failed'    no PTT off within CHECK_S after stage 2 either (ERROR, audit)
     'locked'    the TRIPS_LOCK-th trip within TRIPS_WINDOW_S: the port sends nothing until the sysop releases it
 
-The fixed values below are constants for now (KOORDINATION, R83): handbook doc/direwolf_dauertraeger.md and the
+The fixed values below are constants for now (KOORDINATION, R83): handbook doc/anleitungen/direwolf_dauertraeger.md and the
 spec name them. Python >= 3.8, no Tk.
 """
 import threading

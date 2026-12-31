@@ -18,4 +18,4 @@ dell'automazione GPIO o di una regola, pin PTT/DCD di Dire Wolf, pin di
 un'altra porta. Se all'avvio è comunque occupato, la porta usa le righe DCD
 di Dire Wolf; il centro sicurezza indica porta, pin e motivo.
 Mai collegare 5 V o 12 V direttamente a un pin: optoaccoppiatore, vedi la
-guida doc/direwolf_dcd_gpio.md.
+guida doc/anleitungen/direwolf_dcd_gpio.md.

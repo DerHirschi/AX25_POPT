@@ -60,7 +60,7 @@ DATAS = (
     ('popt.png', '.'),
     ('favicon.ico', '.'),
     ('LICENSE.txt', '.'),
-    ('doc/meshtastic_install.txt', 'doc'),
+    ('doc/anleitungen/meshtastic_install.txt', 'doc'),
 )
 
 # third-party modules PyInstaller's own hooks may miss (keep the list short and explained)

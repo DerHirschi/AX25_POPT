@@ -22,7 +22,7 @@ then go through the network unencrypted, also from and to public addresses. Pass
 audited, and the remote GUI asks before it connects without TLS to a public address. Recommended are still TLS, a
 VPN or an SSH tunnel.
 
-German version: `doc/fern_gui_tls.md`.
+German version: `doc/anleitungen/fern_gui_tls.md`.
 
 ## 1. Make the certificate
 
