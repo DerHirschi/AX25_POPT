@@ -87,5 +87,84 @@ class TestSnapshotRights(unittest.TestCase):
             self.assertIsNone(ui_access.login_reads_snapshot('connections'))
 
 
+
+# the titles / page names role_refused gets from its callers (GCV-30/31/34/36): the longest per language is measured
+WHAT_KEYS = ('stat_win_title', 'user_db', 'aprs_mw_title', 'ra_win_title', 'rt_win_title', 'mc_title', 'fwd_list',
+             'cl_win_title', 'bw_title', 'rt_side_tab', 'bbs_side_tab', 'prp_settings')
+THEMES = ('default', 'clam', 'alt', 'classic', 'awdark', 'awlight')
+
+
+class TestFit(unittest.TestCase):
+    """ RoleNoteWin (its own 520x160) and the note line of a window with the longest what - and three joined - in
+    11 languages x 6 themes, +10 %, 1280x720 / 1536x810 (guiCL_fit.fit_report, scroll_report) """
+    def setUp(self):
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as ex:
+            self.skipTest(f'no display: {ex}')
+        self.root.withdraw()
+        self.addCleanup(self.root.destroy)
+
+    def _whats(self, lang):
+        from fnc.str_fnc import get_strTab
+        return sorted((get_strTab(k, lang).strip() for k in WHAT_KEYS), key=len, reverse=True)
+
+    def note_win(self, lang):
+        from gui.guiMain.unread_note import RoleNoteWin
+        return RoleNoteWin(NS(main_win=self.root), self._whats(lang)[0]), ((520, 160),)
+
+    def note_line(self, lang):
+        from gui.guiMain.unread_note import role_refused
+        top = tk.Toplevel(self.root)
+        ttk.Label(top, text='content').pack(fill=tk.BOTH, expand=True)
+        for what in self._whats(lang)[:3]:
+            role_refused(top, what)
+        return top, ()
+
+    def _theme(self, theme):
+        import tkinter.font as tkfont
+        from cfg.constant import LANG_IND
+        from cfg.popt_config import POPT_CFG
+        from gui.gui_classes import guiCL_fit
+        style = ttk.Style(self.root)
+        if theme not in __import__('fit_themes').ready(style):
+            self.skipTest(f'theme {theme} not on this host')
+        theme0 = style.theme_use()
+        style.theme_use(theme)
+        self.addCleanup(style.theme_use, theme0)
+        sizes = {}
+        for font in guiCL_fit.NAMED_FONTS:
+            try:
+                sizes[font] = tkfont.Font(root=self.root, name=font, exists=True).cget('size')
+            except tk.TclError:
+                continue
+        bad = []
+        try:
+            for factor in (1.0, 1.1):
+                for font, size in sizes.items():
+                    tkfont.Font(root=self.root, name=font, exists=True).configure(size=size)
+                guiCL_fit.scale_fonts(self.root, factor)
+                for lang in range(len(LANG_IND)):
+                    with mock.patch.object(POPT_CFG, 'get_guiCFG_language', return_value=lang):
+                        for name, make in (('role_note_win', self.note_win), ('role_note_line', self.note_line)):
+                            win, own = make(lang)
+                            try:
+                                win.update_idletasks()
+                                rows = guiCL_fit.fit_report(win, sizes=own + guiCL_fit.SIZES)
+                                bad += [(theme, factor, lang, guiCL_fit.fit_line(name, r)) for r in rows]
+                                bad += [(theme, factor, lang, name, 'scroll', r['where'])
+                                        for r in guiCL_fit.scroll_report(win) if r['scrolls']]
+                            finally:
+                                win.destroy()
+        finally:
+            for font, size in sizes.items():
+                tkfont.Font(root=self.root, name=font, exists=True).configure(size=size)
+        self.assertEqual([], bad)
+
+
+for _t in THEMES:
+    setattr(TestFit, f'test_fit_{_t}', lambda self, t=_t: self._theme(t))
+
+
 if __name__ == '__main__':
     unittest.main()

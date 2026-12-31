@@ -152,6 +152,13 @@ def _port_release(gui):
     return PortReleaseDialog(gui, gui._getTabStr)
 
 
+def _role_note(gui):
+    """ GCV-31/36 (DEV-GUI-2): the note window of a refused remote window (gui/guiMain/unread_note.RoleNoteWin),
+    built in both windows with the same title - its own look and fit, independent of the role """
+    from gui.guiMain.unread_note import RoleNoteWin
+    return RoleNoteWin(gui, gui._getTabStr('fwd_list'))
+
+
 def _fwd_q_dialog(method: str):
     """ KOORDINATION>GUI-281 (R80, BBS T4/T6): a dialog over a button of the forward queue window (the window stays,
         the driver closes only the dialog; the next open lifts it) """
@@ -318,6 +325,7 @@ DIALOGS = {
     'bbs:netx': _bbs_netx,
     'window:guestbook_entries': _guestbook,
     'window:tnc_term_commands': _tnc_term_commands,
+    'window:role_note': _role_note,         # GCV-31/36: RoleNoteWin
 }
 DIALOGS.update({f'bbs:window_{key}': _bbs_window_tab(area, key) for area, key in BBS_WINDOW_TABS})
 WINDOWS.update({key: (fnc, None) for key, fnc in DIALOGS.items()})
