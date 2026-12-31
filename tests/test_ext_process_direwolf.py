@@ -75,7 +75,8 @@ class _Files(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         d = self.tmp.name
-        self.exe = os.path.join(d, 'direwolf')
+        # Windows starts a program by its ending (dw.WIN_EXE_ENDINGS): the fake program is a '.exe' there
+        self.exe = os.path.join(d, 'direwolf.exe' if os.name == 'nt' else 'direwolf')
         with open(self.exe, 'w') as f:
             f.write('#!/bin/sh\nexit 0\n')
         os.chmod(self.exe, os.stat(self.exe).st_mode | stat.S_IXUSR)
@@ -181,6 +182,12 @@ class TestCheckCfg(_Files):
             os.chmod(self.exe, 0o644)
             errors, _, _ = dw.check_instance_cfg(self.cfg())
             self.assertTrue(any('not executable' in e for e in errors))
+        else:
+            other = os.path.join(self.tmp.name, 'direwolf')        # no ending: Windows cannot start it
+            with open(other, 'w') as f:
+                f.write('x')
+            errors, _, _ = dw.check_instance_cfg(self.cfg(exe=other))
+            self.assertTrue(any('not executable' in e for e in errors), errors)
 
     def test_conf_missing(self):
         errors, _, info = dw.check_instance_cfg(self.cfg(conf=self.conf + '.nope'))

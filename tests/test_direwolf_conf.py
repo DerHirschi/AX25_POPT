@@ -349,7 +349,8 @@ class TestProfile(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix='popt_dwp_')
         self.addCleanup(shutil.rmtree, self.tmp, True)
-        self.exe = os.path.join(self.tmp, 'direwolf')
+        # Windows starts a program by its ending (direwolf.WIN_EXE_ENDINGS): the fake program is a '.exe' there
+        self.exe = os.path.join(self.tmp, 'direwolf.exe' if os.name == 'nt' else 'direwolf')
         with open(self.exe, 'w') as f:
             f.write('#!/bin/sh\n')
         os.chmod(self.exe, 0o755)
