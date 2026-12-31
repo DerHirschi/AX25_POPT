@@ -1,23 +1,36 @@
 # PoPT CLI help (sysweb, fr) - lines <= 79 chars, see data/help/README.txt
 @short Web système : connexion du sysop dans le navigateur
 @see WEBUSER, WEBCODE, SYS, FERN_GUI
-Le web système montre au sysop l'état de la station dans le navigateur.
-Il est désactivé par défaut et ne tourne que sur
-l'ordinateur de la station (Paramètres › Web › System web, par défaut
-http://127.0.0.1:10082/).
-Accès seulement depuis le programme : base de données utilisateur, indicatif de
-base du sysop, onglet "Droits à distance", cadre "Accès sysop : GUI à distance
-et web système" (vaut aussi pour la GUI à distance) : rôle admin, operator ou
-viewer, puis "Définir le mot de passe …" (10 à 128 caractères, pour admin au
-moins 12, sans l'indicatif, un mot de passe à part). Sans GUI (PoPT arrêté) :
-PoPT.py --set-password <call> --for web --role admin (--clear supprime le
-rôle et le mot de passe). Jamais par radio, Telnet ou web.
-Connexion avec l'indicatif et ce mot de passe. Un nouveau mot de passe ou
-un nouveau rôle termine les sessions en cours. Tant que la télécommande est
-verrouillée, le web système refuse toute connexion sysop.
-Avec "Autoriser les actions" (désactivé par défaut, seulement ici au
-programme) il permet aussi des actions et des réglages qui ne font que
-restreindre l'accès (admin, parfois le mot de passe à nouveau). Détails :
-l'aide en anglais ou en allemand.
-Les utilisateurs de la boîte utilisent le web BBS : s'y inscrire, puis
-confirmer le code ici avec WEBCODE <code>.
+Le web système montre au sysop l'état de la station dans le navigateur et
+permet de la gérer, comme la GUI distante. Il est désactivé par défaut et ne
+tourne que sur l'ordinateur de la station (Paramètres › Web › Web système, par
+défaut http://127.0.0.1:10082/).
+Accès seulement dans le programme : base des utilisateurs, indicatif de base du
+sysop, onglet « Remote Rechte », cadre « Accès sysop : GUI distante et web
+système » : rôle admin, operator ou viewer, puis « Définir le mot de passe … »
+(10 à 128 caractères, au moins 12 pour admin). Sans GUI : PoPT.py
+--set-password <call> --for web --role admin. Jamais par radio, Telnet ou web.
+Tant que la télécommande est verrouillée, le web système refuse toute connexion
+sysop.
+« Depuis le réseau » (seulement dans le programme) vaut « Désactivé (cet
+ordinateur seulement) » par défaut. « Réseau domestique (adresses privées) »
+n'accepte que des sources privées, « Adresses publiques aussi » toute source ;
+alors seulement une autre adresse que 127.0.0.1 et « Noms d'hôte autorisés »
+comptent. Avec TLS (certificat et clé propres ou « Reprendre les fichiers de la
+GUI distante ») la connexion est chiffrée et un admin voit les adresses en
+clair. Sans TLS, mot de passe et contenu passent en clair : avertissement
+rouge, jamais de secret ; avec « Adresses publiques aussi » chaque connexion
+depuis une adresse publique est dans l'audit.
+« Derrière un reverse proxy » : seul un proxy de confiance du système de
+sécurité peut se connecter, et seulement avec TLS chez lui - chaque requête
+doit annoncer https, sinon 403.
+Avec « Autoriser les actions » (désactivé par défaut, seulement ici dans le
+programme) la page offre des actions, sous « Befehle » les commandes par
+domaine, des actions de ligne dans les tableaux et les paramètres (groupe «
+Einstellungen », admin seulement) : permis est ce que la station permet à la
+GUI distante ; commutateurs locaux, mots de passe et valeurs cachées (***)
+restent fixes. Chaque action demande d'abord et figure dans l'audit ; parfois
+la page redemande le mot de passe (step-up). Détails : l'aide anglaise ou
+allemande.
+Les utilisateurs de la boîte aux lettres utilisent le web BBS : s'y inscrire,
+puis confirmer le code ici avec WEBCODE <code>.

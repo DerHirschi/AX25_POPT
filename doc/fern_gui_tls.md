@@ -11,8 +11,8 @@ seinen **Fingerabdruck** (SHA-256): Beim ersten Verbinden zeigt sie ihn an, du v
 Skript unten ausgibt, und bestätigst. Danach merkt sich die Fern-GUI ihn je Station. Ändert er sich später
 unerwartet, warnt sie und verbindet nicht.
 
-Dasselbe Paar kannst du auch für BBS-Web und den Mailserver (STARTTLS/STLS) nehmen. Das System-Web braucht es nicht:
-Es läuft in dieser Version nur auf diesem Rechner (127.0.0.1), PoPT ignoriert dort TLS-Felder.
+Dasselbe Paar kannst du auch für BBS-Web, System-Web und den Mailserver (STARTTLS/STLS) nehmen (Abschnitt
+„System-Web“ unten).
 
 Ohne TLS geht es auch, am besten nur, wenn der Weg schon geschützt ist (SSH-Tunnel, VPN). Am sichersten bleibt der
 Zugang dafür auf `127.0.0.1`, erreicht über einen SSH-Tunnel (`ssh -L 10083:127.0.0.1:10083 <Station>`, dann mit
@@ -95,6 +95,25 @@ PoPT startet den Zugang nicht, wenn der Schlüssel für andere Benutzer lesbar i
 2. Beim ersten Mal erscheint „Zertifikat der Station“ mit dem Fingerabdruck in zwei Zeilen.
 3. Mit der Ausgabe des Skripts auf der Station vergleichen. Nur wenn **alle** Zeichen gleich sind: übernehmen.
 4. Ab dann verbindet die Fern-GUI ohne Rückfrage.
+
+## System-Web
+
+Das System-Web (Sysop im Browser) läuft ab Werk nur auf diesem Rechner. Aus dem Netz erreichbar wird es erst mit
+„Aus dem Netz“ (Einstellungen › Web › System-Web, nur am Programm): „Heimnetz (private Adressen)“ oder „Auch
+öffentliche Adressen“.
+
+- **Mit TLS:** im System-Web-Reiter Zertifikat und Schlüssel eintragen oder „Dateien der Fern-GUI übernehmen“ –
+  dann gilt dasselbe Paar wie oben. Der Browser kennt das selbst erzeugte Zertifikat nicht und warnt beim ersten
+  Aufruf; vergleiche den Fingerabdruck, den er anzeigt, mit der Ausgabe des Skripts, bevor du ihn annimmst. Mit TLS
+  sieht ein admin Hostnamen und Adressen im Klartext.
+- **Ohne TLS:** Passwort und Inhalte gehen im Klartext durchs Netz. PoPT warnt rot in den Einstellungen und auf der
+  Anmeldeseite und zeigt nie Geheimnisse. Bei „Auch öffentliche Adressen“ steht jede Anmeldung von einer
+  öffentlichen Adresse im Audit. Besser: SSH-Tunnel (`ssh -L 10082:127.0.0.1:10082 <Station>`) und „Aus dem
+  Netz“ auf „Aus“ lassen.
+- **Hinter einem Reverse-Proxy:** „Hinter Reverse-Proxy“ einschalten und den Proxy in der Sicherheit unter
+  vertrauten Proxys für `web_sys` eintragen. Der Proxy muss TLS haben und `X-Forwarded-Proto: https` senden;
+  sonst antwortet PoPT mit 403. Nur der eingetragene Proxy darf verbinden.
+- **Erlaubte Hostnamen:** die Namen, unter denen du die Station im Browser aufrufst (sonst 400).
 
 ## Erneuern
 

@@ -11,8 +11,8 @@ A certificate authority (Let's Encrypt or similar) is **not** needed. The remote
 and confirm. From then on the remote GUI keeps it per station. If it changes unexpectedly later, it warns and does
 not connect.
 
-You can use the same pair for BBS-Web and the mail server (STARTTLS/STLS) too. System-Web does not need it: in this
-version it runs on this computer only (127.0.0.1), and PoPT ignores TLS fields there.
+You can use the same pair for BBS-Web, System-Web and the mail server (STARTTLS/STLS) too (section "System web"
+below).
 
 Without TLS it works as well, best only when the path is protected already (SSH tunnel, VPN). Safest is to keep the
 access on `127.0.0.1` for that and reach it through an SSH tunnel (`ssh -L 10083:127.0.0.1:10083 <station>`, then
@@ -95,6 +95,24 @@ PoPT does not start the listener when the key is readable by other users (Linux/
 2. The first time, "Certificate of the station" appears with the fingerprint in two lines.
 3. Compare it with the output of the script on the station. Only when **all** characters are the same: take it.
 4. From then on the remote GUI connects without asking.
+
+## System web
+
+The system web (the sysop in the browser) runs on this computer only by default. It is reachable from the network
+only with "From the network" (Settings › Web › System web, only at the program): "Home network (private
+addresses)" or "Public addresses too".
+
+- **With TLS:** enter certificate and key on the System web tab or use "Use the remote GUI files" - then the same
+  pair as above applies. The browser does not know the self-made certificate and warns at the first visit; compare
+  the fingerprint it shows with the output of the script before you accept it. With TLS an admin sees host names
+  and addresses in plain text.
+- **Without TLS:** password and contents cross the network in clear text. PoPT warns in red in the settings and on
+  the login page and never shows secrets. With "Public addresses too" every login from a public address is in the
+  audit. Better: an SSH tunnel (`ssh -L 10082:127.0.0.1:10082 <station>`) and "From the network" left off.
+- **Behind a reverse proxy:** switch on "Behind reverse proxy" and enter the proxy in the security settings among
+  the trusted proxies for `web_sys`. The proxy must have TLS and send `X-Forwarded-Proto: https`; else PoPT answers
+  403. Only the proxy entered may connect.
+- **Allowed host names:** the names you call the station by in the browser (else 400).
 
 ## Renewing
 

@@ -16,8 +16,9 @@ Der Server läuft im PoPT-Prozess, ist ab Werk aus und hört nur auf 127.0.0.1. 
 Funkbestätigung: Im Browser registrieren, dann über Funk in der Mailbox `WEBCODE <code>` eingeben. Daten gehen nur
 als JSON hinaus, Sitzungen laufen über ein Cookie mit CSRF-Token, alle Zugriffe gehen durch das
 PoPT-Sicherheitssystem. Außerhalb von Loopback nur mit TLS, hinter einem vertrauten Proxy oder mit ausdrücklicher
-lokaler Freigabe. Das System-Web (Sysop) ist gebaut (Stufe A: nur lesen, nur dieser Rechner; Aktionen hinter
-eigenem Schalter, ab Werk aus) und hier nur kurz beschrieben. Zu FBB, TNN oder BPQ gibt es keine Kompatibilität.
+lokaler Freigabe. Das System-Web (Sysop) ist gebaut (ab Werk nur dieser Rechner; aus dem Netz nur mit dem lokalen
+Schalter `web.sys.net`, mit TLS oder hinter einem Proxy mit TLS; Aktionen, Befehle und Einstellungen hinter dem
+Schalter `web.sys.sys_actions`, ab Werk aus) und hier nur kurz beschrieben. Zu FBB, TNN oder BPQ gibt es keine Kompatibilität.
 
 Zusätzlich gibt es zwei Teile, die der Sysop einzeln einschaltet (ab Werk aus): Converse über die Webseite
 (nur Konten `full`) und eine APRS-Karte mit den Stationen, die PoPT gehört hat. Ebenfalls gebaut (Anhang A): Mail
@@ -37,15 +38,29 @@ it belongs to the pages of the same PoPT version.
   `textContent`, never as HTML.
 - Every connection and request passes the PoPT security system (`web/security_hook.py`, services `web_bbs`,
   `web_sys`).
-- System web for the sysop (`web/service.py` `SYS_AVAILABLE = True`, `SYS_STAGE` `A`; 89e674737): its own area
+- System web for the sysop (`web/service.py` `SYS_AVAILABLE = True`; 89e674737, PRIO 100 W1-W3): its own area
   `sys` with own listener, login and cookie (`cfg/web_cfg.py`: default off, 127.0.0.1, port 10082, idle 15 min).
-  Stage A is read only and loopback only (TLS, proxy and allowed hosts are ignored). Login with the GUI role and
+  From the network only with `web.sys.net` (PRIO 100 W3-2: `off` default = loopback only, `home` = private sources
+  only, `public` = every source; set only at the core's computer, net_admin CORE_ONLY, an import keeps the local
+  value). Then the bind host, `allowed_hosts` and (W3-3) `behind_proxy` count; with the switch off the listener
+  ignores them and they stay in the config. TLS (W3-1: own files or those of the remote GUI listener): cookie
+  `__Host-`/Secure, an admin sees host names and addresses unmasked. Without TLS outside loopback: red warning
+  (settings page, login page), never a secret (the bridge's `clear_net`), with `public` a log warning per
+  connection and the audit line `sysweb_plain_public` per login from a public source. Behind a proxy (W3-3): only a
+  trusted proxy of `web_sys` may connect (else `not_proxy`), every request must say https (exactly `https` in
+  every `X-Forwarded-Proto` / `Forwarded` `proto=`, else 403 `proxy_plain`), `home` checks the client IP behind
+  the proxy (403 `source`); without `behind_proxy` proxy headers are 400 (SECURITY>WEB-15). Login with the GUI role and
   `gui_pw_hash` of the user DB entry, never with a BBS web password (`web/sys_auth.py`); views of ports,
   connections, MH, accounts, security, rules, rights, log and BBS (`web/api_sys.py`, `web/sys_facade.py`; no
   addresses in plain text). Actions (`POST /api/act/<name>`, `web/sys_actions*.py`: e.g. `bbs_hold_release`,
   `bbs_mail_trash`, `sec_unban`, `rule_off`, `web_account_down`, `login_unlock`) only with the local switch
-  `web.sys.sys_actions` (default off), from loopback, with audit, some with a fresh password (`/api/sudo`). Not
-  described further here.
+  `web.sys.sys_actions` (default off), from loopback or with `web.sys.net` on (ActionGate check 2), with audit,
+  some with a fresh password (`/api/sudo`). The bridge to the facade of the remote GUI (`web/sys_bridge.py`,
+  W1/W2): views (`/api/ui/query`), the command catalog of the login (`/api/ui/commands`, `web/sys_cmds.py`:
+  `names_for('net', role)` minus the interactive streams, `cfg.*` and `wizard.*`), row actions with fingerprint
+  (`web/sys_views/areas.py` `row_act`), the settings forms of every schema area (`web/sys_forms.py`: what net_admin
+  lets the remote GUI write; secrets, `***`, local switches and CORE_ONLY fixed; `base_version` 409), step-up as the
+  remote GUI. Not described further here.
 
 ## 2. Frame format
 
@@ -253,7 +268,8 @@ The rules of the security system (failed logins, flood limit, bans) apply on top
 ## 6. Security
 
 - Off and loopback only by default. Outside loopback only with TLS (`tls_cert`/`tls_key`), with
-  `behind_proxy`, or with `allow_plain`. `allow_plain` can only be set locally, never by import or PRP.
+  `behind_proxy`, or with `allow_plain`. `allow_plain` can only be set locally, never by import or PRP. System web:
+  `web.sys.net` instead of `allow_plain` (see section 1), a proxy only with TLS at the proxy.
 - Behind a proxy only trusted proxies may connect (security `trusted_proxies`); the client IP comes from
   `X-Forwarded-For`, evaluated by the security system; `max_conn_ip` then applies per client IP and counts running
   requests.
