@@ -5,6 +5,7 @@ before any try, so PoPT ended at the start on Windows even without pins. Windows
 sys.platform patched, sys.modules['fcntl'] = None (import fails), the ioctl/gpiod modules not loaded yet.
 """
 import sys
+import importlib.util
 import unittest
 from unittest.mock import patch
 
@@ -36,6 +37,8 @@ class DefaultBackendsTest(unittest.TestCase):
             self.assertEqual(gb.default_backends(platform='linux'), gb.BACKENDS)
         self.assertIn('ioctl/gpiod backend not available', '\n'.join(logs.output))
 
+    @unittest.skipUnless(importlib.util.find_spec('fcntl'), 'needs fcntl (ioctl/gpiod backends); Windows: see '
+                         'test_linux_without_fcntl_logs_and_goes_on')
     def test_counter_check_linux(self):
         names = [cls.name for cls in gb.default_backends(platform='linux')]
         self.assertEqual(names[:2], ['gpiochip', 'gpiod'])
