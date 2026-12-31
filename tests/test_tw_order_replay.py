@@ -26,6 +26,9 @@ The yardstick is the handbook (doc/AX25_PoPT.pdf), not the code:
     lost or come again there. The recorded peer never hears PoPT's acknowledgements: after a reset it sends again
     what PoPT had taken already (b3, b6) - no finding.
 Counter-check on PoPT: the end line as the bus event again (before the R82 fix, CORE-250) must be seen.
+Hard case (KOORDINATION zu CORE-503): every source once more without the recorded waits (no_wait), the lines in
+their order: 'nowait' one port round apart (REJ, retransmissions, the last text and its DISC within T2 - every
+check), 'burst' all at one instant (the peer breaks AX.25 then: a lost number is excused, see BURST_EXCUSED).
 
 Sources: a made-up excerpt (always); the AXIP fixtures with I frames (always); the corpus on ws
 (POPT_FUNK_REPLAY_CI=1, one run at a time - RAM rule), its first POPT_FUNK_REPLAY_LINES lines (default 20000;
@@ -52,6 +55,14 @@ SHOWN = 8                       # findings shown per kind
 READ_LAG_S = 0.4                # the window reads the QSO ring this long after the core's pump (local)
 REMOTE_LAG_S = 2.0              # the remote window: one network round more (P176 GC, 1-2 s seen)
 LAGS = (READ_LAG_S, REMOTE_LAG_S)
+NOWAIT_GAP_S = 0.05             # 'nowait': one round of the port between the lines (ReplayNode step_s)
+MODES = {'timed': None, 'nowait': NOWAIT_GAP_S, 'burst': 0.0}
+# 'burst' (every line at the same instant): the peer then sends I frames before PoPT's UA and DISCs before PoPT
+# could acknowledge - AX.25 lets the receiver drop those, so a lost or skipped number is no finding there (b4: PoPT
+# takes a later frame with the same N(S) modulo 8); and a peer's SABMs of a whole day reach one link before PoPT's
+# first UA - PoPT writes 'Connected fm' for each (cb_net_tcp24h: 36 on one link; timed and nowait: one each).
+# Order, doubling, nothing after the end line, the end line and the ident still count
+BURST_EXCUSED = ('gap', 'connect_twice')
 CONNECT = ('*** Connected fm ', '*** Connected to ')
 END = '*** Disconnected fm '
 IDENT = re.compile(r'\{PoPTNode-[^}\r]*\}')
@@ -323,24 +334,41 @@ def synthetic():
     return out
 
 
-def run(lines, own, finish_s=DRAIN_S, lag=READ_LAG_S):
+def no_wait(lines, gap_s):
+    """ KOORDINATION zu CORE-503 (hard case of the user's rule): the same lines in their order without the recorded
+    waits - gap_s apart (NOWAIT_GAP_S: one round of the port, PoPT can answer; 0: a burst) """
+    t0, i = None, 0
+    for item in lines:
+        t = item.get('t')
+        if isinstance(t, (int, float)):
+            t0 = t if t0 is None else t0
+            item = dict(item, t=t0 + i * gap_s)
+            i += 1
+        yield item
+
+
+def run(lines, own, finish_s=DRAIN_S, lag=READ_LAG_S, mode='timed'):
     with OrderReplay(own, read_lag_s=lag) as node:
-        for item in lines:
+        for item in (no_wait(lines, MODES[mode]) if mode != 'timed' else lines):
             node.feed(item)
         node.finish(finish_s)
-        return node, qso_findings(node.window.lines)
+        found = qso_findings(node.window.lines)
+        if mode == 'burst':
+            found = {k: v for k, v in found.items() if k not in BURST_EXCUSED}
+        return node, found
 
 
 class Synthetic(unittest.TestCase):
     def test_excerpt(self):
-        for lag in LAGS:
-            with self.subTest(read_lag_s=lag):
-                node, qso = run(synthetic(), [OWN], lag=lag)
+        for lag, mode in ((g, m) for m in MODES for g in LAGS):
+            with self.subTest(read_lag_s=lag, mode=mode):
+                node, qso = run(synthetic(), [OWN], lag=lag, mode=mode)
                 self.assertEqual(node.errors.lines, [])
                 self.assertEqual(node.exceptions, [])
                 self.assertGreaterEqual(node.marked, 9)
                 rx = [m.group(0) for d, t, _u in node.window.lines if d == 'RX' for m in MARK.finditer(t)]
-                self.assertGreaterEqual(len(rx), 9, node.window.lines[:20])
+                if mode != 'burst':     # every text of the excerpt is in sequence: all 10 reach the window
+                    self.assertEqual(len(set(rx)), 10, node.window.lines[:40])
                 self.assertEqual(_short(qso), {}, node.window.lines[:40])
                 idents = {u for d, t, u in node.window.lines if d == 'TX' and IDENT.search(t)}
                 self.assertEqual(len(idents), 4, node.window.lines[:40])
@@ -416,10 +444,10 @@ class AxipFixtures(unittest.TestCase):
             lines = _axip_lines(name)
             self.assertTrue(lines, name)
             calls = sorted({call_str(x['frame']['ax25']['dst']) for x in lines})
-            for own, lag in ((c, g) for c in calls for g in LAGS):
-                with self.subTest(case=name, own=own, read_lag_s=lag):
+            for own, lag, mode in ((c, g, m) for c in calls for g in LAGS for m in MODES):
+                with self.subTest(case=name, own=own, read_lag_s=lag, mode=mode):
                     mine = [x for x in lines if call_str(x['frame']['ax25']['dst']) == own]
-                    node, qso = run(mine, [own], lag=lag)
+                    node, qso = run(mine, [own], lag=lag, mode=mode)
                     self.assertEqual(node.exceptions, [], name)
                     self.assertEqual(_short(qso), {}, f'{name} {own}: {node.window.lines[:30]}')
 
@@ -429,7 +457,7 @@ class AxipFixtures(unittest.TestCase):
 class Corpus(unittest.TestCase):
     """ ws only, one run at a time (RAM rule): the first LINES lines of each folder """
 
-    def run_folder(self, name):
+    def run_folder(self, name, mode='timed'):
         if not corpus.corpus_dir(name):
             self.skipTest(f'{name}: not here')
         path = os.path.join(corpus.corpus_dir(name), 'axudp.jsonl')
@@ -437,11 +465,11 @@ class Corpus(unittest.TestCase):
         self.assertTrue(own, name)
         for lag in LAGS:
             with self.subTest(read_lag_s=lag):
-                node, qso = run(corpus.iter_lines(path, svc='axudp', limit=LINES), own, lag=lag)
+                node, qso = run(corpus.iter_lines(path, svc='axudp', limit=LINES), own, lag=lag, mode=mode)
                 rx = sum(1 for d, t, _u in node.window.lines if d == 'RX' for _m in MARK.finditer(t))
                 ups = sum(1 for d, t, _u in node.window.lines if d == 'SYS' and t.startswith(CONNECT))
                 idents = sum(1 for d, t, _u in node.window.lines if d == 'TX' and IDENT.search(t))
-                print(f'\norder replay {name} lag {lag}: lines<= {LINES} marked={node.marked} rx_marks={rx} '
+                print(f'\norder replay {name} lag {lag} {mode}: lines<= {LINES} marked={node.marked} rx_marks={rx} '
                       f'connects={ups} idents={idents} qso={ {k: len(v) for k, v in qso.items()} } '
                       f'exceptions={len(node.exceptions)}')
                 self.assertGreater(rx, 0, name)
@@ -452,6 +480,18 @@ class Corpus(unittest.TestCase):
 
     def test_cb_net_tcp24h(self):
         self.run_folder('cb_net_tcp24h')
+
+    def test_cb_net_72h_no_wait(self):
+        self.run_folder('cb_net_72h', mode='nowait')
+
+    def test_cb_net_tcp24h_no_wait(self):
+        self.run_folder('cb_net_tcp24h', mode='nowait')
+
+    def test_cb_net_72h_burst(self):
+        self.run_folder('cb_net_72h', mode='burst')
+
+    def test_cb_net_tcp24h_burst(self):
+        self.run_folder('cb_net_tcp24h', mode='burst')
 
 
 if __name__ == '__main__':
