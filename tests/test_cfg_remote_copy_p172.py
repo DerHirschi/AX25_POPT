@@ -27,7 +27,8 @@ def mqtt(**over):
     return value
 
 
-CORE = mqtt(prefix='core', publish_interval_s=120, mqtt_pass=PASS)
+HOST = '192.0.2.20'             # RFC 5737: an address the core redacts (an unset one reaches the GUI as '')
+CORE = mqtt(prefix='core', publish_interval_s=120, mqtt_pass=PASS, host=HOST)
 LOCAL = mqtt(prefix='local', publish_interval_s=30, mqtt_pass='local-pw')
 
 
@@ -161,7 +162,7 @@ class TestRemoteMirror(unittest.TestCase):
         self.assertEqual((args['value']['mqtt_pass'], args['value']['host']), ('***', '***'))
         self.client.call(name, **args)
         self.assertTrue(self.wait(lambda: self.core_mqtt()['prefix'] == 'whole'))
-        self.assertEqual(self.core_mqtt()['mqtt_pass'], PASS)
+        self.assertEqual((self.core_mqtt()['mqtt_pass'], self.core_mqtt()['host']), (PASS, HOST))
 
     def test_an_area_never_read_is_never_sent(self):
         """ SECURITY>GUI-40: the load failed - the page shows the factory value; saving sends nothing (not a cfg.set
