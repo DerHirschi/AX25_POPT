@@ -121,6 +121,8 @@ def known(key, path) -> bool:
                for entry, (forms, _t) in list(KNOWN.items()) + list(ALLOWED_DIFF.items()))
 
 
+# GCV-37 (BBS window counters, local port table empty): fixed by f4a3a1f0f (frozen snapshots are Mappings), out of KNOWN
+
 # table rows of a live counter (first cell): their numbers change between the two takes without meaning anything
 LIVE_ROWS = ('tic10',)
 # rows of a live counter in one window (window key -> first two cells): KOORDINATION 31.12. (live Admin2 port_block,
