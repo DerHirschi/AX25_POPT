@@ -271,6 +271,142 @@ LIVE = {
 }
 
 
+# ---------------------------------------------------------------------------------------------- TESTWACHE-205
+# real triggers: frames into the station's own AXIP port (the receive way of a radio port), the local GUI's own
+# commands, and the peer station P (gui_compare/peer.py, run by the test)
+def axip_frame(dest: str, src: str, vias=(), info: bytes = b'', pid=0xF0) -> bytes:
+    """ one UI frame as an AXIP datagram (AX.25 + CRC-16/X.25 low byte first); vias: (call, ssid, repeated) """
+    from ax25 import crc_x25
+    from test_ax25_eax_passive import addr
+    out = addr(dest, c=True) + addr(src, last=not vias)
+    for i, (call, ssid, done) in enumerate(vias):
+        out += addr(call, ssid, c=done, last=i == len(vias) - 1)
+    out += bytes([0x03, pid]) + info
+    crc = crc_x25(out)
+    return out + bytes([crc & 0xFF, crc >> 8])
+
+
+def _axip_in(datagram: bytes) -> dict:
+    """ one datagram to the station's port 0 (AXIP, 127.0.0.1) from a socket of the test """
+    import socket
+    from cfg.popt_config import POPT_CFG
+    host, port = POPT_CFG.get_port_CFG_fm_id(0)['parm_PortParm']
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.bind(('127.0.0.1', 0))
+        s.sendto(datagram, ('127.0.0.1', int(port)))
+    return {'sent': len(datagram), 'to_port': int(port)}
+
+
+def _tracer(core):
+    aprs = core.get_aprs_ais()
+    return getattr(aprs, '_aprs_tracer', None)
+
+
+def _tracer_pos(core):
+    """ the digi's position beacon (MD6DIG, seed.TRACER_DIGI_POS) heard on port 0: its place in the node table """
+    from fnc.loc_fnc import decimal_degrees_to_aprs
+    from gui_compare.seed import TRACER_DIGI, TRACER_DIGI_POS
+    lat, lon = decimal_degrees_to_aprs(*TRACER_DIGI_POS)
+    return _axip_in(axip_frame('APRS', TRACER_DIGI, info=f'!{lat}/{lon}#gc live digi'.encode()))
+
+
+def _tracer_echo(core):
+    """ the echo of the station's tracer beacon as the digi MD6DIG repeated it (MD6DIG*, WIDE1*) - the comment of
+        the beacon the station sent last (aprs.tracer_send before), else a fresh stamp """
+    from ax25aprs.aprs_constant import APRS_SW_ID, APRS_TRACER_COMMENT
+    from cfg.popt_config import POPT_CFG
+    from fnc.loc_fnc import decimal_degrees_to_aprs
+    from gui_compare.seed import TRACER_DIGI
+    tracer = _tracer(core)
+    comment = str(getattr(tracer, '_be_tracer_tx_trace_packet', '') or '')
+    sent = bool(comment)
+    ais = POPT_CFG.get_CFG_aprs_ais()
+    if not comment:
+        comment = f"{APRS_TRACER_COMMENT} #{ais.get('ais_loc', '')}#{time.time()}#"
+    lat, lon = decimal_degrees_to_aprs(ais.get('ais_lat', 0.0), ais.get('ais_lon', 0.0))
+    frame = axip_frame(APRS_SW_ID, STATION, vias=((TRACER_DIGI, 0, True), ('WIDE1', 0, True)),
+                       info=f'={lat}/{lon}%{comment}'.encode())
+    return dict(_axip_in(frame), beacon_sent=sent, comment=comment[:60])
+
+
+def _peer_udp() -> int:
+    return int(os.environ.get('GC_PEER_UDP') or 0)
+
+
+def _connect_peer(gui, finish):
+    """ local GUI: 'New connection' to the peer's node over AXIP (chan.connect as the connect window sends it) """
+    from gui_compare import peer
+    at = time.time()
+    finish(dict(_call(gui, 'chan.connect', ch_id=1, dest_call=peer.P_NODE, own_call=STATION, port_id=0,
+                      axip_host='127.0.0.1', axip_port=_peer_udp()), at=at))
+
+
+def _prp_handshake(gui, finish):
+    """ local GUI: the PRP side bar's 'Handshake' of channel 1 (prp.chan_states for the link's uid, then
+        prp.chan_handshake as the side bar sends it) """
+    from gui.guiMain.ui_access import core_query
+    at = time.time()
+    states = core_query(gui, 'prp.chan_states') or {}
+    row = states.get('1') or {}
+    if not row.get('uid'):
+        finish({'error': f'no PRP link on channel 1: {sorted(states)}', 'at': at})
+        return
+    finish(dict(_call(gui, 'prp.chan_handshake', ch_id=1, uid=str(row['uid'])), at=at, row_before={
+        k: row.get(k) for k in ('call', 'state', 'handshake', 'hs_pending', 'listed')}))
+
+
+BBS_TEXT = 'gc live local mail'
+
+
+def _bbs_write(gui, finish):
+    """ local GUI: a PN written in 'New message' and sent (bbs.msg_save send=True, as the window's Send) - to the
+        peer's node at the peer's box: the forward queue of the station gets it """
+    from gui.guiMain.ui_access import core_query_then
+    from gui_compare import peer
+    at = time.time()
+    msg = {'sender': STATION, 'sender_bbs': f'{peer.A_BOX}.{peer.REGIO}', 'receiver': peer.P_NODE,
+           'recipient_bbs': f'{peer.P_BOX}.{peer.REGIO}', 'subject': f'{BBS_TEXT} {time.strftime("%H%M%S")}',
+           'cc_add': '', 'message_type': 'P', 'encoding': 'UTF-8', 'text': f'{BBS_TEXT}\r'}
+
+    def done(ok, error, result):
+        finish({'at': at, 'ok': ok, 'error_text': str(error or '')[:200], 'result': str(result)[:200]})
+    ticket = core_query_then(gui, 'bbs.msg_save', done, msg=msg, send=True)
+    if not ticket:
+        finish({'error': 'bbs.msg_save not sent', 'at': at})
+
+
+def _peer_report(core):
+    """ what the station's core holds of the peer (a report for the log, nothing changed) """
+    out = {}
+    try:
+        eng = core.get_routing_engine()
+        out['links_up'] = sorted(str(p.call) for p in eng.db.peers if getattr(p, 'conn', None) is not None)
+        out['nodes'] = sorted(str(n) for n in (eng.db.nodes or {}))[:40]
+    except Exception as ex:      # noqa: BLE001 - a report
+        out['routing'] = repr(ex)[:200]
+    try:
+        out['conns'] = [f'{c.my_call_str}>{c.to_call_str}' for c in core.get_all_connections().values()]
+    except Exception as ex:      # noqa: BLE001
+        out['conns'] = repr(ex)[:200]
+    try:
+        tr = _tracer(core)
+        out['traces'] = len(tr.tracer_traces_get()) if tr is not None else None
+    except Exception as ex:      # noqa: BLE001
+        out['traces'] = repr(ex)[:200]
+    return out
+
+
+LIVE.update({
+    'live_tracer_send': _cmd('aprs.tracer_send'),
+    'live_tracer_pos': _core_step(_tracer_pos),
+    'live_tracer_echo': _core_step(_tracer_echo),
+    'live_peer_connect': _connect_peer,
+    'live_prp_handshake': _prp_handshake,
+    'live_bbs_write': _bbs_write,
+    'live_peer_report': _core_step(_peer_report),
+})
+
+
 for _area in CFG_FIELDS:
     LIVE[f'live_cfg_{_area}'] = _core_step(_cfg_change(_area))
     LIVE[f'live_cfg_value_{_area}'] = _core_step(_cfg_value(_area))

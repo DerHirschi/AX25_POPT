@@ -87,10 +87,8 @@ NOT_YET = {      # case -> why it has no live check (yet); only shrinks
                     '"sensors" needs its view chosen and history - timing and faults: test_onewire_timing_tw204',
     'userdb': 'user DB window and tree: a new / deleted entry does not show locally either while open (no refresh)',
     'guestbook': 'guestbook entries dialog: guestbook.add does not show locally while it is open (no refresh)',
-    'tracer': 'side page tracer: needs an APRS-IS / tracer packet into the core (next stage)',
-    'routing': 'side page routing / routing window: needs a NET/ROM neighbour event in the core (next stage)',
-    'bbs_boxmail': 'side pages BBS / box mail: needs a mail in the BBS store of the core (next stage)',
-    'prp': 'side page PRP: needs a PRP peer (next stage)',
+    'boxmail': 'side page box mail: its list is the local copy of mails read on a box over a channel (R n) - '
+               'needs a scripted read session on the peer box (TESTWACHE-205: next stage)',
     'pre_txt_roles': 'pre-write text, operator / viewer: a channel not their own is not shared on purpose '
                      '(gui/guiMain/pre_share.py: the refused channel stays the GUI\'s own) - admin only',
 }
@@ -199,6 +197,21 @@ class LiveCase(tv.ValuesCase):
     def _after_trigger(self, trigger):
         pass
 
+    def _trigger(self, trigger, side):
+        """ the change: one step of the side's driver (do:<trigger>@<side>) -> (local take, remote take) """
+        return self._ask(f'do:{trigger}@{side}')
+
+    def _source_wait(self, trigger) -> float:
+        """ extra watch time when the source side changes only after the core (peer station: link, forward) """
+        return 0.0
+
+    def _lag(self, followed, source):
+        """ the time judged against the deadline: from the trigger (TESTWACHE-204) """
+        return followed
+
+    def _lag_text(self) -> str:
+        return ''
+
     def check_role_hint(self):
         """ GCV-31: a window locked for the role shows a hint remotely, not an empty table (green: a hint) """
         keys, _steps, _roles = CASES['role_hint']
@@ -227,10 +240,10 @@ class LiveCase(tv.ValuesCase):
 
     def _step(self, name, keys, trigger, side, quiet, role, form) -> list:
         base = self._takes(keys)
-        src_i, dst_i = (0, 1) if side == 'local' else (1, 0)
-        dst_side = 'remote' if side == 'local' else 'local'
-        local, remote = self._ask(f'do:{trigger}@{side}')
-        data = (local if side == 'local' else remote).get('data', {})
+        src_i, dst_i = (1, 0) if side == 'remote' else (0, 1)     # 'peer' (TESTWACHE-205): the station shows it
+        dst_side = 'local' if side == 'remote' else 'remote'
+        local, remote = self._trigger(trigger, side)
+        data = (remote if side == 'remote' else local).get('data', {})
         at = float(data.get('at') or time.time())
         self._note(f'GCLT {name} {trigger}@{side} {role} {form} {time.strftime("%H:%M:%S", time.localtime(at))}: '
                    f'{data}')
@@ -239,7 +252,7 @@ class LiveCase(tv.ValuesCase):
             return [] if data.get('skipped') else [f'{trigger}@{side}: trigger failed {data}']
         pending = {k: None for k in keys}
         src_seen, result, last, hinted = {}, {}, {}, {}
-        end = at + OBSERVE * max(self._deadline(k) for k in keys)     # past the deadline: late or never
+        end = at + OBSERVE * max(self._deadline(k) for k in keys) + self._source_wait(trigger)
         while pending and time.time() < end:
             for key in list(pending):
                 now = self._ask(f'do:take:{key}')
@@ -270,13 +283,15 @@ class LiveCase(tv.ValuesCase):
                 self._note(f'GCLH {head}: {dst_side} shows the hint after {result[key]} s: {hinted[key]}')
             elif not changed:
                 self._note(f'GCLX {head}: the source side changed nothing (no effect of the trigger here)')
-            elif key in result and ok and result[key] > deadline:
-                msg = (f'GCLF {head}: {dst_side} followed late, after {result[key]} s (source {src_seen.get(key)} s)')
+            elif key in result and ok and self._lag(result[key], src_seen.get(key)) > deadline:
+                msg = (f'GCLF {head}: {dst_side} followed late, after {result[key]} s (source {src_seen.get(key)} s)'
+                       + self._lag_text())
                 self._note(msg)
                 bad.append(msg)
             elif key in result and ok:
                 self._note(f'GCL {head}: followed in {result[key]} s (source {src_seen.get(key)} s), '
-                           f'{len(ok)} paths' + (f', {len(masked)} base differences' if masked else ''))
+                           f'{len(ok)} paths' + (f', {len(masked)} base differences' if masked else '')
+                           + self._lag_text())
             elif key in result:
                 b = [_rows(t, key) for t in base[key]]
                 n = [_rows(t, key) for t in now]
@@ -454,6 +469,147 @@ for _role in ROLES:
     _c = _cls(_role, 'Lost', (), ('main:alarm_looks',))
     _c.test_lost = lambda self: self.check_lost()
     globals()[_c.__name__] = _c
+del _c
+
+
+# ---------------------------------------------------------------------------------------------- peer station
+# TESTWACHE-205 (31.12.): tracer, routing, BBS and PRP with real triggers, no shortcut into the core - a second PoPT
+# instance P (gui_compare/peer.py) next to the station A, AXIP on 127.0.0.1 (free ports), or frames the test builds
+# into A's AXIP port (tracer: the digi's position, the echo of A's beacon), or the local GUI's own commands. Steps
+# with side 'peer' run in the test (P up / down / nodes / mail); the station's local GUI is the source then. The
+# source side changes only after the core (a link, a broadcast, a forward): the deadline counts from the source's
+# change (src_seen), the watch is PEER_WAIT_S longer. Every peer data the stations read: admin only (local_only +
+# role admin / operator of routing.status, aprs.traces, bbs.state, prp.chan_states) - operator and viewer see none
+# of it remotely on purpose (same decision as GCV-31), so these cases run for admin.
+from gui_compare import peer as gc_peer  # noqa: E402
+
+PEER_WAIT_S = 60.0
+PEER_N = {'klein': 2, 'x1': 5, 'x10': 20}           # P's local stations announced (nodes) / mails per kind
+LIVE_DEADLINE.update({'side:1.routing': 10.0, 'rpage:operation.nodes': 15.0, 'rpage:operation.links': 15.0,
+                      'side:1.bbs': 10.0, 'window:pms_fwq_q': 15.0, 'window:pms_msg_center': 15.0,
+                      'side:1.tracer': 10.0, 'side:1.prp': 10.0})
+PEER_STEPS = ('peer_up', 'peer_down', 'peer_nodes', 'peer_nodes_off', 'peer_mail')
+CASES.update({
+    # P comes up (it calls A: N+ link), announces its local stations, takes them back, goes down (DISC)
+    'peer_routing': (('side:1.routing', 'rpage:operation.nodes'),
+                     (('peer_up', 'peer'), ('peer_nodes', 'peer'), ('peer_nodes_off', 'peer'), ('peer_down', 'peer')),
+                     ('admin',)),
+    'peer_links': (('rpage:operation.links',), (('peer_up', 'peer'), ('peer_down', 'peer')), ('admin',)),
+    # P forwards PN + bulletins to A's box; a user writes a PN in A's local GUI (forward queue to P)
+    'peer_bbs': (('side:1.bbs', 'window:pms_fwq_q'),
+                 (('peer_up', 'peer'), ('peer_mail', 'peer'), ('live_bbs_write', 'local')), ('admin',)),
+    'peer_center': (('window:pms_msg_center',), (('peer_up', 'peer'), ('peer_mail', 'peer')), ('admin',)),
+    # the digi's position, A's beacon (the side page's button), its echo over the digi: a trace and the alarm
+    'peer_tracer': (('side:1.tracer', 'main:alarm_looks'),
+                    (('live_tracer_pos', 'local'), ('live_tracer_send', 'local'), ('live_tracer_echo', 'local')),
+                    ('admin',)),
+    # A connects P (local GUI), the PRP handshake of the side bar, disconnect
+    'peer_prp': (('side:1.prp', 'main:ch_buttons'),
+                 (('peer_up', 'peer'), ('live_peer_connect', 'local'), ('live_prp_handshake', 'local'),
+                  ('live_disco', 'local')), ('admin',)),
+})
+PEER_KINDS = {'peer_routing': 'routing', 'peer_links': 'routing', 'peer_bbs': 'bbs', 'peer_center': 'bbs',
+              'peer_tracer': 'tracer', 'peer_prp': 'prp'}
+
+
+def _free_udp_ports(n: int) -> list:
+    import socket
+    socks = []
+    try:
+        for _ in range(n):
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.bind(('127.0.0.1', 0))
+            socks.append(s)
+        return [s.getsockname()[1] for s in socks]
+    finally:
+        for s in socks:
+            s.close()
+
+
+class PeerLiveCase(LiveCase):
+    """ one pair and (when a step needs it) the peer P per class: P is stopped after every case and at the end
+        of the class, also after a failure (killed when it does not end) """
+    KIND = ''
+
+    @classmethod
+    def setUpClass(cls):
+        a_udp, p_udp = _free_udp_ports(2)
+        n = PEER_N.get(tv.FORM, 2)
+        cls.PEER_ENV = {'GC_PEER': cls.KIND, 'GC_PEER_UDP': str(p_udp), 'GC_AXIP_UDP': str(a_udp),
+                        'GC_PEER_NODES': '0', 'GC_PEER_MAX': str(n)}
+        cls.ENV = dict(GC_FORM=tv.FORM, GC_SETTLE_MIN_S=tv.SETTLE_MIN_S, **cls.PEER_ENV)
+        cls.peer = None
+        cls.ref, cls.times, cls.live = None, [], []
+        CompareCase.setUpClass.__func__(cls)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._peer_stop()
+        LiveCase.tearDownClass.__func__(cls)
+
+    @classmethod
+    def _peer_stop(cls) -> dict:
+        p, cls.peer = getattr(cls, 'peer', None), None
+        if p is None:
+            return {'error': 'no peer'}
+        got = p.stop()
+        for line in [x for x in p.log().splitlines() if 'ERROR' in x or 'CRITICAL' in x or 'Traceback' in x][-8:]:
+            print(f'GCLP peer.log: {line[:300]}', file=sys.stderr)
+        return got
+
+    def _trigger(self, trigger, side):
+        if side != 'peer':
+            return super()._trigger(trigger, side)
+        n = PEER_N.get(tv.FORM, 2)
+        cls = type(self)
+        if trigger == 'peer_up':
+            cls._peer_stop()
+            cls.peer = gc_peer.PeerProc(self.pair.base, self.pair.out, self.PEER_ENV)
+            data = cls.peer.start()
+        elif trigger == 'peer_down':
+            data = cls._peer_stop()
+        elif cls.peer is None:
+            data = {'error': 'peer not up'}
+        elif trigger == 'peer_nodes':
+            data = cls.peer.cmd('nodes', n=n)
+        elif trigger == 'peer_nodes_off':
+            data = cls.peer.cmd('nodes', n=0)
+        elif trigger == 'peer_mail':
+            data = cls.peer.cmd('mail', pn=n, bl=n)
+        else:
+            data = {'error': f'unknown peer step {trigger}'}
+        if cls.peer is not None and trigger != 'peer_down':
+            data = dict(data, peer=cls.peer.cmd('state', budget=10.0))
+        return {'data': data}, {}
+
+    def _after_trigger(self, trigger):
+        rep = self._ask('do:live_peer_report@local')[0].get('data', {})
+        self._note(f'GCLP {trigger} station: {str(rep)[:600]}')
+
+    def _source_wait(self, trigger) -> float:
+        return PEER_WAIT_S
+
+    def _lag(self, followed, source):
+        self._last_lag = round(followed - (source or 0.0), 1)
+        return self._last_lag
+
+    def _lag_text(self) -> str:
+        return f', {getattr(self, "_last_lag", 0.0)} s after the source'
+
+    def check_peer(self, name):
+        try:
+            self.check_live(name)
+        finally:
+            type(self)._peer_stop()
+
+
+for _name, _kind in PEER_KINDS.items():
+    for _role in CASES[_name][2]:
+        _c = type(f'TestLive{_role.capitalize()}Peer{_name[5:].capitalize()}', (PeerLiveCase,),
+                  {'KEYS': CASES[_name][0], 'LINE_S': 0.0, 'ROLE': '' if _role == 'admin' else _role,
+                   '__module__': __name__, 'CASES': (_name,), 'KIND': _kind,
+                   f'test_live_{_name}': lambda self, c=_name: self.check_peer(c)})
+        globals()[_c.__name__] = _c
 del _c
 
 

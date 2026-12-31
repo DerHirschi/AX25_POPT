@@ -60,6 +60,9 @@ class TestRegister(unittest.TestCase):
                 gw.opener(key)
                 self.assertIn(key, tl.LIVE_DEADLINE, f'{name}: {key} without its deadline')
             for trigger, side in steps:
+                if side == 'peer':          # TESTWACHE-205: a step of the peer station, run by the test
+                    self.assertIn(trigger, tl.PEER_STEPS, f'{name}: no peer step {trigger}')
+                    continue
                 self.assertIn(trigger, live.LIVE, f'{name}: no trigger {trigger}')
                 self.assertIn(side, ('local', 'remote'))
             if name == 'gpio':

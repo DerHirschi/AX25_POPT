@@ -27,6 +27,7 @@ if os.environ.get('GC_ONEWIRE_FAKE'):       # TESTWACHE-204: a fake w1 bus with 
     seed.seed_onewire_fake()
 if os.environ.get('GC_SEED_GPIO'):          # CORE-257: gpio_cfg with one pin (that test only)
     seed.seed_gpio()
+seed.seed_peer()                            # TESTWACHE-205: GC_PEER - routing / BBS / tracer side of the peer
 from core.popt_core import PoPTCore  # noqa: E402
 core = PoPTCore(gui_app=True)
 if os.environ.get('GC_OPEN_QUERY'):

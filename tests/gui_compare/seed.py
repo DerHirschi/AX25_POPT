@@ -64,7 +64,8 @@ def seed_cfg():
     assert POPT_CFG.set_stat_CFG_fm_conf(st)
     pc = getNew_port_cfg()
     pc.update(parm_PortNr=0, parm_PortName='GCLOOP', parm_PortTyp='AXIP',
-              parm_PortParm=('127.0.0.1', free_udp_port()), parm_StationCalls=[STATION], parm_TXD=50)
+              parm_PortParm=('127.0.0.1', int(os.environ.get('GC_AXIP_UDP') or 0) or free_udp_port()),
+              parm_StationCalls=[STATION], parm_TXD=50)
     assert POPT_CFG.set_port_CFG_fm_id(0, pc)
     if os.environ.get('POPT_FUNK_GC_PORT') == 'kisstcp':
         # KOORDINATION 31.12. (GCV-13): a KISSTCP port 1 at 127.0.0.1:10097 (no peer needed), baud 9600 and KISS
@@ -175,3 +176,65 @@ def seed_onewire_fake():
               mock.patch.object(ow, 'is_linux', return_value=True)):
         p.start()
     return base
+
+
+# TESTWACHE-205 (live with real triggers): the test station's side of the peer station P (gui_compare/peer.py), env
+# GC_PEER (kinds, comma: routing, bbs, tracer, prp) with GC_PEER_UDP (P's AXIP port) - A's port 0 then has the fixed
+# GC_AXIP_UDP. Loopback only, calls MD5xxx / MD6xxx (test station only).
+TRACER_DIGI = 'MD6DIG'
+TRACER_HOME = (52.0, 10.0)          # the station's own position
+TRACER_DIGI_POS = (48.0, 10.0)      # the digi's (its position beacon): ~445 km, over the alarm range
+
+
+def seed_peer():
+    kinds = {k for k in os.environ.get('GC_PEER', '').split(',') if k}
+    if not kinds:
+        return
+    from cfg.popt_config import POPT_CFG
+    from cfg.default_config import getNew_station_cfg, getNew_BBS_FWD_cfg
+    from UserDB.UserDBmain import USER_DB
+    from gui_compare import peer
+    p_udp = int(os.environ['GC_PEER_UDP'])
+    for call in (peer.P_NODE, peer.P_BOX):
+        assert USER_DB.set_AXIP(call, ('127.0.0.1', p_udp), new_user=True)
+    if 'bbs' in kinds:
+        st = getNew_station_cfg()
+        st.update(stat_parm_Call=peer.A_BOX, stat_parm_cli='BOX', stat_parm_Name='GC box')
+        assert POPT_CFG.set_stat_CFG_fm_conf(st)
+        pc = dict(POPT_CFG.get_port_CFG_fm_id(0))
+        pc['parm_StationCalls'] = [STATION, peer.A_BOX]
+        assert POPT_CFG.set_port_CFG_fm_id(0, pc)
+        from schedule.popt_sched import getNew_schedule_config
+        b = POPT_CFG.get_BBS_cfg()
+        f = getNew_BBS_FWD_cfg()
+        f.update(port_id=0, regio=peer.REGIO, dest_call=peer.P_BOX, reverseFWD=True, bin_mode=True,
+                 fwd_mode='AUTO', axip_add=('127.0.0.1', p_udp), noConnect=False,
+                 scheduler_cfg=getNew_schedule_config(intervall=60))
+        b.update(user=peer.A_BOX, regio=peer.REGIO, sysop=STATION, enable_fwd=True, bin_mode=True,
+                 auto_conn=True, passive_fwd=False, fwd_bbs_cfg={peer.P_BOX: f})
+        POPT_CFG.set_BBS_cfg(b)
+    if 'routing' in kinds:
+        from core.routing.config import normalize_routing_cfg
+        r = POPT_CFG.get_routing_cfg()
+        r.update(enabled=True, node_call=STATION, alias=peer.A_ALIAS,
+                 links=[dict(call=peer.P_NODE, alias=peer.P_ALIAS, typ='N+', port_id=0, digis=[], hidden=False,
+                             enabled=True, axip_ip='127.0.0.1', axip_port=p_udp, info='GC live', constatus=False)],
+                 local=[])
+        params = dict(r.get('params') or {})
+        params.update(broadcast=1, infocast=6)
+        r['params'] = params
+        POPT_CFG.set_routing_cfg(normalize_routing_cfg(r))
+    if 'tracer' in kinds:
+        from fnc.loc_fnc import coordinates_to_locator
+        ais = dict(POPT_CFG.get_CFG_aprs_ais())
+        ais.update(ais_lat=TRACER_HOME[0], ais_lon=TRACER_HOME[1], be_tracer_station=STATION, be_tracer_port=0,
+                   be_tracer_via=[TRACER_DIGI], be_tracer_wide=1, be_tracer_alarm_active=True,
+                   be_tracer_alarm_range=50, be_tracer_active=False)
+        try:
+            ais['ais_loc'] = coordinates_to_locator(*TRACER_HOME)
+        except Exception:           # noqa: BLE001 - the locator is only shown
+            pass
+        POPT_CFG.set_CFG_aprs_ais(ais)
+    USER_DB.save_data()
+    POPT_CFG.save_PORT_CFG_to_file()
+    POPT_CFG.save_MAIN_CFG_to_file()
