@@ -47,6 +47,7 @@ import logging
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
+from gui.guiMain.ask_again import AskAgain
 from gui.guiMain.ui_access import busy_channels, core_query_async, core_query_why, login_offers, mirror_of
 
 MAX_PAGES = 20
@@ -68,6 +69,8 @@ class StreamReader:
         self._mon_started = False
         self._qso_started = False
         self.closed = {}                # ch_id -> chan.mine version it was refused at (G2, PRIO 108)
+        # GCV-79 (live: ~190 failed qso reads a minute): a channel whose read failed waits, growing (ask_again)
+        self._qso_again = {}            # ch_id -> AskAgain
         self.refused = ''               # why the last _read had no answer
         self._flight = {}               # key (MON or ch_id) -> pages asked so far of the read on its way
         self._ready = {}                # key -> [entries] come, not handed out yet
@@ -259,6 +262,7 @@ class StreamReader:
                 continue                    # a history channel's first read comes out whole (its lines in place)
             got = self._ready.pop(ch_id)
             self.closed.pop(ch_id, None)
+            self._qso_again.pop(ch_id, None)        # an answer: asked at once again
             got = self._history_done(ch_id, got)
             if got:
                 out[ch_id] = got
@@ -268,7 +272,8 @@ class StreamReader:
                 self._hist_open.discard(ch_id)
                 self._close(ch_id, mine)
             else:
-                keep.add(ch_id)             # a timeout or a lost line: asked again next round
+                keep.add(ch_id)             # a timeout or a lost line: asked again once its wait is over
+                self._qso_again.setdefault(ch_id, AskAgain()).failed()
         now = int(getattr(self._gui, 'channel_index', 0) or 0)
         started = 0
         rank = self._hist_rank
@@ -278,6 +283,10 @@ class StreamReader:
                 continue
             if ch_id in hold or ch_id in self._flight:
                 keep.add(ch_id)             # on its way: its new entries are asked after it came
+                continue
+            again = self._qso_again.get(ch_id)
+            if again is not None and not again.due():
+                keep.add(ch_id)             # GCV-79: failed before - not each round again
                 continue
             if self.closed.get(ch_id, mine + 1) == mine:
                 self._hist_want.discard(ch_id)
@@ -299,9 +308,11 @@ class StreamReader:
                     self._close(ch_id, mine)
                     continue
                 keep.add(ch_id)
+                self._qso_again.setdefault(ch_id, AskAgain()).failed()
                 continue
             self._hist_want.discard(ch_id)
             self.closed.pop(ch_id, None)
+            self._qso_again.pop(ch_id, None)
             self.qso_seq[ch_id] = seq
             entries = self._history_done(ch_id, entries)
             if entries:

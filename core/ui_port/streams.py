@@ -43,9 +43,11 @@ from core.ui_port.commands import command
 from core.ui_port.conn_gen import gen as conn_gen
 from core.ui_port.jobs import JobFailed
 from core.ui_port.dualport import SeqRing, mon_distances, mon_pacsat
-from core.ui_port.queries import query
+from core.ui_port.queries import RESULT_MAX_BYTES, query
 
 QSO_RING_MAX = 2000         # entries per channel
+# GCV-79: one qso answer's entries at most so many bytes - room under the result limit for uid, masks and frame
+QSO_ANSWER_BYTES = RESULT_MAX_BYTES * 3 // 4
 MON_RING_MAX = 2000         # monitored frames
 QSO_TEXT_DIRS = {'SYS': 'SYS'}
 HISTORY_ADMIN_TEXT = 'ended QSOs: admin only from the net'      # A12, F2
@@ -327,7 +329,7 @@ def _qso(core, client, ch_id, since):
     if not st.qso_on:
         st.qso_on = True
         st.pump_qso(core)
-    got = st.qso_ring(ch_id).read(since)
+    got = st.qso_ring(ch_id).read(since, max_bytes=QSO_ANSWER_BYTES)
     now = conn if conn is not None else core.get_all_connections().get(ch_id)
     # G2 (GUI>CORE-27): the connection there now - a new uid means a new QSO, the window starts again
     got = dict(got, uid=str(getattr(now, 'uid', '') or '') if now is not None else '',

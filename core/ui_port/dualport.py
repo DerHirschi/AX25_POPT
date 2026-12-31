@@ -20,6 +20,7 @@ The ring is filled from the port's buffer (DEV-AX25: dualPort_monitor_take) when
 costs nothing more than before. Local only for now (S3: Security). Tk-free (Python >= 3.8).
 """
 import datetime
+import json
 import threading
 from collections import deque
 
@@ -71,7 +72,10 @@ class SeqRing:
             first = self._buf[0][0] if self._buf else self._seq + 1
             self._cleared_to = first - 1        # what came before the kept ones is not 'dropped' again
 
-    def read(self, since: int, limit: int = READ_MAX) -> dict:
+    def read(self, since: int, limit: int = READ_MAX, max_bytes: int = 0) -> dict:
+        """ max_bytes > 0 (GCV-79): the entries of one answer together at most so many bytes in JSON (at least one
+        entry) - the rest is 'more', read from the answer's 'seq' on. Without it 500 large QSO entries went over the
+        query's result limit, and every read of that 'since' failed again """
         with self._lock:
             if since < 0 or since > self._seq:
                 since = 0               # a reader from before a restart of the core: from the start
@@ -80,6 +84,15 @@ class SeqRing:
             entries = [(seq, item) for seq, item in self._buf if seq > since]
             more = len(entries) > limit
             entries = entries[:limit]
+            if max_bytes > 0:
+                size, cut = 0, len(entries)
+                for i, (_seq, item) in enumerate(entries):
+                    size += len(json.dumps(item, ensure_ascii=False, default=str).encode('utf-8')) + 1
+                    if size > max_bytes and i:
+                        cut = i
+                        break
+                if cut < len(entries):
+                    entries, more = entries[:cut], True
             last = entries[-1][0] if entries else self._seq
             return {'seq': last, 'entries': [item for _seq, item in entries], 'dropped': dropped, 'more': more}
 

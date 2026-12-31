@@ -82,7 +82,8 @@ INVENTORY = {
     'gui/guiMain/qso_comp_menu.py': (USER, 'conn.comp_state: each time the menu opens'),
     'gui/guiMain/ui_round.py': (WRAP, 'the round query helper'),
     'gui/guiMain/ui_streams_tk.py': (OWN, 'qso / monitor pages (A3): a failed page keeps the position, asked again '
-                                          'the next round (test_gui_streams_async_a3)'),
+                                          'the next round - a qso channel after its ask_again wait (GCV-79, '
+                                          'test_gui_streams_async_a3, test_qso_large_gcv79)'),
     'gui/UserDB/guiUserDB_ftpcode.py': (USER, 'userdb.ftp_code_state per entry: unknown shown, the next entry asks'),
     'gui/guiMH/guiMH.py': (USER, 'PRIO 162 row tooltip Signal: mh.rxq + ext.rx_quality per hover, without answer '
                                  'asked again at the next hover after RXQ_TIP_S (test_gui_mh_signal_p162)'),
