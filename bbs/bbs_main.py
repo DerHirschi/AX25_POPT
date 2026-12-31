@@ -4184,7 +4184,8 @@ class BBS:
             bin_mode     = False
             eol = find_eol(msg_header)
             msg_header   = msg_header.replace(subject_to_bytes(msg_sub) + eol, b'')
-            mail_content = join_fwd_header_text(msg_header, msg_raw)
+            # GCV-68: the text with CR line ends (BBS-311) - an old mail stored with LF goes out like a new one
+            mail_content = join_fwd_header_text(msg_header, to_cr(msg_raw))
             # ^Z on a line of its own (<CR>^Z<CR>, OpenBCM/MBL expect it; R22d N3)
             eom_sep      = b'' if mail_content.endswith((CR, LF)) else CR
             # F-R2: a text line '/EX...' or a ^Z would end the mail at the partner (binary is not affected)

@@ -258,7 +258,8 @@ class TestWrites(unittest.TestCase):
     def test_insert_msg_fm_fwd(self):
         self.assertTrue(self.db.bbs_insert_msg_fm_fwd(dict(FWD_MSG)))
         row = self.one("SELECT MSGID, BID, to_call, size, msg, header, flag, typ, new FROM pms_in_msg WHERE BID='F1'")
-        self.assertEqual(row, (9, 'F1', OWN, 12, b'line1\nline2', b'R:261219/0500Z\n', 'IN', 'P', 1))
+        # GCV-68: stored with CR line ends (before CR LF became LF)
+        self.assertEqual(row, (9, 'F1', OWN, 12, b'line1\rline2', b'R:261219/0500Z\r', 'IN', 'P', 1))
 
     def test_insert_msg_fm_fwd_rejects(self):
         for key, value in (('bid_mid', ''), ('message_size', 'x'), ('message_type', 'X'), ('receiver', '')):

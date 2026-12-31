@@ -64,7 +64,7 @@ class HoldCases:
         got = self.db.bbs_hold_get('A00001MD1BBS')
         self.assertEqual(len(got), 15)
         self.assertEqual(got[9], 'BIN')
-        self.assertEqual(bytes(got[12]), b'hello\nworld\n')
+        self.assertEqual(bytes(got[12]), b'hello\rworld\r')           # GCV-68: CR line ends
         self.assertEqual(got[14], 'H')
         self.assertIsNone(self.db.bbs_hold_get('A00002MD1BBS'))                            # not held
         self.assertIsNone(self.db.bbs_hold_get('NOPE'))

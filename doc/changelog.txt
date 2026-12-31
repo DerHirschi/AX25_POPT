@@ -1,6 +1,8 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Box: Über Forward empfangene Mails speichert PoPT jetzt mit CR als Zeilenende (vorher LF). Gespeicherte Mails
+  bleiben, wie sie sind; beim Weiterforwarden geht auch eine alte Mail mit CR hinaus (GCV-68).
 - Box: Eine Mail, die an der Eingabeaufforderung von einem Terminal mit CR LF (oder nur LF) geschrieben wird,
   speichert PoPT jetzt mit CR als Zeilenende, wie Packet-Radio es erwartet; vorher landete sie mit LF in der Box.
 - Box: Endet der eigene C-Text ohne Zeilenende, beginnt das Sprachmenü beim ersten Besuch jetzt trotzdem auf einer

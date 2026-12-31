@@ -20,6 +20,7 @@ from cli.cliStationIdent import get_station_id_obj
 from cli.cli_main import login_pw as lp
 from core.security import conn_ip, get_security
 from fnc.str_fnc import find_eol
+from fnc.line_end import to_cr
 from cfg.log_helpers import log_throttled, safe_text
 from cfg.logger_config import logger, BBS_LOG
 from cfg.popt_config import POPT_CFG
@@ -168,6 +169,9 @@ def parse_rx_mail(headers: dict, msg: bytes, log_tag: str):
         msg = subject + eol + msg
     # F1: line based split like fbb, the raw text is kept (B2)
     raw_msg     = msg
+    # GCV-68 (BBS-311): CR LF, LF CR and a lone LF are one line end each (fnc.line_end) - find_eol knows no LF CR,
+    # a CR split left the LF in front of every next line (stored as an empty line); a mixed text split at one EOL
+    msg, eol    = to_cr(msg), b'\r'
     parts       = split_fwd_message(msg, eol)
     lines       = [parts['subject']]
     h1_lines    = [parts['subject']] + parts['stamps']

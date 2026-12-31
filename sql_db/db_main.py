@@ -4,13 +4,13 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from bbs.bbs_constant import CR, LF
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger, BBS_LOG
 from cfg import constant
 from cfg.constant import MYSQL, SQL_TIME_FORMAT
 from fnc.sql_fnc import search_sql_injections
 from fnc.str_fnc import convert_str_to_datetime
+from fnc.line_end import to_cr
 from sql_db.db_aprs_wx import AprsWxDBMixin
 from sql_db.db_base import DBBase
 from sql_db.db_bbs_read import BbsReadDBMixin
@@ -472,7 +472,6 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
         return bool(ret and ret[0][0])
 
     def bbs_insert_msg_fm_fwd(self, msg_struc: dict):
-        eol = CR + LF
         bid = msg_struc.get('bid_mid', '')
         from_call = msg_struc.get('sender', '')
         from_bbs = msg_struc.get('sender_bbs', '')
@@ -482,8 +481,10 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
         to_call = msg_struc.get('receiver', '')
         subject = msg_struc.get('subject', '')
         path = str(msg_struc.get('path', []))
-        msg = msg_struc.get('msg', b'').replace(eol, LF)
-        header = msg_struc.get('header', b'').replace(eol, LF)
+        # GCV-68 (KOORDINATION>BBS-311, doc/protokolle/zeilenende.md): a new mail is stored with CR line ends (CR LF,
+        # LF CR, LF -> CR); before CR LF became LF. Stored mails stay as they are - every reader takes both
+        msg = to_cr(msg_struc.get('msg', b''))
+        header = to_cr(msg_struc.get('header', b''))
         msg_size = msg_struc.get('message_size', '')
         msg_time = msg_struc.get('time', '')
         rx_time = datetime.now().strftime(SQL_TIME_FORMAT)
