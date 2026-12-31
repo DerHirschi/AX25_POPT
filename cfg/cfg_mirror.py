@@ -33,7 +33,9 @@ None, dict, list). The config has bytes (KISS init/end commands, AUTOMAIL header
 axip_add, ...) that must come back as they were (a socket address must stay a tuple). get_area hands the value
 out in wire form; set_area / set_areas / apply_set* take the wire form or the plain config value alike (from_wire
 leaves a value without tags as it is). A bytes value becomes {WIRE_BYTES: hex}, a tuple {WIRE_TUPLE: [...]}, a
-config dict that happens to look like a tag {WIRE_DICT: {...}}.
+config dict that happens to look like a tag {WIRE_DICT: {...}}. KOORDINATION>CORE-273 (live: cfg.get failed with
+'not plain data: datetime'): a datetime becomes {WIRE_DATETIME: isoformat}, a date {WIRE_DATE: isoformat}, a
+timedelta {WIRE_TIMEDELTA: [days, seconds, microseconds]} - back as the same type, never a one-way str().
 
 Writing from a window (Fern-GUI S2 Auftrag 4): CfgMirror.transaction().
     with mirror.transaction() as tx:            # nested calls (settings window + its tabs) share one transaction
@@ -48,6 +50,7 @@ Without a client (no UI port: tests, a window without the main window) the areas
 apply_set, synchronously, the same checks as the core's cfg.set.
 """
 import copy
+import datetime
 import functools
 import hashlib
 import logging
@@ -62,7 +65,10 @@ logger = logging.getLogger(__name__)
 WIRE_BYTES = '__bytes__'        # wire form (to_wire): {WIRE_BYTES: hex}
 WIRE_TUPLE = '__tuple__'        # {WIRE_TUPLE: [items]}
 WIRE_DICT = '__dict__'          # {WIRE_DICT: {...}}: a config dict whose only key is one of these tags
-WIRE_TAGS = (WIRE_BYTES, WIRE_TUPLE, WIRE_DICT)
+WIRE_DATETIME = '__datetime__'  # {WIRE_DATETIME: isoformat()} (CORE-273)
+WIRE_DATE = '__date__'          # {WIRE_DATE: isoformat()}
+WIRE_TIMEDELTA = '__timedelta__'    # {WIRE_TIMEDELTA: [days, seconds, microseconds]}
+WIRE_TAGS = (WIRE_BYTES, WIRE_TUPLE, WIRE_DICT, WIRE_DATETIME, WIRE_DATE, WIRE_TIMEDELTA)
 
 
 def to_wire(value):
@@ -79,6 +85,12 @@ def to_wire(value):
         return {WIRE_TUPLE: [to_wire(item) for item in value]}
     if kind in (bytes, bytearray):
         return {WIRE_BYTES: bytes(value).hex()}
+    if kind is datetime.datetime:
+        return {WIRE_DATETIME: value.isoformat()}
+    if kind is datetime.date:
+        return {WIRE_DATE: value.isoformat()}
+    if kind is datetime.timedelta:
+        return {WIRE_TIMEDELTA: [value.days, value.seconds, value.microseconds]}
     return value
 
 
@@ -94,12 +106,31 @@ def from_wire(value):
                 return tuple(from_wire(x) for x in item)
             if key == WIRE_DICT and type(item) is dict:
                 return {k: from_wire(x) for k, x in item.items()}
+            back = _time_from_wire(key, item)
+            if back is not None:
+                return back
         return {key: from_wire(item) for key, item in value.items()}
     if kind is list:
         return [from_wire(item) for item in value]
     if kind is tuple:
         return tuple(from_wire(item) for item in value)
     return copy.deepcopy(value)
+
+def _time_from_wire(key, item):
+    """ CORE-273: a datetime / date / timedelta tag back as its type; None if it is none (then a plain dict).
+    A malformed one is a ValueError (set_area: ERR_INVALID), as a bytes tag that is no hex """
+    if key == WIRE_DATETIME and type(item) is str:
+        return datetime.datetime.fromisoformat(item)
+    if key == WIRE_DATE and type(item) is str:
+        return datetime.date.fromisoformat(item)
+    if key == WIRE_TIMEDELTA and type(item) in (list, tuple) and len(item) == 3 \
+            and all(type(x) is int for x in item):
+        try:
+            return datetime.timedelta(days=item[0], seconds=item[1], microseconds=item[2])
+        except OverflowError:
+            raise ValueError('timedelta out of range') from None
+    return None
+
 
 VERSION_KEY = 'popt_ver'        # same key as cfg/popt_config.VERSION_KEY (no import: that module loads the config)
 CONST = None                    # reading call that does not depend on any area (factory values)

@@ -506,8 +506,17 @@ def check_expect(current, changes, expect):
 
 def _wire(value) -> str:
     """ a value as the client got it over the wire (JSON: tuples are lists, dict keys text) - True, 1 and 1.0 stay
-    three values; something JSON cannot hold compares by its repr """
+    three values; something JSON cannot hold compares by its repr. The config's wire tags (cfg_mirror: bytes,
+    tuple, datetime ...) count as their value: the core's datetime and the client's {'__datetime__': iso} match """
+    from cfg.cfg_mirror import WIRE_TUPLE, from_wire, to_wire
+    try:
+        value = to_wire(from_wire(value))
+    except (ValueError, TypeError):
+        pass                            # a malformed tag: compared as it is (then no match)
+
     def norm(v):
+        if isinstance(v, dict) and len(v) == 1 and isinstance(v.get(WIRE_TUPLE), list):
+            return [norm(x) for x in v[WIRE_TUPLE]]     # a tuple and a list are one value over JSON
         if isinstance(v, dict):
             return {str(k): norm(x) for k, x in v.items()}
         if isinstance(v, (list, tuple)):
