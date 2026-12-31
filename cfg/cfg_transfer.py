@@ -928,6 +928,30 @@ def _bln_lines_stopped(old, new, kept):
         kept.append('aprs_ais.aprs_bln_tx.active')
 
 
+# GCV-96 (blackbox E10.08G, handbook: 1 to 7): written out, cfg imports nothing from ax25aprs (CONFIG>APRS-12);
+# a test compares them with ax25aprs.aprs_limits_constant
+DIGI_MAX_HOPS_RANGE = (1, 7)
+DIGI_MAX_HOPS_DEFAULT = 2
+
+
+def _digi_hops_in_range(old, new, kept):
+    """ aprs_digi.digi_max_hops of the file outside 1..7 (or no whole number) is not taken: the local value stays
+    (the default if that is unusable too); kept gets the path. Before, 0 and 9 were stored without a word (the digi
+    itself clamps them, but the settings showed a value the handbook does not allow). """
+    if not isinstance(new, dict) or 'digi_max_hops' not in new:
+        return
+    low, high = DIGI_MAX_HOPS_RANGE
+
+    def usable(value):
+        return isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
+
+    if usable(new['digi_max_hops']):
+        return
+    before = (old or {}).get('digi_max_hops') if isinstance(old, dict) else None
+    new['digi_max_hops'] = before if usable(before) else DIGI_MAX_HOPS_DEFAULT
+    kept.append('aprs_digi.digi_max_hops')
+
+
 def _beacons_stopped(old, new, kept):
     """ D13.28: a beacon of the file (beacon_tasks) arrives switched off unless the same entry (port, own call,
     destination, type - _local_entry_id) is on here already; with the beacons switched on it would send at once.
@@ -1825,6 +1849,8 @@ def _build_section(cfg, name, payload, mode, stripped_paths, kept=None, weaker=N
         _converse_links_never_switched_on(old.get('converse'), new['converse'])
     if not local and 'aprs_ais' in new and 'aprs_ais' in payload:
         _bln_lines_stopped(old.get('aprs_ais'), new['aprs_ais'], kept if kept is not None else [])
+    if 'aprs_digi' in new and 'aprs_digi' in payload:
+        _digi_hops_in_range(old.get('aprs_digi'), new['aprs_digi'], kept if kept is not None else [])
     if not local and 'beacon_tasks' in new and 'beacon_tasks' in payload:
         _beacons_stopped(old.get('beacon_tasks'), new['beacon_tasks'], kept if kept is not None else [])
     if 'routing' in new and 'routing' in payload:
