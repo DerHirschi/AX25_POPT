@@ -86,7 +86,6 @@ KNOWN = {
 # GCV-8 (APRS settings save unchanged changed be_tracer_wide): fixed on 055811752 (31.12., local and remote)
 # GCV-23 (RX-Echo, MCast: the page read by a query of its own, unread for good): fixed by CfgMirror.settle (31.12.)
 # GCV-11 (port state remote 'not initialised' while it runs): unknown, asked again async (31.12.)
-# GCV-37 (BBS window counters, local port table empty): fixed by the BBS window, frozen snapshots as Mappings (31.12.)
     ('menu:user_db', '.!frame.!frame.!frame.!frame2.!treeview'): (
         ('x10',),
         'GCV-17 (31.12.): menu > user DB, x10 - the remote list stays empty (local 500 rows of 2073), no hint'),
