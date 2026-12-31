@@ -191,8 +191,11 @@ def intern_pair_cfgs(ids, emu_id: int, new_port_cfg, stat_cfgs: dict, names=('',
 
 def create_intern_pair(store, parm: dict, emu_id: int, new_port_cfg, names=('', '')):
     """ Saves a new INTERN pair and makes B the radio port of parm (parm_tnc2emu, changed in place).
-    -> (a_id, b_id) or None when there are no two free port numbers. """
-    ids = plan_intern_pair(store.get_port_CFGs())
+    -> (a_id, b_id) or None when there are no two free port numbers. The emulator's own number is never one of
+    them, also while the emulator is new and not stored yet (DIREWOLF-74: the port window saved the pair first, A
+    took the emulator's number, the emulator's save then overwrote A - B was left alone with peer = the emulator,
+    and the start of A reinit the emulator a second time) """
+    ids = plan_intern_pair({**store.get_port_CFGs(), emu_id: {}})
     if ids is None:
         return None
     for port_id, cfg in intern_pair_cfgs(ids, emu_id, new_port_cfg, store.get_stat_CFGs(), names).items():
