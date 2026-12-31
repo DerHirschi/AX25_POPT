@@ -52,8 +52,9 @@ class TestNetxModel(unittest.TestCase):
         self.assertEqual((form['netx'], form['netx_interval'], form['wp_ask_auto'], form['wp_ask_gap_h']),
                          (False, 'weekly', False, 6))
         self.assertEqual(nm.check_form(dict(form, wp_ask_gap_h=0)), [('wp_ask_gap_h', 'bbs_err_k1_range', '0')])
-        self.assertEqual(nm.check_form(dict(form, netx_interval='daily')),
-                         [('netx_interval', 'bbs_err_k1_value', 'daily')])
+        self.assertEqual(nm.check_form(dict(form, netx_interval='daily')), [])         # R83 BBS-302: allowed
+        self.assertEqual(nm.check_form(dict(form, netx_interval='hourly')),
+                         [('netx_interval', 'bbs_err_k1_value', 'hourly')])
         self.assertEqual(nm.check_form(form), [])
 
     def test_sub_active(self):

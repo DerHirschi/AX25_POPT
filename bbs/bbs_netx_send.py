@@ -3,11 +3,12 @@ NETX sender of the kinds routes and links (doc/protokolle/bbs_netx.md 2.1, 3.2, 
 KOORDINATION>BBS-255).
 
 Per PoPT partner with netx and the kind on (bbs_cfg_compat.netx_on):
-* interval run: weekly (Monday) or monthly (first Monday of the month) at 03:30 local time plus a random offset of
-  0-30 min, given once per partner and kept; a whole run of each kind on, at most once per slot. A kind switched
+* interval run: daily (R83, KOORDINATION>BBS-302), weekly (Monday) or monthly (first Monday of the month) at 03:30
+  local time plus a random offset of 0-30 min, given once per partner and kept (the same offset every day); a whole run of each kind on, at most once per slot. A kind switched
   on waits for its next slot ('send now' sends at once).
 * change update (3.2.1, global switch netx_change_update): rows changed against what was sent last -> after the
-  quiet time, at most one a UTC day, never when an interval run is due within 24 h (ChangeThrottle). A delta is
+  quiet time, at most one a UTC day, never when an interval run is due within 24 h (ChangeThrottle). With 'daily'
+  the next run is always within 24 h: there is NO change update at all - on purpose, the daily run carries it. A delta is
   built against the last whole run (delta=<its seq>, its snapshot), a delta bigger than half goes whole. A change
   that went back sends nothing.
 * send now: one whole run of each kind on, at most one a UTC day per partner and kind.
@@ -61,6 +62,8 @@ def _slot_at(y, m, d, offset: int) -> float:
 
 
 def _is_slot_day(interval: str, tm) -> bool:
+    if interval == 'daily':
+        return True                 # every day 03:30 + the partner's offset (no change update: see the head)
     return tm.tm_wday == 0 and (interval != 'monthly' or tm.tm_mday <= 7)
 
 

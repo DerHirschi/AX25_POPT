@@ -51,7 +51,7 @@ class TestSet(unittest.TestCase):
         self.sec.audit.assert_not_called()
 
     def test_only_the_key_forms(self):
-        for call, key, value in (('MD2BBS', 'netx', 1), ('MD2BBS', 'netx', 'on'), ('MD2BBS', 'netx_interval', 'daily'),
+        for call, key, value in (('MD2BBS', 'netx', 1), ('MD2BBS', 'netx', 'on'), ('MD2BBS', 'netx_interval', 'hourly'),
                                  ('', 'netx_change_quiet_min', 9), ('', 'netx_change_quiet_min', 241),
                                  ('', 'netx_change_quiet_min', True), ('', 'netx_change_quiet_min', 30.0),
                                  ('MD2BBS', 'netx_tell_ip_links', True),    # a box key with a call

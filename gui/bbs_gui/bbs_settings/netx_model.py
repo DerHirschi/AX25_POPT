@@ -16,7 +16,8 @@ KEYS = WP_KEYS + NETX_KEYS
 NETX_SUB = ('netx_routes', 'netx_links', 'netx_udb', 'netx_interval')      # active only while netx is on
 WP_MODES = NEW_KEYS['wp_out']['values']                 # off / on / auto
 WP_INTERVALS = NEW_KEYS['wp_out_interval']['values']    # daily / weekly
-NETX_INTERVALS = NEW_KEYS['netx_interval']['values']    # weekly / monthly
+NETX_INTERVALS = NEW_KEYS['netx_interval']['values']    # daily / weekly / monthly (daily: R83 BBS-302)
+NETX_INTERVAL_FACTORY = NEW_KEYS['netx_interval']['factory']     # weekly - not the first of the list
 GAP_LOW, GAP_HIGH = k1_form.bounds('wp_ask_gap_h')
 
 

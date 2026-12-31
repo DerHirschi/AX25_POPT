@@ -68,7 +68,10 @@ NETX exchange (button in the partner tab, per partner):
  WP mails to WP@ this box are taken only from the forward of a partner;
    they land in no mailbox and are never answered.
  NETX with this partner (PoPT partners only, off by default): share routes
-   and links (calls, no addresses), interval weekly or monthly.
+   and links (calls, no addresses), interval daily, weekly (default) or
+   monthly. Daily: no change update of its own (the daily run carries it);
+   the partner keeps 4 runs, so only 4 days of history, and the route audit
+   reacts faster. More writes on the SD card.
    Share user data (instead of WP): the own user DB as UDS1 data instead of
    WP lines, only with a registered sync partner of the user DB and PoPT
    from 2.127.102; older partners keep getting WP lines. What comes in goes

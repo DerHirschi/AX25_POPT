@@ -4,7 +4,7 @@ partner, opened by the button in the partner tab (no new tab, the main frame nev
 - WP: WP out off / on / auto, interval daily / weekly (for on), the help says that name, QTH and zip of the own users
   go public (SECURITY>BBS-94 KANN 1); asking WP automatically after the first contact, the gap between two requests
   (1-168 h) and 'For all partners' (the ticked state to every configured partner).
-- NETX: the switch and the kinds routes / links, interval weekly / monthly (the kinds only while the switch is on).
+- NETX: the switch and the kinds routes / links, interval daily / weekly / monthly (the kinds only while the switch is on).
   netx_udb since R83 A6 (bbs_netx.md 3.7).
 The NETX switches share data of the station (a warning line: every change is audited, bbs_share_audit - no step-up,
 user 29.12.); the WP group says that WP goes only when entries changed (FBB /U, KOORDINATION>BBS-264). A partner
@@ -300,7 +300,7 @@ class BBSNetxDialog(tk.Toplevel):
                 'wp_ask_auto': bool(self._ask.get()), 'wp_ask_gap_h': self._gap_value(),
                 'netx': bool(self._netx.get()), 'netx_routes': bool(self._routes.get()),
                 'netx_links': bool(self._links.get()), 'netx_udb': bool(self._udb.get()),
-                'netx_interval': self._netx_ivs.get(self._netx_iv.get(), nm.NETX_INTERVALS[0])}
+                'netx_interval': self._netx_ivs.get(self._netx_iv.get(), nm.NETX_INTERVAL_FACTORY)}
 
     def ask_all(self):
         """ 'For all partners': the ticked state to every configured partner of the window config (OK keeps it,

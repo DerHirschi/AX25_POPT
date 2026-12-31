@@ -68,7 +68,10 @@ NETX-Austausch (Knopf im Partner-Reiter, je Partner):
  WP-Mails an WP@ dieser Box nimmt die BBS nur aus dem Forward eines
    Partners an; sie landen in keinem Postfach und werden nie beantwortet.
  NETX mit diesem Partner (nur PoPT-Partner, ab Werk aus): Routen und Links
-   teilen (Rufzeichen, keine Adressen), Abstand wöchentlich oder monatlich.
+   teilen (Rufzeichen, keine Adressen), Abstand täglich, wöchentlich (Werk)
+   oder monatlich. Täglich: kein eigenes Änderungsupdate (der tägliche Lauf
+   bringt es mit); der Partner hält 4 Läufe, also nur 4 Tage Verlauf, und das
+   Routen-Audit reagiert schneller. Mehr Schreiblast auf der SD-Karte.
    Nutzerdaten teilen (statt WP): die eigene Nutzer-DB als UDS1-Daten statt
    WP-Zeilen, nur mit einem eingetragenen Sync-Partner der Nutzer-DB und
    PoPT ab 2.127.102; ältere Partner bekommen weiter WP-Zeilen. Was ankommt,

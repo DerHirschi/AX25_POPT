@@ -40,7 +40,9 @@ NEW_KEYS = {
     'netx_routes':     dict(scope='partner', old=False, factory=False, values=(False, True), stage='R82'),
     'netx_links':      dict(scope='partner', old=False, factory=False, values=(False, True), stage='R82'),
     'netx_udb':        dict(scope='partner', old=False, factory=False, values=(False, True), stage='R82'),
-    'netx_interval':   dict(scope='partner', old='weekly', factory='weekly', values=('weekly', 'monthly'),
+    # R83 (user 31.12., KOORDINATION>BBS-302): 'daily' beside weekly / monthly, factory stays weekly. An older core
+    # reads 'daily' as not allowed -> its old value weekly (new_key), so a new config never stops an old box
+    'netx_interval':   dict(scope='partner', old='weekly', factory='weekly', values=('daily', 'weekly', 'monthly'),
                             stage='R82'),
     # 3.2.1: the change update new and kept on (user decision); quiet time 10-240 min; IP links never by default
     'netx_change_update': dict(scope='box', old=True, factory=True, values=(False, True), stage='R82'),

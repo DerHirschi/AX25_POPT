@@ -38,7 +38,7 @@ Example calls: MD1BBS (own box), MD2BBS and MD3BBS (PoPT partners), MD4FBB (FBB 
 ## 1. Purpose
 
 1. **PRIO 127 (a): make FWDNEG usable end to end.** Today (R74) the button sits in a dialog of the partner tab; after "connecting" the sysop sees nothing until a draft appears; a failure is only in the BBS log; drafts are lost at a restart; after `NEG ACCEPT` side A does not learn the H address of B. Section 3.1 closes these gaps without a new protocol version.
-2. **PRIO 127 (b): regular exchange** of forward routes and links (and, if wanted, user DB data, PRIO 122) between PoPT BBS, weekly or monthly. Control and monitoring in the BBS window (PRIO 120 e).
+2. **PRIO 127 (b): regular exchange** of forward routes and links (and, if wanted, user DB data, PRIO 122) between PoPT BBS, weekly or monthly (daily since R83, KOORDINATION>BBS-302). Control and monitoring in the BBS window (PRIO 120 e).
 3. **PRIO 129: read the reports of other PoPT stations.** `core/notify/status_block.parse_block()` exists but is never called. Received POPTST reports and NETX blocks become one store of *reported* network data. From it come the network picture (section 3.5), better route suggestions (rule B11) and, as the last stage, an automatic mode with hard limits.
 4. **PRIO 122: user DB sync that spares AX.25.** `UDB GET` (the whole public user DB as a file, up to 64 KiB) is no longer offered on pure AX.25. By mail, FBB partners get standard WP lines; PoPT partners get a UDS1 delta.
 
@@ -237,8 +237,13 @@ build routes + links (+ udb delta)  -> PN NETX@MD2BBS.#AB.DEU.EU   ... forward .
   - Partners: configured, `netx` and the kind on (K1 keys, 3.2.1 reader), last SID PoPT of at least
     a software of `NETX_SOFTWARE` (2.1.1; PoPT from 2.127.99, the first version with the reader). Kinds `routes` and
     `links`; `udb` since R83 A6 (see the bullet **Kind udb** below).
-  - Slot: Monday (weekly) or the first Monday of the month (monthly) 03:30 local time plus 0–30 min per partner
-    (random once, kept). A kind switched on waits for its next slot; `BBS.netx_send_now(call)` sends whole runs
+  - Slot: every day (daily, R83 KOORDINATION>BBS-302), Monday (weekly, factory) or the first Monday of the month
+    (monthly) 03:30 local time plus 0–30 min per partner (random once, kept; daily: the same offset every day).
+    **Daily has no change update:** the next interval run is always within 24 h, so the rule below ("a whole
+    interval run due within 24 h makes the change update wait") holds every change for it - on purpose.
+    Receiver side checked (BBS-596): at most 2 runs a UTC day per kind (interval + 'send now') against
+    `RUNS_A_DAY` = 3 of the SeqStore; the report store keeps 4 runs per kind, so with daily only 4 days of history,
+    and the route audit (B11 "last 2 runs") reacts within 2 days. More SQLite writes at the receiver (SD card). A kind switched on waits for its next slot; `BBS.netx_send_now(call)` sends whole runs
     at once, at most one a UTC day per kind.
   - Rows: `routes_rows` from `fwdPaths`; `links_rows` from the forward partners (F, age from the last forward
     session), the NET/ROM neighbours (N, state from the link, medium `I` for an AXIP/Telnet port only with
@@ -318,7 +323,8 @@ or is applied by the step of the automatic mode, within the limits of 3.6, exact
   `bbs/bbs_netx_reader.py`, registered as the `NETX` reader of the service intake (3.9.1), so it runs in the BBS
   cron.
   - Partner switches (K1 keys of `bbs/bbs_cfg_compat.py`, kept and new partners off): `netx`, `netx_routes`,
-    `netx_links`, `netx_udb`, `netx_interval` (`weekly`/`monthly`). The sender must be a configured partner with
+    `netx_links`, `netx_udb`, `netx_interval` (`daily`/`weekly`/`monthly`; an older core reads `daily` as not
+    allowed and falls back to `weekly`). The sender must be a configured partner with
     `netx` and the kind on, else `off`: nothing stored, no seq, no rate.
   - Order: `parse`, the row types, origin and signature (`check`; the key from `SyncPartners`, a broken key store
     counts as key expected), `SeqStore.take`, the store.
