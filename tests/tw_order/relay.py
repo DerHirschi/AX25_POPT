@@ -169,17 +169,22 @@ class Relay:
         receiver takes them - repeats (the same N(S) again) once only """
         out = []
         expect = None
+        fresh = False
         for rec, f, modulo in self.frames(label, src, dst, since):
             if rec['dead'] or rec['t_out'] is None:
                 continue
             flag = f.ctl_byte.flag
             if flag in ('SABM', 'SABME'):
-                expect = 0
-                out = []                # a new connection of the pair: its stream starts here
+                fresh = True            # maybe a new connection of the pair - or only a repeat of the SABM (T1)
                 continue
             if flag != 'I':
                 continue
             ns = int(f.ctl_byte.ns)
+            if fresh:
+                fresh = False
+                if ns == 0 or expect is None:
+                    out = []            # numbering starts again: a new connection, its stream starts here
+                    expect = ns
             if expect is None:
                 expect = ns
             if ns != expect:

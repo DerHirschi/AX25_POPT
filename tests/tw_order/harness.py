@@ -126,11 +126,12 @@ class Net:
     """ the three instances and the relay; with_z False: U and N only """
 
     def __init__(self, form='mock', with_z=True, users=(USER,), n2=5, node_auto=None, gui=True, gui_line_s=0.0,
-                 ctext_mul=1):
+                 ctext_mul=1, port_extra=None):
         from tests.tw_order.relay import Relay
         self.form = form
         f = FORMS[form]
         port = dict(f['port'])
+        port.update(port_extra or {})          # e.g. the T2 trap: a fast baud rate, T1 short enough to run out
         self.base = tempfile.mkdtemp(prefix='tw_order_')
         # load form: C-texts ctext_mul times as long (numbered copies; the last line stays the marked one)
         CT = {c: '\r'.join([f'{t} copy {i:02d}' for i in range(ctext_mul - 1)] + [t]) for c, t in CTEXT.items()}
