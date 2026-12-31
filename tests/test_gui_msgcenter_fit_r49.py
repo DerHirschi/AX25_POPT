@@ -34,6 +34,10 @@ def _minsize(win) -> tuple:
     return (w, h) if w > 1 and h > 1 and (w, h) != default else None
 
 
+# KOORDINATION 31.12. (Win VM under load): the fit measures room, not speed - the window's reads may take longer than
+# the 3 s of the window tests (test_gui_msgcenter_window.pump) on a slow host
+PUMP_S = 30
+
 @unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestMessageCenterFit(_ab._Base):
     def each(self, check):
@@ -84,10 +88,10 @@ class TestMessageCenterFit(_ab._Base):
                 if not win._tree.exists(folder):
                     continue
                 win.show(folder)
-                self.pump(win)
+                self.pump(win, timeout=PUMP_S)
                 if folder == 'pms_in' and win._list.get_children():
                     win._list.selection_set(win._list.get_children()[0])
-                    self.pump(win, until=lambda: win._mail is not None)
+                    self.pump(win, until=lambda: win._mail is not None, timeout=PUMP_S)
                     # B9 (R83): with the red line 'text incomplete' under the head as well
                     win._show_incomplete({'text_incomplete': True})
                     for route_on in (True, False):
