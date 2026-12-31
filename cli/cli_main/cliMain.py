@@ -63,6 +63,7 @@ from fnc.ansi_strip import announce_peer_ansi
 from fnc.file_fnc import get_str_fm_file
 from fnc.str_fnc import get_time_delta, zeilenumbruch_lines, get_strTab, find_eol
 from fnc.ax25_fnc import validate_ax25Call
+from fnc.line_end import eol_border
 from cli.cli_call_ok import call_ok
 from cfg.logger_config import logger
 from cfg.log_helpers import Throttle, log_throttled
@@ -2100,7 +2101,12 @@ class DefaultCLI(object):
     ##############################################
     def cli_exec(self, inp=b''):
         """ Exec on RX """
-        data = bytes(inp)
+        # GCV-67 (zeilenende.md rule 4): a CR LF / LF CR cut by the frame border is ONE line end in every state -
+        # the line ran at its CR, the LF starting the next frame is dropped (before: an empty line, e.g. one more
+        # Return at the side stop, an empty title or line in a mail)
+        data, self._rx_eol_open = eol_border(self.__dict__.get('_rx_eol_open'), inp)
+        if inp and not data:
+            return
         self._charset_feed(data)
         self._feed_banner(data)
         if self._prefix_lines(data):

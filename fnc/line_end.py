@@ -26,6 +26,22 @@ def split_lines(data: bytes) -> tuple:
     return parts[:-1], parts[-1]
 
 
+def eol_border(open_eol, data: bytes) -> tuple:
+    """ Rule 4 for a stream that is passed on as bytes (a CLI's input frames, GCV-67): (data without the LF of a
+        CR LF - or the CR of an LF CR - cut by the frame border, the single CR/LF ending data or None). open_eol is
+        the second value of the call for the frame before. An empty piece keeps the state. """
+    data = bytes(data or b'')
+    if not data:
+        return data, open_eol
+    if open_eol is not None and data[0] == _PAIR[open_eol]:
+        data = data[1:]
+    last = None
+    for last in _EOL.finditer(data):
+        pass
+    single = last is not None and last.end() == len(data) and len(last.group()) == 1
+    return data, (data[-1] if single else None)
+
+
 class LineSplitter:
     """ The rule across frames: feed() returns the complete lines (without line end) as soon as their line end
         is there - a line ending in CR runs at once, the LF of a CR LF cut by the frame border is dropped when it
