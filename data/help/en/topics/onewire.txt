@@ -1,0 +1,34 @@
+# PoPT CLI help (onewire, en) - lines <= 79 chars, see data/help/README.txt
+@short 1-Wire sensors (DS18B20): states, errors and what helps
+@see GPIO, AUTOMATION, FERN_GPIO
+Settings > 1-Wire shows the temperature and state of each sensor, locally
+and in the remote GUI the same. The page follows new values by itself (in
+the read interval). Every sensor is read on its own: one bad sensor does
+not take the values of the others.
+States:
+ found             The value is valid.
+ Error: CRC        The checksum is wrong (w1_slave "NO"). The data came
+                   in disturbed.
+ Error: read       Reading failed (mostly EIO, the kernel's answer to a CRC
+                   error; else rights or the bus gone).
+ Error: value      The file holds no number.
+ 85 °C dropped     85.0 °C is the value after power-on or a reset of the
+                   DS18B20, without a measurement. It counts only when the
+                   sensor was near 85 °C before (5 °C) or the value comes
+                   three times in a row.
+ not found         The sensor is gone from the bus (unplugged, cable,
+                   broken).
+Without a valid value the text variable $1wire-<n> shows "n/a". Rules see
+no value and do not fire on it. MQTT sends only valid values. The
+statistics show the state with its reason, e.g. "error (eio)".
+What helps:
+ - Check the wiring: firm contacts, short leads, no cable next to mains or
+   transmitter leads. Run long leads twisted.
+ - Pull-up: 4.7 kOhm between data and 3.3 V. With long leads or many
+   sensors smaller (e.g. 2.2 kOhm).
+ - Supply: sensors on parasite power give 85 °C more often. Better connect
+   VDD to 3.3 V.
+ - If one sensor keeps giving errors while the others on the same bus are
+   fine: replace the sensor.
+ - "not found" after a replacement: the new sensor has a new id. "Read
+   bus", then "Remove missing".
