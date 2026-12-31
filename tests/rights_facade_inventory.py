@@ -345,6 +345,7 @@ INVENTORY = {
     'mh_recent': 'Q:viewer:local',
     'monitor': 'Q:admin:net',
     'monitor.rx_echo': 'C:operator:local',
+    'mqtt.paho': 'Q:admin:admin',
     'net.graph': 'Q:operator:local',
     'net.live_edges': 'Q:viewer:local',
     'net.nr_route': 'Q:operator:local',
