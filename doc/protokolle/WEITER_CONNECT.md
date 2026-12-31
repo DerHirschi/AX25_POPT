@@ -44,9 +44,11 @@ im User-DB-Eintrag des Knotens ein.
 - „Reconnected to“ und die neuen Endzeilen („Link to X lost“, „Disconnected fm X“, „*** X disconnected“) zählen:
   - am Zeilenanfang des zusammengesetzten Stroms, auch über Frames hinweg;
   - nie zitiert;
-  - nie im Lesefenster, also nach unserem R, RN, L, LM … bis zum nächsten Prompt. Im Lesefenster zählt als Prompt
-    nur einer, der das aktuelle Rufzeichen nennt oder gelernt ist; ein bloßes Frame-Ende mitten im Text
-    (`https:`, `Subject:`) beendet es nicht (GCV-100).
+  - im Lesefenster (nach unserem R, RN, L, LM … bis zum nächsten Prompt) nur, wenn danach der Prompt des Knotens
+    kommt, zu dem sie führen (GCV-103); sonst bleibt alles, wie es ist („nicht eindeutig“).
+  - Das Lesefenster endet nur an einem Prompt, der das aktuelle Rufzeichen nennt oder gelernt ist. Ein bloßes
+    Frame-Ende mitten im Text (`https:`, `Subject:`) beendet es nicht (GCV-100), der Seitenstopp der Box auch
+    nicht (GCV-101).
 - Eine Endzeile nimmt nur den aktuellen Hop ab.
 - Der Kanal wechselt sofort. Als Route (Live-Kante) zählt der Wechsel erst, wenn der nächste Prompt oder C-Text
   das Rufzeichen nennt. Sonst ist er „nicht eindeutig“ und zählt nicht.
@@ -271,7 +273,7 @@ CORE-FWDCONN-R83 (`fwd_connect.py` rules 7a-7e). Expectation table of the Testwa
    - At a line start of the joined receive stream (3.5), so also in the middle of a frame after `Link setup to …`
      and over frames (PacLen 60/80).
    - Never quoted: a line starting with `>` does not match.
-   - Never in the **read window**. It opens with a line of ours whose first word is a read command
+   - Not at once in the **read window**. It opens with a line of ours whose first word is a read command
      (`READ_WORDS`: R, RN, RM, RA, READ, L, LM, LN, LL, LB, LR, LA, LIST). It ends at the first of:
      - the next prompt of the remote side (a frame ending in a prompt-shaped tail, 3.7.5) that names the
        current call, or a learnt prompt of a hop of the link (this one or one below). GCV-100 (Jagd R83 J83-1): a
@@ -282,6 +284,13 @@ CORE-FWDCONN-R83 (`fwd_connect.py` rules 7a-7e). Expectation table of the Testwa
        "other line" of ours;
      - our next other line;
      - `READ_WINDOW_S` (600 s).
+   - GCV-103 (Jagd R83 J83-3, coordinator decision after the user rule of 31.12. "Reconnect im Lesefenster mit
+     Bestätigung"): a back or end line in the read window that would take a hop off (3.3, 2.3) becomes a
+     **candidate**; nothing changes yet. When the next frame ends with the node prompt of the hop it goes to (a
+     prompt naming that call, or its learnt prompt, as 3.7.5), the window ends and the line counts as outside the
+     window: the hop goes, the route is confirmed by the same prompt. When the window ends another way (the
+     box's prompt, our next line, the time), the line stays text: no change, an INFO log line `nicht eindeutig`.
+     A line without a hop below (foreign call) is no candidate.
    - Connect answers to an open expectation are not affected by the read window.
 3. **End lines.** `Link to X lost`, `Disconnected fm X` and `*** X disconnected` (optionally with `***` or a node
    prefix) count when X is the **current** call and a hop lies below it.

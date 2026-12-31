@@ -47,6 +47,8 @@ a mail, a foreign station's text): the link took a call it never connected to. N
       and never in a read window: after a line of ours that reads (READ_WORDS: R 12, RN, L, LM ...) until the next
       prompt of the remote side, our next other line, or READ_WINDOW_S. GCV-100: in the window that prompt names
       the current call or is learnt for a hop of the link; a bare prompt-shaped frame end ('see https:') is text.
+      GCV-103: a back / end line in the window waits for the prompt of the hop it goes to (its call, or its
+      learnt prompt): then it counts; the window ends without it: 'nicht eindeutig', no change.
    c) end: 'Link to X lost', 'Disconnected fm X', '*** X disconnected' with X the CURRENT call (and a hop below
       it): the hop goes, the link is back on the hop below, unproven as after a reconnect. During an expectation
       such a line stays the end answer of 1.
@@ -455,6 +457,7 @@ class FwdConnect:
         self.rx_broken = False      # ... does not start at a line start (too long, data passed by: rx_gap)
         self.rx_mon_carry = False   # the last line of the last frame was a monitor head: skip the next line
         self.read_until = 0.0       # 7b: a read command of ours, its text is no node's line until the prompt
+        self.read_back = None       # GCV-103: (line, call) a back / end line in the read window, waits for the prompt
         self.side_stop = False      # GCV-101: the last frame end was the side stop of a box
         self.prompts = PromptBook()  # 7e
         self.route = None           # 7d: RouteCheck of the last call change
@@ -478,6 +481,8 @@ class FwdConnect:
             if line.strip() and not (self.side_stop and len(line.strip()) <= _SIDE_STOP_ANSWER):
                 # GCV-101: the answer to a side stop (Return, A, O) reads on: the window stays
                 self.read_until = now + READ_WINDOW_S if is_read_command(line) else 0.0
+                if not self.read_until:
+                    self.drop_read_back()
             self.side_stop = False
             if target:
                 self.expect_target(target, now)
@@ -553,7 +558,38 @@ class FwdConnect:
         """ 7b: a read command of ours went out and no prompt came since """
         if self.read_until and now > self.read_until:
             self.read_until = 0.0
+            self.drop_read_back()
         return bool(self.read_until)
+
+    def drop_read_back(self):
+        """ GCV-103: the read window ended without the prompt of the hop: the back / end line stays text """
+        if self.read_back is not None:
+            logger.info(f"FwdConnect: '{self.read_back[0]}' in the read window not confirmed by a prompt of "
+                        f"{self.read_back[1]} (nicht eindeutig): no change")
+        self.read_back = None
+
+    def hop_below(self, call: str, alias: str):
+        """ GCV-103: the hop back_to would take, without taking it (None: no hop below) """
+        hops = list(self.hops)
+        try:
+            return self.back_to(call, alias)
+        finally:
+            self.hops = hops
+
+    def read_back_confirmed(self, current: str, now: float):
+        """ GCV-103 (KOORDINATION>CORE-301, user rule 31.12.): the frame end is the prompt of the hop a back / end
+            line in the read window goes to (learnt, or it names its call, as 7e): the window ends, the line
+            (bytes) is returned to be taken as a line outside the window; else None """
+        cand = self.read_back
+        if cand is None or not self.reading(now) or self.rx_broken:
+            return None
+        text = prompt_shape(self.rx_buf)
+        if text is None or is_side_stop(text):
+            return None
+        if not (names_call(text, cand[1]) or self.prompts.matches(_norm(cand[1]), text)):
+            return None
+        self.read_until, self.read_back = 0.0, None
+        return cand[2]
 
     def end_hop(self, call: str, current: str):
         """ 7c: an end line naming the CURRENT call: the hop below (call, alias, call_by_alias), taken off the stack;
@@ -607,6 +643,7 @@ class FwdConnect:
                                                  for h in [hop] + [h[0] for h in self.hops])):
                 return None
             self.read_until = 0.0
+            self.drop_read_back()
         self.prompts.note(hop, text)
         return self.route_line(text, now, prompt=True)
 

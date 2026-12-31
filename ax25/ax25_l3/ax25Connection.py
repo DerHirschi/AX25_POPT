@@ -275,6 +275,11 @@ def onward_rx(conn, raw_data: bytes) -> bool:
             continue
         if _onward_line(conn, fwd, line, now):
             changed = True
+    if not changed and fwd.rx_buf:
+        # GCV-103: the prompt of the hop confirms a back / end line of the read window
+        line = fwd.read_back_confirmed(norm_call(conn.to_call_str), now)
+        if line is not None:
+            changed = _onward_line(conn, fwd, line, now)
     if changed or data or fwd.rx_buf:
         # CORE-FWDCONN-R83 7b/7d/7e: the frame end as a prompt (learnt, end of a read window, the route decided)
         _route_decided(conn, fwd.frame_end(norm_call(conn.to_call_str), now))
@@ -314,7 +319,14 @@ def _onward_line(conn, fwd, line: bytes, now: float) -> bool:
     typed = False
     if end_call is not None or answer[0]:
         if reading:
-            # 7b: the text of a mail or a list we read (until the next prompt), no node's line
+            # 7b: the text of a mail or a list we read (until the next prompt), no node's line. GCV-103: it waits
+            # for the prompt of the hop it goes to (read_back_confirmed), else it stays text
+            if end_call is not None:
+                below = fwd.hops[-1] if fwd.hops and norm_call(end_call) == norm_call(conn.to_call_str) else None
+            else:
+                below = fwd.hop_below(answer[1], answer[2])
+            if below is not None:
+                fwd.read_back = (safe_text(tmp_line), norm_call(below[0]), bytes(line))
             logger.debug(f"Conn {uid}: '{safe_text(tmp_line)}' ignored, in the read window")
             return False
         if end_call is not None:
