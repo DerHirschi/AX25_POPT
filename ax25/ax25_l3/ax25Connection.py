@@ -222,6 +222,19 @@ def _busy_args(reason, on, call: str):
 
 
 
+def station_user_db_ent(conn):
+    """ the user DB entry of the station (created if new). GCV-91 (handbook 4: UTF-8 is the default): a NEW Telnet
+        station - no entry yet, or a held guest's volatile one - gets UTF-8 instead of the entry default CP437; a
+        stored value stays, a radio / AX.25 station keeps the default as before. A function (as fwd_state): test
+        stand-ins call _set_user_db_ent unbound """
+    is_telnet = getattr(getattr(conn, 'own_port', None), 'port_kind', '') == 'TELNET'
+    known = is_telnet and conn._userDB.get_entry(conn.to_call_str, add_new=False) is not None
+    ent = conn._userDB.get_entry(conn.to_call_str)
+    if is_telnet and ent is not None and (not known or getattr(ent, 'volatile', False)):
+        ent.Encoding = 'UTF-8'
+    return ent
+
+
 def hop_is_node(conn) -> bool:
     """ fwd_connect 6.: the current hop of the link is a node the sysop set: user DB TYP NODE of source M, the value
         unchanged since (meta crc). Never a hop taken from a node's line (alias, short command: call_by_alias), never
@@ -817,18 +830,10 @@ class AX25Conn:
         return True
 
     def _get_user_db_ent(self):
-        """ the user DB entry of the station (created if new). GCV-91 (handbook 4: UTF-8 is the default): a NEW
-            Telnet station - no entry yet, or a held guest's volatile one - gets UTF-8 instead of the entry default
-            CP437; a stored value stays, a radio / AX.25 station keeps the default as before. """
-        is_telnet = getattr(getattr(self, 'own_port', None), 'port_kind', '') == 'TELNET'
-        known = is_telnet and self._userDB.get_entry(self.to_call_str, add_new=False) is not None
-        ent = self._userDB.get_entry(self.to_call_str)
-        if is_telnet and ent is not None and (not known or getattr(ent, 'volatile', False)):
-            ent.Encoding = 'UTF-8'
-        return ent
+        return station_user_db_ent(self)
 
     def _set_user_db_ent(self):
-        self.user_db_ent = self._get_user_db_ent()
+        self.user_db_ent = station_user_db_ent(self)
         if self.user_db_ent is None:
             return
         self.user_db_ent.Connects += 1
