@@ -821,6 +821,23 @@ def pin_restore(pin: str, before: str) -> list:
 GPIO_RESTORE = os.environ.get('POPT_FUNK_GC_GPIO_RESTORE', '')     # '<pin>.<func>.<pull>.<level>', e.g. 17.op.pd.lo
 
 
+GPIO_READ = os.environ.get('POPT_FUNK_GC_GPIO_READ', '')     # pins, '.' between: only read (pinctrl get)
+
+
+@unittest.skipUnless(GPIO_READ and __import__('shutil').which('pinctrl'), 'POPT_FUNK_GC_GPIO_READ not set')
+class TestGpioReadA(unittest.TestCase):
+    """ TESTWACHE R83: the pins' states before / after the other tests of a run (TestGpioReadZ), read only """
+    def test_read(self):
+        for pin in GPIO_READ.split('.'):
+            if pin.isdigit():
+                print(f'GCLG read {type(self).__name__[-1]} {time.strftime("%H:%M:%S")}: {pinctrl("get", pin)!r}',
+                      file=sys.stderr)
+
+
+class TestGpioReadZ(TestGpioReadA):
+    pass
+
+
 @unittest.skipUnless(GPIO_RESTORE and __import__('shutil').which('pinctrl'), 'POPT_FUNK_GC_GPIO_RESTORE not set')
 class TestGpioRestore(unittest.TestCase):
     """ TESTWACHE R83: one pin back to a state read before (coordination's release only): GCLG lines """
