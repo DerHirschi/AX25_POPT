@@ -118,7 +118,7 @@ class TestCommandsAreTab5(unittest.TestCase):
                 lines = f.read().split('\n')
             self.assertEqual([n for n, line in enumerate(lines) if len(line) > 79], [])
             body = '\n'.join(lines)
-            for word in ('ESC', 'I MD1ABC', 'S 1', 'C MD2ABC', 'NO SOURCE CALLSIGN', 'JHOST', '@K', 'TNC2-EMU'):
+            for word in ('ESC', 'I TNC2', 'S 1', 'C MD2ABC', 'NO SOURCE CALLSIGN', 'JHOST', '@K', 'TNC2-EMU'):
                 self.assertIn(word, body, (lang, word))
 
 

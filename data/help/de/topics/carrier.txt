@@ -1,0 +1,38 @@
+# PoPT CLI-Hilfe (carrier, de) - Zeilen <= 79, siehe data/help/README.txt
+@short Dauerträger-Schutz und TX-Sperre zwischen Dire-Wolf-Ports
+@see DIREWOLF
+Zwei Schutzfunktionen für den Sender. Beide senden selbst nichts und
+schalten keinen Hardware-Ausgang.
+Dauerträger-Schutz: Hängt die PTT eines Ports, etwa weil ein TNC abstürzt,
+stoppt PoPT den Port, sobald er länger als „Träger max.“ am Stück sendet.
+Gilt je Port für KISS seriell, KISS TCP und 6PACK, ab Werk an mit 60 s.
+  Einstellen   Port-Einstellungen, Reiter „AX.25“, Feld „Träger max.“
+               (Sekunden): 0 = aus oder 5 bis 600. Der Knopf „Zustand …“
+               daneben zeigt alle Ports mit Zustand und letzter Auslösung.
+  Quellen      Dire Wolf von PoPT mit -d o (Zeilen „PTT n = 0/1“), eine
+               PTT-Leitung am GPIO (nur lesend) oder der Sendezähler von
+               6PACK. Ohne Quelle steht im Dialog „keine PTT-Quelle“; eine
+               WARNING im Log nur beim eigenen Dire Wolf ohne -d o (dort
+               lässt sich -d o ergänzen), sonst eine INFO.
+  Stufe 1      60 s liefert der Port nichts an das Gerät; wartende Frames
+               werden verworfen, Verbindungen wiederholen später.
+  Stufe 2      kommt nach 2 s kein PTT-aus: die Dire-Wolf-Instanz von PoPT
+               startet neu (fremde Instanzen nie), 6PACK schweigt 1 s und
+               synchronisiert neu, ein anderer KISS-TNC: ERROR im Log.
+  Sperre       nach 3 Auslösungen in 10 Minuten bleibt der Port gesperrt,
+               bis der Sysop ihn freigibt („Zustand …“, „Freigeben“; fern
+               ext.carrier_release, lesend ext.carrier).
+TX-Sperre: Mehrere Funkgeräte nah beieinander stören sich. Eine Regel hält
+die Frames eines Dire-Wolf-Ports zurück, solange ein anderer Port der Regel
+sendet (PTT) oder empfängt (DCD); T1 läuft dabei nicht ab. Ab Werk aus.
+  Einstellen   Port-Einstellungen, Port mit Dire Wolf von PoPT, Unterreiter
+               „Zustand und Log“, Knopf „TX-Sperre …“ (gilt für alle
+               Dire-Wolf-Ports, „OK“ wirkt sofort). 2 bis 8 Ports je Regel,
+               höchstens 16 Regeln; Nachlauf 0 bis 10000 ms (Werk 300),
+               Höchstdauer 1000 bis 600000 ms (Werk 60000).
+  Fern         lesen mit ext.txlock, setzen mit ext.txlock_set (Audit).
+Was Dire Wolf selbst sendet (Baken der direwolf.conf), hält die Sperre
+nicht auf; dafür hat Dire Wolf den Eingang TXINH.
+Jede Auslösung, Sperre und Freigabe steht im Log, im Port-Audit und im
+Sicherheits-Audit. Mehr im Handbuch, Abschnitt „Direwolf: TX-Sperre
+zwischen Ports und Dauerträger-Schutz“.

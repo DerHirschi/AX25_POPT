@@ -9,8 +9,10 @@ Channel 0 = UI: text on channel 0 goes out as a UI frame to the
 destination of C (default CQ). Without an own callsign the TNC answers
 "NO SOURCE CALLSIGN"; the window then explains it in a line "PoPT: ...".
 First steps (each with ESC):
-  I MD1ABC     own callsign; only one of "Callsigns of the client" in the
-               port settings (a station with CLI TNC).
+  I TNC2       own callsign; only one of "Callsigns of the client" in the
+               port settings (from the factory only TNC2). The window shows
+               them at connect; on "INVALID CALLSIGN" a line "PoPT: ..."
+               says where to release more (e.g. MD1ABC).
   S 1          choose channel 1 (or the "Channel" box at the top).
   C MD2ABC     connect; then text without ESC goes to the other station.
   D            disconnect.

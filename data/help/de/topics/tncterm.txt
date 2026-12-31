@@ -9,8 +9,10 @@ Kanal 0 = UI: Text auf Kanal 0 geht als UI-Frame an das Ziel von C (ab
 Werk CQ). Ohne eigenes Rufzeichen antwortet der TNC „NO SOURCE CALLSIGN“;
 das Fenster erklärt das dann mit einer eigenen Zeile „PoPT: …“.
 Erste Schritte (jeweils mit ESC):
-  I MD1ABC     eigenes Rufzeichen; nur eines aus „Rufzeichen des Clients“
-               in den Port-Einstellungen (Station mit CLI TNC).
+  I TNC2       eigenes Rufzeichen; nur eines aus „Rufzeichen des Clients“
+               in den Port-Einstellungen (ab Werk nur TNC2). Welche, zeigt
+               das Fenster beim Verbinden; auf „INVALID CALLSIGN“ nennt eine
+               Zeile „PoPT: …“, wo weitere (z. B. MD1ABC) freigegeben werden.
   S 1          Kanal 1 wählen (oder die Auswahl „Kanal“ oben).
   C MD2ABC     verbinden; danach geht Text ohne ESC an die Gegenstation.
   D            trennen.
