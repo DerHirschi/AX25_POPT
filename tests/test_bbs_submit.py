@@ -122,8 +122,9 @@ class TestText(unittest.TestCase):
             self.assertEqual(sub.check_text('S', body, normalize=True)[2], '', body)
 
     def test_end_marks_prompt_end_the_text(self):
-        # DEV-Koordination 21.12.: the prompt never loses text; '/EX' (any case) and Ctrl-Z end it like in FBB
-        for body, out in ((b'a\r/EX\rb', b'a\r'), (b'a\n /ex \nb', b'a\n'), (b'a\r\nb\r\n/Ex\r\n', b'a\r\nb\r\n'),
+        # DEV-Koordination 21.12.: the prompt never loses text; '/EX' (any case) and Ctrl-Z end it like in FBB.
+        # KOORDINATION>BBS-311: its line ends are stored as CR (a CRLF terminal's text was stored with LF)
+        for body, out in ((b'a\r/EX\rb', b'a\r'), (b'a\n /ex \nb', b'a\r'), (b'a\r\nb\r\n/Ex\r\n', b'a\rb\r'),
                           (b'abc\x1adef', b'abc'), (b'a\r\x1a\r', b'a\r'), (b'text /EX in a line\r', None)):
             _s, got, key, _args = sub.check_text('S', body)
             self.assertEqual((key, got), ('', body if out is None else out), body)
@@ -145,7 +146,7 @@ class TestText(unittest.TestCase):
         self.assertEqual(sub.check_text('S', b'x' * 10, max_bytes=10)[2], '')
         self.assertEqual(sub.check_text('S', b'x' * 10 ** 6)[2], '')                 # prompt: no limit
         self.assertEqual(sub.check_text('S', b'a\r\nb\nc', normalize=True)[1], b'a\rb\rc')
-        self.assertEqual(sub.check_text('S', b'a\r\nb')[1], b'a\r\nb')                # prompt keeps its text
+        self.assertEqual(sub.check_text('S', b'a\r\nb')[1], b'a\rb')        # prompt: its text, the line ends CR (BBS-311)
         self.assertEqual(sub.check_text('S', 'ä')[1], 'ä'.encode())
 
     def test_texts(self):
@@ -295,7 +296,7 @@ class TestBBS(unittest.TestCase):
                    recipient_bbs='MD5BBS.#ABC.DEU.EU', subject='S', msg=b'a\r\n')
         r = self.bbs.submit_prepared(out, sync=True)
         self.assertEqual((r['ok'], r['bid'], r['fwd_bbs'], r['queued']), (True, '42_MD1BBS', ['MD5BBS'], False))
-        footered(self, self.stored[0]['msg'], b'a\r\n')           # PRIO 90: box CLI, kind user
+        footered(self, self.stored[0]['msg'], b'a\r')             # PRIO 90: box CLI, kind user; BBS-311: CR
         self.bbs.add_cli_msg_to_fwd_by_id.return_value = None
         r = self.bbs.submit_prepared(out, sync=True)
         self.assertEqual((r['ok'], r['mid'], r['text_key']), (False, 42, 'bbs_err_fwd'))

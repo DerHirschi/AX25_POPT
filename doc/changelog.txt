@@ -1,6 +1,8 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Box: Eine Mail, die an der Eingabeaufforderung von einem Terminal mit CR LF (oder nur LF) geschrieben wird,
+  speichert PoPT jetzt mit CR als Zeilenende, wie Packet-Radio es erwartet; vorher landete sie mit LF in der Box.
 - Box: Endet der eigene C-Text ohne Zeilenende, beginnt das Sprachmenü beim ersten Besuch jetzt trotzdem auf einer
   eigenen Zeile (bisher „…GrußPlease choose a language.“, GCV-52).
 - Box-Mails (Mitlesen der Listen): Ein Zeilenende (CRLF) oder ein Umlaut (UTF-8), den eine Frame-Grenze teilt,

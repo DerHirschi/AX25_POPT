@@ -15,6 +15,7 @@ Writing (new_msg, forward) is BBS.submit_user_msg in bbs_main; this module has n
 import re
 
 from bbs.bbs_constant import CNTRL_Z, CR, LF
+from fnc.line_end import to_cr
 from bbs.bbs_service_mail import is_service_address
 from bbs.bbs_subject import CTRL as _CTRL     # one set for new and reply subjects (SECURITY>BBS-148)
 from fnc.ax25_fnc import validate_ax25Call
@@ -279,7 +280,9 @@ def check_text(subject, body, max_bytes=None, normalize=False) -> tuple:
     if normalize:
         body = CR.join(_lines(body))
     else:
-        body = cut_at_end(body)
+        # the prompt: its text as typed, every line end one CR (KOORDINATION>BBS-311, doc/protokolle/zeilenende.md;
+        # a CRLF terminal's text was stored with LF - the local store turns CR LF into LF)
+        body = to_cr(cut_at_end(body))
     if max_bytes is not None and len(body) > int(max_bytes):
         return subject, b'', 'bbs_err_text_long', (len(body), int(max_bytes))
     for n, line in enumerate(_lines(body) if normalize else (), 1):
