@@ -4075,7 +4075,7 @@ STR_TABLE = {
         'Sprache auf Deutsch geändert.',
         'Language changed to English.',
         'Taal veranderd naar Nederlands.',
-        'Lange changé pour Français',
+        'Langue changée en français.',
         'Jazyk změněn na Češtinu.',
         'Język zmieniony na Polski.',
         'Língua alterada para Português.',

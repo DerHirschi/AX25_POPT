@@ -318,7 +318,7 @@ STR_TABLE_SP = {
     'cli_no_data': 'No hay datos disponibles.',
     'cli_no_tracer_data': 'No hay datos Tracerdisponibles ',
     'cli_change_language': 'Cambiar lenguaje.',
-    'cli_lang_set': 'Lenguaje cambiado a Ingles.',
+    'cli_lang_set': 'Idioma cambiado a español.',
     'cli_no_lang_param': 'Lenguaje no reconocido! Posibles lenguajes: ',
     'cmd_rtt_1': ' # Tiempo de viaje de ida y vuelta: ',
     'cmd_bell': 'Llamada al Sysop!!',
