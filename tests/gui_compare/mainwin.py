@@ -20,12 +20,14 @@ import tkinter as tk
 SIDES = (1, 2)
 
 
-def _proxy(gui, title, show=None, page=None, restore=None):
+def _proxy(gui, title, show=None, page=None, restore=None, busy=None):
     top = tk.Toplevel(gui.main_win)
     top.withdraw()
     top.title(title)
     top.show_tab = show or (lambda _name: None)
     top.page = page or (lambda _name: None)
+    if busy is not None:
+        top.busy = busy                 # drive: no take counts as stable while busy() (at most SETTLE_MAX_S)
     if restore is not None:
         top.bind('<Destroy>', lambda e: restore() if e.widget is top else None, add='+')
     return top
@@ -191,6 +193,17 @@ MAIN_WINDOWS = {
 
 
 # ---------------------------------------------------------------------------------------------------- side frames
+def _schema_busy(sf):
+    """ TESTWACHE-202 (31.12.): the compact schema tab ticks every 2 s without the window's quick ticks (GUI-2-126
+        on purpose: in a remote GUI each tick is a query over the line) - its router box has no data ('ROUTER ?',
+        'no data') for one or two ticks after the page is selected, on either side, and that picture is stable for
+        2 s: the take waits until the router source has answered (masked counts as answered) """
+    def busy():
+        view = getattr(getattr(sf, '_schema', None), '_view', None)
+        return view is None or getattr(view, 'sources', {}).get('router') == 'none'
+    return busy
+
+
 def _side_page(n, page):
     def open_(gui):
         sf = _side(gui, n)
@@ -218,7 +231,7 @@ def _side_page(n, page):
                 pass
         return _proxy(gui, f'side {n} {page}', show=show,
                       page=lambda _name: getattr(sf, '_pages', {}).get(page) if sf is not None else None,
-                      restore=restore)
+                      restore=restore, busy=_schema_busy(sf) if page == 'schema' and sf is not None else None)
     return open_
 
 

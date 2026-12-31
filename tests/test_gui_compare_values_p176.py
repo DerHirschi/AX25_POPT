@@ -162,6 +162,24 @@ def known(key, path) -> bool:
 LIVE_ROWS = ('tic10',)
 
 
+# live texts in a list value (a canvas): window key -> ((regex, replacement), ...) - main_p176 adds the schema
+# header's throughput (TESTWACHE-202)
+LIVE_TEXT = {}
+
+
+def _live_text(key, kind, value):
+    subs = LIVE_TEXT.get(key)
+    if not subs or not isinstance(value, list):
+        return value
+    out = []
+    for v in value:
+        if isinstance(v, str):
+            for rx, repl in subs:
+                v = rx.sub(repl, v)
+        out.append(v)
+    return out
+
+
 def _live(kind, value):
     if kind != 'tree':
         return value
@@ -171,7 +189,7 @@ def _live(kind, value):
 
 
 def _rows(take, key):
-    return {r[0]: [r[1], _live(r[1], r[2])]
+    return {r[0]: [r[1], _live_text(key, r[1], _live(r[1], r[2]))]
             for r in snap.drop_volatile(take.get('rows', []), VOLATILE.get(key, ()))}
 
 

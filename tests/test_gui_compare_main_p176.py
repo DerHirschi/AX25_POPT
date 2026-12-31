@@ -9,6 +9,7 @@ Switches as the value comparison (POPT_FUNK_GC_FORM, POPT_FUNK_GC_ONLY, POPT_FUN
 and block (blocks of <= 5 min on ws). Runs only through AGENTS/tools/suite.sh (GUI, two PoPT processes per pair).
 """
 import os
+import re
 import sys
 import unittest
 
@@ -35,6 +36,11 @@ cases.ALLOWED.update({
 })
 # live: the monitor text (system lines with times, frames of the loop port)
 windows.VOLATILE.update({'main:monitor': ('.!text',)})
+# live: the schema header's throughput (TESTWACHE-202, 31.12.) - local '–' while its port_stat source is skipped
+# after a slow read (schema_sources: 'took 90 ms, skipped for 5 ticks', a loaded test host), remote '0 B/s'; the
+# rates need two samples a tick apart. Box texts, states and the counts (CONN, warnings) stay compared.
+_RATE = (re.compile(r'([\u25b2\u25bc]) [^ ]+'), r'\1 <LIVE>')
+tv.LIVE_TEXT.update({f'side:{n}.schema': (_RATE,) for n in mainwin.SIDES})
 PARTS = 3
 
 
