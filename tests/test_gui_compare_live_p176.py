@@ -916,25 +916,31 @@ class ViewCase(LiveCase):
         if self._role() == 'admin':
             self.check_live(name)
             return
+        failed, n0 = None, len(type(self).live)
         try:
             self.check_live(name)
-            self._note(f'GCLR {name} {self._role()}: followed like admin (gpio.live admin only?) - a report')
         except AssertionError as ex:
-            keys = CASES[name][0]
-            self._hold(keys)
-            try:
-                time.sleep(3)
-                takes = {k: self._ask(f'do:take:{k}') for k in keys}
-            finally:
-                self._ask('do:release')
-            red = []
-            for k, (local, remote) in takes.items():
-                hints, empty = role_hint(local, remote, k)
-                self._note(f'GCLR {name} {k} {self._role()}: not followed, hint {hints[:3]}, empty tables {empty}')
-                if not hints:
-                    red.append(k)
-            if red:
-                raise AssertionError(f'{name} ({self._role()}): remote stays old without a hint {red}: {ex}') from ex
+            failed = ex
+        followed = [x for x in type(self).live[n0:] if x.startswith(f'GCL {name} ')]
+        keys = CASES[name][0]
+        self._hold(keys)
+        try:
+            time.sleep(3)
+            takes = {k: self._ask(f'do:take:{k}') for k in keys}
+        finally:
+            self._ask('do:release')
+        red = []
+        for k, (local, remote) in takes.items():
+            hints, empty = role_hint(local, remote, k)
+            diffs = tv.value_diffs(k, local, remote)
+            self._note(f'GCLR {name} {k} {self._role()}: followed {len(followed)} steps, failed {failed is not None}, '
+                       f'hint {hints[:3]}, empty tables {empty}, {len(diffs)} differ: '
+                       f'{[t[:240] for _p, t in diffs[:4]]}')
+            if (failed is not None or not followed) and not hints:
+                red.append(k)
+        if red:
+            raise AssertionError(f'{name} ({self._role()}): remote does not follow and shows no hint {red}'
+                                 + (f': {failed}' if failed else ''))
 
 
 def _view_cls(name, role, base, attrs):
