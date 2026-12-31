@@ -71,6 +71,12 @@ def _nums_text(nums) -> str:
     return ', '.join(parts)
 
 
+def line_ended(text: str) -> str:
+    """ GCV-52: text that the next block follows on a line of its own - a CR at its end unless it has one
+        (CR or LF; the C-text is the sysop's, it may end without one); '' stays '' """
+    return text if not text or text.endswith(('\r', '\n')) else text + '\r'
+
+
 class BoxCLI(DefaultCLI):
     cli_name            = CLI_TYP_BOX  # DON'T CHANGE!
     service_cli         = True
@@ -287,9 +293,10 @@ class BoxCLI(DefaultCLI):
         # registration would write name, QTH, locator and home BBS (mail routing!) into its entry.
         # No registration for it, and bbs_newUser stays for the real user.
         if getattr(self._user_db_ent, 'bbs_newUser', False) and self._pn_call() == self.NO_PN_CALL:
-            ret += GUEST_NO_USERDB_TEXT
+            ret += GUEST_NO_USERDB_TEXT             # begins with its own CR
         elif getattr(self._user_db_ent, 'bbs_newUser', False):
-            ret += self._getTabStr_CLI('bbs_new_user_reg0')
+            # GCV-52: a C-text without CR at its end ran into the menu ('...greetingPlease choose a language.')
+            ret = line_ended(ret) + self._getTabStr_CLI('bbs_new_user_reg0')
             for lang, k in LANG_IND.items():
                 if self.cli_lang == k:
                     ret += f"{lang}*> {k}\r"
