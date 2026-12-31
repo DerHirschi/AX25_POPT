@@ -637,6 +637,19 @@ class CfgMirror:
             return []
         return sorted(a for a in areas if isinstance(a, str) and a not in GUI_AREAS and not remote.holds(a))
 
+    def settle(self, areas):
+        """ GCV-23 (KOORDINATION>GUI-327): a settings page that got its values by a query of its own (settings.rx_echo,
+        mcast ...) never read its areas over the mirror - unread() named them for good. The page check reads them
+        here once (as a reader of the page would have); a refused one stays unread (refused()). Locally nothing """
+        remote = self._remote
+        if remote is None:
+            return
+        failed = getattr(remote, 'failed', {}) or {}
+        for area in areas:
+            if isinstance(area, str) and area not in GUI_AREAS and not remote.holds(area) \
+                    and 'needs role' not in str(failed.get(area, '')):      # refused: asked once is enough
+                remote.ensure(area)
+
     def read_again(self, areas):
         """ GCV-13: after a Conflict of cfg.patch - the areas are read from the core again (remote GUI) """
         remote = self._remote

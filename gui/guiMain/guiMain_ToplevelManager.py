@@ -148,7 +148,7 @@ def _build_window(manager, name: str, build) -> bool:
             build()
         for attr, value in list(vars(manager).items()):
             if isinstance(value, tk.Misc) and value is not before.get(attr):
-                unread_note.mark(value, seen, manager._gui_root)
+                unread_note.mark(value, seen, manager._gui_root, whole=False)
         return True
     except Exception as ex:     # noqa: BLE001 - any error of a window's build: it must not stay half open
         logger.error(f"GUI: window {name} not opened: {ex!r}", exc_info=True)
@@ -562,7 +562,7 @@ class ToplevelManager:
         if not hasattr(self.routingTab_win, 'lift'):
             with unread_note.watch(self._gui_root) as seen:        # GCV-20: its tabs are built here
                 RoutingWindow(self._gui_root)       # over the facade only (NETROM-121)
-            unread_note.mark(self.routingTab_win, seen, self._gui_root)
+            unread_note.mark(self.routingTab_win, seen, self._gui_root, whole=False)
         else:
             self.routingTab_win.lift()
         if area and hasattr(self.routingTab_win, 'show'):

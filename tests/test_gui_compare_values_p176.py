@@ -47,9 +47,10 @@ FORM = os.environ.get('POPT_FUNK_GC_FORM', 'klein')     # klein | x1 | x10 (gui_
 
 # (window key, widget path or '*' for every value of the window) -> (forms, finding text as reported to the
 # coordination); only shrinks
-# GCV-20 (31.12.): operator / viewer - these windows show the factory values as if they were the core's (cfg.get
-# needs admin, no mask / hint); role classes only, the list only shrinks
-KNOWN_ROLE = {
+# GCV-20 (31.12.): operator / viewer - these windows showed the factory values as if they were the core's (cfg.get
+# needs admin, no mask / hint); fixed (unread_note: a note and the settings locked, 0 factory values in klein and
+# x10) - still the sample of the role classes below. KNOWN_ROLE: role classes only, the list only shrinks
+GCV20_WINDOWS = {
     'klein': (
     'bbs:box_keys',
     'converse',
@@ -71,7 +72,8 @@ KNOWN_ROLE = {
     'window:pms_signatures',
     ),
 }
-KNOWN_ROLE['x1'] = KNOWN_ROLE['x10'] = KNOWN_ROLE['klein']       # GCV-20 holds in every form (31.12.)
+KNOWN_ROLE = {}
+NOTE_NAME = 'gcv20_unread_note'          # gui/guiMain/unread_note.NOTE_NAME (no GUI import here)
 # known findings whose press raises in the remote GUI (the part of the error text that must be in it)
 KNOWN_ERRORS = {'noapply_page_stat_settings': "KeyError('digi_cfg')"}      # GCV-18, with station texts
 # known findings that do not show in every run (timing): absent is no 'fixed' - they leave KNOWN by hand
@@ -323,6 +325,13 @@ class ValuesCase(CompareCase):
                 if p in masked:
                     print(f'GCV-MASK {self.ROLE} {key} {p}: {ADMIN_FIELDS[self.ROLE][key][p]}', file=sys.stderr)
             new = [t for p, t in diffs if t.startswith('shows default') and p not in masked and not known(key, p)]
+            # GCV-20: the window says it shows defaults (the note / the settings page's cover, named NOTE_NAME, only
+            # remote) and its settings are locked - those values are no finding; a window without the note stays red
+            noted = [p for p, _t in diffs if p.rsplit('.', 1)[-1] == NOTE_NAME]
+            if noted and new:
+                print(f'GCV-NOTE {self.ROLE} {key}: {len(new)} factory values under the note {noted[0]}',
+                      file=sys.stderr)
+                new = []
             if key in KNOWN_ROLE.get(FORM, ()):
                 print(f'GCV {key} known (GCV-20, {self.ROLE}): {len(new)} factory values', file=sys.stderr)
                 if not known(key, '*'):     # a window-wide KNOWN of this form (GCV-12 x10) hides the values
@@ -489,7 +498,7 @@ def _role_noapply_class(role, keys, tag):
                              'NOAPPLY': tuple(f'key_{k}' for k in keys)}))
 
 
-_GCV20 = KNOWN_ROLE['klein']
+_GCV20 = GCV20_WINDOWS['klein']
 for _cls in (_role_noapply_class('operator', _GCV20[0::2], 1), _role_noapply_class('operator', _GCV20[1::2], 2),
              _role_noapply_class('viewer', ('settings:general_settings', 'rpage:network.check', 'window:dx_mode'),
                                  'Probe')):

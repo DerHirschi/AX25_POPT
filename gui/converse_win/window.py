@@ -151,7 +151,8 @@ class ConverseWin(PoPTToplevel):
         self._pages = {}
         for name in PAGES:
             self._pages[name] = getattr(self, f'_build_{name}')(self._body)
-        self._state = ttk.Label(bottom, anchor='w')
+        # GCV-20: named as the note of the other windows (unread_note.NOTE_NAME) - its refusal text is that note
+        self._state = ttk.Label(bottom, anchor='w', name='gcv20_unread_note')
         self._state.pack(side='left')
         self._action = ttk.Label(bottom, anchor='w')
         self._action.pack(side='left', fill='x', expand=True, padx=12)
@@ -807,8 +808,13 @@ class ConverseWin(PoPTToplevel):
     def _show(self):
         tr, data = self._tr, self._data
         loading = not data and getattr(self._poller, 'loading', False)     # GUI-2-118: 'loading', not 'not running'
-        self._state.configure(text='' if data else tr('cw_loading' if loading else
-                                                      model.empty_reason(self._poller.error)))
+        reason = '' if data or loading else model.empty_reason(self._poller.error)
+        self._state.configure(text='' if data else tr('cw_loading' if loading else reason))
+        if reason in ('cw_need_admin', 'cw_local_only') and not getattr(self, '_refused_locked', False):
+            # GCV-20: refused for this login for good - its switches and numbers show defaults, not the core's
+            from gui.guiMain import unread_note
+            unread_note.lock_inputs(self, unread_note.SETTING_CLASSES)
+            self._refused_locked = True
         names = [r['name'] for r in (data or {}).get('rows', [])]
         if self._selected not in names:
             self._selected = names[0] if names else ''

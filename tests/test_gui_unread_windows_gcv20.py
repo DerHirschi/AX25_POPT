@@ -17,6 +17,7 @@ from unittest import mock
 
 from cfg import cfg_mirror
 from gui.guiMain import unread_note
+from fit_themes import each_theme  # noqa: E402
 
 
 class _Remote:
@@ -62,11 +63,60 @@ class TestReads(unittest.TestCase):
             mirror._src('beacon_tasks')
         self.assertEqual(seen, {'beacon_tasks'})
 
+    def test_the_comparison_knows_the_note_by_name(self):
+        """ P176 (test_gui_compare_values_p176.NOTE_NAME) and the settings page's cover use the same name """
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent
+        name = repr(unread_note.NOTE_NAME)
+        self.assertIn(f'NOTE_NAME = {name}', (root / 'tests' / 'test_gui_compare_values_p176.py').read_text('utf-8'))
+        self.assertIn(f'name={name}', (root / 'gui' / 'settings' / 'guiSettingsMain.py').read_text('utf-8'))
+        self.assertIn(f'NOTE_NAME = {name}', (root / 'tests' / 'gui_compare' / 'drive.py').read_text('utf-8'))
+        self.assertIn(f'name={name}', (root / 'gui' / 'converse_win' / 'window.py').read_text('utf-8'))
+
     def test_locally_nothing(self):
         mirror = _mirror(None)
         with mirror.reads() as seen:
             mirror._src('beacon_tasks')
         self.assertEqual(seen, set())
+
+
+class _Loads(_Remote):
+    """ a copy that gets every area it is asked for (the core answers) """
+    def ensure(self, area):
+        super().ensure(area)
+        self.held.add(area)
+
+
+class TestEveryPageSettles(unittest.TestCase):
+    """ GCV-23 (KOORDINATION>GUI-327): a page that reads by a query of its own (RX-Echo, MCast ...) is not unread for
+    good - every remote readable page of the settings window reports nothing unread once it is built """
+    def take(self, name, remote):
+        from gui.settings import guiSettingsMain as sm
+        fake = NS(after=mock.Mock(), _unread_round_on=False)
+        with mock.patch.object(sm, 'mirror_of', return_value=_mirror(remote)), \
+                mock.patch.object(sm.SettingsMain, '_cover') as cover, \
+                mock.patch.object(sm.SettingsMain, '_show_unread'):
+            sm.SettingsMain._take_unread(fake, name)
+        return fake._built_unread, cover
+
+    def test_every_remote_page_nothing_unread_after_loading(self):
+        from gui.settings.remote_pages import REMOTE_PAGES
+        pages = [name for name, page in REMOTE_PAGES.items() if page.kind != 'gui' and page.areas]
+        self.assertIn('RX-Echo', pages)
+        self.assertIn('MCast', pages)
+        for name in pages:
+            with self.subTest(page=name):
+                unread, cover = self.take(name, _Loads())
+                self.assertEqual({}, unread)
+                cover.assert_not_called()
+
+    def test_refused_stays_covered_and_is_not_asked_again(self):
+        remote = _Remote()
+        remote.failed = {'mcast_cfg': "QueryRefused: cfg.get: needs role 'admin'"}
+        unread, cover = self.take('MCast', remote)
+        self.assertIn('mcast_cfg', unread['MCast'])
+        self.assertNotIn('mcast_cfg', remote.ensured)
+        self.assertEqual('cfg_page_admin_only', cover.call_args[0][2])
 
 
 class _Tk(unittest.TestCase):
@@ -143,10 +193,65 @@ class TestMark(_Tk):
         top._built_unread = {}
         self.assertFalse(unread_note.mark(top, {'beacon_tasks'}, None))
 
+    def test_a_dialog_of_a_marked_window_gets_the_note(self):
+        """ a dialog over a button (neighbour check, box keys) shows the window's values: the note comes along """
+        self.mirror(_Remote())
+        top = self.window()
+        self.assertTrue(unread_note.mark(top, {'routing'}, None, whole=False))
+        dialog = tk.Toplevel(top.winfo_children()[0])
+        check = ttk.Checkbutton(dialog)
+        check.pack()
+        other = tk.Toplevel(self.root)           # a window of its own: no note
+        self.root.update()
+        self.assertIn('routing', dialog.children[unread_note.NOTE_NAME].cget('text'))
+        self.assertTrue(check.instate(['disabled']))
+        self.assertNotIn(unread_note.NOTE_NAME, other.children)
+
+    def test_another_window_locks_only_its_settings(self):
+        """ MH, routing, signatures: switches and numbers locked, search fields and texts stay """
+        self.mirror(_Remote())
+        top = self.window()
+        spin = ttk.Spinbox(top.winfo_children()[0], from_=0, to=9)
+        spin.pack()
+        self.assertTrue(unread_note.mark(top, {'beacon_tasks'}, None, whole=False))
+        self.assertIn('beacon_tasks', top.children[unread_note.NOTE_NAME].cget('text'))
+        self.assertTrue(self.check.instate(['disabled']) and spin.instate(['disabled']))
+        self.assertFalse(self.entry.instate(['disabled']))
+        self.assertEqual(str(self.text.cget('state')), 'normal')
+
     def test_eleven_languages(self):
         from fnc.str_fnc import get_strTab
-        for lang in range(11):
-            self.assertIn('x1', get_strTab('cfg_win_unread_note', lang).format(areas='x1'))
+        for key in ('cfg_win_unread_note', 'cfg_win_part_refused', 'cfg_win_part_unread'):
+            for lang in range(11):
+                self.assertIn('x1', get_strTab(key, lang).format(areas='x1'), (key, lang))
+
+
+@each_theme
+class TestNoteFit(_Tk):
+    """ the note line in 11 languages x 6 themes, +10 % fonts, a narrow and a wide window: all of it shown """
+    AREAS = 'aprs_ais, aprs_digi, aprs_igate, aprs_srv, port_cfgs, stat_cfgs'
+
+    def test_note_fit_every_language(self):
+        from test_bbs_settings_bs3 import wider_fonts
+        from fnc.str_fnc import get_strTab
+        from gui.gui_classes import guiCL_fit
+        worst = None
+        with wider_fonts(self.root):
+            for key in ('cfg_win_unread_note', 'cfg_page_admin_only', 'cfg_win_part_refused', 'cfg_win_part_unread'):
+                for lang in range(11):
+                    for width in (420, 900):
+                        top = self.window()
+                        top.geometry(f'{width}x320')
+                        top.update()
+                        text = get_strTab(key, lang).format(areas=self.AREAS)
+                        note = unread_note._note(top, text)
+                        top.update()
+                        rest = min(top.winfo_width() - (note.winfo_x() + note.winfo_width()),
+                                   note.winfo_height() - note.winfo_reqheight())
+                        self.assertGreaterEqual(rest, -guiCL_fit.TOLERANCE, (key, lang, width))
+                        worst = rest if worst is None else min(worst, rest)
+                        top.destroy()
+        print(f'FIT-REST GCV-20 note line: tightest rest {worst} px')
 
 
 class TestManager(_Tk):
@@ -192,7 +297,7 @@ if TabsTest is not None:
 def load_tests(loader, _tests, _pattern):
     """ the own tests only - TestRxEchoReadsTheMirror would run every test of TabsTest again """
     suite = unittest.TestSuite()
-    for cls in (TestReads, TestMark, TestManager):
+    for cls in (TestReads, TestEveryPageSettles, TestMark, TestManager, TestNoteFit):
         suite.addTests(loader.loadTestsFromTestCase(cls))
     if TabsTest is not None:
         suite.addTest(TestRxEchoReadsTheMirror('test_the_stored_rules_are_read_over_the_mirror'))

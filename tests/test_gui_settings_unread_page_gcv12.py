@@ -23,6 +23,9 @@ class _Mirror:
     def refused(self, areas):
         return []
 
+    def settle(self, areas):
+        """ GCV-23: the page check reads the areas once - here the core has not answered yet (missing stays) """
+
 
 class _Page:
     def __init__(self, changed=False):

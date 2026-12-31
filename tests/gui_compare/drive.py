@@ -20,6 +20,8 @@ import traceback
 from gui_compare import snap
 from gui_compare.windows import opener
 
+NOTE_NAME = 'gcv20_unread_note'          # gui/guiMain/unread_note.NOTE_NAME (GCV-20)
+
 START_S = float(os.environ.get('GC_START_S', '2'))
 SETTLE_MIN_S = float(os.environ.get('GC_SETTLE_MIN_S', '1'))     # run.Pair: 4 s over the slow line
 SETTLE_MAX_S = float(os.environ.get('GC_SETTLE_MAX_S', '15'))
@@ -360,6 +362,11 @@ class Drive:
         new = [w for w in new if _alive(w)]
         try:
             rows = snap.snapshot(part) if part is not None else []
+            # GCV-20: a page of a window (routing tab, settings page): the window's note (unread_note.NOTE_NAME,
+            # at its top) belongs to the page's take - the value comparison knows a noted window by it
+            note = win.children.get(NOTE_NAME) if part is not None and part is not win and win is not None else None
+            if note is not None:
+                rows = rows + [[f'.{NOTE_NAME}', 'label', note.cget('text')]]
         except tk.TclError as ex:
             rows = [['.', 'error', repr(ex)]]
         age = time.monotonic() - t0

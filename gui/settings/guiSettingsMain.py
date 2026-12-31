@@ -394,6 +394,8 @@ class SettingsMain(tk.Toplevel):
             unread = self._built_unread = {}
         page = REMOTE_PAGES.get(name)
         mirror = mirror_of(self)
+        if page is not None and page.kind != 'gui':
+            mirror.settle(page.areas)       # GCV-23: a page that read by a query of its own (one place for all)
         missing = mirror.unread(page.areas) if page is not None and page.kind != 'gui' else []
         if missing:
             unread[name] = missing
@@ -416,8 +418,10 @@ class SettingsMain(tk.Toplevel):
         try:
             cover = ttk.Frame(page)
             cover.place(relx=0, rely=0, relwidth=1, relheight=1)
+            # named as the note of the other windows (gui/guiMain/unread_note.NOTE_NAME): the P176 comparison knows it
             ttk.Label(cover, text=get_strTab(key, self._lang).format(areas=', '.join(areas)), foreground='red',
-                      wraplength=COVER_WRAP, justify='center').place(relx=0.5, rely=0.3, anchor='center')
+                      wraplength=COVER_WRAP, justify='center', name='gcv20_unread_note').place(
+                relx=0.5, rely=0.3, anchor='center')
             cover.lift()
         except tk.TclError:
             pass                            # the page went meanwhile: nothing to cover

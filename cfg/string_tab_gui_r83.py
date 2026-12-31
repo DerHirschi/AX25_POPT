@@ -431,6 +431,52 @@ _FULL_R83_CHECK_REMOTE = {
         'читання - закрийте й відкрийте знову.',
         'Esta ventana muestra valores por defecto: el estado del núcleo ({areas}) no estaba cargado al abrirla. Es '
         'de solo lectura - ciérrela y ábrala de nuevo.'),
+    'cfg_win_part_refused': (       # GCV-20: a window (not a settings window) with values refused for the role
+        'Teile dieses Fensters zeigen Vorgaben: der Kern gibt diese Werte ({areas}) dieser Rolle nicht. Die '
+        'Einstellungen darin sind gesperrt.',
+        'Parts of this window show defaults: the core does not give these values ({areas}) to this role. Its '
+        'settings are locked.',
+        'Delen van dit venster tonen standaardwaarden: de kern geeft deze waarden ({areas}) niet aan deze rol. De '
+        'instellingen erin zijn vergrendeld.',
+        'Des parties de cette fenêtre affichent des valeurs par défaut : le noyau ne donne pas ces valeurs ({areas}) à '
+        'ce rôle. Ses réglages sont verrouillés.',
+        'Části tohoto okna ukazují výchozí hodnoty: jádro tyto hodnoty ({areas}) této roli nedává. Jeho nastavení '
+        'jsou zamčena.',
+        'Części tego okna pokazują wartości domyślne: rdzeń nie podaje tych wartości ({areas}) tej roli. Jego '
+        'ustawienia są zablokowane.',
+        'Partes desta janela mostram predefinições: o núcleo não dá estes valores ({areas}) a esta função. As suas '
+        'definições estão bloqueadas.',
+        'Parti di questa finestra mostrano valori predefiniti: il nucleo non dà questi valori ({areas}) a questo '
+        'ruolo. Le sue impostazioni sono bloccate.',
+        'Части этого окна показывают значения по умолчанию: ядро не даёт эти значения ({areas}) этой роли. Его '
+        'настройки заблокированы.',
+        'Частини цього вікна показують типові значення: ядро не дає ці значення ({areas}) цій ролі. Його '
+        'налаштування заблоковані.',
+        'Partes de esta ventana muestran valores por defecto: el núcleo no da estos valores ({areas}) a este rol. Sus '
+        'ajustes están bloqueados.'),
+    'cfg_win_part_unread': (        # GCV-20: a window (not a settings window) built before the core's values came
+        'Teile dieses Fensters zeigen Vorgaben: der Stand des Kerns ({areas}) war beim Öffnen nicht geladen. Die '
+        'Einstellungen darin sind gesperrt - bitte schließen und neu öffnen.',
+        'Parts of this window show defaults: the core\'s values ({areas}) were not loaded when it opened. Its '
+        'settings are locked - please close and open it again.',
+        'Delen van dit venster tonen standaardwaarden: de stand van de kern ({areas}) was bij het openen niet geladen. '
+        'De instellingen erin zijn vergrendeld - sluit en open het opnieuw.',
+        'Des parties de cette fenêtre affichent des valeurs par défaut : l\'état du noyau ({areas}) n\'était pas '
+        'chargé à l\'ouverture. Ses réglages sont verrouillés - fermez-la et rouvrez-la.',
+        'Části tohoto okna ukazují výchozí hodnoty: stav jádra ({areas}) nebyl při otevření načten. Jeho nastavení '
+        'jsou zamčena - zavřete ho a otevřete znovu.',
+        'Części tego okna pokazują wartości domyślne: stan rdzenia ({areas}) nie był wczytany przy otwarciu. Jego '
+        'ustawienia są zablokowane - zamknij je i otwórz ponownie.',
+        'Partes desta janela mostram predefinições: o estado do núcleo ({areas}) não estava carregado ao abrir. As '
+        'suas definições estão bloqueadas - feche-a e abra-a de novo.',
+        'Parti di questa finestra mostrano valori predefiniti: lo stato del nucleo ({areas}) non era caricato '
+        'all\'apertura. Le sue impostazioni sono bloccate - chiuderla e riaprirla.',
+        'Части этого окна показывают значения по умолчанию: состояние ядра ({areas}) не было загружено при '
+        'открытии. Его настройки заблокированы - закройте и откройте снова.',
+        'Частини цього вікна показують типові значення: стан ядра ({areas}) не був завантажений під час відкриття. '
+        'Його налаштування заблоковані - закрийте й відкрийте знову.',
+        'Partes de esta ventana muestran valores por defecto: el estado del núcleo ({areas}) no estaba cargado al '
+        'abrirla. Sus ajustes están bloqueados - ciérrela y ábrala de nuevo.'),
     'cfg_page_unread_short': (
         '⚠ Vorgaben: Stand des Kerns fehlt - wird nicht gespeichert',
         '⚠ Defaults: the core\'s values are missing - not saved',
