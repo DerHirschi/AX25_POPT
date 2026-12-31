@@ -81,10 +81,8 @@ CASES = {
 }
 ROLE_LOCKED = {'operator': frozenset(CASES['role_hint'][0]), 'viewer': frozenset(CASES['role_hint'][0])}
 NOT_YET = {      # case -> why it has no live check (yet); only shrinks
-    'gpio_view': 'GPIO: no view refreshes a pin by itself, locally neither (side page / pane: Dire Wolf status, '
-                 'GPIO page: read on its button, remote GPIO: "Refresh") - the switching itself runs (TestLiveGpio)',
-    'onewire_view': '1-Wire: the 1-Wire page reads on open / its button only, locally too; the statistics view '
-                    '"sensors" needs its view chosen and history - timing and faults: test_onewire_timing_tw204',
+    # gpio_view / onewire_view: out since GCV-29 (head >= f4a3a1f0f: snapshot gpio.live) - TestLive*GpioView,
+    # TestLive*OneWire, TestLiveOneWireReal below
     'userdb': 'user DB window and tree: a new / deleted entry does not show locally either while open (no refresh)',
     'guestbook': 'guestbook entries dialog: guestbook.add does not show locally while it is open (no refresh)',
     'boxmail': 'side page box mail: its list is the local copy of mails read on a box over a channel (R n) - '
@@ -127,6 +125,7 @@ def follow_state(src_base, src_now, dst_base, dst_now, quiet) -> tuple:
 class LiveCase(tv.ValuesCase):
     CASES = ()
     ROLE = ''
+    MUST_MOVE = frozenset()     # keys whose source side must change on the trigger (GCLX red: the page stays old)
 
     @classmethod
     def setUpClass(cls):
@@ -287,6 +286,8 @@ class LiveCase(tv.ValuesCase):
                 self._note(f'GCLH {head}: {dst_side} shows the hint after {result[key]} s: {hinted[key]}')
             elif not changed:
                 self._note(f'GCLX {head}: the source side changed nothing (no effect of the trigger here)')
+                if key in self.MUST_MOVE:
+                    bad.append(f'GCLX {head}: the source page did not follow the core (it must since GCV-29)')
             elif key in result and ok and self._lag(result[key], src_seen.get(key)) > deadline:
                 msg = (f'GCLF {head}: {dst_side} followed late, after {result[key]} s (source {src_seen.get(key)} s)'
                        + self._lag_text())
@@ -826,6 +827,8 @@ class TestLiveGpio(LiveCase):
     KEYS = CASES['gpio'][0]
     ROLE = os.environ.get('POPT_FUNK_GC_ROLE', '')
     CASES = ('gpio',)
+    # GCV-29 (head >= f4a3a1f0f): the GPIO page follows gpio.live - a switched pin must show on it (admin)
+    MUST_MOVE = frozenset({'settings:GPIO'}) if GPIO_OUT.isdigit() and not ROLE else frozenset()
 
     @classmethod
     def setUpClass(cls):
@@ -868,6 +871,174 @@ class TestLiveGpio(LiveCase):
         finally:
             if GPIO_OUT.isdigit():
                 self._ask('do:live_gpio_off@local')
+
+    def test_gcv29_sensors(self):
+        """ GCV-29: the sensor choice of the remote GPIO frame shows the station's sensors, not 'no sensors' """
+        if self._role() != 'admin':
+            self.skipTest('gpio.remote_sensors: admin only')
+        self.assertEqual([], gcv29_sensor_problems(self, 'settings:GPIO'))
+
+
+def gcv29_sensor_problems(case, key) -> list:
+    case._hold([key])
+    try:
+        time.sleep(3)
+        local, remote = case._ask(f'do:take:{key}')
+    finally:
+        case._ask('do:release')
+    lrows, rrows = _rows(local, key), _rows(remote, key)
+    paths = sorted(p for p in set(lrows) | set(rrows) if 'remotegpioframe' in p and 'combobox' in p)
+    case._note(f'GCLS gcv29 {key} {case._role()}: ' + '; '.join(f'{p}: local {lrows.get(p)} / remote {rrows.get(p)}'
+                                                                 for p in paths))
+    out = [f'{p}: remote {rrows.get(p)} (local {lrows.get(p)})' for p in paths
+           if 'no sensors' in str(rrows.get(p)) and 'no sensors' not in str(lrows.get(p))]
+    return out + ([] if paths else ['no sensor choice found in the remote GPIO frame'])
+
+
+# ---------------------------------------------------------------------------------------------- GCV-29 live views
+# TESTWACHE R83 (KOORDINATION 31.12., head >= f4a3a1f0f): the GPIO page and the 1-Wire page follow the snapshot
+# gpio.live (1 s, admin, also from the network) - locally and remotely with the same values. operator / viewer:
+# gpio.live is admin only - the remote page must say so (a hint), a silent old value is red.
+CASES['gpio_view'] = (('settings:GPIO',),
+                      (('live_gpio_on', 'local'), ('live_gpio_off', 'local')) if GPIO_OUT.isdigit()
+                      else (('live_gpio_read', 'local'),), ROLES)
+CASES['onewire_view'] = (('settings:1-Wire',),
+                         (('live_w1_value', 'local'), ('live_w1_gone', 'local'), ('live_w1_back', 'local')), ROLES)
+# 1-Wire: the sensor manager reads every seed.W1_LOOP_S (5 s, its floor) + snapshot 1 s + page tick 1 s + buffer
+LIVE_DEADLINE.update({'settings:1-Wire': 15.0})
+W1_WATCH_S = float(os.environ.get('POPT_FUNK_GC_W1_WATCH', '90'))     # real bus: watched this long
+W1_LAG_S = 10.0                    # real bus: a local reading not remote after this long is red
+
+
+class ViewCase(LiveCase):
+    """ one live view case for a role: admin must follow; operator / viewer follow or show a hint """
+    def check_view(self, name):
+        if self._role() == 'admin':
+            self.check_live(name)
+            return
+        try:
+            self.check_live(name)
+            self._note(f'GCLR {name} {self._role()}: followed like admin (gpio.live admin only?) - a report')
+        except AssertionError as ex:
+            keys = CASES[name][0]
+            self._hold(keys)
+            try:
+                time.sleep(3)
+                takes = {k: self._ask(f'do:take:{k}') for k in keys}
+            finally:
+                self._ask('do:release')
+            red = []
+            for k, (local, remote) in takes.items():
+                hints, empty = role_hint(local, remote, k)
+                self._note(f'GCLR {name} {k} {self._role()}: not followed, hint {hints[:3]}, empty tables {empty}')
+                if not hints:
+                    red.append(k)
+            if red:
+                raise AssertionError(f'{name} ({self._role()}): remote stays old without a hint {red}: {ex}') from ex
+
+
+def _view_cls(name, role, base, attrs):
+    cls = type(f'TestLive{role.capitalize()}{attrs.pop("_suffix")}', (base,),
+               dict(attrs, KEYS=CASES[name][0], LINE_S=0.0, ROLE='' if role == 'admin' else role,
+                    __module__=__name__, CASES=(name,), MUST_MOVE=frozenset(CASES[name][0])))
+    setattr(cls, f'test_live_{name}', lambda self, c=name: self.check_view(c))
+    return cls
+
+
+class OneWireView(ViewCase):
+    ENV_EXTRA = {'GC_ONEWIRE_FAKE': '1', 'GC_ONEWIRE_CFG': 'fake', 'GC_TEMP_RAW': '1'}
+
+
+@unittest.skipUnless(__import__('shutil').which('pinctrl'), 'GPIO view: a Raspberry Pi with pinctrl (SUITE_PI=pi2)')
+class GpioView(ViewCase, TestLiveGpio):
+    """ the pin as TestLiveGpio (read / restored the same way: its setUpClass / tearDownClass), only the GPIO page;
+        one on / off """
+    test_live_gpio = None           # not the switching case of TestLiveGpio again
+    test_gcv29_sensors = None
+
+    def check_view(self, name):
+        try:
+            super().check_view(name)
+        finally:
+            if GPIO_OUT.isdigit():
+                self._ask('do:live_gpio_off@local')
+
+
+for _role in ROLES:
+    _c = _view_cls('onewire_view', _role, OneWireView, {'_suffix': 'OneWire'})
+    globals()[_c.__name__] = _c
+    _c = _view_cls('gpio_view', _role, GpioView, {'_suffix': 'GpioView'})
+    if not GPIO_OUT.isdigit():
+        _c.MUST_MOVE = frozenset()          # nothing switched: the page has nothing to follow
+    globals()[_c.__name__] = _c
+del _c
+
+
+def _w1_real():
+    from gui_compare import seed
+    return seed.w1_real_devices()
+
+
+@unittest.skipUnless(_w1_real(), '1-Wire real bus: a Pi with sensors on /sys/bus/w1 (SUITE_PI=pi1)')
+class TestLiveOneWireReal(LiveCase):
+    """ Pi 1, read only: the real sensors in the test station's 1wire_cfg (seed.seed_onewire_cfg); the 1-Wire page
+        held on both sides for W1_WATCH_S - every local reading must show remotely within W1_LAG_S (same value);
+        GC1R lines: the changes seen and the remote lag """
+    KEYS = ('settings:1-Wire',)
+    ROLE = os.environ.get('POPT_FUNK_GC_ROLE', '')
+    ENV_EXTRA = {'GC_ONEWIRE_CFG': 'real', 'GC_TEMP_RAW': '1'}
+    CASES = ()
+
+    def test_live_onewire_real(self):
+        key = 'settings:1-Wire'
+        devs = _w1_real()
+        self._note(f'GC1R sensors on the bus: {[d[-4:] for d in devs]}')
+        self._hold([key])
+        problems, changes, lags, open_since, last_local, polls = [], 0, [], None, None, 0
+        try:
+            time.sleep(8.0)             # first round of the sensor manager (5 sensors ~ 5 s) + snapshot + tick
+            end = time.time() + W1_WATCH_S
+            while time.time() < end:
+                local, remote = self._ask(f'do:take:{key}')
+                polls += 1
+                lrows, rrows = _rows(local, key), _rows(remote, key)
+                tree = sorted(p for p, v in lrows.items() if isinstance(v, list) and v and v[0] == 'tree')
+                lt = [lrows.get(p) for p in tree]
+                rt = [rrows.get(p) for p in tree]
+                now = time.time()
+                if last_local is not None and lt != last_local:
+                    changes += 1
+                    self._note(f'GC1R local change {time.strftime("%H:%M:%S")}: {_w1_values(lt)}')
+                last_local = lt
+                if lt != rt:
+                    open_since = open_since or now
+                    if now - open_since > W1_LAG_S * FORM_FACTOR.get(tv.FORM, 1.0):
+                        problems.append(f'remote behind > {W1_LAG_S} s at {time.strftime("%H:%M:%S")}: local '
+                                        f'{_w1_values(lt)} / remote {_w1_values(rt)}')
+                        open_since = None
+                elif open_since:
+                    lags.append(round(now - open_since, 1))
+                    open_since = None
+                time.sleep(POLL_S)
+            final = _w1_values(lt)
+        finally:
+            self._ask('do:release')
+        self._note(f'GC1R {self._role()} {W1_WATCH_S} s, {polls} takes: {changes} local changes, remote lags {lags}, '
+                   f'last {final}')
+        if not final or not any(v[2] for v in final):
+            problems.append(f'no reading on the page: {final}')
+        self.assertEqual([], problems[:5], f'1-Wire real bus live ({self._role()})')
+
+
+def _w1_values(trees) -> list:
+    """ (sensor id end, var, value, state) of the 1-Wire page's tree(s) """
+    out = []
+    for t in trees or ():
+        for r in ((t or [None, {}])[1] or {}).get('rows', []):
+            v = r[2] if len(r) > 2 else []
+            if len(v) >= 4:
+                out.append((str(v[1])[-4:], v[0], v[2], v[3]))
+    return out
 
 
 if __name__ == '__main__':

@@ -25,6 +25,10 @@ if os.environ.get('GC_SEED') == 'values':      # PRIO 176 value comparison: ever
     values.seed_values()
 if os.environ.get('GC_ONEWIRE_FAKE'):       # TESTWACHE-204: a fake w1 bus with faulty sensors (that test only)
     seed.seed_onewire_fake()
+if os.environ.get('GC_ONEWIRE_CFG') == 'fake':     # TESTWACHE R83 onewire_view: the fake bus in the sensor manager
+    seed.seed_onewire_cfg((seed.W1_GOOD, seed.W1_HOT, seed.W1_GONE, seed.W1_CRC))
+elif os.environ.get('GC_ONEWIRE_CFG') == 'real':   # Pi 1: the real sensors, read only
+    seed.seed_onewire_cfg(seed.w1_real_devices())
 if os.environ.get('GC_SEED_GPIO'):          # CORE-257: gpio_cfg with one pin (that test only)
     seed.seed_gpio()
 seed.seed_peer()                            # TESTWACHE-205: GC_PEER - routing / BBS / tracer side of the peer

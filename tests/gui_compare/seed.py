@@ -178,6 +178,52 @@ def seed_onewire_fake():
     return base
 
 
+W1_LOOP_S = 5            # TESTWACHE R83 (onewire_view): the sensor manager's floor (automation.sensors.OneWireSource)
+W1_BUS = '/sys/bus/w1/devices'
+
+
+def w1_real_devices() -> list:
+    """ the sensors of this computer's real 1-Wire bus, read only from /sys/bus/w1 (KOORDINATION 31.12.) """
+    import re
+    try:      # the id form of fnc.one_wire_fnc._DEVICE_ID (no product import: the test module asks at import)
+        return sorted(d for d in os.listdir(W1_BUS) if re.match(r'^[0-9a-fA-F]{2}-[0-9a-fA-F]{1,16}\Z', d))
+    except OSError:
+        return []
+
+
+def seed_onewire_cfg(devices) -> dict:
+    """ TESTWACHE R83 (GCV-29, onewire_view): the test station's 1wire_cfg with these sensors ($1wire-1 ..) and the
+        read interval at the sensor manager's floor - set_1wire_loop_timer keeps 30 s at least, the page's own
+        choices too; the test config only (its own work folder) """
+    from cfg.default_config import getNew_1wire_device_cfg
+    from cfg.popt_config import POPT_CFG
+    sensors = {}
+    for n, dev in enumerate(devices, 1):
+        conf = getNew_1wire_device_cfg(dev)
+        conf['StringVar'] = f'$1wire-{n}'
+        sensors[f'$1wire-{n}'] = conf
+    POPT_CFG.set_1wire_sensor_cfg(sensors)
+    POPT_CFG.set_1wire_loop_timer(30)
+    POPT_CFG._config['1wire_cfg']['loop_timer'] = W1_LOOP_S
+    return sensors
+
+
+def w1_fake_write(dev: str, milli) -> str:
+    """ the fake bus (seed_onewire_fake, station's work folder): dev's temperature file with milli, None = the
+        sensor gone (its folder removed, still listed) """
+    import shutil
+    base = os.path.abspath(os.path.join('gc_w1', 'w1_bus_master1', dev))
+    if milli is None:
+        shutil.rmtree(base, ignore_errors=True)
+        return 'gone'
+    os.makedirs(base, exist_ok=True)
+    tmp = os.path.join(base, 'temperature.new')
+    with open(tmp, 'w') as fh:
+        fh.write(f'{int(milli)}\n')
+    os.replace(tmp, os.path.join(base, 'temperature'))
+    return str(milli)
+
+
 # TESTWACHE-205 (live with real triggers): the test station's side of the peer station P (gui_compare/peer.py), env
 # GC_PEER (kinds, comma: routing, bbs, tracer, prp) with GC_PEER_UDP (P's AXIP port) - A's port 0 then has the fixed
 # GC_AXIP_UDP. Loopback only, calls MD5xxx / MD6xxx (test station only).

@@ -6,6 +6,7 @@ durations and temperatures masked - they differ between two takes without meanin
     snapshot(widget) -> [[path, kind, value], ...]   (sorted by path, JSON-ready)
     diff(local, remote) -> [(path, local_value, remote_value)]
 """
+import os
 import re
 import tkinter as tk
 
@@ -20,6 +21,10 @@ _MASKS = (
     (re.compile(r'\b\d+([.,]\d+)?\s?(ms|s|sec|min|m|h|d|Std\.?|Min\.?|Sek\.?|Tage?)\b'), '<DUR>'),
     (re.compile(r'\b(vor|ago|seit|since)\s+\S+'), r'\1 <DUR>'),
 )
+# TESTWACHE R83 (GCV-29, 1-Wire live): GC_TEMP_RAW=1 (the 1-Wire live cases only) keeps the temperatures - a new
+# reading must reach the other side with the same value
+if os.environ.get('GC_TEMP_RAW') == '1':
+    _MASKS = tuple(m for m in _MASKS if m[1] != '<TEMP>')
 
 
 # KOORDINATION>TESTWACHE-192: rows of a live value - PortStat "Disk free" changed by 0.1 % between the two takes. In a

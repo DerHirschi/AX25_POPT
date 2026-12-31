@@ -405,6 +405,32 @@ def _peer_report(core):
     return out
 
 
+def _w1_step(milli):
+    """ TESTWACHE R83 (onewire_view): the good sensor of the fake bus (GC_ONEWIRE_FAKE) gets a new reading, None =
+        gone from the bus - nothing else; the sensor manager reads it at its interval (seed.W1_LOOP_S) """
+    def act(gui, finish):
+        from gui_compare import seed
+        if not os.environ.get('GC_ONEWIRE_FAKE'):
+            finish({'error': 'no fake 1-Wire bus (GC_ONEWIRE_FAKE): nothing written', 'at': time.time()})
+            return
+        at = time.time()
+        finish({'at': at, 'dev': seed.W1_GOOD[-4:], 'wrote': seed.w1_fake_write(seed.W1_GOOD, milli)})
+    return act
+
+
+def _w1_watch(gui, finish):
+    """ TESTWACHE R83 (onewire_view, real bus): nothing changes - the test only watches the readings """
+    finish({'at': time.time(), 'watch': True})
+
+
+LIVE.update({
+    'live_w1_value': _w1_step(23400),
+    'live_w1_gone': _w1_step(None),
+    'live_w1_back': _w1_step(21500),
+    'live_w1_watch': _w1_watch,
+})
+
+
 LIVE.update({
     'live_tracer_send': _cmd('aprs.tracer_send'),
     'live_tracer_pos': _core_step(_tracer_pos),
