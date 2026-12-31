@@ -10,6 +10,7 @@ Public API (used by PortSettingsWin and GuiKissSettings, unchanged from the old 
     disable_mcast(disable), is_multiport_master(), get_multiport_master()
 New: errors (after set_vars_to_cfg), destroy_win().
 """
+import copy
 import tkinter as tk
 from collections.abc import Mapping
 from tkinter import ttk, messagebox
@@ -59,6 +60,7 @@ FIELD_LABELS.update(protocol_model.FIELD_LABELS)
 # are not built, a 🔒 note says so; 'conn' is shown read only.
 REMOTE_GROUPS = frozenset({'conn', 'param2', 'mcast', 'serial', 'kiss', 'ax25', 'colors'})
 REMOTE_READ_ONLY = frozenset({'conn'})
+_UNSET = object()            # GCV-13: a key the loaded config did not have
 
 
 def _disable_all(widget):
@@ -186,6 +188,12 @@ class PortSetTab:
         # P1b: the start values of a remote tab, collected once (collect() fills in defaults; comparing
         # against this keeps those out of the changes)
         self._remote_base = self.collect_remote()[0] if self._remote else None
+        # GCV-13 (KOORDINATION>GUI-323): OK writes only what the user changed. collect() normalizes (AXIP: baud
+        # 115200, KISS from the type ...): a stored port that differs from that got rewritten - and restarted - by an
+        # OK without any input. The form and its collected config as loaded are the base of every later save.
+        self._load_form = self._load_cfg = self._load_setting = None
+        if not self._remote and not self._is_new:
+            self._take_load_base()
 
     # ================================================================== header
     def _build_header(self):
@@ -1628,7 +1636,37 @@ class PortSetTab:
         with cfg_tx(self) as tx:
             return self._set_vars_to_cfg(tx)
 
+    def _form_view(self) -> dict:
+        """ the user's input of the form (synced): without what the core's computer offers (tnc2emu CORE_KEY) """
+        view = copy.deepcopy(self._form)
+        tnc = view.get('tnc2emu')
+        if isinstance(tnc, dict):
+            tnc.pop(tnc2emu_model.CORE_KEY, None)
+        return view
+
+    def _take_load_base(self):
+        """ GCV-13: the form as shown and the config collect() makes of it, before the user typed anything """
+        self._sync_form()
+        self._load_form = self._form_view()
+        self._load_setting = copy.deepcopy(self.port_setting)      # dialogs (KISS ...) write it directly
+        self._load_cfg, _errors = model.collect(self.port_setting, self._form, self._src.port_cfg,
+                                                self._station_keys)
+
+    def user_changed(self) -> bool:
+        """ GCV-13: input differs from the port as loaded (a new port always counts as changed); a key typed
+            that left the value as it was is no change """
+        if self._load_form is None or self._is_new:
+            return True
+        self._sync_form()
+        return self._form_view() != self._load_form or self.port_setting != self._load_setting
+
     def _set_vars_to_cfg(self, tx):
+        if not self.user_changed():
+            # GCV-13: nothing typed, no type change - nothing written, the port is not applied again
+            self.errors = []
+            self._need_reinit = False
+            self._show_errors()
+            return True
         self._sync_form()
         self._tnc_env_into_form()
         old_cfg = dict(self.port_setting)
@@ -1666,6 +1704,10 @@ class PortSetTab:
                 self.errors = [direwolf_model.dmsg.check_msg(str(ex))]
                 self._show_errors()
                 return False
+        base_cfg = self._load_cfg
+        if base_cfg is not None:
+            # GCV-13: only the keys the user's input changed; what collect() only normalized stays as stored
+            new_cfg = {key: value for key, value in new_cfg.items() if base_cfg.get(key, _UNSET) != value}
         self.port_setting.update(new_cfg)
         if dw_changed:
             self._need_reinit = True        # program settings changed: port reinit restarts it
@@ -1685,6 +1727,7 @@ class PortSetTab:
         if model.needs_reinit(old_cfg, self.port_setting):
             self._need_reinit = True
         self._is_new = False                # saved: a later type change keeps the values (U2c B3, CONFIG>TNC-3)
+        self._take_load_base()              # GCV-13: the next OK compares against what is stored now
         return True
 
     def _tnc_env_into_form(self):

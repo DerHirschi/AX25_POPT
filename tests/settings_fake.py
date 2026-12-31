@@ -98,6 +98,10 @@ def station_texts_over_core(test, data_dir: str, calls):
     def send(tab, _tx, call):
         if tab._writes or tab._deletes:
             st.save_texts(call, dict(tab._writes), list(tab._deletes))
+            # as StatSetTab._send_texts: the tab knows what the core has now (GCV-14: a delete needs a known file)
+            tab._texts.update(tab._writes)
+            for name in tab._deletes:
+                tab._texts.pop(name, None)
             tab._writes, tab._deletes = {}, []
 
     orig_query = core_link.query
