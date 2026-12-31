@@ -1,6 +1,7 @@
 import logging
 import threading
 import time
+from fnc.charset_detect import CharsetDetect, decide, sid_may_set, SRC_MANUAL, SRC_SID, norm as charset_norm
 from core.ui_port.actor import running
 from cli.cli_send import send_cli
 from cli.cli_commands.cli_cmd_tnn import TALK_MAX
@@ -341,6 +342,7 @@ class DefaultCLI(object):
         #self._cli_lang              = self._connection.cli_language
         self._encoding              = 'UTF-8', 'ignore'
         self._stat_identifier_str   = ''
+        self._charset_detect        = CharsetDetect()       # GCV-55: the first umlauts of the station decide
         if self._user_db_ent:
             self._encoding            = self._user_db_ent.Encoding, 'ignore'
             self._stat_identifier_str = self._user_db_ent.software_str
@@ -1389,9 +1391,13 @@ class DefaultCLI(object):
             # R82 (2.5): a peer with A switches the channel's ANSI display on (event peer_ansi, local and remote GUI)
             announce_peer_ansi(self._connection, getattr(self._port_handler, 'ui_events', None))
             if self.stat_identifier.txt_encoding is not None:
-                self._encoding = self.stat_identifier.txt_encoding, 'ignore'
-                if self._user_db_ent and not self.call_unproven():
-                    self._user_db_ent.Encoding = self.stat_identifier.txt_encoding
+                # GCV-55: the digit is a hint - never over a hand value, and a finding of the text wins
+                src = str(getattr(self._user_db_ent, 'encoding_src', '') or '')
+                if self._user_db_ent is None or sid_may_set(src):
+                    self._encoding = self.stat_identifier.txt_encoding, 'ignore'
+                    if self._user_db_ent and not self.call_unproven():
+                        self._user_db_ent.Encoding = self.stat_identifier.txt_encoding
+                        self._user_db_ent.encoding_src = SRC_SID
 
             # PRP-Remote
             if not quiet:
@@ -2093,6 +2099,7 @@ class DefaultCLI(object):
     def cli_exec(self, inp=b''):
         """ Exec on RX """
         data = bytes(inp)
+        self._charset_feed(data)
         self._feed_banner(data)
         if not self._splits_frame():
             # a dialog started by a line before (SYS, connect ...) gets a held start of a line too
@@ -2179,6 +2186,38 @@ class DefaultCLI(object):
             self._exec_input(line)
         finally:
             self._quiet_unknown = False
+
+    def _charset_feed(self, data: bytes):
+        """ GCV-55: the first bytes above 0x7F show the charset of the station (valid UTF-8, else CP437). The
+            session takes it at once (this frame is read with it already); the user DB entry too, unless the value
+            was set by hand or the call is only claimed. A change goes as a short note to the main window.
+            Never raises: the command runs anyway. """
+        try:
+            if self._charset_detect.result is not None:
+                return
+            found = self._charset_detect.feed(data)
+            if found is None:
+                return
+            ent = self._user_db_ent
+            src = str(getattr(ent, 'encoding_src', '') or '') if ent is not None else ''
+            if src == SRC_MANUAL:
+                return
+            old = self._encoding[0]
+            if charset_norm(old) != charset_norm(found):
+                self._encoding = found, self._encoding[1]
+            if ent is None or self.call_unproven():
+                return
+            res = decide(src, ent.Encoding, found)
+            if res is None:
+                return
+            changed = charset_norm(ent.Encoding) != charset_norm(res[0])
+            ent.Encoding, ent.encoding_src = res
+            if changed:
+                events = getattr(self._port_handler, 'ui_events', None)
+                if events is not None:
+                    events.publish('charset_auto', call=str(self._to_call_str), enc=str(res[0]))
+        except Exception as ex:     # noqa: BLE001  only the charset: the input is handled anyway
+            logger.error(f'{self._logTag}charset detection: {ex!r}')
 
     def _exec_input(self, data: bytes):
         self._raw_input = bytes(data)

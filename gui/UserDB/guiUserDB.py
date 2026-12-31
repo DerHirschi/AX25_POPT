@@ -1118,6 +1118,8 @@ class UserDB(tk.Toplevel):
         self.current_ent.PRmail = str(self._prmail_var.get())
         self.current_ent.Email = str(self._email_var.get())
         self.current_ent.HTTP = str(self._http_var.get())
+        if str(self._encoding_var.get()) != str(self.current_ent.Encoding):
+            self.current_ent.encoding_src = 'manual'    # GCV-55: changed by hand, never by the automatic finding
         self.current_ent.Encoding = str(self._encoding_var.get())
         self.current_ent.ansi = {v: k for k, v in self._ansi_texts.items()}.get(self._ansi_var.get(), 'auto')
         self.current_ent.ZIP = str(self._zip_var.get())

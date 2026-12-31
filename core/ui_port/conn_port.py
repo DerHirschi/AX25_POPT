@@ -89,6 +89,7 @@ def _userdb_set_encoding(core, call, encoding):
     if not ent:
         raise JobFailed(f'{call}: no UserDB entry')
     ent.Encoding = encoding
+    ent.encoding_src = 'manual'         # GCV-55: a hand value, the automatic finding never changes it
 
 
 @command('chan.connect', role='operator', local_only=False,

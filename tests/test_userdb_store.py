@@ -18,6 +18,7 @@ OLD_FIELDS = (
     'heard_reported',                                   # PRIO 122 S3a (UDS1 field G), new field
     'wp_rev',                                           # PRIO 122 S4 (WP out), new field
     'ansi',                                             # USERDB-139 (auto / yes / no), new field
+    'encoding_src',                                     # GCV-55 ('' / sid / auto / manual), new field
     'AXIP', 'Alias', 'BBS', 'CText', 'Call', 'Connects', 'Distance', 'Email', 'Encoding', 'HTTP', 'Info', 'LOC',
     'Land', 'Language', 'Lat', 'Lon', 'NODE', 'Name', 'Other', 'PRmail', 'QRG1', 'QRG2', 'QRG3', 'QRG4', 'QRG5',
     'QTH', 'SSID', 'Software', 'Sysop_Call', 'TYP', 'ZIP', 'auth_password', 'bbs_newUser', 'bbs_pw', 'bbs_pw_type',

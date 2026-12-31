@@ -668,8 +668,17 @@ _FULL_R83_MASKED = {
         'La estación no envió {fields} - esta página queda bloqueada y no guarda nada.'),
 }
 
+# GCV-55: the charset of a station was found from its text - a short note in the lower status bar ({} call, {} charset)
+_FULL_GCV55_CHARSET = {
+    'gui_charset_auto': ('Zeichensatz {} → {} (automatisch)', 'Charset {} → {} (automatic)',
+                         'Tekenset {} → {} (automatisch)', 'Jeu de caractères {} → {} (auto)',
+                         'Znaková sada {} → {} (automaticky)', 'Zestaw znaków {} → {} (automatycznie)',
+                         'Codificação {} → {} (automático)', 'Set di caratteri {} → {} (automatico)',
+                         'Кодировка {} → {} (авто)', 'Кодування {} → {} (авто)',
+                         'Codificación {} → {} (automático)'),
+}
 
 STR_TABLE_GUI_R83 = {}
 for _part in (_FULL_P184_WRAP, _FULL_P184_DATE, _FULL_P184_CMDLOG, _FULL_P184_VARIANT, _FULL_P184_PLOT_WIN,
-              _FULL_R83_MEASURED, _FULL_R83_CHECK_REMOTE, _FULL_A12_HISTORY, _FULL_R83_MASKED):
+              _FULL_R83_MEASURED, _FULL_R83_CHECK_REMOTE, _FULL_A12_HISTORY, _FULL_R83_MASKED, _FULL_GCV55_CHARSET):
     STR_TABLE_GUI_R83.update(_part)

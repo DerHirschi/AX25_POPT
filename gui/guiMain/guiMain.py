@@ -1126,6 +1126,12 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         """ UI event text_variant: the global tab of the side frame asks text.variants again in its next round """
         self.text_variant_seq += 1
 
+    def charset_auto(self, call='', enc=''):
+        """ GCV-55: UI event charset_auto - a short note in the lower status bar (ConnStatusBar), no dialog """
+        bar = getattr(self, 'ConnStatusBar', None)
+        if bar is not None and call and enc:
+            self._GuiTasker.add_tasker_q(bar.show_charset_note, (str(call), str(enc)))
+
     def set_peer_ansi(self, ch_id=None, uid='', gen=None):
         """ R82 (CORE>GUI-2-14, cli_station_ident_login.md 2.5): UI event peer_ansi - the peer of the channel shows
         ANSI (A in its {..}, user DB 'yes'): the channel's ANSI display goes on, once per connection. Only while

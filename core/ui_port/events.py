@@ -77,6 +77,7 @@ KINDS = {
     'cmd_log':         ('row', 'dropped'),                  # PRIO 184 (rest c): a CLI command (cmdlog_ui_port)
     'text_variant':    ('call', 'variant', 'origin'),       # PRIO 184 (rest b1): active station text variant
     'peer_ansi':       ('ch_id',),                          # R82: the peer shows ANSI (A, user DB yes); [uid, gen]
+    'charset_auto':    ('call', 'enc'),                     # GCV-55: the charset of a station was found (text)
     'notify_waiting':  ('n',),                              # S3.4b: messages wait for the popup (notify.popup_take)
 }
 

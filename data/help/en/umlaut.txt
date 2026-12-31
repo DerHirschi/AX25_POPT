@@ -5,5 +5,8 @@
 Type the command with the character a-umlaut as parameter. PoPT detects
 your terminal's encoding from it and uses it from now on.
 Without parameter: shows the current encoding.
+Without UM PoPT finds the encoding itself from your first umlauts:
+valid UTF-8 counts as UTF-8, else CP437. UM and ENCODER set it by
+hand; the detection never changes it then.
 Example:
   UM ä

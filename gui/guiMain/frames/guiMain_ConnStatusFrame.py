@@ -1,4 +1,5 @@
 import datetime
+import time
 import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import ttk
@@ -16,6 +17,7 @@ from gui.guiMain.ui_access import channel_snap, core_call, core_query, core_quer
 
 
 INFO_RETRY_MS = 2000        # channel_detail without answer: asked again after this
+CHARSET_NOTE_S = 10         # GCV-55: the note 'charset <call> -> <enc> (automatic)' stays this long
 
 
 class ConnStatusBar(ttk.Frame):
@@ -40,6 +42,8 @@ class ConnStatusBar(ttk.Frame):
         self._next_var                  = tk.StringVar(self)     # PRIO 69 S4e 'Next: …' (off by default)
         self._hist_var                  = tk.StringVar(self)     # A12: 'History n/m' while the remote GUI loads
         self._hist_full                 = ''
+        self._cs_var                    = tk.StringVar(self)     # GCV-55: charset found automatically, for a while
+        self._cs_until                  = 0.0
         self._next_full                 = ''
         self._next_eid                  = None
 
@@ -158,6 +162,12 @@ class ConnStatusBar(ttk.Frame):
         self.hist_label = ttk.Label(self._hist_f, textvariable=self._hist_var, font=(FONT_STAT_BAR, STAT_BAR_SIZE))
         self.hist_label.pack(fill='x', padx=(6, 2))
         self._hist_tip = Tooltip(self.hist_label, lambda: self._hist_full)
+        # GCV-55: 'Charset <call> -> <enc> (automatic)' for CHARSET_NOTE_S; packed only then
+        self._cs_f = ttk.Frame(self._tail)
+        self.cs_label = ttk.Label(self._cs_f, textvariable=self._cs_var, font=(FONT_STAT_BAR, STAT_BAR_SIZE))
+        self.cs_label.pack(fill='x', padx=(6, 2))
+        self._cs_full = ''
+        self._cs_tip = Tooltip(self.cs_label, lambda: self._cs_full)
         # R71 remote GUI: its connection entry sits in the icon bar since GUI-286 (AlarmIconFrame.show_remote)
 
         fg, bg = self._get_colorMap()
@@ -297,27 +307,44 @@ class ConnStatusBar(ttk.Frame):
         elif not shown and packed:
             self._next_f.pack_forget()
         self.update_history(lambda key: get_strTab(key, lang))
+        self.update_charset_note()
 
-    def update_history(self, tr):
-        """ A12: the load of the remote GUI's histories, n/m channels; hidden when nothing loads """
-        reader = getattr(self._gui_root, 'ui_streams', None)
-        progress = getattr(reader, 'history_progress', None)
-        got = progress() if callable(progress) else None
-        if got is None:
-            shown = ''
-        else:
-            done, total = got
-            shown = tr('qso_hist_load').format(done, total or '?')
-            self._hist_full = tr('qso_hist_load_tip').format(done, total or '?')
-        if shown != self._hist_var.get():
-            self._hist_var.set(shown)
-        packed = bool(self._hist_f.winfo_manager())
-        if shown and not packed:
-            self._hist_f.pack(side='left', expand=False, anchor='center')
-            self._wrap_after_text()                 # TB-FG-5: the tail grew, a second line if one does not fit
-        elif not shown and packed:
-            self._hist_f.pack_forget()
+    def show_charset_note(self, arg):
+        """ GCV-55 (Tk thread, from GuiMain.charset_auto): the note of an automatic charset change, (call, enc).
+            Shortened with '…' when the bar is too narrow (1280x720: ~280 px); the whole text in the tooltip """
+        call, enc = arg
+        self._cs_full = get_strTab('gui_charset_auto', POPT_CFG.get_guiCFG_language()).format(call, enc)
+        self._cs_until = time.monotonic() + CHARSET_NOTE_S
+        self._cs_var.set(self._cs_full)
+        if not self._cs_f.winfo_manager():
+            self._cs_f.pack(side='left', expand=False, anchor='center')
+        self._wrap_after_text()
+        self._fit_charset_note()
+
+    def _fit_charset_note(self):
+        """ the note in the room the bar leaves it (the rest of the tail stays whole) """
+        try:
+            self.update_idletasks()
+            others = self._tail.winfo_reqwidth() - self._cs_f.winfo_reqwidth()
+            room = self.winfo_width() - others - 8 - (0 if self.wrapped else self._head.winfo_reqwidth())
+            font = tkfont.Font(font=self.cs_label.cget('font'))
+        except tk.TclError:
+            return
+        shown = fit_text(self._cs_full, font, room)
+        if shown != self._cs_var.get():
+            self._cs_var.set(shown)
             self._wrap_after_text()
+
+    def update_charset_note(self):
+        """ 1-s tasker: the charset note fits the bar again and goes away after CHARSET_NOTE_S """
+        if not self._cs_f.winfo_manager():
+            return
+        if time.monotonic() >= self._cs_until:
+            self._cs_var.set('')
+            self._cs_f.pack_forget()
+            self._wrap_after_text()
+            return
+        self._fit_charset_note()
 
     def _open_next(self, _event=None):
         """ click: planner window, at the entry if there is one (DEV-Scheduler show_entry) """

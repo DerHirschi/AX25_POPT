@@ -58,7 +58,8 @@ WINDOW_METHODS = tuple(sorted({m for pair in ALARM_METHODS.values() for m in pai
                              {m for ms in SNAPSHOT_METHODS.values() for m in ms} | {
     'sysMsg_to_qso', 'sysMsg_to_monitor', 'resetHome_LivePath_plot', 'add_LivePath_plot', 'set_port_block_warning',
     'get_ais_mon_gui', 'update_aprs_msg_win', 'add_save_all_data_task', 'init_popt_remote',
-    'remote_monitor_update_gui', 'prp_response_update', 'set_peer_ansi', 'text_variant_changed'}))
+    'remote_monitor_update_gui', 'prp_response_update', 'set_peer_ansi', 'text_variant_changed',
+    'charset_auto'}))
 
 
 STATS_READY_METHOD = 'stats_ready'     # a window with stats_ready(kind, provider) asks stats.cached again
@@ -304,6 +305,10 @@ class TkUiCollector:
         """ R82 (DEV-Core, cli_station_ident_login.md 2.5): the peer of a channel shows ANSI - the window switches
         that channel's ANSI display on (set_peer_ansi: DEV-GUI-2; the sysop may switch it off again) """
         self._call('set_peer_ansi', ch_id=f.get('ch_id'), uid=f.get('uid', ''), gen=f.get('gen'))
+
+    def _ev_charset_auto(self, f: dict):
+        """ GCV-55: the charset of a station was found from its text - a short note in the lower status bar """
+        self._call('charset_auto', call=f.get('call', ''), enc=f.get('enc', ''))
 
     def _ev_channel_changed(self, f: dict):
         method = CHANNEL_METHODS.get(f.get('what'))
