@@ -684,10 +684,13 @@ def bind_hint(bind: str):
     return 'off', 'tn_hint_bind_addr'
 
 
-def port_state(port, is_new: bool = False):
-    """ (state tag, text key) of the port in the header. """
+def port_state(port, is_new: bool = False, unknown: bool = False):
+    """ (state tag, text key) of the port in the header. unknown: the core gave no answer (GCV-11) - not 'not set
+    up', which reads like a fault of the port; 'wait' asks again """
     if is_new:
         return 'off', 'pset_state_new'
+    if port is None and unknown:
+        return 'wait', 'pset_state_unknown'
     if port is None:
         return 'down', 'pset_state_not_init'
     if getattr(port, 'device_is_running', False):

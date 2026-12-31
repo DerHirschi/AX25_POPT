@@ -515,6 +515,18 @@ _FULL_R83_CHECK_REMOTE = {
     'cfg_core_reload': (
         'Neu laden', 'Reload', 'Opnieuw laden', 'Recharger', 'Načíst znovu', 'Wczytaj ponownie', 'Recarregar',
         'Ricarica', 'Загрузить заново', 'Завантажити знову', 'Recargar'),
+    'pset_state_unknown': (         # GCV-11: no answer from the core (remote GUI under load), asked again
+        'Zustand unbekannt – keine Antwort vom Kern, wird erneut gefragt …',
+        'State unknown – no answer from the core, asking again …',
+        'Toestand onbekend – geen antwoord van de kern, opnieuw gevraagd …',
+        'État inconnu – pas de réponse du noyau, nouvelle demande …',
+        'Stav neznámý – jádro neodpovídá, ptám se znovu …',
+        'Stan nieznany – brak odpowiedzi rdzenia, ponowne pytanie …',
+        'Estado desconhecido – sem resposta do núcleo, a perguntar de novo …',
+        'Stato sconosciuto – nessuna risposta dal nucleo, nuova richiesta …',
+        'Состояние неизвестно – ядро не отвечает, повторный запрос …',
+        'Стан невідомий – ядро не відповідає, повторний запит …',
+        'Estado desconocido – sin respuesta del núcleo, se pregunta de nuevo …'),
     'cfg_page_unread_short': (
         '⚠ Vorgaben: Stand des Kerns fehlt - wird nicht gespeichert',
         '⚠ Defaults: the core\'s values are missing - not saved',

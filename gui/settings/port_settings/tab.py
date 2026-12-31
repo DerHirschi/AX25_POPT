@@ -61,6 +61,7 @@ FIELD_LABELS.update(protocol_model.FIELD_LABELS)
 REMOTE_GROUPS = frozenset({'conn', 'param2', 'mcast', 'serial', 'kiss', 'ax25', 'colors'})
 REMOTE_READ_ONLY = frozenset({'conn'})
 _UNSET = object()            # GCV-13: a key the loaded config did not have
+STATE_ASK_MS = 10000         # GCV-11: an unanswered state question is asked again after this at the latest
 
 
 def _disable_all(widget):
@@ -247,12 +248,40 @@ class PortSetTab:
                 return
         except tk.TclError:
             return
-        tag, key = model.port_state(self._port_obj, self._is_new)
+        unknown = self._state_unknown()
+        tag, key = model.port_state(self._port_obj, self._is_new, unknown)
         show_state(label, tag, self._get(key).format(*model.port_state_args(self._port_obj)))
         self._state_full = label.cget('text')
         self._fit_state()
+        if unknown:
+            self._ask_port_state()
         if tag == 'wait':
             label.after(2000, self._show_port_state)
+
+    def _state_unknown(self) -> bool:
+        """ GCV-11: the core gave no answer for this port (remote GUI under load) """
+        if self._port_obj is not None or self._is_new:
+            return False
+        known = getattr(self._src, 'state_unknown', None)
+        return bool(callable(known) and known(self.port_setting.get('parm_PortNr', -1)))
+
+    def _ask_port_state(self):
+        """ GCV-11: asked again without waiting (never a blocking query from the Tk thread); one at a time,
+        the 2 s round of a 'wait' state asks again while there is no answer """
+        ask = getattr(self._src, 'ask_port_later', None)
+        if getattr(self, '_asking_state', False) or not callable(ask):
+            return
+
+        def done(port):
+            self._asking_state = False
+            self._port_obj = port
+            self._show_port_state()
+        self._asking_state = bool(ask(self.port_setting.get('parm_PortNr', -1), done))
+        if self._asking_state:
+            self._state_label.after(STATE_ASK_MS, self._ask_timed_out)
+
+    def _ask_timed_out(self):
+        self._asking_state = False          # no answer at all (a lost one): the next round asks again
 
     # ================================================================== body
     def _kind(self) -> str:
