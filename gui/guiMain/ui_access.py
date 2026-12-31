@@ -285,6 +285,30 @@ def login_offers(name: str):
     return None
 
 
+def login_reads_snapshot(name: str):
+    """ GCV-27 (CORE-GCV26): False when the remote login may not read the snapshot name - its role below the
+    snapshot's, or a local_only one below admin (R66; the admin reads them through the core's net_admin table: left
+    to the core). None locally / without a login list. The snapshots are not in query_names: the same rule as the
+    core's queries.may_read_snapshot without the net_admin table """
+    client = _MAIN_CLIENT[0] if _MAIN_CLIENT else None
+    if not isinstance(getattr(client, 'query_names', None), (frozenset, set)):
+        return None                 # local, or a core without the login list: as before
+    role = getattr(client, 'role', None)
+    from core.ui_port.queries import SNAPSHOTS, role_rank
+    q = SNAPSHOTS.get(name)
+    if q is None or not isinstance(role, str):
+        return None
+    try:
+        if role_rank(role) < role_rank(q.role):
+            return False
+        if q.local_only and role_rank(role) < role_rank('admin'):
+            return False
+    except Exception as ex:          # an unknown role name: the core decides
+        logger.debug(f'login_reads_snapshot {name}: {ex!r}')
+        return None
+    return True
+
+
 JOB_WAITERS_MAX = 64          # results waited for at once; an older one is dropped (its job_done got lost)
 
 

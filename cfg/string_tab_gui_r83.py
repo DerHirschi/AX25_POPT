@@ -500,6 +500,14 @@ _FULL_R83_CHECK_REMOTE = {
         'Його налаштування заблоковані - закрийте й відкрийте знову.',
         'Partes de esta ventana muestran valores por defecto: el estado del núcleo ({areas}) no estaba cargado al '
         'abrirla. Sus ajustes están bloqueados - ciérrela y ábrala de nuevo.'),
+    # GCV-30/31 (DEV-GUI-2): a remote window / tab whose data the login's role may not read (queries local for it)
+    'remote_role_refused': (
+        'Für diese Rolle fern nicht freigegeben: {what}.', 'Not released remotely for this role: {what}.',
+        'Op afstand niet vrijgegeven voor deze rol: {what}.', 'Non autorisé à distance pour ce rôle : {what}.',
+        'Pro tuto roli na dálku neuvolněno: {what}.', 'Zdalnie niedostępne dla tej roli: {what}.',
+        'Não liberado remotamente para esta função: {what}.', 'Non abilitato da remoto per questo ruolo: {what}.',
+        'Удалённо не разрешено для этой роли: {what}.', 'Віддалено не дозволено для цієї ролі: {what}.',
+        'No habilitado en remoto para este rol: {what}.'),
     'cfg_core_changed_note': (      # GCV-28: the core's config of the shown page changed while it holds input
         'Im Kern geändert ({areas}) – neu laden? Die Eingabe geht dabei verloren.',
         'Changed in the core ({areas}) – reload? Your input will be lost.',

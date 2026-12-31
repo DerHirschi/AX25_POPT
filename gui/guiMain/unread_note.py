@@ -152,8 +152,68 @@ def _inherited(event):
         mark(win, areas, gui_root, whole=whole)
 
 
+ROLE_ATTR = '_gcv_role_refused'     # (base text, (what, ...)) of a window with role_refused notes
+
+
+def role_text(what: str, lang=None) -> str:
+    """ GCV-30/31: 'Not released remotely for this role: <what>.' - for a tab or row without its own window """
+    from cfg.popt_config import POPT_CFG
+    from fnc.str_fnc import get_strTab
+    return get_strTab('remote_role_refused', POPT_CFG.get_guiCFG_language() if lang is None else lang).format(
+        what=what)
+
+
+def role_refused(win, what: str) -> bool:
+    """ GCV-30/31 (DEV-GUI-2): the remote window win (a Toplevel or an object with .window) shows data of a query
+    the login's role may not read (statistics, User-DB, APRS messages: local for operator / viewer) - the note
+    'Not released remotely for this role: <what>.' in the line of GCV-20 (NOTE_NAME: the P176 harness sees it),
+    instead of an empty table without a word. The caller decides (ui_access.login_offers); nothing is locked. A note
+    of GCV-20 already there stays, the texts are joined; a second what is added to the same line. -> True if shown """
+    top = getattr(win, 'window', win)
+    if not isinstance(top, tk.Misc):
+        return False
+    try:
+        if not top.winfo_exists():
+            return False
+        base, whats = getattr(top, ROLE_ATTR, None) or (None, ())
+        if what in whats:
+            return False
+        if base is None:
+            old = top.children.get(NOTE_NAME)
+            base = str(old.cget('text')) if old is not None else ''
+        whats = tuple(whats) + (str(what),)
+        setattr(top, ROLE_ATTR, (base, whats))
+        _note(top, base)
+    except tk.TclError as ex:
+        logger.debug(f'Role note: window went meanwhile ({ex!r})')
+        return False
+    logger.info(f"Remote GUI: window {top.winfo_name()} - {', '.join(whats)} not released for this role, note shown")
+    return True
+
+
+class RoleNoteWin(tk.Toplevel):
+    """ GCV-31/36: the window of a refused remote window - its title, the note line (role_refused) and Close """
+    def __init__(self, gui_root, title: str):
+        tk.Toplevel.__init__(self, master=getattr(gui_root, 'main_win', None))
+        self.title(title)
+        body = ttk.Frame(self, padding=12)
+        body.pack(fill=tk.BOTH, expand=True)
+        from cfg.popt_config import POPT_CFG
+        from fnc.str_fnc import get_strTab
+        ttk.Button(body, text=get_strTab('close', POPT_CFG.get_guiCFG_language()), command=self.destroy).pack(
+            side=tk.BOTTOM, anchor='e', pady=(12, 0))
+        self.geometry('520x160')
+        role_refused(self, title)
+
+
 def _note(top, text: str):
-    """ -> the note label: above the content (pack) or below it (grid: no row above row 0) """
+    """ -> the note label: above the content (pack) or below it (grid: no row above row 0). GCV-30/31: a window
+    with role_refused notes keeps them under the text (the GCV-20 note of mark() comes after the window's build) """
+    role = getattr(top, ROLE_ATTR, None)
+    if role:
+        setattr(top, ROLE_ATTR, (text, role[1]))
+        line = role_text(', '.join(role[1]))
+        text = f'{text}\n{line}' if text else line
     old = top.children.get(NOTE_NAME)
     if old is not None:
         old.destroy()
