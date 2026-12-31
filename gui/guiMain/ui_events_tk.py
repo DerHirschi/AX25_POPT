@@ -407,7 +407,18 @@ class TkUiCollector:
 
     def _ev_client_state(self, f: dict):
         """ PRIO 137: the remote GUI's NetClient tells every subscriber its login state; the session
-        (gui/remote_connect/session.py) and the snapshot versions (ui_snap_versions) follow it - nothing to do here """
+        (gui/remote_connect/session.py) and the snapshot versions (ui_snap_versions) follow it.
+        GUI-2-176 (R83): a new login on the same client (relogin - the core may have started again) ends what still
+        waits for an answer of the old login (slow-query waiters keyed by its job ids), reads the station's config
+        again and draws the main window anew as after lost events (resync) """
+        if f.get('state') != 'connected' or f.get('why') != 'relogin':
+            return
+        self.lost_client()
+        mirror = getattr(self._gui, 'cfg_mirror', None)
+        fnc = getattr(mirror, 'logged_in_again', None)
+        if callable(fnc):
+            fnc()
+        self._ev_resync({'dropped': 0})
 
     def _ev_notify_waiting(self, f: dict):
         """ S3.4b: the core has messages for the popup window; the next GUI tasker round takes them """

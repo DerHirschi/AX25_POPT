@@ -707,6 +707,12 @@ class CfgMirror:
             return
         self.drop(area)
 
+    def logged_in_again(self):
+        """ GUI-2-176: a remote GUI's new login (a restarted core counts its versions from 0 again, its cfg_changed
+            would be taken for old ones): every area of the station again from the core """
+        if self._remote is not None:
+            self._remote.prefetch()
+
     def drop(self, area: str = None):
         with self._lock:
             if area is None:

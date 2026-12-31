@@ -318,6 +318,7 @@ MENU_KEY = {
 MENU_ACTION = frozenset((
     'disconnect', 'disconnect_all', 'port_unblock_all', 'port_block_ignore_all', 'port_block_reject_all', 'restart',
     'quit', 'gui_only_close', 'remote_connect', 'remote_switch', 'remote_back_local', 'remote_start_show', 'copy',
+    'remote_reconnect',         # GUI-2-176: the connect dialog's password ask again (compared there), no window
     'paste', 'paste_from_file', 'save_qso', 'save_monitor', 'clear_qso', 'clear_monitor', 'clear_all_qso',
     'show_monitor', 'qso_wrap', 'mon_wrap',     # PRIO 184 (rest a): line wrap switches of this GUI
     'font_bigger', 'font_smaller', 'coffee'))

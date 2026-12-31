@@ -220,6 +220,10 @@ class GuiUtilities:
                         index = menu.index('end')
                         self._release_entry_state(menu, index)
                         self._chain_postcommand(menu, lambda m=menu, i=index: self._release_entry_state(m, i))
+                    elif action == mb.REMOTE_RECONNECT:
+                        index = menu.index('end')
+                        self._reconnect_entry_state(menu, index)
+                        self._chain_postcommand(menu, lambda m=menu, i=index: self._reconnect_entry_state(m, i))
                     elif action in mb.ADMIN_ONLY:
                         admin_idx.setdefault(menu, []).append(menu.index('end'))
             if menu in admin_idx:
@@ -392,6 +396,21 @@ class GuiUtilities:
         except tk.TclError:
             pass                        # menu gone (window closing)
 
+    def _reconnect_entry_state(self, menu, index):
+        """ R83 GUI-2-176: active only while the login is gone (the label says 'connected' otherwise) """
+        from gui.remote_connect.remote_link import is_lost
+        lost = is_lost(self._root_cl)
+        try:
+            menu.entryconfigure(index, label=self._getTabStr('rcon_reconnect' if lost else 'rcon_reconnect_off'),
+                                state='normal' if lost else 'disabled')
+        except tk.TclError:
+            pass                        # menu gone (window closing)
+
+    def _reconnect(self):
+        """ R83 GUI-2-176: the password dialog on the same client (remote_link.reconnect) """
+        link = getattr(self._root_cl, 'remote_link', None)
+        return link.reconnect() if link is not None else None
+
     def _remote_back_local(self):
         """ remote window: log out and close (nothing to lose, no question); without a local station PoPT then
         starts this station (remote_start.back_local -> RESTART_RC -> --start-local) """
@@ -436,6 +455,7 @@ class GuiUtilities:
             mb.REMOTE_SWITCH:        self._remote_switch,                       # N200
             mb.REMOTE_BACK:          self._remote_back_local,                   # N200
             mb.REMOTE_RELEASE:       self._root_cl.open_port_release,           # R83 GCV-4
+            mb.REMOTE_RECONNECT:     self._reconnect,                           # R83 GUI-2-176
             mb.START_SHOW:           self._start_show_toggled,                  # N200
             mb.QSO_WRAP:             lambda: self._wrap_toggled(mb.QSO_WRAP),   # PRIO 184 (rest a)
             mb.MON_WRAP:             lambda: self._wrap_toggled(mb.MON_WRAP),

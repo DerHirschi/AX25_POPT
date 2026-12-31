@@ -57,6 +57,7 @@ OWNER = {
         'new_conn': 'term', 'disconnect': 'term', 'disconnect_all': 'term', 'port_unblock_all': 'term',
         'sysop_msg_all': 'term',      # PRIO 184 (a)
         'remote_port_release': 'term',    # R83 GCV-4 (remote window only)
+        'remote_reconnect': 'term',       # R83 GUI-2-176 (remote window only)
         'port_block_ignore_all': 'term', 'port_block_reject_all': 'term', 'restart': 'term', 'quit': 'term',
         'gui_only_close': 'term',     # R81 'close GUI only' (PLAN-HEADLESS): basic, like Quit
         'remote_connect': 'term', 'remote_switch': 'term', 'remote_back_local': 'term', 'remote_start_show': 'term',

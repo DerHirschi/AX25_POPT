@@ -149,6 +149,10 @@ class SettingsMain(tk.Toplevel):
 
         save_btn = ttk.Button(btn_frame, text=get_strTab(str_key='save', lang_index=self._lang), command=self._save_btn)
         save_btn.pack(side=tk.LEFT)
+        self._write_btns = (ok_btn, save_btn)     # GUI-2-176: shut while the remote login is gone
+        from gui.remote_connect.remote_link import is_lost
+        if is_lost(self._root_win):
+            self.remote_lost(True)                  # opened while the login is gone
 
         abort_btn = ttk.Button(btn_frame, text=get_strTab(str_key='cancel', lang_index=self._lang), command=self._abort_btn)
         abort_btn.pack(side=tk.RIGHT, anchor=tk.E)
@@ -410,7 +414,19 @@ class SettingsMain(tk.Toplevel):
         if self._save_btn():
             self.destroy_win()
 
+    def remote_lost(self, lost: bool):
+        """ GUI-2-176 (remote_link hook): OK and Save shut while the login is gone, open again after the new one """
+        for btn in getattr(self, '_write_btns', ()):
+            try:
+                btn.state(['disabled'] if lost else ['!disabled'])
+            except tk.TclError:
+                pass                    # the window is closing
+
     def _save_btn(self) -> bool:
+        from gui.remote_connect.remote_link import is_lost
+        if is_lost(self._root_win):
+            self._root_win.sysMsg_to_monitor(get_strTab('rcon_save_lost', self._lang))
+            return False                        # GUI-2-176: nothing goes to a core that is not there
         if shows_local_config(self) and not messagebox.askyesno(
                 title=get_strTab('settings', self._lang), message=get_strTab('cfg_remote_local_ask', self._lang),
                 parent=self):

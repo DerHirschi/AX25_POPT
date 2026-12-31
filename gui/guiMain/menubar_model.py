@@ -26,8 +26,10 @@ GUI_ONLY = 'gui_only_close'
 # R83 GCV-4: release the ports of --start-blocked from a remote GUI (gui/remote_connect/port_release.py) - only in a
 # remote window, greyed with the reason for operator / viewer and without gui.remote_system
 REMOTE_RELEASE = 'remote_port_release'
+# R83 GUI-2-176: log in again after the login ended (the password again) - remote window only, active only then
+REMOTE_RECONNECT = 'remote_reconnect'
 LOCAL_WINDOW_ONLY = (REMOTE_SWITCH, GUI_ONLY)
-REMOTE_WINDOW_ONLY = (REMOTE_BACK, REMOTE_RELEASE)
+REMOTE_WINDOW_ONLY = (REMOTE_BACK, REMOTE_RELEASE, REMOTE_RECONNECT)
 # PRIO 184 (rest a): the line wrap of QSO and monitor (gui/guiMain/frames/text_wrap), checkbuttons in View
 QSO_WRAP = 'qso_wrap'
 MON_WRAP = 'mon_wrap'
@@ -59,6 +61,7 @@ MENUBAR = (
         SEP,
         ('rcon_menu', 'remote_connect'),  # R71 (GUI-437): a second process 'PoPT --remote', the local PoPT runs on
         ('rcon_switch', REMOTE_SWITCH),     # N200: end this station, PoPT starts again with the remote login
+        ('rcon_reconnect', REMOTE_RECONNECT),   # R83 GUI-2-176: remote window only, while the login is gone
         ('rcon_back_local', REMOTE_BACK),   # N200: remote window only - log out, PoPT starts this station
         ('rcon_start_show_menu', START_SHOW),   # N200: checkbutton, the start choice at a start
         SEP,
