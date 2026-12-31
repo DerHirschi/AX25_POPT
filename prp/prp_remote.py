@@ -658,9 +658,13 @@ class PRPremote:
 
     # ===================================================================
     # == OPT-ID 26 - States Update via Remote / By Grok AI
-    def send_remote_state_update(self, state_updates: dict):
+    def send_remote_state_update(self, state_updates: dict, expect=None):
         # send_remote_state_update({'batch_mode': 'off', 'cli_esc': True})
+        # expect {key: the remote value a GUI showed}: another value now -> nothing sent (GCV-38)
         if not self.is_handshake:
+            return False
+        if any(self._state_manager.get_remote(k) != v for k, v in dict(expect or {}).items()):
+            logger.info(f"PRP: {self._uid}: state update not sent, the remote state changed since it was shown")
             return False
 
         # update abgleichen mit _remote_states was sich geändert hat
