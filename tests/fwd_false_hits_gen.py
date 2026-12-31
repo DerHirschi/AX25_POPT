@@ -75,7 +75,8 @@ BACK_FORMS = ('*** reconnected to {c}', '*** Reconnected to {a}:{c}', 'Reconnect
               'returned to {c}', '{a}:{d}}} Reconnected to {c}', 'Link to {c} lost', 'Disconnected fm {c}',
               '*** {c} disconnected', '{a}:{d}}} Disconnected fm {c}', '*** DISCONNECTED')
 OTHER = ('Link setup ({c})...', 'Interlink setup ({c})', 'Downlink setup ({c})', 'Failure with {c}', 'Busy fm {c}',
-         'Link failure with {c}', 'No route to {c}', 'Node / User unknown!', 'Invalid command', '?', 'WARNING: Loop detected',
+         'Link failure with {c}', 'No route to {c}', 'Node / User unknown!', 'Invalid command', '?',
+         'WARNING: Loop detected',
          '*** LOOP DETECTED', 'Trying {c}', 'please wait', '*** ', 'ALIAS:CALL}}', 'connected to', 'Connected to',
          'reconnected', 'Link setup', 'Failure with', '>', '=>', '{c}> ', '{a}:{c}}} ', '({n}) {c} BBS> ',
          '{c} de {d} {n}:{n}:{n}> ', '{a}:{c}> ', 'fm {c} to {d} ctl I{n}^ pid F0', '{n}:{n}:{n} {c}>{d}',
