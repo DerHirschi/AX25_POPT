@@ -98,5 +98,15 @@ class TestCompRequests(unittest.TestCase):
         self.assertIsNone(comp.active())
 
 
+
+class TestConnPassesTheFlag(unittest.TestCase):
+    def test_comp_rx_of_the_connection(self):
+        conn = _conn(None)
+        seen = []
+        conn.comp = SimpleNamespace(rx=lambda data, **kw: seen.append(kw) or bytes(data))
+        AX25Conn._comp_rx(conn, b'x')
+        AX25Conn._comp_rx(conn, b'x', requests=False)
+        self.assertEqual(seen, [{}, {'requests': False}])
+
 if __name__ == '__main__':
     unittest.main()

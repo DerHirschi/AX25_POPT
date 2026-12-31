@@ -869,7 +869,9 @@ class AX25Conn:
             throttled: one broken frame of the peer does not end the receive path of the link. requests False
             (GCV-61): no //COMP / #HUF# request of the peer is read, unpacking and switching off still act """
         try:
-            return bytearray(self.comp.rx(data, requests=requests))
+            if requests:
+                return bytearray(self.comp.rx(data))        # as before (stand-ins with rx(data) keep working)
+            return bytearray(self.comp.rx(data, requests=False))
         except Exception as ex:
             log_throttled(logger, logging.WARNING, ('comp_rx', getattr(self, 'uid', '')),
                           f"Conn {getattr(self, 'uid', '')}: COMP unpacking failed, data passed on as received: {ex!r}")
