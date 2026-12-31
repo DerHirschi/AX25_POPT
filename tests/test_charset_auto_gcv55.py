@@ -62,7 +62,7 @@ class TestDetect(unittest.TestCase):
 
     def test_mixture_ends_unclear(self):
         d = cd.CharsetDetect()
-        self.assertIsNone(d.feed(b'J\xc3 \x94 \xe4'))           # not UTF-8, CP437 and Latin-1 umlauts
+        self.assertIsNone(d.feed(b'J\xc3 \x94 \xe4n'))          # not UTF-8, CP437 and Latin-1 umlauts
         self.assertTrue(d.done)
         self.assertIsNone(d.feed(UML_UTF8))                      # stays unclear for the connection
 
@@ -71,7 +71,7 @@ class TestDetect(unittest.TestCase):
         self.assertEqual(cd.detect_bytes(UML_CP437), 'CP437')
         self.assertEqual(cd.detect_bytes('Jürgen'.encode('latin-1')), 'LATIN_1')
         self.assertIsNone(cd.detect_bytes(b'plain ascii'))
-        self.assertIsNone(cd.detect_bytes(b'\x94 \xe4'))
+        self.assertIsNone(cd.detect_bytes(b'\x94 \xe4n'))
         self.assertIsNone(cd.detect_bytes(None))
 
     def test_mixed_the_first_umlaut_decides(self):
@@ -88,6 +88,56 @@ class TestDetect(unittest.TestCase):
                 cuts = sorted(rnd.sample(range(1, len(data)), 4))
                 frames = [data[a:b] for a, b in zip([0] + cuts, cuts + [len(data)])]
                 self.assertEqual(self.feed(*frames), want, (enc, frames))
+
+
+class TestBoxGraphicsGcv69(unittest.TestCase):
+    """ GCV-69 (KOORDINATION>PLAN-AUTOMATION-56): CP437 frames and blocks (0xB0-0xDF, C4 = ─) are never Latin-1 """
+    SINGLE = '┌──────┐\r│ Box  │\r└──────┘\r'.encode('cp437')
+    DOUBLE = '╔══════╗\r║ Box  ║\r╚══════╝\r'.encode('cp437')
+    BLOCKS = '░░▒▒▓▓██ ▀▀▄▄\r'.encode('cp437')
+    LINE = ('─' * 20 + '\r').encode('cp437')
+
+    def test_frames_without_umlaut_never_latin1(self):
+        for art in (self.SINGLE, self.DOUBLE, self.BLOCKS, self.LINE, b'MD1ABC ' + self.LINE):
+            self.assertNotEqual(cd.detect_bytes(art), 'LATIN_1', art)
+            d = cd.CharsetDetect()
+            self.assertNotEqual(d.feed(art), 'LATIN_1', art)
+
+    def test_frames_with_cp437_umlaut(self):
+        self.assertEqual(cd.detect_bytes(self.SINGLE + 'Grüße'.encode('cp437')), 'CP437')
+
+    def test_latin1_word_start(self):
+        self.assertEqual(cd.detect_bytes('Ärger am Ölberg'.encode('latin-1')), 'LATIN_1')
+        self.assertEqual(cd.detect_bytes('Über'.encode('latin-1')), 'LATIN_1')
+
+    def test_mixture_is_none(self):
+        self.assertIsNone(cd.detect_bytes(self.SINGLE + 'Ärger'.encode('latin-1')))
+        self.assertIsNone(cd.detect_bytes('ü'.encode('cp437') + b' ' + 'Ärger'.encode('latin-1')))
+
+    def test_lone_or_run_of_c4_is_no_word(self):
+        self.assertIsNone(cd.detect_bytes(b' \xc4 '))
+        self.assertIsNone(cd.detect_bytes(b'ab\xc4\xc4\xc4cd'))
+
+    def test_frames_over_the_frame_border(self):
+        """ 'ab' + C4 at the frame end, the line goes on in the next frame: never Latin-1, also not at once """
+        d = cd.CharsetDetect()
+        self.assertIsNone(d.feed(b'MD1ABC\xc4'))
+        self.assertIsNone(d.feed(b'\xc4\xc4\xc4\xbf\r'))
+        self.assertFalse(d.done)
+        self.assertEqual(d.feed('Grüße'.encode('cp437')), 'CP437')
+
+    def test_latin1_umlaut_at_the_frame_end_waits(self):
+        d = cd.CharsetDetect()
+        self.assertIsNone(d.feed(b'J\xfc'))
+        self.assertEqual(d.feed(b'rgen\r'), 'LATIN_1')
+
+    def test_c_text_with_box_does_not_switch_the_station(self):
+        from tests.test_charset_auto_gcv55 import TestCliHook
+        h = TestCliHook('test_utf8_found_stored_and_noted')
+        c, ent, ev = h.cli(enc='UTF-8', src='sid')
+        c._charset_feed(self.SINGLE)
+        self.assertEqual((c._encoding[0], ent.Encoding), ('UTF-8', 'UTF-8'))
+        ev.publish.assert_not_called()
 
 
 class TestDecide(unittest.TestCase):
@@ -163,7 +213,7 @@ class TestCliHook(unittest.TestCase):
         ev.publish.assert_not_called()
 
     def test_ascii_and_unclear_change_nothing(self):
-        for data in (b'//N Joerg', b'J\x94 \xe4'):
+        for data in (b'//N Joerg', b'J\x94 \xe4n'):
             c, ent, ev = self.cli(enc='UTF-8', src='sid')
             c._charset_feed(data)
             self.assertEqual((c._encoding[0], ent.Encoding, ent.encoding_src), ('UTF-8', 'UTF-8', 'sid'), data)

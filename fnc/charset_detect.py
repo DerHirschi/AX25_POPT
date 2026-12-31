@@ -14,7 +14,12 @@ Rules:
   - valid UTF-8 with bytes above 0x7F                                  -> UTF-8
   - else the German umlauts decide:  CP437   81 84 8E 94 99 9A E1      (ü ä Ä ö Ö Ü ß)
                                      Latin-1 C4 D6 DC E4 F6 FC DF      (Ä Ö Ü ä ö ü ß; cp1252 the same)
-    only bytes of one set -> that set; both, or none of them -> not clear
+  - GCV-69: 0xB0-0xDF are the frames and blocks of CP437 (C4 = ─). A frame pattern - a run of one such byte, or a
+    corner/line/block byte that is no Latin-1 umlaut - is a CP437 hint, never Latin-1. A Latin-1 umlaut counts only
+    in a word: a letter right before or after it, and not in a run of the same byte
+    CP437 umlaut (frames or not)        -> CP437
+    Latin-1 umlaut in a word, no frames -> LATIN_1
+    anything else (both, frames only, an umlaut without a word) -> not clear
 
     decide(src, current, found) -> (encoding, src) | None
         what the CLI stores: a value set by hand (src 'manual') is never changed, and so is an old entry (src '')
@@ -46,12 +51,50 @@ def norm(enc) -> str:
         return name.upper()
 
 
-def _eight_bit(high: bytes):
-    cp = any(b in CP437_UML for b in high)
-    la = any(b in LATIN_UML for b in high)
-    if cp == la:
-        return None
-    return CP437 if cp else LATIN_1
+BOX_MIN, BOX_MAX = 0xB0, 0xDF                           # CP437 frames, lines and blocks
+
+
+def _letter(b) -> bool:
+    return b is not None and (0x41 <= b <= 0x5A or 0x61 <= b <= 0x7A)
+
+
+def _scan(raw: bytes, final: bool = True):
+    """ (cp437_umlaut, box, latin_word, waiting) of a text; waiting: the last byte is a Latin-1 umlaut that needs
+        the next byte (a stream that may go on) """
+    cp = box = la = False
+    n = len(raw)
+    for i, b in enumerate(raw):
+        if b < 0x80:
+            continue
+        if b in CP437_UML:
+            cp = True
+            continue
+        in_box = BOX_MIN <= b <= BOX_MAX
+        if b not in LATIN_UML and not in_box:
+            continue
+        prev = raw[i - 1] if i else None
+        nxt = raw[i + 1] if i + 1 < n else None
+        if in_box and (b not in LATIN_UML or prev == b or nxt == b):
+            box = True                      # a frame byte, or a run of one byte (───, ▀▀)
+        elif prev == b or nxt == b:
+            continue                        # a run of ä/ö/ü bytes: no word
+        elif not final and nxt is None:
+            return cp, box, la, True        # 'ab\xc4' at the frame end: the next byte decides
+        elif _letter(prev) or _letter(nxt):
+            la = True
+    return cp, box, la, False
+
+
+def _eight_bit(raw: bytes, final: bool = True):
+    """ CP437 / LATIN_1 / None for bytes that are not UTF-8; 'wait' while a stream must go on """
+    cp, box, la, waiting = _scan(raw, final)
+    if waiting:
+        return 'wait'
+    if cp and not la:
+        return CP437
+    if la and not cp and not box:
+        return LATIN_1
+    return None
 
 
 def detect_bytes(raw):
@@ -67,17 +110,19 @@ def detect_bytes(raw):
         raw.decode('utf-8', 'strict')
         return UTF8
     except UnicodeDecodeError:
-        return _eight_bit(high)
+        return _eight_bit(raw)
 
 
 class CharsetDetect:
     """ the stream form of detect_bytes (frames of one connection) """
-    __slots__ = ('_dec', '_utf8_ok', '_high', 'result', 'done')
+    __slots__ = ('_dec', '_utf8_ok', '_raw', '_wait', 'result', 'done')
+    KEEP = 4096                     # bytes of the connection kept for the context (frames over a frame border)
 
     def __init__(self):
         self._dec = codecs.getincrementaldecoder('utf-8')('strict')
         self._utf8_ok = True
-        self._high = bytearray()
+        self._raw = bytearray()
+        self._wait = False          # an umlaut at the frame end waits for the next byte
         self.result = None
         self.done = False           # True: clear answer, or a mixture (then result stays None)
 
@@ -87,9 +132,11 @@ class CharsetDetect:
             return self.result
         data = bytes(data)
         high = bytes(b for b in data if b > 0x7F)
-        if not high and not (self._utf8_ok and self._dec.getstate()[0]):
+        if not high and not self._wait and not (self._utf8_ok and self._dec.getstate()[0]):
             return None
-        self._high += high
+        self._raw += data
+        if len(self._raw) > self.KEEP:
+            del self._raw[:-self.KEEP]
         if self._utf8_ok:
             try:
                 text = self._dec.decode(data)
@@ -101,13 +148,19 @@ class CharsetDetect:
                 if len(self._dec.getstate()[0]) <= MAX_WAIT:
                     return None             # a cut sequence waits for the next frame
                 self._utf8_ok = False
-        cp = any(b in CP437_UML for b in self._high)
-        la = any(b in LATIN_UML for b in self._high)
+        cp, box, la, waiting = _scan(bytes(self._raw), final=False)
+        self._wait = waiting
+        if waiting:
+            return None
         if cp and la:
             return self._end(None)          # a mixture: not clear, the detection ends
-        if cp or la:
-            return self._end(CP437 if cp else LATIN_1)
-        return None                         # 8-bit bytes, but no umlaut yet: wait
+        if cp:
+            return self._end(CP437)
+        if la and box:
+            return self._end(None)          # frames and a Latin-1 word: not clear
+        if la:
+            return self._end(LATIN_1)
+        return None                         # frames only, or 8-bit bytes without a word: wait (nothing changes)
 
     def _end(self, result):
         self.result, self.done = result, True
