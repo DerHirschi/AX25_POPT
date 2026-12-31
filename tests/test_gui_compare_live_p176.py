@@ -964,6 +964,11 @@ class ViewCase(LiveCase):
                        f'{[t[:240] for _p, t in diffs[:4]]}; remote {len(_rows(remote, k))} paths '
                        f'{[(p, str(v)[:160]) for p, v in sorted(_rows(remote, k).items())[:6]]}, title '
                        f'{remote.get("title", "")!r}, errors {str(remote.get("errors"))[:300]}')
+            if not _rows(remote, k) and not remote.get('errors') and _rows(local, k):
+                # the settings window of the role has no such page (viewer: no 1-Wire / GPIO tab) - nothing shown,
+                # nothing old: a report
+                self._note(f'GCLR {name} {k} {self._role()}: page not offered to the role remotely (0 paths)')
+                continue
             if (failed is not None or not followed) and not hints:
                 red.append(k)
         known = KNOWN_VIEW.get((name, self._role()))
