@@ -1,0 +1,603 @@
+{
+ "titel": "A2-I Interop-Insel TEST02 (CORE-299): Mitschnitte der Weiter-Connects an LinBPQ, Xnet, XRouter, TNN",
+ "quelle": "Probe DEV-Core 31.12., Insel ix (netns, nur Testrufzeichen MD4/MD5, kein Live-Netz); tx = von uns gesendete Zeile, rx = Daten eines Frames wie empfangen, t = Sekunden ab Verbindung",
+ "knoten": {
+  "MD5LBQ": "LinBPQ (Alias LBQ5)",
+  "MD5XNT": "Xnet (Alias XNT5)",
+  "MD5XRT": "XRouter (Alias XRT5)",
+  "MD5TNN": "TNN (Alias TNN5)",
+  "MD4USR": "nicht erreichbarer Nutzer"
+ },
+ "faelle": {
+  "A_LBQ5": {
+   "start": "MD5LBQ",
+   "steps": [
+    [
+     "rx",
+     0.03,
+     "MD5LBQ LinBPQ Testknoten - ? fuer Befehle \r"
+    ],
+    [
+     "tx",
+     2.02,
+     "C MD4USR"
+    ],
+    [
+     "rx",
+     2.05,
+     "LBQ5:MD5LBQ} Downlink connect needs port number - C P CALLSIGN\r"
+    ]
+   ]
+  },
+  "A_MD5XNT": {
+   "start": "MD5XNT",
+   "steps": [
+    [
+     "rx",
+     0.0,
+     "(X)NET/LINUX V1.39\r=>"
+    ],
+    [
+     "tx",
+     2.0,
+     "C MD4USR"
+    ],
+    [
+     "rx",
+     2.0,
+     "\rlink setup (1)...\r"
+    ],
+    [
+     "rx",
+     19.89,
+     "*** link failure with MD4USR\r\r*** reconnected to MD5XNT\r=>"
+    ],
+    [
+     "rx",
+     92.0,
+     "\r=>"
+    ]
+   ]
+  },
+  "A_XRT5": {
+   "start": "MD5XRT",
+   "steps": [
+    [
+     "rx",
+     0.01,
+     "MD5XRT XRouter Testknoten (Insel)\r"
+    ],
+    [
+     "tx",
+     2.01,
+     "C MD4USR"
+    ],
+    [
+     "rx",
+     2.02,
+     "\rMD5XRT:XRT5} Port number required, syntax: C # CALLSIGN\rUse P to list ports\r"
+    ],
+    [
+     "rx",
+     92.02,
+     "\rMD5XRT:XRT5} () Invalid command - enter ? for command list\r"
+    ]
+   ]
+  },
+  "B2_LBQ5": {
+   "start": "MD5LBQ",
+   "steps": [
+    [
+     "rx",
+     0.03,
+     "MD5LBQ LinBPQ Testknoten - ? fuer Befehle \r"
+    ],
+    [
+     "tx",
+     1.02,
+     "C 1 MD4USR"
+    ],
+    [
+     "rx",
+     51.69,
+     "LBQ5:MD5LBQ} Failure with MD4USR\r"
+    ]
+   ]
+  },
+  "B3_LBQ5": {
+   "start": "MD5LBQ",
+   "steps": [
+    [
+     "rx",
+     0.03,
+     "MD5LBQ LinBPQ Testknoten - ? fuer Befehle \r"
+    ],
+    [
+     "tx",
+     1.02,
+     "C XNT5"
+    ],
+    [
+     "tx",
+     11.02,
+     "C MD4USR"
+    ],
+    [
+     "rx",
+     11.05,
+     "LBQ5:MD5LBQ} Downlink connect needs port number - C P CALLSIGN\r"
+    ],
+    [
+     "tx",
+     51.02,
+     "Q"
+    ],
+    [
+     "ev",
+     51.13,
+     "DISC"
+    ],
+    [
+     "ev",
+     59.02,
+     "closed"
+    ]
+   ]
+  },
+  "B_LBQ5": {
+   "start": "MD5LBQ",
+   "steps": [
+    [
+     "rx",
+     0.03,
+     "MD5LBQ LinBPQ Testknoten - ? fuer Befehle \r"
+    ],
+    [
+     "tx",
+     1.02,
+     "C 1 MD4USR"
+    ],
+    [
+     "tx",
+     46.02,
+     "C TNN5"
+    ],
+    [
+     "rx",
+     46.23,
+     "LBQ5:MD5LBQ} Connected to TNN5:MD5TNN\r"
+    ],
+    [
+     "rx",
+     46.26,
+     "\rMD5POP de MD5TNN (17:29)>"
+    ],
+    [
+     "tx",
+     61.02,
+     "C MD4USR"
+    ],
+    [
+     "rx",
+     61.15,
+     "TNN5:MD5TNN> Failure with MD4USR\rNode / User unknown! Please specify port, if MD4USR is a User:\rCONNECT MD4USR axip\rCONNECT MD4USR kiss\rMD5POP de MD5TNN (17:30)>"
+    ],
+    [
+     "tx",
+     121.02,
+     "Q"
+    ],
+    [
+     "rx",
+     121.43,
+     "\r73 de MD5TNN\r"
+    ],
+    [
+     "tx",
+     131.02,
+     "C XNT5"
+    ],
+    [
+     "ev",
+     131.18,
+     "DISC"
+    ],
+    [
+     "ev",
+     146.02,
+     "closed"
+    ]
+   ]
+  },
+  "C_R1": {
+   "start": "MD5LBQ",
+   "steps": [
+    [
+     "rx",
+     0.03,
+     "MD5LBQ LinBPQ Testknoten - ? fuer Befehle \r"
+    ],
+    [
+     "tx",
+     1.02,
+     "C XNT5"
+    ]
+   ]
+  },
+  "C_R2": {
+   "start": "MD5XRT",
+   "steps": [
+    [
+     "rx",
+     0.01,
+     "MD5XRT XRouter Testknoten (Insel)\r"
+    ],
+    [
+     "tx",
+     1.01,
+     "C 1 MD4USR"
+    ],
+    [
+     "rx",
+     1.02,
+     "\rMD5XRT:XRT5} Trying MD4USR...\r"
+    ],
+    [
+     "rx",
+     31.23,
+     "\rMD5XRT:XRT5} Failure with MD4USR\r"
+    ],
+    [
+     "rx",
+     121.01,
+     "\rMD5XRT:XRT5} () Invalid command - enter ? for command list\r"
+    ]
+   ]
+  },
+  "C_R3": {
+   "start": "MD5XRT",
+   "steps": [
+    [
+     "rx",
+     0.0,
+     "MD5XRT XRouter Testknoten (Insel)\r"
+    ],
+    [
+     "tx",
+     1.0,
+     "C TNN5"
+    ],
+    [
+     "rx",
+     1.01,
+     "\rMD5XRT:XRT5} Trying MD5TNN...\r"
+    ],
+    [
+     "rx",
+     1.21,
+     "\rMD5XRT:XRT5} Connected to MD5TNN\r"
+    ],
+    [
+     "rx",
+     1.22,
+     "\rMD5POP de MD5TNN (17:39)>"
+    ],
+    [
+     "tx",
+     16.0,
+     "C MD4USR axip"
+    ],
+    [
+     "rx",
+     17.1,
+     "TNN5:MD5TNN> Failure with AXIP\rNode / User unknown! Please specify port, if AXIP is a User:\rCONNECT AXIP axip\rCONNECT AXIP kiss\rMD5POP de MD5TNN (17:39)>"
+    ],
+    [
+     "tx",
+     136.0,
+     "Q"
+    ],
+    [
+     "rx",
+     137.31,
+     "\r73 de MD5TNN\r"
+    ],
+    [
+     "ev",
+     137.64,
+     "DISC"
+    ],
+    [
+     "ev",
+     156.01,
+     "closed"
+    ]
+   ]
+  },
+  "C_R4": {
+   "start": "MD5XNT",
+   "steps": [
+    [
+     "rx",
+     0.0,
+     "(X)NET/LINUX V1.39\r=>"
+    ],
+    [
+     "tx",
+     1.0,
+     "C LBQ5"
+    ],
+    [
+     "rx",
+     1.0,
+     "\rInterlink setup...\r"
+    ],
+    [
+     "rx",
+     1.02,
+     "*** connected to MD5LBQ\r"
+    ],
+    [
+     "rx",
+     1.03,
+     "MD5LBQ LinBPQ Testknoten - ? fuer Befehle \r"
+    ],
+    [
+     "tx",
+     21.0,
+     "C 1 MD4USR"
+    ],
+    [
+     "rx",
+     71.73,
+     "LBQ5:MD5LBQ} Failure with MD4USR\r"
+    ],
+    [
+     "tx",
+     101.0,
+     "B"
+    ],
+    [
+     "rx",
+     101.03,
+     "\r*** reconnected to MD5XNT\r=>"
+    ],
+    [
+     "rx",
+     121.0,
+     "\r=>"
+    ]
+   ]
+  },
+  "C_R5": {
+   "start": "MD5XNT",
+   "steps": [
+    [
+     "rx",
+     0.01,
+     "(X)NET/LINUX V1.39\r=>"
+    ],
+    [
+     "tx",
+     1.0,
+     "C TNN5"
+    ],
+    [
+     "rx",
+     1.0,
+     "\rInterlink setup...\r"
+    ],
+    [
+     "rx",
+     1.32,
+     "*** connected to MD5TNN\r"
+    ],
+    [
+     "rx",
+     1.34,
+     "\rMD5POP de MD5TNN (17:44)>"
+    ],
+    [
+     "tx",
+     21.0,
+     "C MD4USR axip"
+    ],
+    [
+     "rx",
+     21.43,
+     "TNN5:MD5TNN> Failure with AXIP\rNode / User unknown! Please specify port, if AXIP is a User:\rCONNECT AXIP axip\rCONNECT AXIP kiss\rMD5POP de MD5TNN (17:44)>"
+    ],
+    [
+     "tx",
+     141.0,
+     "Q"
+    ],
+    [
+     "rx",
+     141.25,
+     "\r73 de MD5TNN\r"
+    ],
+    [
+     "rx",
+     144.48,
+     "\r*** reconnected to MD5XNT\r=>"
+    ],
+    [
+     "rx",
+     161.01,
+     "\r=>"
+    ]
+   ]
+  },
+  "C_R6": {
+   "start": "MD5LBQ",
+   "steps": [
+    [
+     "rx",
+     0.03,
+     "MD5LBQ LinBPQ Testknoten - ? fuer Befehle \r"
+    ],
+    [
+     "tx",
+     1.02,
+     "C TNN5"
+    ],
+    [
+     "rx",
+     1.41,
+     "LBQ5:MD5LBQ} Connected to TNN5:MD5TNN\r"
+    ],
+    [
+     "rx",
+     1.44,
+     "\rMD5POP de MD5TNN (17:47)>"
+    ],
+    [
+     "tx",
+     11.02,
+     "C MD4USR axip"
+    ],
+    [
+     "rx",
+     11.24,
+     "TNN5:MD5TNN> Failure with AXIP\rNode / User unknown! Please specify port, if AXIP is a User:\rCONNECT AXIP axip\rCONNECT AXIP kiss\rMD5POP de MD5TNN (17:47)>"
+    ],
+    [
+     "tx",
+     131.02,
+     "Q"
+    ],
+    [
+     "rx",
+     131.35,
+     "\r73 de MD5TNN\r"
+    ]
+   ]
+  },
+  "C_R7": {
+   "start": "MD5XRT",
+   "steps": [
+    [
+     "rx",
+     0.01,
+     "MD5XRT XRouter Testknoten (Insel)\r"
+    ],
+    [
+     "tx",
+     1.01,
+     "C TNN5"
+    ],
+    [
+     "rx",
+     1.01,
+     "\rMD5XRT:XRT5} Trying MD5TNN...\r"
+    ],
+    [
+     "rx",
+     1.07,
+     "\rMD5XRT:XRT5} Connected to MD5TNN\r"
+    ],
+    [
+     "rx",
+     1.08,
+     "\rMD5POP de MD5TNN (17:49)>"
+    ],
+    [
+     "tx",
+     11.01,
+     "C LBQ5"
+    ],
+    [
+     "rx",
+     12.12,
+     "TNN5:MD5TNN> Interlink setup (axip) ...\r"
+    ],
+    [
+     "rx",
+     12.42,
+     "*** Connected to LBQ5:MD5LBQ\r"
+    ],
+    [
+     "rx",
+     12.43,
+     "MD5LBQ LinBPQ Testknoten - ? fuer Befehle \r"
+    ],
+    [
+     "tx",
+     31.01,
+     "C 1 MD4USR"
+    ],
+    [
+     "tx",
+     101.01,
+     "B"
+    ],
+    [
+     "tx",
+     121.01,
+     "Q"
+    ]
+   ]
+  },
+  "C_R8": {
+   "start": "MD5XNT",
+   "steps": [
+    [
+     "rx",
+     0.01,
+     "(X)NET/LINUX V1.39\r=>"
+    ],
+    [
+     "tx",
+     1.0,
+     "C TNN5"
+    ],
+    [
+     "rx",
+     1.0,
+     "\rlink setup (1)...\r"
+    ],
+    [
+     "tx",
+     16.0,
+     "C XRT5"
+    ],
+    [
+     "rx",
+     16.0,
+     "\r*** reconnected to MD5XNT\r=>"
+    ],
+    [
+     "tx",
+     36.0,
+     "B"
+    ],
+    [
+     "rx",
+     36.01,
+     "\rbbs is not active.\r=>"
+    ],
+    [
+     "tx",
+     56.0,
+     "Q"
+    ],
+    [
+     "rx",
+     56.01,
+     "\r73!\r"
+    ],
+    [
+     "ev",
+     56.01,
+     "DISC"
+    ],
+    [
+     "ev",
+     76.0,
+     "closed"
+    ]
+   ]
+  }
+ }
+}
