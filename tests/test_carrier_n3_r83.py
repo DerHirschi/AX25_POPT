@@ -336,6 +336,26 @@ class TestKissDireWolf(_PortBase):
         port._cg_round()
         self.assertEqual(self.mgr.restarts, [])
 
+    def test_no_source_warns_only_where_popt_could_watch(self):
+        """ DIREWOLF-75: own Dire Wolf without '-d o' -> WARNING (add '-d o'); a foreign instance or a KISS port
+            without instance (foreign TNC, replay) -> INFO; a device restart with the same state says nothing """
+        def levels(**kw):
+            with self.assertLogs('PoPT', 'DEBUG') as logs:
+                port = self.port(**kw)
+                with mock.patch('poptGPIO.edge_service.ptt_source', return_value='off'):
+                    port._cg_start()                        # device restart: the same state
+            return [r.levelname for r in logs.records if 'no PTT source' in r.getMessage()]
+        self.assertEqual(levels(argv=('direwolf', '-c', 'x.conf')), ['WARNING'])
+        self.assertEqual(levels(own=False, argv=('direwolf', '-c', 'x.conf')), ['INFO'])
+        self.mgr = FakeManager(None)
+        port = Port(self.mgr)
+        with self.assertLogs('PoPT', 'DEBUG') as logs, \
+                mock.patch('poptGPIO.edge_service.ptt_source', return_value='off'):
+            port._cg_start()
+            port._cg_start()
+        self.assertEqual([r.levelname for r in logs.records if 'no PTT source' in r.getMessage()], ['INFO'])
+        self.assertEqual(port._cg.state()['state'], cg.ST_NO_SOURCE)
+
     def test_restart_keeps_the_guard_and_hooks_once(self):
         port = self.port()
         guard = port._cg

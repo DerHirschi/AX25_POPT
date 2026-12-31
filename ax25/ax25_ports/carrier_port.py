@@ -47,6 +47,7 @@ class CarrierPortMixin:
     _cg_detach = None
     _cg_gpio_since = 0
     _cg_worker = None           # the thread of a running Dire Wolf restart (stage 2)
+    _cg_said = None             # (max_s, source) last logged: a device restart does not repeat the line
 
     # ------------------------------------------------------------------ set up
     def _cg_cfg(self) -> dict:
@@ -99,11 +100,19 @@ class CarrierPortMixin:
             cg.register(self.port_id, self._cg)
             if src == SRC_DW:
                 self._cg_hook_dw()
-            if not max_s:
+            said, self._cg_said = self._cg_said, (max_s, src)
+            if said == self._cg_said:
+                pass                # device restart, nothing changed: said already (DIREWOLF-75)
+            elif not max_s:
                 logger.debug(f"Port {self.port_id}: carrier protection off (parm_carrier_max_s 0)")
             elif not src:
-                logger.warning(f"Port {self.port_id}: carrier protection: no PTT source (Dire Wolf of PoPT with "
-                               f"'-d o', PTT GPIO input or 6PACK) - a hanging transmitter is not stopped")
+                # DIREWOLF-75: a warning only where PoPT could watch the PTT and does not (its own Dire Wolf
+                # without '-d o'); a KISS port to a foreign TNC/Dire Wolf or a replay has no source by its form:
+                # INFO, the state dialog shows it
+                inst = self._cg_instance()
+                log = logger.warning if inst is not None and inst.is_own() else logger.info
+                log(f"Port {self.port_id}: carrier protection: no PTT source (Dire Wolf of PoPT with "
+                    f"'-d o', PTT GPIO input or 6PACK) - a hanging transmitter is not stopped")
             else:
                 logger.info(f"Port {self.port_id}: carrier protection on: {max_s} s ({src})")
         except Exception as ex:     # noqa: BLE001  the port works without it; the log says so
