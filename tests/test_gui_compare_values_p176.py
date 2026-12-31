@@ -88,6 +88,10 @@ KNOWN = {
         ('klein', 'x1', 'x10'),
         'GCV-11 (31.12.): settings > port, status line - remote "port not initialised" while the port runs; '
         'settings.port_live answers too late (0.5 s query timeout) and the page never asks again (sporadic)'),
+    ('settings:RX-Echo', '.!frame.!label'): (
+        ('klein', 'x1', 'x10'),
+        'GCV-23 (31.12.): settings > RX-Echo remote - always "This page shows defaults: the core\'s values (rx_echo_cfg) '
+        'were not loaded" (the page reads settings.rx_echo, never the mirror area; OK leaves the page out)'),
     ('menu:user_db', '.!frame.!frame.!frame.!frame2.!treeview'): (
         ('x10',),
         'GCV-17 (31.12.): menu > user DB, x10 - the remote list stays empty (local 500 rows of 2073), no hint'),

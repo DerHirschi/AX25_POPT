@@ -47,6 +47,9 @@ ALLOWED = {
     # pages that exist only with their hardware: the local page is empty too
     ('settings:1-Wire', 'empty'): '1-Wire page without 1-Wire hardware (test computers)',
     ('settings:GPIO', 'empty'): 'GPIO page without GPIO hardware (test computers)',
+    # GCV-23 (31.12., a finding, not wanted - only shrinks): the remote RX-Echo page always says its core values
+    # (rx_echo_cfg) were not loaded - it reads settings.rx_echo, never the mirror area
+    ('settings:RX-Echo', 'diff'): 'GCV-23: remote RX-Echo page with the "shows defaults" line for good',
 }
 
 
