@@ -4,15 +4,17 @@
 
     Read only. Sources: the published snapshot of the security worker (memory: hours since start, active
     bans, traffic) and the archive (core/security/store.py: hours, actions, events - blocking file reads,
-    so only in the hub thread, never in the Tk thread). Sysop area (public = False). Hosts appear only
-    masked (cfg/log_helpers.mask_host), also in tables, events and therefore in the CSV export.
+    so only in the hub thread, never in the Tk thread). Sysop area (public = False). KOORDINATION R83 point 6:
+    hosts plain like the Security Center (the local window); masked for a remote client without standing
+    (core/statistics/stats_ui_port, the 'host' columns; the answer's redaction, the 'host' argument of an event)
+    and in every export (core/statistics/audit.export_event: the CSV, the audit file, the CLI lines).
     Agreed with DEV-Statistik: DEV-Statistik/berichte/ABSTIMMUNG_SECURITY_ANBIETER.md
 """
 import logging
 import time
 from datetime import datetime
 
-from cfg.log_helpers import log_throttled, mask_host
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from core.security.stats import GROUP_IDS, NOT_COUNTED, group_of
 from core.security.traffic import split_key
@@ -324,7 +326,7 @@ class SecurityStatProvider(StatProvider):
                     continue
                 rows.append([datetime.fromtimestamp(rec.get('t', 0)).strftime('%Y-%m-%d %H:%M:%S'), _label(service),
                              rec.get('action') or '', rec.get('call') or '',
-                             mask_host(rec.get('ip')) if rec.get('ip') else ''])
+                             str(rec.get('ip') or '')])
             return Table('audit', rows[:limit], total=[f'Total {len(rows)}', '', '', '', ''])
         if table_id == 'login_waits':
             if not self._is_now(end):
@@ -383,7 +385,7 @@ class SecurityStatProvider(StatProvider):
         rows = []
         for ip, (num, services) in sorted(counts.items(), key=lambda kv: -kv[1][0])[:limit]:
             state = ('yes' if sec.is_banned(ip) else 'no') if now else ''     # all bans, also networks
-            rows.append([mask_host(ip), num, ', '.join(_label(s) for s in sorted(services) if s), state])
+            rows.append([str(ip), num, ', '.join(_label(s) for s in sorted(services) if s), state])
         # WEB-76 (user): the sum of the shown top hosts only - labelled as such ("Summe der Top N"), translated; cut:
         # only the newest records were counted, the label says so
         if not rows:
@@ -417,7 +419,7 @@ class SecurityStatProvider(StatProvider):
         out = []
         for rec in self._actions(start, end, want):
             action = rec.get('action')
-            host = mask_host(rec.get('key') if action == 'ban' else rec.get('ip'))
+            host = str((rec.get('key') if action == 'ban' else rec.get('ip')) or '')
             args = {'host': host, 'rule': rec.get('rule') or '', 'service': rec.get('service') or ''}
             if action == 'ban':
                 args['permanent'] = not rec.get('until')

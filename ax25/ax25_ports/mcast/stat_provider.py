@@ -2,8 +2,8 @@
     PoPT - statistics provider 'mcast': state of the AXIP MCast server (M4).
 
     Read only, from memory: the server keeps counters since start and its member/channel lists, no
-    history is stored (series/coverage stay empty). Sysop area (public = False): the member table shows
-    calls, but never an address - hosts only masked (cfg/log_helpers.mask_host).
+    history is stored (series/coverage stay empty). Sysop area (public = False): the member table shows calls
+    and the host plain (R83 point 6); a remote client without standing gets '***' (core/statistics/stats_ui_port).
     The system schema (DEV-GUI) reads ax25Multicast.mcast_snapshot() directly; snapshot() here carries the
     same dict in state['mcast'].
 

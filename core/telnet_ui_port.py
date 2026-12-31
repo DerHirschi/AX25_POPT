@@ -4,8 +4,9 @@ telnet_views.py): the GUI reads no log file and no live log object of the core a
 
     telnet.access_log   query, admin, slow (port_id, match, fail_only, days): the entries of the port, newest last.
                         days 0 = the live list of the running server, 1..FILE_DAYS_MAX = the files of these days.
-                        Hosts are masked (cfg.log_helpers.mask_host, the masks of the log lines); a filter on an
-                        IP still works, the core compares it with the real address. Details: only reason, mode,
+                        KOORDINATION R83 point 6: the host plain locally; a remote admin gets it '***' unless
+                        on TLS / loopback (the answer's redaction: 'ip' is an address key). A filter on an IP
+                        works on the real address. Details: only reason, mode,
                         dur, rx, tx. The answer stays below RESULT_MAX_BYTES (the oldest entries are left out).
 
 admin and local_only: the log names who tried to log in from where (DEV-Security, S3).
@@ -35,7 +36,8 @@ def _live_log(port):
 
 
 def _masked(entry: dict) -> dict:
-    from cfg.log_helpers import mask_host, safe_text
+    """ one entry in the answer's form (bounded texts; the host plain - point 6) """
+    from cfg.log_helpers import safe_text
     detail = entry.get('d') if isinstance(entry.get('d'), dict) else {}
     out_detail = {}
     for key in DETAIL_KEYS:
@@ -48,7 +50,7 @@ def _masked(entry: dict) -> dict:
             out_detail[key] = safe_text(value, 40)
     return {'t': float(entry.get('t') or 0), 'k': safe_text(entry.get('k', ''), 16),
             'p': entry.get('p') if isinstance(entry.get('p'), int) else -1,
-            'c': safe_text(entry.get('c') or '', 16), 'ip': mask_host(entry.get('ip') or ''), 'd': out_detail}
+            'c': safe_text(entry.get('c') or '', 16), 'ip': safe_text(entry.get('ip') or '', 64), 'd': out_detail}
 
 
 def _fit(entries: list) -> tuple:
@@ -67,7 +69,7 @@ def _fit(entries: list) -> tuple:
 @query('telnet.access_log', role='admin', slow=True, local_only=True,
        args={'port_id': int, 'match': (str, ''), 'fail_only': (bool, False), 'days': (int, 0)})
 def _access_log(core, port_id, match, fail_only, days):
-    """ {running, entries: [{t, k, p, c, ip (masked), d}], cut: entries left out for the size} """
+    """ {running, entries: [{t, k, p, c, ip (plain locally, point 6), d}], cut: entries left out for the size} """
     if not 0 <= days <= FILE_DAYS_MAX:
         raise ValueError(f'days: 0..{FILE_DAYS_MAX}')
     match = match.strip()

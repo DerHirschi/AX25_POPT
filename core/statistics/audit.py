@@ -51,6 +51,22 @@ def event_text(ev, tr: Callable[[str], str]) -> str:
         return text
 
 
+# KOORDINATION R83 point 6: the providers give hosts plain (the local window shows them); every export (the CSV
+# of the list, the audit file, the CLI lines) masks the address arguments of an event with export_event()
+EXPORT_ADDR_ARGS = ('host', 'ip', 'addr')
+
+
+def export_event(ev):
+    """ the event with its address arguments masked (cfg.log_helpers.mask_host); the same object without any """
+    args = getattr(ev, 'args', None) or {}
+    hit = [k for k in EXPORT_ADDR_ARGS if isinstance(args.get(k), str) and args[k]]
+    if not hit:
+        return ev
+    import dataclasses
+    from cfg.log_helpers import mask_host
+    return dataclasses.replace(ev, args=dict(args, **{k: mask_host(args[k]) for k in hit}))
+
+
 def severity(ev) -> str:
     """ 'ok' and unknown severities count as info """
     sev = getattr(ev, 'severity', 'info')
@@ -103,11 +119,11 @@ EXPORT_COLUMNS = ('stat_win_ev_time', 'stat_audit_c_severity', 'stat_win_ev_area
 
 def to_table(events, tr: Callable[[str], str], area_titles: dict = None) -> Table:
     """ the shown list as a Table for core/statistics/csv_export.write (labels {'__columns__': ...});
-    only what the list shows - the providers' texts are already free of secrets """
+    only what the list shows - the providers' texts are free of secrets, hosts masked here (export_event) """
     rows = []
     for pid, ev in events or []:
         rows.append([datetime.fromtimestamp(ev.ts).strftime('%Y-%m-%d %H:%M:%S'), tr(f'stat_audit_sev_{severity(ev)}'),
-                     (area_titles or {}).get(pid, pid), event_text(ev, tr), str(ev.entity_id or '')])
+                     (area_titles or {}).get(pid, pid), event_text(export_event(ev), tr), str(ev.entity_id or '')])
     return Table('audit', rows)
 
 

@@ -12,7 +12,6 @@ import unittest
 from datetime import datetime
 from types import SimpleNamespace
 
-from cfg.log_helpers import mask_host
 from core.security.stat_provider import GROUP_METRICS, SecurityStatProvider, make
 from core.security.store import SecurityStore, month_key
 from core.statistics.types import Query
@@ -195,16 +194,17 @@ class TestTablesKpisEvents(StatCase):
         traffic = self.prov.table('traffic', start, NOW)
         self.assertEqual(traffic.rows, [['AXIP', '3', 'udp', 1000, 2000, 30]])
 
-    def test_hosts_only_masked(self):
+    def test_hosts_plain_only_in_host_places(self):
+        """ R83 point 6: the hosts plain in the 'host' column and the event argument (stats.cached masks them for a
+        remote client without standing, every export masks them: test_host_plain_point6); nowhere else """
         hosts = self.prov.table('top_hosts', H0 - 48 * 3600, NOW)
-        self.assertEqual(hosts.rows[0], [mask_host(IP_A), 5, 'AXIP', 'yes'])
-        self.assertEqual(hosts.rows[1], [mask_host(IP_B), 4, 'Telnet', 'no'])             # login_ok not counted
-        everything = ''.join(self.dump(x) for x in (
-            hosts, self.prov.table('services', 0, NOW), self.prov.table('kinds', 0, NOW),
+        self.assertEqual(hosts.rows[0], [IP_A, 5, 'AXIP', 'yes'])
+        self.assertEqual(hosts.rows[1], [IP_B, 4, 'Telnet', 'no'])             # login_ok not counted
+        others = ''.join(self.dump(x) for x in (
+            self.prov.table('services', 0, NOW), self.prov.table('kinds', 0, NOW),
             self.prov.table('ban_rules', 0, NOW), self.prov.table('traffic', 0, NOW), self.prov.snapshot()))
-        everything += self.dump(self.prov.events(0, NOW))
         for ip in (IP_A, IP_B):
-            self.assertNotIn(ip, everything)
+            self.assertNotIn(ip, others)
 
     def test_state_now_only_for_recent_periods(self):
         old_end = NOW - 3 * 3600
@@ -220,7 +220,7 @@ class TestTablesKpisEvents(StatCase):
         evs = self.prov.events(0, NOW)
         self.assertEqual([(e.kind, e.severity, e.entity_id) for e in evs],
                          [('ban', 'alarm', 'axip'), ('alert', 'warn', 'telnet')])
-        self.assertEqual(evs[0].args, {'host': mask_host(IP_A), 'rule': 'axip_garbage', 'service': 'axip',
+        self.assertEqual(evs[0].args, {'host': IP_A, 'rule': 'axip_garbage', 'service': 'axip',
                                        'permanent': True})
         self.assertEqual([e.kind for e in self.prov.events(0, NOW, kinds=['alert'])], ['alert'])
         self.assertEqual(self.prov.events(0, NOW, kinds=['other']), [])
@@ -265,7 +265,7 @@ class TestTablesKpisEvents(StatCase):
             table = self.prov.table('top_hosts', H0 - 48 * 3600, NOW)
         finally:
             mod.TOP_EVENTS_LIMIT = old
-        self.assertEqual([r[0] for r in table.rows], [mask_host(IP_B)])      # the newest one, not IP_A
+        self.assertEqual([r[0] for r in table.rows], [IP_B])      # the newest one, not IP_A
         self.assertEqual(table.total[0], 'stat_sec_top_sum_cut|1|1')        # WEB-76: translated in the window
 
     def test_r16_iter_newest_reads_backwards_across_blocks(self):
@@ -316,12 +316,12 @@ class TestAuditAndLoginWaits(StatCase):
         self.assertEqual([s.entity_id for s in res.series], ['cli'])
         self.assertIn('web_sys', [e.id for e in self.prov.entities('service', H0 - 48 * 3600, NOW)])
 
-    def test_audit_table_newest_first_hosts_masked_no_details(self):
+    def test_audit_table_newest_first_hosts_plain_no_details(self):
+        """ the host plain in its column only (R83 point 6), the details never """
         table = self.prov.table('audit', H0 - 48 * 3600, NOW)
         self.assertEqual([r[2] for r in table.rows], ['login_unlock', 'cfg_change', 'login'])
-        self.assertEqual(table.rows[1][3:], ['MD3ADM', mask_host(IP_B)])
+        self.assertEqual(table.rows[1][3:], ['MD3ADM', IP_B])
         dump = self.dump(table)
-        self.assertNotIn(IP_B, dump)
         self.assertNotIn('beacon', dump)
         only = self.prov.table('audit', H0 - 48 * 3600, NOW, entity_ids=['cli'])
         self.assertEqual(len(only.rows), 1)

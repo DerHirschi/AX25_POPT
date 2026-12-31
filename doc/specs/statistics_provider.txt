@@ -90,8 +90,15 @@ Regeln
   2. Kein Tk, kein gui.*; Rückgaben aus types.py.
   3. Zähler als Summen je Eimer, Messgrößen als min/max/Summe+Anzahl –
      nie gespeicherte Mittelwerte. ratio rechnet aus zwei Zählern.
-  4. Keine Passwörter/Login-Daten; Hosts/IPs nur maskiert
-     (cfg/log_helpers.mask_host).
+  4. Keine Passwörter/Login-Daten. Hosts/IPs (R83 Punkt 6): Tabellen-
+     spalte mit Adress-Id ('host') und Event-args 'host'/'ip'/'addr' im
+     Klartext – das lokale Fenster zeigt sie wie das Security Center.
+     Maskiert werden sie an den Ausgängen: stats.cached für einen Fern-
+     Client ohne Standing (TLS/Loopback + admin, secret_gate.standing) –
+     Adress-Spalten '***', Event-args über die Antwort-Schwärzung –, jeder
+     Export (CSV der Ereignisliste, Audit-Datei, CLI-Zeilen:
+     audit.export_event, mask_host) und die Logzeilen. Entity-Labels
+     bleiben ohne Hosts.
   5. public (Anbieter, Kpi, TableDef, MetricDef): True = auch für
      Nicht-Sysop-Benutzer der CLI. Je Kpi/Tabelle darf es nur einschränken.
   6. Fehler wirft der Anbieter einfach; der Hub fängt sie, loggt gedrosselt
@@ -534,8 +541,9 @@ liefert später der Besitzer (Angebot A4 an DEV-AX25).
 
 Der Bereich zeigt und zählt nur. Quittieren und Handeln (Hinweise, Sperren,
 Regeln) bleiben im Security Center (PRIO 72, DEV-Security); die Hinweise
-erscheinen hier nur als Zahl. Nie angezeigt: Geheimnisse, Klartext-IPs
-(Anbieter maskieren mit mask_host), Nachrichteninhalte, User-DB-Daten.
+erscheinen hier nur als Zahl. Nie angezeigt: Geheimnisse, Nachrichten-
+inhalte, User-DB-Daten. Hosts lokal im Klartext, im CSV-Export und für
+Fern-Clients ohne Standing maskiert (Regel 4).
 
 9. Audit-Ausleitung ohne GUI (U8, core/statistics/audit_export.py)
 ══════════════════════════════════════════════════════════════════════════

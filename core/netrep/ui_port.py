@@ -53,9 +53,13 @@ def _remote(core, client) -> bool:
 
 
 def masked_for(core, client, value):
-    """ the answer for this client: address values masked unless it is a local client (also bbs.mailsrv_state,
-    KOORDINATION>BBS-226) """
-    return mask_addresses(value) if _remote(core, client) else value
+    """ the answer for this client: address values masked unless it is a local client or a remote admin with
+    standing (KOORDINATION R83 point 6: plain locally and for an admin on TLS / loopback - secret_gate.standing,
+    net_mask.plain_ok - else masked; also bbs.mailsrv_state, KOORDINATION>BBS-226) """
+    if not _remote(core, client):
+        return value
+    from core.security.net_mask import plain_ok
+    return value if plain_ok(core, client) else mask_addresses(value)
 
 
 _out = masked_for

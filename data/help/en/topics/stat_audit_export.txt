@@ -15,3 +15,5 @@ lines. Without a tick alarm and warning apply.
 Also write log warnings: also the log lines from WARNING up, cleaned, without
 addresses and passwords (default on).
 "Export CSV ..." exports the shown list once as a table.
+The window shows hosts plain; in the file, the CSV and the CLI they are
+masked (host-...).

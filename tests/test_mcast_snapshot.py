@@ -13,7 +13,6 @@ from types import SimpleNamespace
 
 from ax25.ax25Error import AX25DeviceERROR
 from ax25.ax25_ports.mcast import stat_provider
-from cfg.log_helpers import mask_host
 from core.statistics.hub import DEFAULT_PROVIDERS, StatisticsHub
 from tests.mcast_fake import IP_A, IP_B, IP_C, IP_D, SERVER_CALL, McastEnv, make_frame, mcast_cfg
 
@@ -150,19 +149,19 @@ class TestSnapshotInactive(McastEnv):
 
 
 class TestRows(SnapshotBase):
-    def test_member_rows_masked(self):
+    def test_member_rows_host_plain(self):
+        """ R83 point 6: the host plain at the source (the statistics facade masks it for a remote client without
+        standing, the system schema drops it); the snapshot further down still has no address """
         self.srv.set_member_ip('MD2BBB', (IP_B, 10094), fixed=True)
         rows = {r['call']: r for r in self.srv.mcast_member_rows()}
         self.assertEqual(set(rows), set(MEMBERS))
-        self.assertEqual(rows['MD1AAA']['host'], mask_host(IP_A))
+        self.assertEqual(rows['MD1AAA']['host'], IP_A)
+        self.assertEqual(rows['MD2BBB']['host'], IP_B)
         self.assertTrue(rows['MD1AAA']['active'])
         self.assertFalse(rows['MD3CCC']['active'])
         self.assertIsNone(rows['MD3CCC']['idle_s'])
         self.assertTrue(rows['MD2BBB']['fixed'])
         self.assertEqual(rows['MD4DDD']['ch_id'], 1)
-        text = repr(rows)
-        for ip in (IP_A, IP_B, IP_C, IP_D):
-            self.assertNotIn(ip, text)
 
     def test_channel_rows(self):
         rows = {r['ch_id']: r for r in self.srv.mcast_channel_rows()}
@@ -225,7 +224,7 @@ class TestProvider(SnapshotBase):
                          (kpis['members'], kpis['members_active']))
         members = self.prov.table('members', *NOW_P, limit=2)
         self.assertEqual([r[0] for r in members.rows], ['MD1AAA', 'MD2BBB'])
-        self.assertNotIn(IP_A, repr(members.rows))
+        self.assertEqual(members.rows[0][5], IP_A)                  # R83 point 6: plain, the facade masks
         self.assertIsNone(self.prov.table('nope', *NOW_P))
         ids = {t.id for t in self.prov.tables()}
         self.assertEqual(ids, {'channels', 'members'})
@@ -287,7 +286,8 @@ class TestProviderTexts(unittest.TestCase):
 
     # (key, language index) whose correct translation is the English word (loan words such as 'Host');
     # list them here instead of choosing another word (DEV-Statistik, STATISTIK>MULTICAST-5)
-    SAME_AS_EN = frozenset()
+    # 'Host' is the term in these languages too (R83 point 6: '(masked)' dropped from the title)
+    SAME_AS_EN = frozenset(('stat_c_mcast_host', lang) for lang in (2, 4, 5, 6, 7, 10))
 
     def test_all_languages_translated(self):
         """ PRIO 7 (M4 texts): every language of STR_TABLE has its own text, none falls back to English

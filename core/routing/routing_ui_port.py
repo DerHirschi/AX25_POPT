@@ -447,10 +447,12 @@ def _node_routes(core, call):
 PART_KEYS = {'heard': 'heard_nodes'}
 
 
-@query('routing.link_addresses', role='admin', local_only=True, any_thread=True)
-def _link_addresses(core):
+@query('routing.link_addresses', role='admin', local_only=True, any_thread=True, with_client=True)
+def _link_addresses(core, client=None):
     """ the AXIP addresses and full texts of the link rows (admin): {'CALL|port_id': {host, port, info,
-    last_error}}; {} before the peers are published """
+    last_error}}; {} before the peers are published. KOORDINATION R83 point 6: plain locally and for a remote admin
+    on TLS / loopback; else 'host' '***' (the answer's redaction, an address key) and the addresses in the free
+    texts info / last_error masked here (the redaction looks at keys only) """
     engine = core.get_routing_engine()
     if engine is None:
         return {}
@@ -462,6 +464,12 @@ def _link_addresses(core):
         out[f"{row.get('call')}|{row.get('port_id')}"] = dict(
             host=str(addr[0] or ''), port=int(addr[1] or 0) if len(addr) > 1 else 0,
             info=str(row.get('info') or ''), last_error=str(row.get('last_error') or ''))
+    if client is not None:
+        from core.security.net_mask import is_remote, plain_ok
+        if is_remote(core, client) and not plain_ok(core, client):
+            for rec in out.values():
+                for key in PEER_TEXT_KEYS:
+                    rec[key] = _mask_text(rec[key])
     return out
 
 
