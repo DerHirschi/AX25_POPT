@@ -1,0 +1,1040 @@
+{
+"quelle": "Live-Mitschnitt eines Knotens, 42 h, Antwortzeilen pseudonymisiert per Whitelist (Koordination 31.12.)",
+"zeilen": [
+[
+"MD5AAN:MD5ABN} Connected to MD5ACN",
+"connect",
+1036
+],
+[
+"HA-QA:MD5ADN> Interlink setup (AXIP) ...",
+"progress",
+957
+],
+[
+"*** Reconnected to HA-QA:MD5ADN",
+"back",
+733
+],
+[
+"*** Connected to MD5AEN",
+"connect",
+714
+],
+[
+"MD5AFN:MD5AGN> Local setup (Interlink) ...",
+"progress",
+712
+],
+[
+"MD5AHN:MD5AIN} Connected to MD5AJN",
+"connect",
+706
+],
+[
+"md5akn:MD5ALN> Downlink setup (intern) ...",
+"progress",
+567
+],
+[
+"*** Connected to MD5AMN",
+"connect",
+565
+],
+[
+"MD5ANN:MD5AON} Connected to MD5APN",
+"connect",
+555
+],
+[
+"orta:MD5AQN> Interlink setup (Internet) ...",
+"progress",
+520
+],
+[
+"*** Connected to MD5ARN:MD5ASN",
+"connect",
+423
+],
+[
+"MD5ATN:MD5ATN> Local setup (MD5AUN) ...",
+"progress",
+410
+],
+[
+"*** Connected to MD5AVN",
+"connect",
+410
+],
+[
+"*** Reconnected to MD5ATN:MD5ATN",
+"back",
+369
+],
+[
+"*** Reconnected to orta:MD5AQN",
+"back",
+352
+],
+[
+"*** Connected to MD5AWN:MD5AXN",
+"connect",
+352
+],
+[
+"Node / User unknown! Please specify port, if MD5AYN-8 is a User:",
+"end",
+304
+],
+[
+"orta:MD5AQN> Failure with MD5AYN-8",
+"end",
+304
+],
+[
+"*** Failure with MD5AZN:MD5AYN-8",
+"end",
+300
+],
+[
+"Ortb:MD5BAN> Interlink setup (MD5AUN) ...",
+"progress",
+270
+],
+[
+"*** Connected to MD5AAN:MD5ABN",
+"connect",
+270
+],
+[
+"*** Connected to MD5ANN:MD5AON",
+"connect",
+242
+],
+[
+"*** Reconnected to MD5ALN",
+"back",
+213
+],
+[
+"*** Connected to MD5ATN:MD5ATN",
+"connect",
+203
+],
+[
+"*** Reconnected to MD5BBN:MD5BCN",
+"back",
+200
+],
+[
+"MD5BBN:MD5BCN> Local setup (MD5BDN) ...",
+"progress",
+200
+],
+[
+"*** Connected to MD5BEN",
+"connect",
+200
+],
+[
+"Returned to Node MD5ANN:MD5AON",
+"back",
+172
+],
+[
+"*** Connected to orta:MD5AQN",
+"connect",
+172
+],
+[
+"*** Reconnected to MD5AFN:MD5AGN",
+"back",
+156
+],
+[
+"MD5BFN:MD5BGN> Interlink setup (HB-QA) ...",
+"progress",
+142
+],
+[
+"*** Connected to MD5BBN:MD5BCN",
+"connect",
+140
+],
+[
+"MD5BHN:MD5BIN} Connected to MD5AJN",
+"connect",
+134
+],
+[
+"*** Connected to Ortb:MD5BAN",
+"connect",
+131
+],
+[
+"MD5BJN:MD5BKN} Downlink connect needs port number - ORTC ORTD MD5BLN",
+"end",
+116
+],
+[
+"MD5BMN:MD5BNN} Connected to MD5APN",
+"connect",
+100
+],
+[
+"*** Connected to MD5BJN:MD5BKN",
+"connect",
+92
+],
+[
+"MD5BON:MD5BPN} Failure with MD5BQN",
+"end",
+84
+],
+[
+"*** Failure with MD5BJN:MD5BKN",
+"end",
+84
+],
+[
+"MD5AFN:MD5AGN> Downlink setup (Direwolf) ...",
+"progress",
+84
+],
+[
+"*** Failure with MD5BRN:MD5BRN-8",
+"end",
+78
+],
+[
+"MD5BSN:MD5BTN} Connected to MD5BUN:MD5BVN",
+"connect",
+78
+],
+[
+"*** reconnected to MD5BWN",
+"back",
+70
+],
+[
+"Node / User unknown! Please specify port, if MD5BRN is a User:",
+"end",
+65
+],
+[
+"orta:MD5AQN> Failure with MD5BRN",
+"end",
+65
+],
+[
+"*** Reconnected to MD5BXN:MD5BYN",
+"back",
+60
+],
+[
+"*** Link Setup to MD5BKN > Port 1",
+"progress",
+57
+],
+[
+"MD5BXN:MD5BYN> Local setup (Internet) ...",
+"progress",
+56
+],
+[
+"MD5AHN:MD5AIN} Downlink connect needs port number - ORTC ORTD MD5BLN",
+"end",
+56
+],
+[
+"*** Connected to MD5BYN-8",
+"connect",
+56
+],
+[
+"MD5AHN:MD5AIN} Connected to MD5APN",
+"connect",
+48
+],
+[
+"Interlink setup...",
+"progress",
+46
+],
+[
+"MD5BFN:MD5BGN> Downlink setup (HB-QA) ...",
+"progress",
+40
+],
+[
+"*** Reconnected to Ortb:MD5BAN",
+"back",
+39
+],
+[
+"MD5BHN:MD5BIN} Connected to MD5APN",
+"connect",
+36
+],
+[
+"*** link failure with MD5AYN-8",
+"end",
+34
+],
+[
+"*** Failure with MD5CBN",
+"end",
+30
+],
+[
+"*** Failure with MD5ANN:MD5AON",
+"end",
+28
+],
+[
+"orta:MD5AQN> Failure with MD5AYN-8 (not available)",
+"end",
+24
+],
+[
+"MD5CCN:MD5CCN> Interlink setup (MD5AUN) ...",
+"progress",
+24
+],
+[
+"MD5BJN:MD5BKN} Connected to MD5BSN:MD5BTN",
+"connect",
+24
+],
+[
+"*** Connected to MD5BHN:MD5BIN",
+"connect",
+22
+],
+[
+"*** Failure with MD5CDN",
+"end",
+20
+],
+[
+"*** Connected to MD5CDN",
+"connect",
+20
+],
+[
+"MD5AFN:MD5AGN> Interlink setup (AXIP) ...",
+"progress",
+20
+],
+[
+"*** reconnected to MD5CEN",
+"back",
+16
+],
+[
+"link setup (1)...",
+"progress",
+14
+],
+[
+"*** Reconnected to MD5CCN:MD5CCN",
+"back",
+12
+],
+[
+"*** Reconnected to MD5CFN:MD5CFN",
+"back",
+12
+],
+[
+"*** Failure with MD5BHN:MD5BIN",
+"end",
+12
+],
+[
+"MD5CIN:MD5CJN> Interlink setup (Internet) ...",
+"progress",
+12
+],
+[
+"*** Failure with MD5BJN:MD5BKN: node orto",
+"end",
+10
+],
+[
+"*** Connected to MD5CKN",
+"connect",
+10
+],
+[
+"MD5BMN:MD5BNN} Downlink connect needs port number - ORTC ORTD MD5BLN",
+"end",
+8
+],
+[
+"MD5CLN:MD5CMN> Downlink setup (MD5CNN(24)) ...",
+"progress",
+8
+],
+[
+"Returned to Node ",
+"back",
+8
+],
+[
+"*** Reconnected to MD5CON:MD5CPN",
+"back",
+8
+],
+[
+"*** reconnected to MD5CKN",
+"back",
+8
+],
+[
+"*** reconnected to MD5CDN",
+"back",
+8
+],
+[
+"MD5ANN:MD5AON} Downlink connect needs port number - ORTC ORTD MD5BLN",
+"end",
+8
+],
+[
+"MD5CON:MD5CPN> Link setup (Internet) ...",
+"progress",
+8
+],
+[
+"MD5CFN:MD5CFN> Interlink setup (Internet) ...",
+"progress",
+8
+],
+[
+"Downlink @ MD5CQN:MD5CRN",
+"progress",
+8
+],
+[
+"*** connected to MD5CSN",
+"connect",
+8
+],
+[
+"*** connected to MD5CTN",
+"connect",
+8
+],
+[
+"*** Connected to md5cun:MD5AVN",
+"connect",
+8
+],
+[
+"*** Connected to MD5CVN",
+"connect",
+8
+],
+[
+"*** connected to MD5BIN",
+"connect",
+8
+],
+[
+"*** Failure with HA-QA:MD5ADN",
+"end",
+7
+],
+[
+"*** Connected to MD5CWN",
+"connect",
+7
+],
+[
+"Returned to Node MD5BMN:MD5BNN",
+"back",
+6
+],
+[
+"*** Reconnected to MD5CXN:MD5CYN",
+"back",
+6
+],
+[
+"*** Connected to MD5CZN",
+"connect",
+6
+],
+[
+"*** Connected to MD5BSN:MD5BTN",
+"connect",
+6
+],
+[
+"MD5CXN:MD5CYN> Local setup (InterNet) ...",
+"progress",
+6
+],
+[
+"*** MD5DAN: link failure with MD5DAN",
+"end",
+6
+],
+[
+"MD5BMN:MD5BNN} Connected to MD5DBN",
+"connect",
+4
+],
+[
+"MD5BMN:MD5BNN} Connected to MD5BPN",
+"connect",
+4
+],
+[
+"MD5DCN:MD5DDN> Link setup (MD5AUN) ...",
+"progress",
+4
+],
+[
+"MD5DCN:MD5DDN> Interlink setup (MD5AUN) ...",
+"progress",
+4
+],
+[
+"MD5DEN:MD5DFN} Connected to MD5DCN:MD5DDN",
+"connect",
+4
+],
+[
+"MD5DGN:MD5DHN} Connected to MD5DEN:MD5DFN",
+"connect",
+4
+],
+[
+"*** Reconnected to MD5DCN:MD5DDN",
+"back",
+4
+],
+[
+"*** Reconnected to MD5DIN:MD5DJN",
+"back",
+4
+],
+[
+"*** Reconnected to MD5DKN:MD5DLN",
+"back",
+4
+],
+[
+"*** Reconnected to MD5BFN:MD5BGN",
+"back",
+4
+],
+[
+"*** reconnected to MD5DAN",
+"back",
+4
+],
+[
+"*** Reconnected to MD5CJN",
+"back",
+4
+],
+[
+"md5dnn:MD5DON> Interlink setup (MD5AUN) ...",
+"progress",
+4
+],
+[
+"md5dnn:MD5DON> Downlink setup (MD5AUN) ...",
+"progress",
+4
+],
+[
+"MD5BXN:MD5BYN> Interlink setup (Internet) ...",
+"progress",
+4
+],
+[
+"Node / User unknown! Please specify port, if MD5CBN-6 is a User:",
+"end",
+4
+],
+[
+"Node / User unknown! Please specify port, if MD5BRN-8 is a User:",
+"end",
+4
+],
+[
+"Node / User unknown! Please specify port, if MD5DPN is a User:",
+"end",
+4
+],
+[
+"orta:MD5AQN> Failure with MD5DQN (Port is ortr!)",
+"end",
+4
+],
+[
+"orta:MD5AQN> Failure with MD5BRN-8",
+"end",
+4
+],
+[
+"orta:MD5AQN> Failure with MD5DPN",
+"end",
+4
+],
+[
+"orta:MD5AQN> Downlink setup (Internet) ...",
+"progress",
+4
+],
+[
+"MD5BON:MD5BPN} Failure with MD5DRN",
+"end",
+4
+],
+[
+"MD5BON:MD5BPN} Failure with MD5DSN",
+"end",
+4
+],
+[
+"MD5BON:MD5BPN} Busy from MD5DTN:MD5DBN",
+"end",
+4
+],
+[
+"*** Link Setup to MD5BAN > Port 1",
+"progress",
+4
+],
+[
+"link setup to MD5BVN....",
+"progress",
+4
+],
+[
+"link setup to MD5DXN....",
+"progress",
+4
+],
+[
+"MD5CCN:MD5CCN> Downlink setup (MD5AUN) ...",
+"progress",
+4
+],
+[
+"MD5DYN:MD5DZN} Connected to MD5AJN",
+"connect",
+4
+],
+[
+"MD5CON:MD5CPN> Interlink setup (Internet) ...",
+"progress",
+4
+],
+[
+"MD5DIN:MD5DJN> Interlink setup (AXIP) ...",
+"progress",
+4
+],
+[
+"*** MD5CKN: failure with MD5CDN",
+"end",
+4
+],
+[
+"md5akn:MD5ALN> Downlink setup (MD5EAN) ...",
+"progress",
+4
+],
+[
+"MD5ATN:MD5ATN> Interlink setup (MD5AUN) ...",
+"progress",
+4
+],
+[
+"ortt:MD5EBN> Downlink setup (MD5ECN) ...",
+"progress",
+4
+],
+[
+"MD5EDN:MD5EEN} Connected to MD5EFN:MD5EGN",
+"connect",
+4
+],
+[
+"MD5EHN:MD5EHN> Interlink setup (ortu MD5EBN) ...",
+"progress",
+4
+],
+[
+"MD5EHN:MD5EHN> Interlink setup (MD5AUN) ...",
+"progress",
+4
+],
+[
+"*** Failure with MD5ANN-3",
+"end",
+4
+],
+[
+"*** Failure with MD5EIN",
+"end",
+4
+],
+[
+"*** Failure with MD5CBN-1",
+"end",
+4
+],
+[
+"*** Failure with MD5EJN",
+"end",
+4
+],
+[
+"*** Failure with MD5BKN",
+"end",
+4
+],
+[
+"MD5EKN:MD5ELN} Trying MD5EMN-12...",
+"progress",
+4
+],
+[
+"MD5EKN:MD5ELN} Trying MD5ENN-7...",
+"progress",
+4
+],
+[
+"Downlink @ md5akn:MD5ALN",
+"progress",
+4
+],
+[
+"MD5EFN:MD5EGN} Connected to MD5EON:MD5DRN",
+"connect",
+4
+],
+[
+"MD5EFN:MD5EGN} Connected to MD5BON:MD5BPN",
+"connect",
+4
+],
+[
+"MD5BHN:MD5BIN} Failure with MD5ANN-4",
+"end",
+4
+],
+[
+"*** Connected to MD5EPN",
+"connect",
+4
+],
+[
+"*** Connected to MD5ELN:MD5EKN",
+"connect",
+4
+],
+[
+"*** connected to MD5EQN",
+"connect",
+4
+],
+[
+"*** Connected to MD5CTN",
+"connect",
+4
+],
+[
+"*** connected to MD5ERN",
+"connect",
+4
+],
+[
+"*** Connected to MD5EIN",
+"connect",
+4
+],
+[
+"*** Connected to MD5CCN:MD5CCN",
+"connect",
+4
+],
+[
+"*** Connected to MD5ESN:MD5ETN",
+"connect",
+4
+],
+[
+"*** Connected to MD5EUN:MD5ERN",
+"connect",
+4
+],
+[
+"*** Connected to MD5EVN:MD5EWN",
+"connect",
+4
+],
+[
+"*** connected to MD5EXN",
+"connect",
+4
+],
+[
+"*** Connected to md5akn:MD5ALN",
+"connect",
+4
+],
+[
+"*** Connected to MD5EHN:MD5EHN",
+"connect",
+4
+],
+[
+"*** Connected to MD5EBN",
+"connect",
+4
+],
+[
+"*** Connected to MD5CMN",
+"connect",
+4
+],
+[
+"*** Connected to MD5BAN",
+"connect",
+4
+],
+[
+"*** connected to MD5BWN-5",
+"connect",
+4
+],
+[
+"*** Connected to MD5EYN",
+"connect",
+4
+],
+[
+"*** Connected to MD5EZN",
+"connect",
+4
+],
+[
+"*** Connected to MD5FAN",
+"connect",
+4
+],
+[
+"*** MD5CDN: failure with MD5BVN",
+"end",
+4
+],
+[
+"*** MD5CDN: failure with MD5DXN",
+"end",
+4
+],
+[
+"MD5AFN:MD5AGN> Failure with MD5FBN",
+"end",
+4
+],
+[
+"MD5AFN:MD5AGN> Failure with MD5FCN",
+"end",
+4
+],
+[
+"MD5AFN:MD5AGN> Failure with MD5FDN",
+"end",
+4
+],
+[
+"*** busy from MD5BWN-5",
+"end",
+4
+],
+[
+"MD5BFN:MD5BGN> Local setup (HB-QA) ...",
+"progress",
+4
+],
+[
+"MD5BFN:MD5BGN> Failure with MD5CBN-6",
+"end",
+4
+],
+[
+"MD5BSN:MD5BTN} Connected to MD5FEN:MD5DAN",
+"connect",
+4
+],
+[
+"MD5BJN:MD5BKN} Connected to MD5FEN:MD5DAN",
+"connect",
+4
+],
+[
+"MD5CIN:MD5CJN> Failure with MD5BVN",
+"end",
+4
+],
+[
+"*** reconnected to MD5DPN-9",
+"back",
+2
+],
+[
+"Node / User unknown! Please specify port, if MD5CBN-7 is a User:",
+"end",
+2
+],
+[
+"Node:MD5CWN> Downlink setup (Ortw_24) ...",
+"progress",
+2
+],
+[
+"MD5ANN:MD5AON} Connected to MD5DYN:MD5DZN",
+"connect",
+2
+],
+[
+"*** Link Setup to MD5AON > Port 1",
+"progress",
+2
+],
+[
+"*** Link Setup to MD5CMN > Port 0",
+"progress",
+2
+],
+[
+"link setup to MD5CDN....ortx",
+"progress",
+2
+],
+[
+"link setup to MD5CDN....",
+"progress",
+2
+],
+[
+"link setup (7)...",
+"progress",
+2
+],
+[
+"MD5FHN:MD5FIN> Downlink setup (MD5FJN) ...",
+"progress",
+2
+],
+[
+"*** Failure with MD5FKN",
+"end",
+2
+],
+[
+"*** Failure with MD5CBN-7",
+"end",
+2
+],
+[
+"*** Failure with MD5FLN",
+"end",
+2
+],
+[
+"*** Failure with MD5FMN",
+"end",
+2
+],
+[
+"Downlink @ HA-QA:MD5FNN=",
+"progress",
+2
+],
+[
+"Downlink @ HA-QA:MD5FNN",
+"progress",
+2
+],
+[
+"MD5BHN:MD5BIN} Connected to MD5ANN-1",
+"connect",
+2
+],
+[
+"MD5BHN:MD5BIN} Connected to MD5FON:MD5BWN",
+"connect",
+2
+],
+[
+"*** Connected to MD5FPN",
+"connect",
+2
+],
+[
+"*** Connected to MD5FQN:MD5FQN",
+"connect",
+2
+],
+[
+"*** connected to MD5CCN",
+"connect",
+2
+],
+[
+"*** Connected to MD5CON:MD5CPN",
+"connect",
+2
+],
+[
+"*** Connected to MD5FRN",
+"connect",
+2
+],
+[
+"*** connected to MD5FSN-7",
+"connect",
+2
+],
+[
+"*** connected to MD5FTN",
+"connect",
+2
+],
+[
+"MD5CXN:MD5CYN> Downlink setup (InterNet) ...",
+"progress",
+2
+],
+[
+"MD5BFN:MD5BGN> Failure with MD5CBN (Port is ortr!)",
+"end",
+2
+],
+[
+"MD5BFN:MD5BGN> Failure with MD5CBN-7",
+"end",
+2
+],
+[
+"*** Reconnected to Node:MD5CWN",
+"back",
+1
+],
+[
+"*** Connected to MD5AGN",
+"connect",
+1
+]
+]
+}
