@@ -145,6 +145,7 @@ QUERY_ARGS = {
     'ft.uploads': {},
     'ft_offer': {'ch_id': 1},
     'gpio.check_pin': {'pin': 4},
+    'gpio.live': {},                                        # R83 GCV-29: snapshot of levels / 1-Wire values, admin
     'gpio.pin_live': {'pin': 4},
     'gpio.pin_val': {'pin': 4},
     'gpio.remote_sensors': {},
