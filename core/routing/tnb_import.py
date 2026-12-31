@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import copy
 import re
+import sys
 
 from core.routing.admin import L4PARMS_TAB, PARMS_TAB, find_param
 from schedule import tnb_beacons
@@ -578,11 +579,41 @@ def report_text(result: dict) -> str:
     return '\n'.join(lines)
 
 
-if __name__ == '__main__':          # preview only: python3 -m core.routing.tnb_import <file.tnb> [tnn=popt ...]
-    import sys
-    if len(sys.argv) < 2:
-        sys.exit('usage: python3 -m core.routing.tnb_import <file.tnb> [tnn_port=popt_port|- ...]')
-    with open(sys.argv[1], encoding='latin-1') as fh:
-        _text = fh.read()
-    _map = {int(k): (None if v == '-' else int(v)) for k, v in (arg.split('=', 1) for arg in sys.argv[2:])}
-    print(report_text(parse_tnb(_text, port_map=_map)))
+USAGE = 'usage: python3 -m core.routing.tnb_import <file.tnb> [tnn_port=popt_port|- ...]'
+
+
+def cli_port_map(args) -> dict:
+    """ 'tnn=popt' / 'tnn=-' arguments of the preview -> {tnn: popt | None}; ValueError with a plain message
+        (GCV-92: '0=x' was a traceback) """
+    port_map = {}
+    for arg in args:
+        tnn, sep, popt = str(arg).partition('=')
+        if not sep or not tnn.strip().isdigit() or not (popt.strip() == '-' or popt.strip().isdigit()):
+            raise ValueError(f"port assignment '{arg}': tnn_port=popt_port or tnn_port=- (numbers)")
+        port_map[int(tnn)] = None if popt.strip() == '-' else int(popt)
+    return port_map
+
+
+def main(argv) -> int:
+    """ preview only: the report of a TNB file; a missing / unreadable file or a wrong assignment is one line
+        (GCV-92, blackbox E18.15), exit code 2 """
+    if not argv:
+        print(USAGE, file=sys.stderr)
+        return 2
+    try:
+        port_map = cli_port_map(argv[1:])
+    except ValueError as err:
+        print(f'tnb_import: {err}\n{USAGE}', file=sys.stderr)
+        return 2
+    try:
+        with open(argv[0], encoding='latin-1') as fh:
+            text = fh.read()
+    except OSError as err:
+        print(f"tnb_import: cannot read '{argv[0]}': {err.strerror or err}", file=sys.stderr)
+        return 2
+    print(report_text(parse_tnb(text, port_map=port_map)))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))
