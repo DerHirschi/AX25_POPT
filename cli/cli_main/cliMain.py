@@ -1,7 +1,8 @@
 import logging
 import threading
 import time
-from fnc.charset_detect import CharsetDetect, decide, sid_may_set, SRC_MANUAL, SRC_SID, norm as charset_norm
+from fnc.charset_detect import CharsetDetect, decide, sid_may_set, SRC_SID, norm as charset_norm, \
+    may_change as charset_may_change
 from core.ui_port.actor import running
 from cli.cli_send import send_cli
 from cli.cli_commands.cli_cmd_tnn import TALK_MAX
@@ -2223,22 +2224,23 @@ class DefaultCLI(object):
             self._quiet_unknown = False
 
     def _charset_feed(self, data: bytes):
-        """ GCV-55: the first bytes above 0x7F show the charset of the station (valid UTF-8, else CP437). The
-            session takes it at once (this frame is read with it already); the user DB entry too, unless the value
-            was set by hand or the call is only claimed. A change goes as a short note to the main window.
-            Never raises: the command runs anyway. """
+        """ GCV-55 / GCV-64: the first umlauts of the station show its charset (fnc/charset_detect: UTF-8, CP437 or
+            Latin-1, only on a clear finding). The session takes it at once (this frame is read with it already);
+            the user DB entry too, unless the value was set by hand, is an old own value (src '' and not the
+            class default) or the call is only claimed. Unclear: nothing changes. A change goes as a short note to
+            the main window. Never raises: the command runs anyway. """
         try:
-            if self._charset_detect.result is not None:
+            if self._charset_detect.done:
                 return
             found = self._charset_detect.feed(data)
             if found is None:
                 return
             ent = self._user_db_ent
-            src = str(getattr(ent, 'encoding_src', '') or '') if ent is not None else ''
-            if src == SRC_MANUAL:
-                return
-            old = self._encoding[0]
-            if charset_norm(old) != charset_norm(found):
+            if ent is not None:
+                src = str(getattr(ent, 'encoding_src', '') or '')
+                if not charset_may_change(src, ent.Encoding):
+                    return
+            if charset_norm(self._encoding[0]) != charset_norm(found):
                 self._encoding = found, self._encoding[1]
             if ent is None or self.call_unproven():
                 return

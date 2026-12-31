@@ -36,8 +36,17 @@ class TestDetect(unittest.TestCase):
     def test_cp437_station(self):
         self.assertEqual(self.feed(b'//N ' + UML_CP437 + b'\r'), 'CP437')
 
-    def test_latin1_is_not_utf8(self):
-        self.assertEqual(self.feed('Jörg'.encode('latin-1')), 'CP437')
+    def test_latin1_and_cp1252(self):
+        """ GCV-64: the Latin-1 umlauts (cp1252 the same) are Latin-1, not CP437 """
+        self.assertEqual(self.feed('Jürgen'.encode('latin-1')), 'LATIN_1')
+        self.assertEqual(self.feed('Größe'.encode('cp1252')), 'LATIN_1')
+        self.assertEqual(self.feed('Jürgen'.encode('cp437')), 'CP437')
+
+    def test_each_over_the_frame_border(self):
+        for text, want in (('Jürgen Größe', 'UTF-8'), ('Jürgen Größe', 'LATIN_1'), ('Jürgen Größe', 'CP437')):
+            data = text.encode({'UTF-8': 'utf-8', 'LATIN_1': 'latin-1', 'CP437': 'cp437'}[want])
+            cut = data.index(b'rgen') - 1 if want != 'UTF-8' else data.index(b'rgen') - 1
+            self.assertEqual(self.feed(data[:cut], data[cut:]), want, (want, data[:cut], data[cut:]))
 
     def test_ascii_only_decides_nothing(self):
         self.assertIsNone(self.feed(b'//N Joerg\r', b'#QTH# Berlin\r'))
@@ -48,8 +57,22 @@ class TestDetect(unittest.TestCase):
         # a cut 3-byte sequence (the euro sign) over three frames
         self.assertEqual(self.feed(b'x \xe2', b'\x82', b'\xac\r'), 'UTF-8')
 
-    def test_cut_sequence_then_ascii_is_cp437(self):
-        self.assertEqual(self.feed(b'J\xc3', b'rg\r'), 'CP437')
+    def test_cut_sequence_then_ascii_is_not_clear(self):
+        self.assertIsNone(self.feed(b'J\xc3', b'rg\r'))         # 0xC3 is no umlaut of CP437 or Latin-1
+
+    def test_mixture_ends_unclear(self):
+        d = cd.CharsetDetect()
+        self.assertIsNone(d.feed(b'J\xc3 \x94 \xe4'))           # not UTF-8, CP437 and Latin-1 umlauts
+        self.assertTrue(d.done)
+        self.assertIsNone(d.feed(UML_UTF8))                      # stays unclear for the connection
+
+    def test_detect_bytes(self):
+        self.assertEqual(cd.detect_bytes(UML_UTF8), 'UTF-8')
+        self.assertEqual(cd.detect_bytes(UML_CP437), 'CP437')
+        self.assertEqual(cd.detect_bytes('Jürgen'.encode('latin-1')), 'LATIN_1')
+        self.assertIsNone(cd.detect_bytes(b'plain ascii'))
+        self.assertIsNone(cd.detect_bytes(b'\x94 \xe4'))
+        self.assertIsNone(cd.detect_bytes(None))
 
     def test_mixed_the_first_umlaut_decides(self):
         self.assertEqual(self.feed(UML_UTF8, UML_CP437), 'UTF-8')
@@ -60,8 +83,8 @@ class TestDetect(unittest.TestCase):
         rnd = random.Random(55)
         text = 'Grüße aus Görlitz, Straße 5 – Jörg\r'
         for _ in range(10):
-            for enc, want in (('utf-8', 'UTF-8'), ('cp437', 'CP437')):
-                data = text.replace('–', '-').encode(enc) if enc == 'cp437' else text.encode(enc)
+            for enc, want in (('utf-8', 'UTF-8'), ('cp437', 'CP437'), ('latin-1', 'LATIN_1'), ('cp1252', 'LATIN_1')):
+                data = text.replace('–', '-').encode(enc) if enc in ('cp437', 'latin-1') else text.encode(enc)
                 cuts = sorted(rnd.sample(range(1, len(data)), 4))
                 frames = [data[a:b] for a, b in zip([0] + cuts, cuts + [len(data)])]
                 self.assertEqual(self.feed(*frames), want, (enc, frames))
@@ -83,8 +106,22 @@ class TestDecide(unittest.TestCase):
         self.assertTrue(cd.sid_may_set('sid'))
         self.assertFalse(cd.sid_may_set('manual'))
 
+    def test_gcv64_known_8bit_charset_stays(self):
+        """ GCV-64: invalid UTF-8 proves only 'not UTF-8' - Latin-1 (station ID 3), KOI8 stay; UTF-8 becomes CP437 """
+        self.assertEqual(cd.decide('sid', 'LATIN_1', 'LATIN_1'), ('LATIN_1', 'auto'))
+        self.assertEqual(cd.decide('sid', 'UTF-8', 'LATIN_1'), ('LATIN_1', 'auto'))
+
+    def test_gcv64_old_entry_counts_as_hand_value(self):
+        """ KOORDINATION>PLAN-AUTOMATION-55 point 1: src '' with an own charset (not the class default) stays """
+        self.assertIsNone(cd.decide('', 'LATIN_1', 'UTF-8'))
+        self.assertIsNone(cd.decide('', 'KOI8-R', 'CP437'))
+        self.assertFalse(cd.may_change('', 'LATIN_1'))
+        self.assertTrue(cd.may_change('', 'CP437'))
+        self.assertEqual(cd.decide('', 'CP437', 'LATIN_1'), ('LATIN_1', 'auto'))
+
     def test_same_value_only_the_source(self):
-        self.assertEqual(cd.decide('', 'UTF-8', 'UTF-8'), ('UTF-8', 'auto'))
+        self.assertEqual(cd.decide('sid', 'UTF-8', 'UTF-8'), ('UTF-8', 'auto'))
+        self.assertIsNone(cd.decide('', 'UTF-8', 'UTF-8'))             # an old own value is not touched
         self.assertIsNone(cd.decide('auto', 'UTF-8', 'UTF-8'))
 
 
@@ -112,6 +149,25 @@ class TestCliHook(unittest.TestCase):
         c._charset_feed(UML_CP437)
         self.assertEqual((ent.Encoding, ent.encoding_src), ('CP437', 'auto'))
         ev.publish.assert_not_called()
+
+    def test_gcv64_latin1_session_stays(self):
+        c, ent, ev = self.cli(enc='LATIN_1', src='sid')
+        c._charset_feed('Jürgen'.encode('latin-1'))
+        self.assertEqual((c._encoding[0], ent.Encoding), ('LATIN_1', 'LATIN_1'))
+        ev.publish.assert_not_called()
+
+    def test_gcv64_old_latin1_entry_stays(self):
+        c, ent, ev = self.cli(enc='LATIN_1', src='')
+        c._charset_feed(UML_UTF8)
+        self.assertEqual((c._encoding[0], ent.Encoding, ent.encoding_src), ('LATIN_1', 'LATIN_1', ''))
+        ev.publish.assert_not_called()
+
+    def test_ascii_and_unclear_change_nothing(self):
+        for data in (b'//N Joerg', b'J\x94 \xe4'):
+            c, ent, ev = self.cli(enc='UTF-8', src='sid')
+            c._charset_feed(data)
+            self.assertEqual((c._encoding[0], ent.Encoding, ent.encoding_src), ('UTF-8', 'UTF-8', 'sid'), data)
+            ev.publish.assert_not_called()
 
     def test_hand_value_never_changed(self):
         c, ent, ev = self.cli(enc='LATIN_1', src='manual')
