@@ -359,10 +359,20 @@ class LiveCase(tv.ValuesCase):
         self.check_live('alarm' if role in ('admin', 'operator') else 'alarm_ro')
 
 
+# (key, role) -> why a remote base difference is taken as the role's (to be confirmed); GCLB still prints it
+KNOWN_ROLE = {
+    ('menu:user_db', 'operator'): 'user DB empty remotely for operator (local 6 entries) - clarification open '
+                                  '(coordination, 31.12.)',
+    ('window:userDB_tree', 'operator'): 'as menu:user_db - clarification open (coordination, 31.12.)',
+}
+
+
 class TestLiveNotYet(unittest.TestCase):
     def test_report(self):
         for name, why in sorted(NOT_YET.items()):
             print(f'GCL-NOT_YET {name}: {why}', file=sys.stderr)
+        for (key, role), why in sorted(KNOWN_ROLE.items()):
+            print(f'GCL-KNOWN_ROLE {key} {role}: {why}', file=sys.stderr)
 
 
 def _cls(role, block, names, extra=()):
