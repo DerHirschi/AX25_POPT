@@ -11,6 +11,7 @@ from collections import deque
 from collections.abc import Mapping
 from datetime import datetime
 
+from ax25.ax25_netrom.l4_setup import l4_uplink_in_setup
 from ax25.ax25_l3.ax25_L3_StateTab import AX25L3_STATE_TAB, S1Frei, S2Aufbau
 from ax25.ax25_l3.ax25RTT import RTT
 from ax25.ax25_l3 import link_timing
@@ -2612,6 +2613,12 @@ class AX25Conn:
         if link.l3_state_id in [1, 2]:
             # the other side is still being set up: dropped without DISC
             self._end_linked_side(link, 'link ended during setup')
+            self.del_link()
+            return
+        if not self.is_link_remote and l4_uplink_in_setup(link):
+            # GCV-50: 'C <node>' over NET/ROM cancelled before its circuit is up (any input, TNN): both sides
+            # unlinked at once - its late connect ack, the target's C-text and its end reach the user no more
+            self._end_linked_side(link, 'link ended during setup', unlink=True)
             self.del_link()
             return
         if not self.is_link_remote:

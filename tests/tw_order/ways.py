@@ -281,7 +281,6 @@ class WaysCore:
         s.check(once=('*** Connected to ZZZ3:MD3ZZZ', 'SYSOP-Z early', 'CTX-Z hello', '*** Reconnected to NOD2:MD2NOD'),
                 not_before=(('CTX-Z', '*** Connected to ZZZ3'), ('SYSOP-Z', '*** Connected to ZZZ3')))
 
-    @known('GCV-50', 'after the abort the circuit still says connected / C-text / reconnected')
     def test_06b_l4_user_types_ahead(self):
         """ the user types behind 'C ZZZ3' before the circuit is up: TNN aborts the setup (any input), the user is
         back at the node prompt - then nothing of the aborted circuit may come any more (no '*** Connected to', no

@@ -5,6 +5,7 @@ from datetime import datetime
 
 from classes.CLbuffers import ByteArrayBuffer, ListBuffer
 from ax25.ax25_l3.ax25RTT import RTT
+from ax25.ax25_netrom.l4_setup import l4_uplink_in_setup
 from cfg.constant import CLI_TYP_NO_CLI, TAG_QSO_PRP_STATUS_RX, TAG_QSO_PRP_STATUS_TX
 from cfg.logger_config import LOG_BOOK, logger
 from cfg.log_helpers import fmt_logbook
@@ -965,8 +966,12 @@ class NetRomL4Session:
         link = self.LINK_Connection
         req = getattr(link, 'request_link_disco', None)
         if callable(req):
-            # D6: the AX25Conn ends itself in its port thread (set-up aborted or DISC)
-            req('l4 end')
+            # D6: the AX25Conn ends itself in its port thread (set-up aborted or DISC). GCV-50: a 'C <node>'
+            # session in setup lets go of us too - nothing of its circuit reaches this user any more
+            if l4_uplink_in_setup(link):
+                req('l4 end', unlink=True)
+            else:
+                req('l4 end')
             self.del_link()
             return
         if link.l3_state_id in (1, 2):
