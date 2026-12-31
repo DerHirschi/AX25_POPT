@@ -6,7 +6,7 @@ argument; all data in the cwd (a temporary folder of the test). AXIP on 127.0.0.
   python3 cli_states_agent.py SRC setup JSON
       JSON: {"role": "user"|"srv", "udp": n, "peer_udp": n, "calls": [...], "peers": [...],
              "node": C, "box": C, "users": {CALL: {"op": n, "new": bool, "sys_pw": s}},
-             "txd": ms, "t2": ms|null}  (port timings; t2 given = T2 fixed, auto off)
+             "txd": ms, "t2": ms|null, "axip": {CALL: udp}}  (axip: more stations, e.g. one that never answers)  (port timings; t2 given = T2 fixed, auto off)
       user: station calls without a CLI (NO-CLI: a terminal, it answers nothing), the peers' AXIP = peer_udp
       srv:  NODE station "node" + BOX station "box" (BBS on, no forward, no automatic call), the users' AXIP
             = peer_udp, their user DB entries (OP lines, registered or new, an own SYS password of the test)
@@ -72,6 +72,8 @@ def setup(cfg: dict):
     assert POPT_CFG.set_port_CFG_fm_id(0, pc)
     for p in cfg.get('peers', []):
         assert USER_DB.set_AXIP(p, ('127.0.0.1', int(cfg['peer_udp'])), new_user=True)
+    for c_, u_ in (cfg.get('axip') or {}).items():
+        assert USER_DB.set_AXIP(c_, ('127.0.0.1', int(u_)), new_user=True)
     if cfg['role'] == 'srv':
         b = POPT_CFG.get_BBS_cfg()
         b.update(user=cfg['box'], regio=REGIO, sysop=cfg['node'], enable_fwd=False, auto_conn=False,

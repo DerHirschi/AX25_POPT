@@ -272,7 +272,8 @@ class Session:
 class Pair:
     """ S + the user side (U instance and relay, or the mock-up); users: {CALL: {"op": n, "new": bool}} """
 
-    def __init__(self, users: dict, form: str = 'mock', s_patches: dict = None, tag: str = 't207'):
+    def __init__(self, users: dict, form: str = 'mock', s_patches: dict = None, tag: str = 't207',
+                 s_axip: dict = None):
         assert form in FORMS, form
         self.form = form
         self.base = tempfile.mkdtemp(prefix=tag + '_')
@@ -293,10 +294,14 @@ class Pair:
                 self.u = Agent('u', self.base, dict(role='user', udp=u_udp, peer_udp=peer_udp, calls=list(users),
                                                     peers=[NODE_CALL, BOX_CALL], **tim))
             self.s = Agent('s', self.base, dict(role='srv', udp=self.s_udp, peer_udp=peer_udp, node=NODE_CALL,
-                                                box=BOX_CALL, users=users, **tim), s_patches)
+                                                box=BOX_CALL, users=users, axip=s_axip or {}, **tim), s_patches)
         except Exception:
             self.close()
             raise
+
+    def open(self, own: str, dest: str) -> Session:
+        """ link up, nothing read yet (the user may type before the C text came) """
+        return Session(self, own, dest)
 
     def connect(self, own: str, dest: str, ctext_end: str = None) -> Session:
         """ link up; waits for the first prompt of dest (C text read), sess.ctext """
@@ -364,22 +369,27 @@ class Pair:
 
 
 class PairCase(unittest.TestCase):
-    """ base of the modules: one pair per class (USERS, DELAY); the logs of both go into a failure """
+    """ base of the modules: one pair per class. Set USERS (the user calls S knows, one per test is best), FORM
+    ('mock' | 'real' | 'delay'), optional S_PATCHES ({"module.attr": value} in S before its core starts) and
+    S_AXIP ({CALL: udp} more stations at S). A class with FORM None is the template: it is skipped; make the
+    three variants with form_classes(). The logs of both instances go to stderr on a failure. """
     USERS = {}
-    FORM = 'mock'
+    FORM = None
     S_PATCHES = None
+    S_AXIP = None
     pair = None
 
     @classmethod
     def setUpClass(cls):
-        if cls is PairCase or not cls.USERS:
-            raise unittest.SkipTest('base')
-        cls.pair = Pair(cls.USERS, cls.FORM, cls.S_PATCHES)
+        if not cls.FORM or not cls.USERS:
+            raise unittest.SkipTest('template class')
+        cls.pair = Pair(cls.USERS, cls.FORM, cls.S_PATCHES, s_axip=cls.S_AXIP)
 
     @classmethod
     def tearDownClass(cls):
         if cls.pair is not None:
             cls.pair.close()
+            cls.pair = None
 
     def run(self, result=None):
         n_fail = len(result.failures) + len(result.errors) if result else 0
@@ -387,3 +397,12 @@ class PairCase(unittest.TestCase):
         if result is not None and len(result.failures) + len(result.errors) > n_fail and self.pair is not None:
             sys.stderr.write('\n--- %s: instance logs ---\n%s\n' % (self.id(), self.pair.logs()))
         return out
+
+
+def form_classes(template, forms=FORMS) -> dict:
+    """ {name: class} - one subclass of template per form (Template_mock, ...); in the module:
+        globals().update(form_classes(_Template)) """
+    name = template.__name__.lstrip('_')
+    return {'%s_%s' % (name, f): type('%s_%s' % (name, f), (template,), {'FORM': f,
+                                                                        '__module__': template.__module__})
+            for f in forms}
