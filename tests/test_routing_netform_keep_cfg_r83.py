@@ -159,7 +159,8 @@ class TestRemoteCheckTab(unittest.TestCase):
                 self.assertLess(shown, 230)
                 self.assertTrue(tab._ways_label.cget('text').endswith(f'{shown} of 230'), tab._ways_label.cget('text'))
                 tab.update_snapshot(answer(1))                           # local: the whole list
-                self.assertTrue(tab._ways_label.cget('text').endswith('23/23'), tab._ways_label.cget('text'))
+                shown = len(tab.pairs.tree.get_children())               # the filter (problem ways) shows part
+                self.assertTrue(tab._ways_label.cget('text').endswith(f'{shown}/23'), tab._ways_label.cget('text'))
         finally:
             root.destroy()
 

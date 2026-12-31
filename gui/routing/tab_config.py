@@ -116,6 +116,7 @@ def _port_no(pid):
     except (TypeError, ValueError):
         return None
 
+WRAP_LOCK = 540                # px: the auto link locks (CS / PT / FR / ES wrap, RU keeps one line at +10 %)
 AUTO_NOTE_WRAP = 320            # px: the note under a port row of Autorouting (one port: 102 px too wide at 1280)
 MASK = '***'                    # leaks.REDACTED: the core's mark for a value it does not send (GCV-2)
 MASKABLE = {'ip': 'ip', 'axip_share': 'share'}          # routing sections the net may get masked -> their page
@@ -896,9 +897,15 @@ class ConfigTab(ttk.Frame):
         self._auto_locks = {}           # lock_export / lock_transit -> BooleanVar
         for index, key in enumerate(('lock_export', 'lock_transit')):
             var = tk.BooleanVar(self)
-            lock = ttk.Checkbutton(limits, text=s(f'rt_auto_{key}'), variable=var, command=self._mark)
-            lock.grid(row=4 + index, column=0, columnspan=3, sticky='w')
-            param_tip(pt.auto_key(key), lock)
+            # the text wraps (a check button does not): long languages made the page too wide (PT, CS, FR at +10 %)
+            line = ttk.Frame(limits)
+            line.grid(row=4 + index, column=0, columnspan=3, sticky='w')
+            lock = ttk.Checkbutton(line, variable=var, command=self._mark)
+            lock.grid(row=0, column=0, sticky='nw')
+            text = ttk.Label(line, text=s(f'rt_auto_{key}'), wraplength=WRAP_LOCK, justify=tk.LEFT)
+            text.grid(row=0, column=1, sticky='w')
+            text.bind('<Button-1>', lambda _e, v=var: (v.set(not v.get()), self._mark()), add='+')
+            param_tip(pt.auto_key(key), lock, text)
             self._auto_locks[key] = var
         ttk.Label(limits, text=s('rt_auto_lock_hint'), wraplength=WRAP_AUTO,
                   justify=tk.LEFT).grid(row=6, column=0, columnspan=3, sticky='w', pady=(2, 0))
