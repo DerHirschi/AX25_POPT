@@ -24,25 +24,27 @@ from cli.cli_modulBase import CliModulBase
 ROW_MAX = 79
 LIST_DEFAULT = 20
 LIST_MAX = 100
+# GCV-95 (blackbox E10.38): reason of the core -> key of the string table (cfg/string_tab_aprs.py), the answer
+# comes in the language of the station
 _REASONS = {
-    'off': 'sending bulletins is switched off here',
-    'locked': 'sending is locked at the moment',
-    'unproven': 'your call is not proven (login first)',
-    'call': 'your call cannot send bulletins',
-    'own call': 'station calls send no user bulletins',
-    'blocked': 'your call may not send bulletins',
-    'not allowed': 'your call may not send bulletins',
-    'no port': 'no port for bulletins',
-    'limit user': 'limit reached: 2 active lines',
-    'limit day': 'limit reached: 4 new lines a day',
-    'limit changes': 'limit reached: 3 changes of a line',
-    'limit station': 'limit reached: the station has 6 active user lines',
-    'no line': 'no such line of yours',
-    'active': 'stop the line first',
+    'off': 'abln_r_off',
+    'locked': 'abln_r_locked',
+    'unproven': 'abln_r_unproven',
+    'call': 'abln_r_call',
+    'own call': 'abln_r_own_call',
+    'blocked': 'abln_r_blocked',
+    'not allowed': 'abln_r_blocked',
+    'no port': 'abln_r_no_port',
+    'limit user': 'abln_r_limit_user',
+    'limit day': 'abln_r_limit_day',
+    'limit changes': 'abln_r_limit_changes',
+    'limit station': 'abln_r_limit_station',
+    'no line': 'abln_r_no_line',
+    'active': 'abln_r_active',
     # parse_id (A9): a wrong id names the rule, not only 'refused'
-    'invalid id': 'invalid id: 0-9 or A-Z, a group only after a digit (2CLUB)',
-    'group only after a digit id': 'a group only after a digit id (2CLUB)',
-    'group needs a letter': 'a group needs a letter (2CLUB)',
+    'invalid id': 'abln_r_invalid_id',
+    'group only after a digit id': 'abln_r_group_digit',
+    'group needs a letter': 'abln_r_group_letter',
 }
 
 
@@ -52,11 +54,15 @@ def _user_may_send(conn, port_id) -> bool:
     return user_may_send(conn, port_id)
 
 
-def _reason(text: str) -> str:
+def _reason(text: str, tab=None) -> str:
+    """ the core's reason in the station's language; tab(key) = the CLI's string table (English without one) """
+    if tab is None:
+        from fnc.str_fnc import get_strTab
+        tab = lambda key: get_strTab(key, 1)      # noqa: E731
     text = str(text)
     if text.startswith('text: '):
-        return 'text refused: ' + text[6:]
-    return _REASONS.get(text, 'refused')
+        return tab('abln_r_text').format(text[6:])
+    return tab(_REASONS.get(text, 'abln_r_refused'))
 
 
 def _when(stamp, now=None) -> str:
@@ -191,7 +197,7 @@ class CliCmdAprsBln(CliModulBase):
         words = self._words()
         aprs = self._aprs()
         if aprs is None or not hasattr(aprs, 'aprs_sms'):
-            return self._out([' # APRS is not running'])
+            return self._out([' # ' + self._getTabStr_CLI('abln_not_running')])
         if [w.upper() for w in words] == ['MY']:
             return self._my_lines(aprs)
         from ax25aprs.aprs_msg_store import bln_groups, bulletin_wanted
@@ -200,23 +206,24 @@ class CliCmdAprsBln(CliModulBase):
         if error:
             return self._out([' # ' + error])
         if not picked:
-            return self._out([' # no bulletins'])
+            return self._out([' # ' + self._getTabStr_CLI('abln_no_bulletins')])
         return self._out(board_rows(picked))
 
     def _my_lines(self, aprs):
         if not self._proven():
-            return self._out([' # ' + _REASONS['unproven']])
+            return self._out([' # ' + self._getTabStr_CLI('abln_r_unproven')])
         service = getattr(aprs, 'bln', None)
         if service is None:
-            return self._out([' # bulletins are not available'])
+            return self._out([' # ' + self._getTabStr_CLI('abln_not_available')])
         rows = []
         now = time.time()
         for line in service.user_list(self._to_call_str):
             left = max(0, int(line['started'] + line['duration_min'] * 60 - now)) if line['active'] else 0
-            state = f"{left // 3600}h{(left % 3600) // 60:02d} left" if line['active'] else 'stopped'
+            state = (self._getTabStr_CLI('abtx_left').format(left // 3600, (left % 3600) // 60) if line['active']
+                     else self._getTabStr_CLI('abtx_line_stopped'))
             head = f"BLN{line['id']}{line['group']:5} {state:12} port {','.join(str(p) for p in line['ports']):6} "
             rows += wrap_row(head, line['text'])
-        return self._out(rows or [' # no own bulletins'])
+        return self._out(rows or [' # ' + self._getTabStr_CLI('abln_no_own')])
 
     # ---- ABTX ------------------------------------------------------------
     def cmd_abtx(self):
@@ -225,7 +232,7 @@ class CliCmdAprsBln(CliModulBase):
         aprs = self._aprs()
         service = getattr(aprs, 'bln', None) if aprs is not None else None
         if service is None:
-            return self._out([' # bulletins are not available'])
+            return self._out([' # ' + self._getTabStr_CLI('abln_not_available')])
         if not words:
             return self._my_lines(aprs)
         head = words[0].upper()
@@ -234,9 +241,9 @@ class CliCmdAprsBln(CliModulBase):
                 bid, group = parse_id(words[1])
                 if head == 'STOP':
                     service.user_stop(self._to_call_str, bid, group, self._proven(), self._conn_typ())
-                    return self._out([f" BLN{bid}{group} stopped"])
+                    return self._out([' ' + self._getTabStr_CLI('abtx_stopped').format(f'{bid}{group}')])
                 service.user_delete(self._to_call_str, bid, group, self._proven(), self._conn_typ())
-                return self._out([f" BLN{bid}{group} deleted"])
+                return self._out([' ' + self._getTabStr_CLI('abtx_deleted').format(f'{bid}{group}')])
             if len(words) < 2:
                 return self._out([' # Syntax: ABTX <id>[<group>] <text> | STOP <id> | DEL <id>'])
             bid, group = parse_id(words[0])
@@ -248,13 +255,13 @@ class CliCmdAprsBln(CliModulBase):
                 self._to_call_str, bid, group, ' '.join(text_words), self._proven(),
                 lambda port: _user_may_send(self._connection, port), self._my_call_str, hours, self._conn_typ())
         except BlnError as ex:
-            return self._out([' # ' + _reason(ex)])
+            return self._out([' # ' + _reason(ex, self._getTabStr_CLI)])
         ports = ','.join(str(p) for p in line['ports'])
         until = time.strftime('%H:%M', time.localtime(line['started'] + line['duration_min'] * 60))
-        verb = 'changed' if status == 'changed' else 'started'
-        return self._out([f" BLN{line['id']}{line['group']} {verb}, from {line['call']} on port {ports},",
-                          f" first frame at {self._first_frame(service)}, every {line['interval_min']} min"
-                          f" until {until}"])
+        head = self._getTabStr_CLI('abtx_changed' if status == 'changed' else 'abtx_started')
+        return self._out([' ' + head.format(f"{line['id']}{line['group']}", line['call'], ports),
+                          ' ' + self._getTabStr_CLI('abtx_first_frame').format(
+                              self._first_frame(service), line['interval_min'], until)])
 
     @staticmethod
     def _first_frame(service) -> str:
