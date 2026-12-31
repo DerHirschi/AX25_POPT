@@ -743,6 +743,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_remote_lost"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.string_tab_rights"
     },
     {
