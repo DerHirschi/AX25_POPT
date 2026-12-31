@@ -74,7 +74,8 @@ class TestMapping(unittest.TestCase):
                                                     'stats_ready', 'station_dump_done', 'boxmail_changed',
                                                     'notify_waiting', 'peer_ansi',
                                                     'cmd_log',                  # PRIO 184 c: test_gui_cmdlog_p184
-                                                    'text_variant'}, set(KINDS))    # b1: test_text_variant_p184
+                                                    'text_variant',             # b1: test_text_variant_p184
+                                                    'pre_changed'}, set(KINDS))     # A12: test_gui_pre_share_a12
 
     def test_window_has_every_method(self):
         """ a renamed window method would show nothing without an error: they all exist on the main window """

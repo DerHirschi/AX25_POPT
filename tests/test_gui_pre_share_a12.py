@@ -98,8 +98,7 @@ class _Base(unittest.TestCase):
         self.gui = _Gui()
         self.t = [100.0]
         for name, value in (('core_query_async', self.core.get), ('core_call_result', self.core.set),
-                            ('has_query', lambda name: self.offered), ('remote', lambda owner: self.remote),
-                            ('core_query_why', lambda *a, **kw: (None, 'unused'))):
+                            ('has_query', lambda name: self.offered), ('remote', lambda owner: self.remote)):
             patch = mock.patch.object(ps, name, value)
             patch.start()
             self.addCleanup(patch.stop)
@@ -363,6 +362,20 @@ class TestOldCore(_Base):
         with mock.patch.object(ps, 'has_query', lambda name: True):
             share._refused(1, "unknown query 'pre.get'")
         self.assertFalse(share.on())
+
+
+class TestNoAsyncWay(_Base):
+    def test_no_async_way_asks_at_the_next_tick_never_blocking(self):
+        """ PRIO 167 (A12 head red): without an async way (ticket 0) the first tick does not ask blocking for
+            every channel - the channels are asked at the next tick """
+        asked = []
+        with mock.patch.object(ps, 'core_query_async', lambda *a, **kw: asked.append(kw.get('ch_id')) or 0):
+            self.share.tick()
+            first = list(asked)
+            self.share.tick()
+        self.assertTrue(first)
+        self.assertEqual(sorted(asked[len(first):]), sorted(first))
+        self.assertFalse(hasattr(ps, 'core_query_why'))
 
 
 class TestOffsets(unittest.TestCase):

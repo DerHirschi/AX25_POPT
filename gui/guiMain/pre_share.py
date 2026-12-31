@@ -38,7 +38,7 @@ import time
 from cfg.constant import PARAM_MAX_PRE_LEN
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
-from gui.guiMain.ui_access import core_call_result, core_query_async, core_query_why, has_query, remote
+from gui.guiMain.ui_access import core_call_result, core_query_async, has_query, remote
 
 DELAY_S = 2.0           # written this long after the last key (SKIZZE_P169 v2.6), not per key
 MAX_CHARS = PARAM_MAX_PRE_LEN   # the most the core takes (characters, KOORDINATION GUI-605)
@@ -85,6 +85,7 @@ class PreShare:
         self.hints = {}                 # ch_id -> by of a foreign change waiting (the field had the focus)
         self.too_long = {}              # ch_id -> length of a text the core would not take: not shared, kept here
         self._first = True
+        self._later = set()             # ch_id whose pre.get could not go out async yet: asked at the next tick
 
     # ------------------------------------------------------------------ state
     def on(self) -> bool:
@@ -125,8 +126,10 @@ class PreShare:
             return
         self._getting.add(ch_id)
         if not core_query_async(self._gui, GET, lambda ok, why, res: self._came(ch_id, ok, why, res), ch_id=ch_id):
-            res, why = core_query_why(self._gui, GET, ch_id=ch_id)
-            self._came(ch_id, isinstance(res, dict), why, res)
+            # PRIO 167 (A12 head, test_arch_no_blocking_query_in_loops): never the blocking way from the Tk thread -
+            # the first tick asks every channel; no async way now (no collector yet): asked again at the next tick
+            self._getting.discard(ch_id)
+            self._later.add(ch_id)
 
     def _came(self, ch_id, ok, why, res):
         self._getting.discard(ch_id)
@@ -175,6 +178,10 @@ class PreShare:
                 now_ch = int(getattr(self._gui, 'channel_index', 0) or 0)
                 for ch_id in [now_ch] + [ch for ch in self._gui.pre_local_channels() if ch != now_ch]:
                     self.show(ch_id)
+        elif self._later:
+            later, self._later = self._later, set()
+            for ch_id in sorted(later):
+                self.show(ch_id)
         now = self._now()
         for ch_id, when in list(self._dirty.items()):
             if now - when >= DELAY_S and ch_id not in self._writing:
