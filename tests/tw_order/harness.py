@@ -187,13 +187,15 @@ class Net:
         os.environ.pop('TW_GUI_LINE_S', None)
 
     def wait_routes(self, budget=90.0):
-        """ N knows ZZZ3 (and TGT behind it) and Z knows NOD2: the N+ link stands """
+        """ N knows ZZZ3 and BOX3 (and TGT behind them) and Z knows NOD2: the N+ link stands """
         end = time.monotonic() + budget
         n = z = {}
         while time.monotonic() < end:
             n = self.n.cmd('routing')
             z = self.z.cmd('routing')
-            if ZNODE in (n.get('nodes') or []) and NODE in (z.get('nodes') or []) and \
+            nodes = n.get('nodes') or []
+            # the box behind Z too (its own NET/ROM entry, a later broadcast): a way to BOX3 may run first
+            if ZNODE in nodes and (not self.with_z or ZBOX in nodes) and NODE in (z.get('nodes') or []) and \
                     ZNODE in (n.get('links_up') or []):
                 return n, z
             time.sleep(1.0)
