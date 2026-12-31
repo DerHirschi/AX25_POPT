@@ -2469,6 +2469,14 @@ class DefaultCLI(object):
         if self._raw_input in eol:
             self._send_out_sidestop(self._tx_buffer.buffer_get)
             return
+        if not self._raw_input.replace(eol, b''):
+            # GCV-43: Returns only, several in one frame (a terminal that joins the lines): one page each
+            # (op.txt "Return = nächste Seite") - they ran as an empty command before, the rest was dropped
+            for _ret in range(self._raw_input.count(eol)):
+                if self.state_index != 7 or self._tx_buffer.is_empty:
+                    break
+                self._send_out_sidestop(self._tx_buffer.buffer_get)
+            return
         if self._ss_state == 0:
             if self._raw_input.upper() == b'A' + eol:
                 self._tx_buffer.buffer_clear()

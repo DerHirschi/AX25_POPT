@@ -160,7 +160,6 @@ class _Paging(PairCase):
         self.assertEqual(_plain(text), ref)
         s.disc()
 
-    @unittest.expectedFailure   # KNOWN GCV-43 (B207-2): b'\\r\\r' at the stop drops the rest (_s7: raw_input in eol)
     def test_two_returns_in_one_frame(self):
         """ at the stop b'\\r\\r' in one frame (a terminal that joins two Returns, as PoPT itself does): two
         pages - op.txt 'Return = nächste Seite'; never the rest of the output thrown away """
@@ -182,7 +181,6 @@ class _Paging(PairCase):
         self.assertNotRegex(s.cmd('L'), r'T207 page MD1TPQ')
         s.disc()
 
-    @unittest.expectedFailure   # KNOWN GCV-42 (B207-3): LocalLinkSession has no is_prp_opt_id_in_tx_buff
     def test_box_via_node_a_at_prompt(self):
         """ box over the node (local link): A with nothing to stop - an answer (prompt), the CLI goes on """
         s = self.pair.via_node('MD1TPR')

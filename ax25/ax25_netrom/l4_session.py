@@ -342,6 +342,11 @@ class NetRomL4Session:
     def prp(self):
         return self._prp_remote
 
+    def is_prp_opt_id_in_tx_buff(self, opt_id: int):
+        """ as AX25Conn: the CLI's abort check (cliMain._check_abort_cmd) asks for a PRP CLI escape waiting to go
+        out - GCV-42: "A" at the box over the node (local link) raised AttributeError, no prompt came """
+        return self._prp_remote.is_prp_opt_id_in_tx_buff(opt_id)
+
     @property
     def requested_call(self) -> str:
         """ Like AX25Conn.requested_call: the destination our side asked for, '' when incoming """

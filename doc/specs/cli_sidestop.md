@@ -47,11 +47,12 @@ Der gespeicherte OP-Wert bleibt dabei unverändert.
 | Input | `_ss_state` 0 (normal output) | `_ss_state` 1 (mail list) |
 |---|---|---|
 | Return (empty line) | next page | next page |
+| several Returns in one frame, nothing else (GCV-43) | one page per Return; spare Returns after the last page do nothing | same |
 | `A` | buffer dropped, prompt, state 1 | same |
 | `O` | rest without a stop, state 1 | – |
 | `R …` | – | buffer dropped, the line runs as a command (read) |
 | an abort command (`_check_abort_cmd`) | state 1 | state 1 |
-| **anything else** | **nothing happens, the line is dropped, the stop stays** | same |
+| anything else (NB12.01) | the stop ends, the rest of the output is dropped, the line runs as a command (also Returns with a command in the same frame) | same |
 
 - NODE and MCAST page only in state 1 (the command state). BOX pages in every state (`BoxCLI.send_output`), which is
   why the states without a person switch `can_sidestop` off themselves (section 3, rule 4).
