@@ -29,21 +29,36 @@ _TRANSLIT = {'ä': 'ae', 'ö': 'oe', 'ü': 'ue', 'Ä': 'Ae', 'Ö': 'Oe', 'Ü': '
              '█': '#', '▀': '#', '▄': '#', '─': '-', '│': '|', '·': '.', '×': 'x', '°': 'o'}
 
 
-def transliterate(text: str, encoding: str) -> str:
-    """ Replace characters the user encoding cannot show (help texts and every CLI output). """
+UNSHOWN = '?'      # GCV-91: a character without a spelling (Cyrillic in CP437, ...) - visible, never dropped
+
+
+def transliterate_count(text: str, encoding: str):
+    """ (text, n): characters the user encoding cannot show spelled out (ae, #, ...); a character without a
+        spelling becomes UNSHOWN, n counts those (GCV-91: 'ignore' dropped them silently, RU/UA as blanks).
+        An unknown encoding name: the text unchanged. """
     try:
         text.encode(encoding)
-        return text
-    except (UnicodeEncodeError, LookupError):
+        return text, 0
+    except LookupError:
+        return text, 0
+    except UnicodeEncodeError:          # some characters cannot be shown: per character below
         pass
-    out = []
+    out, n = [], 0
     for ch in text:
         try:
             ch.encode(encoding)
             out.append(ch)
-        except (UnicodeEncodeError, LookupError):
-            out.append(_TRANSLIT.get(ch, ch))
-    return ''.join(out)
+        except UnicodeEncodeError:
+            rep = _TRANSLIT.get(ch)
+            if rep is None:
+                rep, n = UNSHOWN, n + 1
+            out.append(rep)
+    return ''.join(out), n
+
+
+def transliterate(text: str, encoding: str) -> str:
+    """ Replace characters the user encoding cannot show (help texts and every CLI output). """
+    return transliterate_count(text, encoding)[0]
 
 
 def short_form(name: str, min_len: int) -> str:

@@ -54,7 +54,7 @@ from cli import cli_prompt
 from cli import cli_winstop
 from cli.cli_commands.cli_cmd_alias import CliCmdAlias
 from cli.cli_help.registry import CliCmd, resolve_cmd
-from cli.cli_help.help_render import transliterate
+from cli.cli_help.help_render import transliterate_count
 from cli.cli_main.BaycomLoginServer import BaycomLoginServer
 from cli.cli_main.cliMain_StateManager import CliStateManager
 from cli.cli_main.cliMain_StrCmds import CliStrCommands
@@ -889,7 +889,12 @@ class DefaultCLI(object):
             # ret = zeilenumbruch_lines(ret)
             # characters the user encoding cannot show are spelled out (ä -> ae, chart block -> #)
             # instead of being dropped by 'ignore'; UTF-8 and CP437 stay unchanged
-            ret = transliterate(ret, self._encoding[0])
+            ret, unshown = transliterate_count(ret, self._encoding[0])
+            if unshown and not getattr(self, '_unshown_logged', False):
+                # GCV-91: once per connection, so a sysop sees why a station gets '?' (e.g. RU/UA texts in CP437)
+                self._unshown_logged = True
+                logger.info(f"CLI {self._to_call}: {unshown} character(s) not in its encoding "
+                            f"{self._encoding[0]} sent as '?' (ENC sets another one)")
             ret = ret.encode(self._encoding[0], self._encoding[1])
             ret = ret.replace(b'\n', b'\r')
         if all((

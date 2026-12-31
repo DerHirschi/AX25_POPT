@@ -645,7 +645,7 @@ class AX25Conn:
         self.link_holder_timer         = time.time()
         self.link_holder_text: str     = '\r'
         """ User DB Entry """
-        self.user_db_ent    = self._userDB.get_entry(self.to_call_str)
+        self.user_db_ent    = self._get_user_db_ent()
         self.last_connect   = None
         if hasattr(self.user_db_ent, 'last_conn'):
             self.last_connect = self.user_db_ent.last_conn
@@ -816,8 +816,19 @@ class AX25Conn:
 
         return True
 
+    def _get_user_db_ent(self):
+        """ the user DB entry of the station (created if new). GCV-91 (handbook 4: UTF-8 is the default): a NEW
+            Telnet station - no entry yet, or a held guest's volatile one - gets UTF-8 instead of the entry default
+            CP437; a stored value stays, a radio / AX.25 station keeps the default as before. """
+        is_telnet = getattr(getattr(self, 'own_port', None), 'port_kind', '') == 'TELNET'
+        known = is_telnet and self._userDB.get_entry(self.to_call_str, add_new=False) is not None
+        ent = self._userDB.get_entry(self.to_call_str)
+        if is_telnet and ent is not None and (not known or getattr(ent, 'volatile', False)):
+            ent.Encoding = 'UTF-8'
+        return ent
+
     def _set_user_db_ent(self):
-        self.user_db_ent = self._userDB.get_entry(self.to_call_str)
+        self.user_db_ent = self._get_user_db_ent()
         if self.user_db_ent is None:
             return
         self.user_db_ent.Connects += 1
