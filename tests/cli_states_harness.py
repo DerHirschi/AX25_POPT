@@ -34,7 +34,9 @@ AGENT = os.path.join(SRC, 'tests', 'tools', 'cli_states_agent.py')
 NODE_CALL, BOX_CALL = 'MD2TND', 'MD2TBX'
 # time limit of one wait (a match returns at once); slow hosts (ws2, Pi) only take longer, never fail earlier
 T = float(os.environ.get('POPT_FUNK_T207_WAIT', '25') or 25)
-PROMPT = {c: re.escape(c) + r' \(\d\d:\d\d:\d\d\)>' for c in (NODE_CALL, BOX_CALL)}
+# prompt of a station: NODE '<call> (HH:MM:SS)>' (cli_prompt default), BOX '(HH:MM:SS) <call>>'
+PROMPT = {c: r'(?:%s \(\d\d:\d\d:\d\d\)>|\(\d\d:\d\d:\d\d\) %s>)' % (re.escape(c), re.escape(c))
+          for c in (NODE_CALL, BOX_CALL)}
 # the side stop prompts (cfg/string_tab*: op_prompt_0 / op_prompt_1), any language: '(A)=' ... '-->'
 OP_PROMPT = r'\(A\)=[^\r]*\(O\)=[^\r]*-->'
 OP_PROMPT_MAIL = r'\(A\)=[^\r]*\(R\)=[^\r]*-->'

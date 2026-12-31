@@ -18,7 +18,7 @@ class Probe(unittest.TestCase):
                          'zeile ä', '/EX', 'L', 'R 1', 'MH', 'Q'):
                 s.send(line)
                 try:
-                    out.append((line, s.expect(s.prompt + '|' + r'-->|: ?$|Q\(uit\)', t=8)))
+                    out.append((line, s.expect(s.prompt + r"|-->", t=8)))
                 except AssertionError as ex:
                     out.append((line, 'TIMEOUT ' + str(ex)[-600:]))
                 out.append(('st', p.srv_clis()))
