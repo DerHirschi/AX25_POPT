@@ -121,6 +121,10 @@ def known(key, path) -> bool:
 
 # table rows of a live counter (first cell): their numbers change between the two takes without meaning anything
 LIVE_ROWS = ('tic10',)
+# rows of a live counter in one window (window key -> first two cells): KOORDINATION 31.12. (live Admin2 port_block,
+# TESTWACHE-205) - the statistics' KPI table counts the station's log lines (logs / Errors: local 80, remote 83 a
+# moment later); it runs on by itself and is no change of the trigger
+LIVE_ROW_KEYS = {'window:PortStat': (('logs', 'Errors'),)}
 
 
 # live texts in a list value (a canvas): window key -> ((regex, replacement), ...) - main_p176 adds the schema
@@ -141,16 +145,18 @@ def _live_text(key, kind, value):
     return out
 
 
-def _live(kind, value):
+def _live(kind, value, key=''):
     if kind != 'tree':
         return value
-    rows = [[d, t, [v[0]] + ['<LIVE>'] * (len(v) - 1) if v and str(v[0]) in LIVE_ROWS else v]
+    keys = LIVE_ROW_KEYS.get(key, ())
+    rows = [[d, t, [v[0]] + ['<LIVE>'] * (len(v) - 1) if v and str(v[0]) in LIVE_ROWS else
+             v[:2] + ['<LIVE>'] * (len(v) - 2) if len(v) > 2 and tuple(map(str, v[:2])) in keys else v]
             for d, t, v in value.get('rows', [])]
     return dict(value, rows=rows)
 
 
 def _rows(take, key):
-    return {r[0]: [r[1], _live_text(key, r[1], _live(r[1], r[2]))]
+    return {r[0]: [r[1], _live_text(key, r[1], _live(r[1], r[2], key))]
             for r in snap.drop_volatile(take.get('rows', []), VOLATILE.get(key, ()))}
 
 
