@@ -17,6 +17,7 @@ from gui.guiMain.frames.guiMain_ChBtnFrame import ChBtnFrame
 from gui.guiMain.frames.guiMain_AlarmFrame import AlarmIconFrame
 from gui.guiMain.frames.guiMain_ConnStatusFrame import ConnStatusBar
 from gui.guiMain.frames.guiMain_MonFrame import MonitorFrame
+from gui.guiMain.frames.side_monitor import draw_mon_ports
 from gui.guiMain.remote_mon_buffer import RemoteMonBuffers
 from gui.guiMain.mon_freeze import MonitorFreeze
 from gui.guiMain.mon_history import MonHistory, frame_filter, replay_plan
@@ -244,6 +245,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.mon_dec_hex_var        = tk.BooleanVar(self.main_win)
         self.mon_prp_dec_var        = tk.StringVar(self.main_win)
         self.mon_port_on_vars       = {}
+        self._mon_ports_off         = set()     # GCV-21: the stored 'monitor off', also of ports not known yet
         self.mon_history            = MonHistory()      # PRIO 111: raw frames + system lines, text and table
         self._mon_redraw_after      = None
         # the configured ports, also those that did not open at the start (device unplugged): their stored
@@ -621,7 +623,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         guiCfg['gui_cfg_mon_dec_hex']       = bool(self.mon_dec_hex_var.get())
         guiCfg['gui_cfg_mon_prp_dec']       = str(self.mon_prp_dec_var.get())
         guiCfg['gui_cfg_mon_dec_distance']  = bool(self.mon_dec_dist_var.get())
-        guiCfg['gui_cfg_mon_ports_off']     = [p for p, var in self.mon_port_on_vars.items() if not var.get()]
+        guiCfg['gui_cfg_mon_ports_off']     = self._mon_ports_off_now()
         guiCfg['gui_cfg_mon_filter']        = self.mon_filter.to_config()
         if hasattr(getattr(self, 'monFrame', None), 'filter_host'):
             self.monFrame.filter_host.save(guiCfg)      # GUI-79: quick filter open/closed
@@ -726,7 +728,10 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.mon_dec_aprs_var.set(guiCfg.get('gui_cfg_mon_dec_aprs', True))
         self.mon_aprs_sym_var.set(guiCfg.get('gui_cfg_mon_aprs_sym', True) is not False)
         # G4: monitor port on/off and filter (stored since G4; before: all ports on after a restart)
-        for port_id in normalize_ports_off(guiCfg.get('gui_cfg_mon_ports_off', []), self.mon_port_on_vars):
+        # GCV-21: kept also for ports not known yet (remote GUI before the port mirror came): their variable is made
+        # 'off' when the port comes (mon_port_on_var)
+        self._mon_ports_off = set(normalize_ports_off(guiCfg.get('gui_cfg_mon_ports_off', [])))
+        for port_id in self._mon_ports_off & set(self.mon_port_on_vars):
             self.mon_port_on_vars[port_id].set(False)
         self.mon_filter = MonitorFilter(guiCfg.get('gui_cfg_mon_filter', {}))
         if hasattr(self, 'view_mode'):
@@ -923,7 +928,29 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         True only when the whole main window was drawn again: either of its two views answering True releases it """
         if {'stat_cfgs', 'port_cfgs'} & set(areas):
             self.set_text_tags()
+        if 'port_cfgs' in areas:
+            self.mon_ports_changed()
         return False
+
+    def mon_ports_changed(self):
+        """ GCV-21 (Testwache, remote GUI): the port mirror came or changed - every configured port has its monitor
+        on/off variable (a stored 'off' kept) and the port check boxes of the monitor filter are drawn again """
+        for port_id in sorted(set(mirror_of(self).get_port_CFGs())):
+            self.mon_port_on_var(port_id)
+        for side in (getattr(self, 'tabbed_sideFrame', None), getattr(self, 'tabbed_sideFrame2', None)):
+            if side is not None and hasattr(side, '_mon_port_box'):
+                draw_mon_ports(side, sorted(self.mon_port_on_vars))
+
+    def _mon_ports_off_now(self) -> list:
+        """ the ports with monitor off, to be stored. GCV-21: without the port mirror (remote GUI, not read yet) a
+        stored 'off' of a port without a variable is written back as it was, never dropped; with it as before: the
+        configured ports (a deleted port loses its entry) """
+        off = {port_id for port_id, var in self.mon_port_on_vars.items() if not var.get()}
+        unread = getattr(mirror_of(self), 'unread', None)          # a stand-in config of a test may lack it
+        if callable(unread) and unread(['port_cfgs']):
+            off |= self._mon_ports_off - set(self.mon_port_on_vars)
+        self._mon_ports_off = off
+        return sorted(off)
 
     # Text Tags
     def set_text_tags(self):
@@ -1743,7 +1770,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         every port at the start) - before, its frames were dropped with an ERROR each until a restart """
         var = self.mon_port_on_vars.get(port_id)
         if var is None:
-            var = tk.BooleanVar(self.main_win, value=True)
+            var = tk.BooleanVar(self.main_win, value=port_id not in getattr(self, '_mon_ports_off', ()))   # GCV-21
             var.trace_add('write', lambda *_a: self.request_mon_redraw())     # PRIO 111: the history too
             self.mon_port_on_vars[port_id] = var
         return var

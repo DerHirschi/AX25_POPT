@@ -565,6 +565,9 @@ class SideTabbedFrame:
         vals = self._port_ids()
         if vals:
             self._mon_call_ent.configure(values=vals)
+        changed = getattr(self._root_class, 'mon_ports_changed', None)
+        if callable(changed):
+            changed()           # GCV-21: ports set up or deleted in the settings - the filter's port boxes too
 
     def _set_t2(self, event):
         ch_id = self._ch_with_link()

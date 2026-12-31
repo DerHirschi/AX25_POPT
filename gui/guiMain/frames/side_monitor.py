@@ -111,12 +111,29 @@ def build_mon_options(nb, side, port_ids):
     info.grid(row=2, column=0, sticky='w')
     side._mon_filter_tip = Tooltip(info, '')          # full text; the label shows one short line
     # RX filter by port
-    for i, port_id in enumerate(port_ids):
-        compact_check(filt, f"Port {port_id}", root.mon_port_on_vars[port_id]).grid(
-            row=i % PORTS_A_COLUMN, column=1 + i // PORTS_A_COLUMN, sticky='w', padx=(12, 0))
-    for frame in (display, filt):
-        _row_pady(frame)
+    side._mon_port_box = filt
+    draw_mon_ports(side, port_ids)
+    _row_pady(display)
     return display, filt
+
+
+def draw_mon_ports(side, port_ids):
+    """ the port check boxes of the monitor filter, drawn again when the ports change. GCV-21 (Testwache, remote
+    GUI): built once from the port mirror of the build time - before the core's ports came that was none, and the
+    boxes stayed missing. A box shows the port's variable, so a port keeps its on/off """
+    filt, root = getattr(side, '_mon_port_box', None), side._root_class
+    if filt is None or not filt.winfo_exists():
+        return
+    for box in getattr(side, '_mon_port_checks', ()):
+        box.destroy()
+    side._mon_port_checks = []
+    make = getattr(root, 'mon_port_on_var', None)
+    for i, port_id in enumerate(port_ids):
+        var = make(port_id) if callable(make) else root.mon_port_on_vars[port_id]
+        box = compact_check(filt, f"Port {port_id}", var)
+        box.grid(row=i % PORTS_A_COLUMN, column=1 + i // PORTS_A_COLUMN, sticky='w', padx=(12, 0))
+        side._mon_port_checks.append(box)
+    _row_pady(filt)
 
 
 def _row_pady(frame):
