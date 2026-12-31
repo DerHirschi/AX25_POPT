@@ -574,12 +574,14 @@ class ConfigTab(ttk.Frame):
         # GCV-2 fit: from 3 ports two a row - one a row, 4 ports made the page 20 px too high (1280x720, +10 %)
         per_row = 2 if len(choices) > 2 else 1
         label, info = self._beacon_head
-        if per_row == 2:                    # 'Ports:' and the ⓘ beside the interval: a row less (RU, awthemes)
-            label.grid(row=1, column=3, columnspan=2, sticky='w', padx=(8, 0), pady=1)
-            info.grid(row=1, column=5, sticky='e', pady=1)
-        else:
-            label.grid(row=2, column=0, columnspan=2, sticky='w', padx=0, pady=(6, 1))
+        label.grid(row=2, column=0, columnspan=2 if per_row == 1 else 1, sticky='w', pady=(6, 1))
+        if per_row == 1:
             info.grid(row=2, column=2, sticky='e', pady=(6, 1))
+        else:                               # two a row: 'METRIC' once above each column, not beside every box
+            info.grid(row=2, column=1, sticky='e', pady=(6, 1))
+            for col in (2, 5):
+                made.append(ttk.Label(box, text='METRIC'))
+                made[-1].grid(row=2, column=col, sticky='w', pady=(6, 1))
         for index, (port_id, (name, typ)) in enumerate(choices):
             row, col = 3 + index // per_row, 3 * (index % per_row)
             var = tk.BooleanVar(self)
@@ -588,7 +590,7 @@ class ConfigTab(ttk.Frame):
             param_tip(pt.BEACON_PORTS, check)
             self._beacon_ports[port_id] = var
             metric = tk.BooleanVar(self)
-            check2 = ttk.Checkbutton(box, text='METRIC', variable=metric, command=self._mark)
+            check2 = ttk.Checkbutton(box, text='METRIC' if per_row == 1 else '', variable=metric, command=self._mark)
             check2.grid(row=row, column=col + 2, sticky='w')
             param_tip(pt.BEACON_METRIC, check2)
             self._metric_ports[port_id] = metric
