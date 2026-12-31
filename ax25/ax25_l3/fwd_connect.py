@@ -92,13 +92,15 @@ _ANSWER = re.compile(rb'^\s*(?:\*\*\*\s*|' + _NODE + rb'\s*)(?P<again>re)?connec
 # (FlexNet and others) come without '***' or node prefix. Only as a reconnect: it is taken only for a hop below on the
 # stack (rule 2), never a new call
 _BACK = re.compile(rb'^\s*(?:\*\*\*\s*|' + _NODE + rb'\s*)?(?:reconnected\s+to|returned\s+to(?:\s+node)?)\s+'
-                   rb'(?P<dest>\S+)', re.I)
+                   rb'(?P<dest>(?!node\s*$)\S+)', re.I)        # GCV-112 C: 'Returned to Node ' (cut) names no hop
 # answers that end the wait without a change (spec 8.3, TNN 1.79 manual; 'avilabile' is the manual's spelling).
 # 'LOOP DETECTED' is only a warning of TNN and ends nothing
 # R50 (BBS-84): also the answers of a PoPT node ('*** Failed to connect to X > Port n' handle_N2_fail, '*** Link Busy:'
 # cliMain, 'Busy fm' / 'Disconnected fm' l4_session) and TNN's bare '*** DISCONNECTED'; all of them are read only while
 # a connect waits for its answer (fwd.expecting), never on a running link
-_END = re.compile(rb'^\s*(?:\*\*\*\s*|' + _NODE + rb'\s*)?(?:(?:busy\s+f(?:ro)?m|failure\s+with|link\s+failure|no\s+route'
+# GCV-112 (live): Xnet puts its call behind the stars, '*** MD5ABC: link failure with MD5XYZ'
+_END = re.compile(rb'^\s*(?:\*\*\*\s*(?:[A-Za-z0-9#_\-]{1,9}:\s+)?|' + _NODE + rb'\s*)?'
+                  rb'(?:(?:busy\s+f(?:ro)?m|failure\s+with|link\s+failure|no\s+route'
                   rb'|node\s+not\s+(?:available|avilabile)|node\s+busy|link\s+table\s+full'
                   rb'|circuit\s+table\s+full|port\s+not\s+in\s+use|failed\s+to\s+connect\s+to|link\s+busy'
                   rb'|disconnected\s+fm|link\s+to\s+\S+\s+lost|node\s*/\s*user\s+unknown'
@@ -111,8 +113,8 @@ _END = re.compile(rb'^\s*(?:\*\*\*\s*|' + _NODE + rb'\s*)?(?:(?:busy\s+f(?:ro)?m
 # '*** LOOP DETECTED'), also behind a bare 'CALL> ' (PK-02; only here: a progress line keeps the window, it never
 # takes an answer)
 _PROGRESS = re.compile(rb'^\s*(?:\*\*\*\s*|' + _NODE + rb'\s*|[A-Za-z0-9#_\-]{1,9}>\s+)?(?:warning:\s*)?'
-                       rb'(?:(?:inter|down)?link\s+setup|loop\s+detected|trying|connecting|please\s+wait|wait)\b',
-                       re.I)
+                       rb'(?:(?:(?:inter|down)?link\s+setup|local\s+setup|loop\s+detected|trying|connecting'
+                       rb'|please\s+wait|wait)\b|downlink\s+@)', re.I)    # GCV-111 (live): 'Local setup', 'Downlink @'
 _MONITOR_HEAD = re.compile(rb'^\s*(?:fm\s+\S+\s+to\s|\d{1,2}:\d{2}(?::\d{2})?\s|[A-Za-z0-9\-]{1,9}>[A-Za-z0-9\-]{1,9})',
                            re.I)
 _MONITOR_CTL = re.compile(rb'\sctl\s', re.I)

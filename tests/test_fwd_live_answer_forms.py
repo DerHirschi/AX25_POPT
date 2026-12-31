@@ -14,13 +14,11 @@ from ax25.ax25_l3 import fwd_connect as f
 
 FIXTURE = os.path.join(os.path.dirname(__file__), 'fixtures', 'fwd_live_answer_forms_anon.json')
 
-KNOWN = (
-    ('GCV-108', re.compile(r'needs port number', re.I)),
-    ('GCV-111', re.compile(r'local setup|^downlink @', re.I)),
-    ('GCV-112', re.compile(r'^\*\*\*\s*\S+:\s+(?:link\s+)?failure with', re.I)),
-)
-# 'Returned to Node ' cut at the frame end: read as 'back' (right), but _BACK takes the word 'Node' as the destination
-KNOWN_TARGET = (('GCV-112', re.compile(r'^returned to node\s*$', re.I)),)
+KNOWN = ()          # GCV-108, GCV-111, GCV-112 fixed (DEV-Core)
+# 'Returned to Node ' cut at the frame end: GCV-112 C fixed by dropping it (no hop named, read as nothing; the
+# coordination's choice 'ohne Ziel verwerfen'); the row keeps its hand kind 'back'
+CUT_BACK = re.compile(r'^returned to node\s*$', re.I)
+KNOWN_TARGET = ()
 
 
 def known(line, table=KNOWN):
@@ -61,6 +59,9 @@ class TestLiveAnswerForms(unittest.TestCase):
             fund = known(line)
             with self.subTest(line=line, kind=kind, count=count):
                 got = read_as(line)
+                if CUT_BACK.match(line):
+                    self.assertEqual(got, [], 'GCV-112 C: a cut back line names no hop')
+                    continue
                 if fund:
                     self.assertNotEqual(got, [kind], '%s seems fixed: remove it from KNOWN' % fund)
                     continue
@@ -68,7 +69,7 @@ class TestLiveAnswerForms(unittest.TestCase):
 
     def test_connect_and_back_lines_name_a_target(self):
         for line, kind, _count in self.rows:
-            if kind not in ('connect', 'back') or known(line):
+            if kind not in ('connect', 'back') or known(line) or CUT_BACK.match(line):
                 continue
             if known(line, KNOWN_TARGET):
                 m = f._BACK.match(line.encode('ascii'))

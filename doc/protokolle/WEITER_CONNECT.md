@@ -105,6 +105,7 @@ Same prefixes as in 2.1 (none, `***`, or a node prefix with `}` or `>`). Then:
 | `DISCONNECTED` alone on the line (round 50) | TNN: the connect ended |
 | `Link to X lost`, `Node / User unknown! …` (R83, coordinator 31.12.) | XRouter: the link to the destination broke; TNN: no such destination without a port |
 | `Downlink connect needs port number …` (LinBPQ), `Port number required …` (XRouter) (GCV-108) | port missing |
+| `*** MD5ABC: failure with X`, `*** MD5ABC: link failure with X` (Xnet, its call behind the stars; GCV-112, live) | connect failed |
 
 The round-50 texts are read, like all of 2.2, only while a connect waits for its answer; on a running link they are
 normal text.
@@ -208,6 +209,7 @@ NET/ROM L4). This is the user's input to our node, not the detection of 2.3.
 - `Returned to Node …` is the BPQ32 stay case: the user connected with the stay flag (`C <port> <call> S`), so the node
   keeps the link when the far side leaves and reports the way back; without `S` BPQ disconnects the whole link (live
   report R68).
+- A `Returned to Node ` without anything behind it (cut by the node, GCV-112 C, live) names no hop: ignored.
 - The forms without prefix (`Returned to Node …`, bare `Reconnected to …`, R68) are **only** reconnects: they never
   give a new call, only a hop below on the stack, under the same rules. Their destination must be a call with a
   digit (`Returned to the menu`, a bare alias: no answer). An unknown return text changes nothing.
@@ -265,7 +267,8 @@ When an answer is taken (3.1 step 2 or 3.3):
   unconfirmed. The previous hop goes on the stack (3.3). Logbook line with `(unbestätigt)`; INFO log line with the
   call through `safe_text`. The channel state carries `call_unproven` for the window (DEV-GUI).
 - The window is used up by the first answer, by an end answer (2.2) and by any other non-empty line of the node
-  except a progress line (`Link setup`, `Interlink setup`, `Downlink setup`, `Trying`, `Connecting`, `wait`) and
+  except a progress line (`Link setup`, `Interlink setup`, `Downlink setup`, `Local setup (...)`,
+  `Downlink @ ALIAS:CALL` (GCV-111, live), `Trying`, `Connecting`, `wait`) and
   TNN's loop warning (`WARNING: Loop detected`, `*** LOOP DETECTED`), also behind a node prefix (A2E-2, R83).
 - An expectation (3.1) goes first: an answer that does not fit it is ignored and never falls back to the window.
 - GCV-110 (KOORDINATION>CORE-305, user 31.12.): alias command of a node without C (`ALIAS BOX = C MD2BBS`, the
