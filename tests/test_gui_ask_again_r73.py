@@ -117,6 +117,8 @@ INVENTORY = {
     'gui/security/tab_analysis.py': (TICK, 'reloaded after STATS_RELOAD'),
     'gui/security/tab_overview.py': (TICK, 'web.status every RGUI_EVERY_S on the snapshot, last answer kept'),
     'gui/security/tab_rules.py': (TICK, '_load() again on the next snapshot'),
+    'gui/settings/cfg_source.py': (TICK, 'settings.port_live (GCV-11 ask_port_later): no answer - the port page\'s 2 s '
+                                         'round of the wait state asks again, state unknown meanwhile'),
     'gui/settings/core_link.py': (WRAP, 'query_then/query_async of the settings: nothing kept'),
     'gui/settings/guestbook_window.py': (USER, 'guestbook.entries at the opening: error shown, Refresh asks again '
                                                '(GUI-2-160)'),
