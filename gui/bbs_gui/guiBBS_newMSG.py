@@ -853,6 +853,7 @@ class BBS_newMSG(tk.Toplevel):
         if not self.winfo_exists():
             return
         if ok:
+            self._tell_center()
             messagebox.showinfo(title=self._getTabStr('save_draft_hint1'), message=self._getTabStr('save_draft_hint2'),
                                 parent=self)
         else:
@@ -875,6 +876,7 @@ class BBS_newMSG(tk.Toplevel):
             if ok:
                 self._template_mid = got
                 self._remember_signature('T', got)
+                self._tell_center()
                 messagebox.showinfo(title=self._getTabStr('mc_f_templates'),
                                     message=self._getTabStr('mc_template_saved'), parent=self)
             else:
@@ -1350,6 +1352,25 @@ class BBS_newMSG(tk.Toplevel):
         got = ui_access.core_query(self._owner, 'text.expand', text=text) if '$' in text else text
         return got if isinstance(got, str) else text
 
+    def _center(self):
+        """ the open message center: the window this one was opened from, else the one of the main window """
+        parent = self._root_win
+        if hasattr(parent, 'on_bbsTab_select'):
+            return parent
+        return getattr(getattr(parent, 'toplevel_manager', None), 'MSG_Center_win', None)
+
+    def _tell_center(self):
+        """ GCV-105: an open message center shows the new state at once (tree with counts, the open list) - after
+            a draft or template saved and when this window closes; before only on closing, and only when the
+            center was the window this one was opened from """
+        center = self._center()
+        if center is None or not hasattr(center, 'on_bbsTab_select') or not _alive(center):
+            return
+        try:
+            center.on_bbsTab_select()
+        except tk.TclError as ex:       # gone between the check and the call
+            logger.warning(f"PMS-newMSG: message center not refreshed: {ex}")
+
     def _close(self):
         """ GUI-210 (a): the window always goes - before, a message center closed meanwhile raised in
         on_bbsTab_select and the window stayed open; the center is told only while it is there """
@@ -1359,11 +1380,7 @@ class BBS_newMSG(tk.Toplevel):
             if getattr(self, '_footer', None) is not None:
                 self._footer.close()
             parent = self._root_win
-            if hasattr(parent, 'on_bbsTab_select') and _alive(parent):
-                try:
-                    parent.on_bbsTab_select()
-                except tk.TclError as ex:       # gone between the check and the call
-                    logger.warning(f"PMS-newMSG: message center not refreshed: {ex}")
+            self._tell_center()
             if hasattr(parent, 'toplevel_manager'):
                 parent.toplevel_manager.newPMS_MSG_win = None
             else:

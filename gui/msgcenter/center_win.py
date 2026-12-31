@@ -862,6 +862,8 @@ class MessageCenter(PoPTToplevel):
         def saved(ok, error='', _result=None):
             if self._closing or not self.winfo_exists():
                 return
+            if ok:
+                self.on_bbsTab_select()             # GCV-105: the templates folder with its new count
             self._status.configure(text=self._getTabStr('mc_template_saved') if ok else
                                    f"{self._getTabStr('mc_rm_template_failed')} {error or ''}".strip())
 

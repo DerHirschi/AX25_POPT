@@ -5,6 +5,9 @@ Neu:
   der Station, wenn noch keins gesetzt ist) und mit dem neuen --regio die Region der Box (z. B. #HH.DEU.EU). Ohne
   Region sagt der Abschluss, dass sie fehlt, und nennt den Weg; vorher antwortete eine nur an der Konsole
   eingerichtete Box mit "BBS not set up yet" (GCV-106).
+- Nachrichten-Center: Wird eine Mail im Schreibfenster als Entwurf oder Vorlage gespeichert, zeigt ein offenes
+  Nachrichten-Center sie sofort (Ordner, Zähler, offene Liste), auch wenn das Schreibfenster offen bleibt oder vom
+  Hauptfenster aus geöffnet wurde. Ebenso nach "Als Vorlage speichern" im Zeilenmenü (GCV-105).
 - Box: Über Forward empfangene Mails speichert PoPT jetzt mit CR als Zeilenende (vorher LF). Gespeicherte Mails
   bleiben, wie sie sind; beim Weiterforwarden geht auch eine alte Mail mit CR hinaus (GCV-68).
 - Box: Eine Mail, die an der Eingabeaufforderung von einem Terminal mit CR LF (oder nur LF) geschrieben wird,
