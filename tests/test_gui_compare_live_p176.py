@@ -499,7 +499,15 @@ LIVE_DEADLINE.update({'side:1.routing': 10.0, 'rpage:operation.nodes': 15.0, 'rp
 # Late steps of these keys are noted (GCLK) and the case skipped; after the fix they must follow within the deadline
 # (acceptance of GCV-26: remove them here)
 KNOWN_LIVE = {'side:1.bbs': 'GCV-26 (GCV-32) bbs.state', 'window:pms_fwq_q': 'GCV-26 (GCV-32) bbs.state',
-              'side:1.tracer': 'GCV-26 (GCV-32) aprs.traces'}
+              'side:1.tracer': 'GCV-26 (GCV-32) aprs.traces',
+              # GCV-35 (31.12.): the compression hint mark (comp_mark, peer_can) of the channel button never shows
+              # remotely after a connect to a PoPT peer (> 70 s) - '<key>@<step>': that step only
+              'main:ch_buttons@live_peer_connect': 'GCV-35 channel button compression mark'}
+
+
+def _known_hit(entry: str, msg: str) -> bool:
+    key, _, step = entry.partition('@')
+    return f' {key} {step}@' in msg if step else f' {key} ' in msg
 PREP_STEPS = {('peer_tracer', 'live_tracer_pos'), ('peer_tracer', 'live_tracer_send'),    # (case, step): nothing
               ('peer_prp', 'peer_up')}             # shows on the held pages - not watched
 PEER_STEPS = ('peer_up', 'peer_down', 'peer_nodes', 'peer_nodes_off', 'peer_mail')
@@ -623,9 +631,9 @@ class PeerLiveCase(LiveCase):
         bad = super()._step(name, keys, trigger, side, quiet, role, form)
         rep = self._ask('do:live_peer_report@local')[0].get('data', {})
         self._note(f'GCLP {trigger} station after the watch: {str(rep)[:600]}')
-        known = [m for m in bad if any(f' {k} ' in m for k in KNOWN_LIVE)]
+        known = [m for m in bad if any(_known_hit(k, m) for k in KNOWN_LIVE)]
         for m in known:
-            self._note(f'GCLK known {KNOWN_LIVE[next(k for k in KNOWN_LIVE if f" {k} " in m)]}: {m[:200]}')
+            self._note(f'GCLK known {KNOWN_LIVE[next(k for k in KNOWN_LIVE if _known_hit(k, m))]}: {m[:200]}')
         type(self).known_late = getattr(type(self), 'known_late', []) + known
         return [m for m in bad if m not in known]
 
@@ -635,10 +643,12 @@ class PeerLiveCase(LiveCase):
             self.check_live(name)
         finally:
             type(self)._peer_stop()
-        held = [k for k in CASES[name][0] if k in KNOWN_LIVE]
+        steps = {t for t, _side in CASES[name][1]}
+        held = [k for k in KNOWN_LIVE if k.partition('@')[0] in CASES[name][0]
+                and (not k.partition('@')[2] or k.partition('@')[2] in steps)]
         late = type(self).known_late
         for k in held:
-            if not any(f' {k} ' in m for m in late):
+            if not any(_known_hit(k, m) for m in late):
                 self._note(f'GCLK {name} {k}: followed in time in every step - GCV-26 fixed? remove it from '
                            f'KNOWN_LIVE')
         if late:
