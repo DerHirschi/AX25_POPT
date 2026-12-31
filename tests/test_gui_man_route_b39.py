@@ -3,7 +3,7 @@ import cli  # noqa: F401  (import order: avoids circular imports)
 B39 (bbs_forward.md 3.27, KOORDINATION>PLAN-AUTOMATION-57): the dialog 'Fixed routes ...' of the BBS window
 (Coordination > PoPT boxes, a button - no tab). Model (rows, checks, answers), the dialog against the facades
 bbs.man_routes / man_route_set / man_route_del (mocked, nothing waits in Tk), the button and the P176 register,
-and the fit: 11 languages x every theme, +10 % fonts, inside 1280x720 and 1536x810. Invented calls only.
+and the fit: 11 languages x every theme, +10 % fonts, at 1280x720 and at 1536x810 (each checked). Invented calls only.
 """
 import sys
 import tkinter as tk
@@ -22,6 +22,7 @@ EN = lambda key: STR_TABLE_MAN_ROUTE.get(key, (key,) * 2)[1]          # noqa: E7
 ROUTES = [{'kind': 'call', 'value': 'MD5ABC', 'partner': 'MD2BBX', 'alt_path': False},
           {'kind': 'bbs', 'value': 'MD7BBX', 'partner': 'MD3BBX', 'alt_path': True}]
 PARTNERS = ['MD2BBX', 'MD3BBX']
+SIZES = ((1280, 720), (1536, 810))
 
 
 class Model(unittest.TestCase):
@@ -255,9 +256,13 @@ class Fits(unittest.TestCase):
                             for _ in range(3):
                                 root.update()
                             w, h = dlg.winfo_reqwidth(), dlg.winfo_reqheight()
-                            if w > 1280 or h > 720:
-                                rows.append((scale, theme, lang, 'size', w, h))
-                            rows += [(scale, theme, lang, r) for r in guiCL_fit.overflow(dlg)]
+                            for sw, sh in SIZES:        # the fit duty: 1280x720 and 1536x810
+                                if w > sw or h > sh:
+                                    rows.append((scale, theme, lang, (sw, sh), 'size', w, h))
+                                dlg.geometry(f'{min(w, sw)}x{min(h, sh)}+0+0')
+                                for _ in range(2):
+                                    root.update()
+                                rows += [(scale, theme, lang, (sw, sh), r) for r in guiCL_fit.overflow(dlg)]
                             bar = dlg._set_btn.master
                             rests.append((bar.winfo_width() - bar.winfo_reqwidth(), theme, lang, scale))
                             dlg.close()
