@@ -24,7 +24,8 @@ class _Paging(PairCase):
     USERS = {'MD1TPA': {'op': 0}, 'MD1TPB': {'op': N}, 'MD1TPC': {'op': N}, 'MD1TPD': {'op': N},
              'MD1TPE': {'op': N}, 'MD1TPF': {'op': N}, 'MD1TPG': {'op': 4}, 'MD1TPH': {'op': N},
              'MD1TPI': {'op': N}, 'MD1TPJ': {'op': N}, 'MD1TPK': {'op': N}, 'MD1TPL': {'op': N},
-             'MD1TPM': {'op': 0}, 'MD1TPN': {'op': N}}
+             'MD1TPM': {'op': 0}, 'MD1TPN': {'op': N}, 'MD1TPO': {'op': N}, 'MD1TPQ': {'op': 0},
+             'MD1TPR': {'op': N}}
     ref = None
 
     def _ref_help(self) -> str:
@@ -159,6 +160,34 @@ class _Paging(PairCase):
         self.assertEqual(_plain(text), ref)
         s.disc()
 
+    def test_two_returns_in_one_frame(self):
+        """ at the stop b'\\r\\r' in one frame (a terminal that joins two Returns, as PoPT itself does): two
+        pages - op.txt 'Return = nächste Seite'; never the rest of the output thrown away """
+        ref = self._ref_help()
+        s = self.pair.connect('MD1TPO', NODE_CALL)
+        first = self._first_page(s)
+        s.send(b'\r\r', eol=b'')
+        text = first + s.expect(ANY_OP + '|' + PROMPT[NODE_CALL])
+        text = self._pages(s, text)
+        self.assertEqual(_plain(text), ref)
+        s.disc()
+
+    def test_box_first_l_lists_new_mails(self):
+        """ l.txt: L lists the own PN new since the last L; the first L after the start lists all """
+        self._seed('MD1TPQ', 3, 1)
+        s = self.pair.connect('MD1TPQ', BOX_CALL)
+        lst = s.cmd('L', until=ANY_OP + '|' + PROMPT[BOX_CALL])
+        self.assertEqual(len(set(re.findall(r'T207 page MD1TPQ (\d+)', lst))), 3, lst)
+        self.assertNotRegex(s.cmd('L'), r'T207 page MD1TPQ')
+        s.disc()
+
+    def test_box_via_node_a_at_prompt(self):
+        """ box over the node (local link): A with nothing to stop - an answer (prompt), the CLI goes on """
+        s = self.pair.via_node('MD1TPR')
+        s.cmd('A')
+        self.assertRegex(s.cmd('OP'), 'OP :')
+        s.disc()
+
     # ---- disconnect in the stop
     def test_disc_in_stop_then_clean(self):
         s = self.pair.connect('MD1TPJ', NODE_CALL)
@@ -181,14 +210,14 @@ class _Paging(PairCase):
     def test_box_mail_list_pages(self):
         self._seed('MD1TPK', 12, 2)
         s = self.pair.connect('MD1TPK', BOX_CALL)
-        first = self._first_page(s, 'L', mail=True)
+        first = self._first_page(s, 'LM', mail=True)
         self.assertEqual(self.pair.srv_state('MD1TPK', BOX_CALL), 7)
         text = self._pages(s, first)
         subjects = re.findall(r'T207 page MD1TPK (\d+)', text)
         self.assertEqual(sorted(int(x) for x in subjects), list(range(12)), text)
         self.assertEqual(self.pair.srv_state('MD1TPK', BOX_CALL), 1)
         # R <nr> at the stop of the list reads that mail
-        first = self._first_page(s, 'L', mail=True)
+        first = self._first_page(s, 'LM', mail=True)
         nr = re.findall(r'^\s*(\d+)\s', first.replace('\r', '\n'), re.M)
         self.assertTrue(nr, first)
         ans = s.cmd('R %s' % nr[-1], until=r'line 1\r')
@@ -199,7 +228,7 @@ class _Paging(PairCase):
     def test_box_read_long_mail_pages(self):
         self._seed('MD1TPL', 1, 30)
         s = self.pair.connect('MD1TPL', BOX_CALL)
-        lst = s.cmd('L', until=OP_PROMPT_MAIL + '|' + PROMPT[BOX_CALL])
+        lst = s.cmd('LM', until=OP_PROMPT_MAIL + '|' + PROMPT[BOX_CALL])
         if re.search(ANY_OP, lst):
             lst = self._pages(s, lst)
         nr = re.findall(r'^\s*(\d+)\s', lst.replace('\r', '\n'), re.M)
@@ -213,7 +242,7 @@ class _Paging(PairCase):
     def test_box_via_node_list_pages(self):
         self._seed('MD1TPN', 12, 2)
         s = self.pair.via_node('MD1TPN')
-        first = self._first_page(s, 'L', mail=True)
+        first = self._first_page(s, 'LM', mail=True)
         text = self._pages(s, first)
         self.assertEqual(len(set(re.findall(r'T207 page MD1TPN (\d+)', text))), 12, text)
         s.send('A')
