@@ -1873,7 +1873,7 @@ _CHECK_TEXTS.update({
                         'Несущая макс.: 0 (выкл.) или от {} до {} с', 'Несуча макс.: 0 (вимк.) або від {} до {} с',
                         'Portadora máx.: 0 (apagado) o {} a {} s'),
     'cg_btn': ('Zustand …', 'State …', 'Toestand …', 'État …', 'Stav …', 'Stan …', 'Estado …', 'Stato …',
-               'Состояние …', 'Стан …', 'Estado …'),
+               'Статус …', 'Стан …', 'Estado …'),    # RU short: GCV-85, the AX.25 page at 1200x660
     'cg_title': ('Dauerträger-Schutz', 'Carrier protection', 'Bescherming draaggolf', 'Protection porteuse',
                  'Ochrana nosné', 'Ochrona nośnej', 'Proteção da portadora', 'Protezione portante',
                  'Защита от несущей', 'Захист від несучої', 'Protección de portadora'),

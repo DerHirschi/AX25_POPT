@@ -848,13 +848,14 @@ class PortSetTab:
         t1_field('t1_min', 2, 0)
         t1_field('t1_max', 2, 2)
         # R83 N3 (KOORDINATION): carrier protection in row 2, column 4 (free there; a new row would not fit the page
-        # at 1200x660); the button opens the state of every port and the release of a locked one
+        # at 1200x660); the button opens the state of every port and the release of a locked one. GCV-85: 3 digits
+        # (0-600 s) and small gaps - with 4 and 4/6 px the page was 11 px too wide at 1200x660 (vps, de/nl/pt/ru/es)
         cell = self._carrier_cell = ttk.Frame(frame)
         cell.grid(row=2, column=4, columnspan=2, sticky='w', pady=pady)
-        self._proto_widget(cell, 'carrier_max', 0, 0, pady=0, right=0, entry_width=4)
-        ttk.Label(cell, text='s').grid(row=0, column=2, sticky='w', padx=(4, 0))
+        self._proto_widget(cell, 'carrier_max', 0, 0, pady=0, right=0, entry_width=3)
+        ttk.Label(cell, text='s').grid(row=0, column=2, sticky='w', padx=(2, 0))
         ttk.Button(cell, text=self._get('cg_btn'), style='Toolbutton', command=self.open_carrier).grid(
-            row=0, column=3, sticky='w', padx=(6, 0))
+            row=0, column=3, sticky='w', padx=(2, 0))
         t1_field('t1_jitter', 3, 0)
         # gap audit R71: rule 7, T1 held on a foreign carrier (port switch, protocol form, tooltip: Dire Wolf DCD)
         hold = self._proto_widget(frame, 't1_hold_dcd', 3, 2, right=0)
