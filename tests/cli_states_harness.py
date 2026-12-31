@@ -276,10 +276,12 @@ class Session:
 
 
 class Pair:
-    """ S + the user side (U instance and relay, or the mock-up); users: {CALL: {"op": n, "new": bool}} """
+    """ S + the user side (U instance and relay, or the mock-up); users: {CALL: {"op": n, "new": bool, "attrs": {}}}
+        (the user calls S knows); u_udb: {CALL: {attrs}} user DB entries of U (real / delay only), e.g. NODE_CALL
+        with sys_pw for the login of U at S """
 
     def __init__(self, users: dict, form: str = 'mock', s_patches: dict = None, tag: str = 't207',
-                 s_axip: dict = None, s_cfg: dict = None):
+                 s_axip: dict = None, s_cfg: dict = None, u_udb: dict = None):
         assert form in FORMS, form
         self.form = form
         self.base = tempfile.mkdtemp(prefix=tag + '_')
@@ -297,7 +299,7 @@ class Pair:
                 self.relay.start()
                 peer_udp = self.relay_port
                 self.u = Agent('u', self.base, dict(role='user', udp=u_udp, peer_udp=peer_udp, calls=list(users),
-                                                    peers=[NODE_CALL, BOX_CALL], **tim))
+                                                    peers=[NODE_CALL, BOX_CALL], udb=u_udb or {}, **tim))
             self.s = Agent('s', self.base, dict(role='srv', udp=self.s_udp, peer_udp=peer_udp, node=NODE_CALL,
                                                 box=BOX_CALL, users=users, axip=s_axip or {},
                                                 **dict(tim, **(s_cfg or {}))), s_patches)
@@ -397,20 +399,24 @@ class PairCase(unittest.TestCase):
     """ base of the modules: one pair per class. Set USERS (the user calls S knows, one per test is best), FORM
     ('mock' | 'real' | 'delay'), optional S_PATCHES ({"module.attr": value} in S before its core starts) and
     S_AXIP ({CALL: udp} more stations at S), S_CFG (more keys of the S setup: bbs, ft, files, hook - see
-    tests/tools/cli_states_agent.py). A class with FORM None is the template: it is skipped; make the
+    tests/tools/cli_states_agent.py), U_UDB ({CALL: {attrs}} user DB entries of the user's PoPT, real / delay
+    only - the mock-up form is skipped then). A class with FORM None is the template: it is skipped; make the
     three variants with form_classes(). The logs of both instances go to stderr on a failure. """
     USERS = {}
     FORM = None
     S_PATCHES = None
     S_AXIP = None
     S_CFG = None
+    U_UDB = None
     pair = None
 
     @classmethod
     def setUpClass(cls):
         if not cls.FORM or not cls.USERS:
             raise unittest.SkipTest('template class')
-        cls.pair = Pair(cls.USERS, cls.FORM, cls.S_PATCHES, s_axip=cls.S_AXIP, s_cfg=cls.S_CFG)
+        if cls.U_UDB and cls.FORM == 'mock':
+            raise unittest.SkipTest('U_UDB needs the PoPT terminal (real / delay)')
+        cls.pair = Pair(cls.USERS, cls.FORM, cls.S_PATCHES, s_axip=cls.S_AXIP, s_cfg=cls.S_CFG, u_udb=cls.U_UDB)
 
     @classmethod
     def tearDownClass(cls):
