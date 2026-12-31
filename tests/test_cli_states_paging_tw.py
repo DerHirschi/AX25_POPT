@@ -220,7 +220,7 @@ class _Paging(PairCase):
         first = self._first_page(s, 'LM', mail=True)
         nr = re.findall(r'^\s*(\d+)\s', first.replace('\r', '\n'), re.M)
         self.assertTrue(nr, first)
-        ans = s.cmd('R %s' % nr[-1], until=r'line 1\r')
+        ans = s.cmd('R %s' % nr[-1], until=r'From +: MD3TSE')
         self.assertNotIn('not found', ans)
         s.send('A')
         s.disc()
@@ -250,7 +250,7 @@ class _Paging(PairCase):
         self.assertTrue(self.pair.srv_gone('MD1TPN'))
 
 
-globals().update(form_classes(_Paging))
+globals().update(form_classes(_Paging, forms=('mock',)))   # real / delay: test_cli_states_paging_forms_tw
 
 if __name__ == '__main__':
     unittest.main()

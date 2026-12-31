@@ -257,8 +257,12 @@ class Session:
     def l3(self):
         return self.link.l3()
 
-    def disc(self):
+    def disc(self, wait: bool = True):
+        """ the user ends the link (DISC); wait: until it is gone at the user's side too (a new link of the same
+        call would get another SSID otherwise) """
         self.link.disc()
+        if wait:
+            self.wait_gone()
 
     def wait_gone(self, t: float = None) -> bool:
         end = time.monotonic() + (t or T)

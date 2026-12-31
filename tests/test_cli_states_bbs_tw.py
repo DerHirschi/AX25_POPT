@@ -39,9 +39,15 @@ def box_mails(core, marker: str) -> list:
 
 
 def _b(v):
+    """ stored value as bytes: hex of a bytes column; a str subject holds one char per byte (subject_from_bytes) """
     if isinstance(v, str) and v.startswith('hex:'):
         return binascii.unhexlify(v[4:])
-    return (v or '').encode('utf-8') if isinstance(v, str) else bytes(v or b'')
+    if isinstance(v, str):
+        try:
+            return v.encode('latin-1')
+        except UnicodeEncodeError:
+            return v.encode('utf-8')
+    return bytes(v or b'')
 
 
 class _Bbs(PairCase):
@@ -49,15 +55,18 @@ class _Bbs(PairCase):
                  MD1TBU={'attrs': {'Encoding': 'UTF-8'}}, MD1TBV={'attrs': {'Encoding': 'CP437'}},
                  MD1TBW={'attrs': {'Encoding': 'LATIN-1'}}, MD1TBZ={})
 
-    def stored(self, marker: str, table: str = 'pms_in_msg') -> list:
-        return [m for m in self.pair.hook('test_cli_states_bbs_tw:box_mails', marker=marker) if m['table'] == table]
+    def stored(self, marker: str, table: str = 'pms_in_msg', enc: str = 'utf-8') -> list:
+        """ the mails in table whose subject is exactly marker (in enc) """
+        return [m for m in self.pair.hook('test_cli_states_bbs_tw:box_mails', marker=marker.split(' ')[0] + ' ')
+                if m['table'] == table and _b(m['subject']) == marker.encode(enc)]
 
     def assert_none_stored(self, marker: str):
-        got = self.pair.hook('test_cli_states_bbs_tw:box_mails', marker=marker)
+        got = [m for m in self.pair.hook('test_cli_states_bbs_tw:box_mails', marker=marker.split(' ')[0] + ' ')
+               if _b(m['subject']) == marker.encode()]
         self.assertEqual(got, [], 'mail stored: %r' % got)
 
-    def body(self, marker: str) -> bytes:
-        got = self.stored(marker)
+    def body(self, marker: str, enc: str = 'utf-8') -> bytes:
+        got = self.stored(marker, enc=enc)
         self.assertEqual(len(got), 1, got)
         return _b(got[0]['msg'])
 
@@ -100,9 +109,9 @@ class _Bbs(PairCase):
         s = self.pair.connect('MD1TBD', BOX_CALL)
         ans = self.write(s, 'SB TEST', 'T207 sb', ['bulletin text'])
         self.assertRegex(ans, r'Ok\.[^>]*' + PROMPT[BOX_CALL])
-        got = self.pair.hook('test_cli_states_bbs_tw:box_mails', marker='T207 sb')
-        self.assertTrue(got, 'bulletin not stored')
-        self.assertTrue(any(_b(m['msg']).startswith(b'bulletin text\r') for m in got), got)
+        got = self.stored('T207 sb')
+        self.assertEqual(len(got), 1, self.pair.hook('test_cli_states_bbs_tw:box_mails', marker='T207 '))
+        self.assertTrue(_b(got[0]['msg']).startswith(b'bulletin text\r'), got)
         s.disc()
 
     def test_s_personal_and_bulletin(self):
@@ -110,7 +119,7 @@ class _Bbs(PairCase):
         self.assertRegex(self.write(s, 'S ' + TO, 'T207 s pn', ['pn text']), OK_LOCAL)
         self.assertTrue(self.body('T207 s pn').startswith(b'pn text\r'))
         self.assertRegex(self.write(s, 'S TEST', 'T207 s bl', ['bl text']), r'Ok\.[^>]*' + PROMPT[BOX_CALL])
-        self.assertTrue(self.pair.hook('test_cli_states_bbs_tw:box_mails', marker='T207 s bl'))
+        self.assertEqual(len(self.stored('T207 s bl')), 1)
         s.disc()
 
     # ---- abort, empty
@@ -149,6 +158,7 @@ class _Bbs(PairCase):
         ans = self.write(s, 'SP ' + TO, 'T207 empty', [])
         self.assertEqual(self.pair.srv_state('MD1TBI', BOX_CALL), 1)
         got = self.stored('T207 empty')
+        self.assertRegex(ans, r'Ok\.', 'empty text refused: %r' % ans)
         if re.search(r'Ok\.', ans):
             self.assertEqual(len(got), 1, got)
         else:
@@ -176,11 +186,8 @@ class _Bbs(PairCase):
         for ln in lines:
             s.send(ln.encode(enc), eol=b'\r')
         self.assertRegex(s.cmd('/EX', until=OK_LOCAL + '|' + PROMPT[BOX_CALL]), OK_LOCAL)
-        got = self.pair.hook('test_cli_states_bbs_tw:box_mails', marker='T207 Gr')
-        got = [m for m in got if enc.encode() in _b(m['subject'])]
-        self.assertEqual(len(got), 1, got)
-        self.assertEqual(_b(got[0]['subject']), title.encode(enc))
-        self.assertTrue(_b(got[0]['msg']).startswith(('\r'.join(lines) + '\r').encode(enc)), got[0])
+        body = self.body(title, enc=enc)
+        self.assertTrue(body.startswith(('\r'.join(lines) + '\r').encode(enc)), body)
         s.disc()
 
     def test_umlauts_utf8(self):
@@ -299,7 +306,7 @@ class _Bbs(PairCase):
         self.assert_none_stored('T207 node half')
 
 
-globals().update(form_classes(_Bbs))
+globals().update(form_classes(_Bbs, forms=('mock',)))   # real / delay: test_cli_states_bbs_forms_tw
 
 if __name__ == '__main__':
     unittest.main()
