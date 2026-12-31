@@ -12,14 +12,14 @@ import time
 import unittest
 
 from cli_states_harness import PairCase, NODE_CALL, T
-from test_cli_states_late_frame_tw import LateFrame
+import test_cli_states_late_frame_tw as late    # the module, not the class: its tests must not run here twice
 
 
 class NoLinkFrames(PairCase):
     USERS = {'MD1TNA': {}, 'MD1TNB': {}, 'MD1TNC': {}, 'MD1TND': {}}
     FORM = 'mock'
-    _ended = LateFrame._ended
-    _no_channel = LateFrame._no_channel
+    _ended = late.LateFrame._ended
+    _no_channel = late.LateFrame._no_channel
 
     def test_connect_again_after_a_late_frame(self):
         lk = self._ended('MD1TNA')
