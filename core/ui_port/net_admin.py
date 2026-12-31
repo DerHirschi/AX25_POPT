@@ -663,6 +663,9 @@ SELF_CHECKED = {    # writes a setting, but nothing it can set opens the station
     'automation.rules_delete': 'removes a rule (fingerprint, built-in rules refused, audited) - closes',
     'automation.rules_switch_off': 'a rule off (built-in refused, audited) - closes',
     'bbs.reach_apply': 'the call window of a forward partner from the current suggestion (timing only)',
+    # BBS-295 (b, KOORDINATION>BBS-HOLD-FREIGABE 31.12.): a remote admin may (N172: warning and audit, no lock)
+    'bbs.hold_by_hand': 'mails with an open forward into Hold (their open forward rows removed, each one in the '
+                        'hold log and the audit); reversible over the release - no route, no right, no address',
     'dx.set_cfg': 'dx_mode_cfg: display and alarm settings (normalized, clamped) - no endpoint, no right',
     'mh.set_alarm_cfg': 'MH alarm settings (range checked) - no endpoint, no right',
     'routeaudit.hide': 'hides a route audit suggestion for 1..n days (no route changed)',

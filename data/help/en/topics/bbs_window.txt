@@ -32,6 +32,11 @@ Diagnostics > Events: the event log of the box (forward, error, block,
 Diagnostics > Hold log: every mail held, released, discarded or restored,
   with its reason, 100 entries a page. A double click opens the hold
   folder of the message center.
+  Reason "by hand": the sysop held the mail in the message center with
+  "Hold" (button or right click, only with an open forward). Its open
+  forwards show as "out of the queue" with partner and flag. After the
+  release it is routed again; the ways may have changed. While a forward
+  of the mail runs, Hold does not work: try again later.
 Diagnostics > Receive errors: mails we accepted with "+" but could not
   store (data/bbs/rx_error). "View" shows the text (long mails cut),
   "Delete ..." asks first. View and delete are in the security audit, with

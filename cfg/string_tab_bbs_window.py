@@ -235,6 +235,9 @@ _ROWS = (
      'ripristinato', 'восстановлено', 'відновлено', 'restaurado'),
     ('bw_act_trash', 'Papierkorb', 'to trash', 'naar prullenbak', 'à la corbeille', 'do koše', 'do kosza', 'para o lixo',
      'nel cestino', 'в корзину', 'у кошик', 'a la papelera'),
+    # BBS-295 (b): an open forward row removed by a hold by hand (reason '<partner>:<flag>')
+    ('bw_act_unqueue', 'aus Warteschlange', 'out of the queue', 'uit wachtrij', 'retiré de la file', 'z fronty',
+     'z kolejki', 'saiu da fila', 'tolto dalla coda', 'из очереди', 'з черги', 'fuera de la cola'),
     ('bw_act_untrash', 'aus Papierkorb', 'from trash', 'uit prullenbak', 'de la corbeille', 'z koše', 'z kosza',
      'do lixo', 'dal cestino', 'из корзины', 'з кошика', 'de la papelera'),
 )

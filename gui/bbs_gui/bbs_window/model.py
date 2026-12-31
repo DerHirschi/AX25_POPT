@@ -21,8 +21,8 @@ AREAS = (('operation', 'bw_area_operation', (('overview', 'bw_tab_overview'), ('
          ('coord', 'bw_area_coord', (('wp', 'bw_tab_wp'), ('boxes', 'bw_tab_boxes'))))
 TABS = tuple((area, key) for area, _t, tabs in AREAS for key, _k in tabs)
 SEV_TAG = {'warn': 'wait', 'error': 'down'}
-HOLD_REASONS = ('rule', 'passive_pn', 'no_crc', 'old')     # bbs_hold.reason_parts, texts bbs_hold_r_*
-HOLD_ACTIONS = ('hold', 'release', 'discard', 'restore', 'trash', 'untrash')
+HOLD_REASONS = ('rule', 'passive_pn', 'no_crc', 'by_hand', 'old')     # bbs_hold.reason_parts, texts bbs_hold_r_*
+HOLD_ACTIONS = ('hold', 'release', 'discard', 'restore', 'trash', 'untrash', 'unqueue')     # unqueue: BBS-295 b
 EVENTS_KEPT = 2000              # rows the events table keeps (the newest)
 EVENTS_LIMIT = 500              # one page of bbs.events
 TIME_FMT = '%d.%m. %H:%M:%S'

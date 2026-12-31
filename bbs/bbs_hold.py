@@ -6,6 +6,8 @@ A mail is held (pms_in_msg.flag 'H') for one of these reasons (pms_in_msg.hold_r
     'rule:<n>'    rule n (1 = first) of the reject table with action H (active and passive forward)
     'passive_pn'  a private mail heard in the passive forward (switch passive_fwd_hold_p, on by default)
     'no_crc'      a passively heard mail without CRC16 (text FB or plain B0): never goes on by itself (R37)
+    'by_hand'     held by the sysop while a forward was open (BBS-295 b, bbs_hold_hand): its open forward rows
+                  went, a release routes it again
     ''            held before R41, reason unknown ('old')
 Release: H -> '$' (the next forward run routes and delivers it), discard: H -> DL (trash, can be restored),
 restore: DL -> H (only a mail that was discarded while held). Every change is written to pms_hold_log by the DB
@@ -26,6 +28,7 @@ from cfg.logger_config import logger
 REASON_RULE       = 'rule'
 REASON_PASSIVE_PN = 'passive_pn'
 REASON_NO_CRC     = 'no_crc'
+REASON_BY_HAND    = 'by_hand'       # BBS-295 (b): the sysop, by hand (sql_db HOLD_HAND_REASON)
 REASON_OLD        = 'old'           # display key for '' (held before R41)
 REASON_MAX        = 16
 
@@ -33,6 +36,7 @@ ACT_RELEASE = 'release'
 ACT_DISCARD = 'discard'
 ACT_RESTORE = 'restore'
 ACTIONS     = (ACT_RELEASE, ACT_DISCARD, ACT_RESTORE)
+ACT_UNQUEUE = 'unqueue'     # BBS-295 (b): log only - an open forward row a hold by hand removed ('<partner>:<flag>')
 
 VIA_BOX, VIA_NODE, VIA_GUI, VIA_WEB = 'BOX', 'NODE', 'GUI', 'WEB'
 VIA_HOLDTIME = 'HOLDTIME'     # A7: released by the housekeeping after hk_hold_hours (by 'system'; DB HOLD_VIA)
@@ -44,7 +48,7 @@ BULK_ASK      = 5           # release more than this: ask first (discard: always
 LOG_KEEP_DAYS = 90
 BY_MAX        = 12          # pms_hold_log.by_call
 
-_REASON_RE = re.compile(r'^(rule:[1-9][0-9]{0,4}|passive_pn|no_crc)\Z')
+_REASON_RE = re.compile(r'^(rule:[1-9][0-9]{0,4}|passive_pn|no_crc|by_hand)\Z')
 _LOG_TAG   = 'BBS hold> '
 
 
@@ -96,6 +100,7 @@ _REASON_LOG = {
                        'passive_fwd_hold_p, BBS settings > Passive forward)',
     REASON_NO_CRC: 'heard in the passive forward without CRC16 (text forward or B without B1/B2), never goes on '
                    'by itself',
+    REASON_BY_HAND: 'held by the sysop by hand; a release routes it again (the ways may have changed)',
     REASON_OLD: 'held before R41, reason unknown',
 }
 RELEASE_WAY = 'release by the sysop: message center > Hold (right click) or BOX RE <no>'
@@ -223,7 +228,7 @@ class BBSHold:
         ret = []
         for row in self._get_db().bbs_hold_log_list(limit) or []:
             ts, bid, msgid, action, reason, by_call, via = tuple(row)[:7]
-            key, arg = reason_parts(reason)
+            key, arg = ('', display_addr(reason)) if action == ACT_UNQUEUE else reason_parts(reason)
             ret.append(dict(ts=_ts(ts), bid=display_addr(bid), msgid=msgid, action=display_addr(action),
                             reason=key, reason_arg=arg, by=display_addr(by_call), via=display_addr(via)))
         return ret

@@ -876,6 +876,8 @@ _DE_EN = {
                          'no CRC'),
     'bbs_hold_r_old': ('alt',
                       'old'),
+    'bbs_hold_r_by_hand': ('von Hand',
+                          'by hand'),        # BBS-295 (b): the sysop held it (bbs_hold_hand)
     # PRIO 119 (a): the reason in plain text with the way to the release and to the switch (tooltip of the way line)
     'bbs_hold_l_rule': ('Gehalten durch Regel {} (Aktion H) im Reiter „{}“ der BBS-Einstellungen.',
                         'Held by rule {} (action H) in the tab "{}" of the BBS settings.'),
@@ -889,6 +891,10 @@ _DE_EN = {
                           'goes on by itself.'),
     'bbs_hold_l_old': ('Vor R41 gehalten, Grund unbekannt.',
                        'Held before R41, reason unknown.'),
+    'bbs_hold_l_by_hand': ('Vom Sysop von Hand gehalten, ihre offenen Forwards sind aus der Warteschlange. Nach dem '
+                           'Freigeben wird neu geleitet; die Wege können sich geändert haben.',
+                           'Held by the sysop by hand, its open forwards are out of the queue. After the release it '
+                           'is routed again; the ways may have changed.'),
     'bbs_hold_l_release': ('Freigeben: Rechtsklick › „{}“ (BOX: RE <Nr>). Verwerfen legt sie in den Papierkorb.',
                            'Release: right click › "{}" (BOX: RE <no>). Discard puts it into the trash.'),
     'bbs_hold_view_head': ('Gehalten: {reason}, seit {since}',
@@ -5739,6 +5745,35 @@ _TR_BBS = {
         'без CRC',
         'без CRC',
         'sin CRC'),
+    'bbs_hold_r_by_hand': (
+        'met de hand',
+        'à la main',
+        'ručně',
+        'ręcznie',
+        'à mão',
+        'a mano',
+        'вручную',
+        'вручну',
+        'a mano'),
+    'bbs_hold_l_by_hand': (
+        'Door de sysop met de hand vastgehouden, de open forwards zijn uit de wachtrij. Na het vrijgeven wordt '
+        'opnieuw gerouteerd; de wegen kunnen veranderd zijn.',
+        "Retenu à la main par le sysop, ses forwards ouverts sont sortis de la file. Après la libération, il est "
+        "routé à nouveau ; les chemins peuvent avoir changé.",
+        'Ručně zadrženo sysopem, jeho otevřené forwardy jsou mimo frontu. Po uvolnění se směruje znovu; cesty se '
+        'mohly změnit.',
+        'Wstrzymane ręcznie przez sysopa, jego otwarte forwardy są poza kolejką. Po zwolnieniu jest trasowane '
+        'ponownie; drogi mogły się zmienić.',
+        'Retido à mão pelo sysop, os forwards abertos saíram da fila. Depois de libertar é encaminhado de novo; '
+        'os caminhos podem ter mudado.',
+        'Trattenuto a mano dal sysop, i forward aperti sono fuori dalla coda. Dopo il rilascio viene instradato di '
+        'nuovo; le vie possono essere cambiate.',
+        'Задержано сисопом вручную, открытые форварды убраны из очереди. После освобождения маршрут строится '
+        'заново; пути могли измениться.',
+        'Затримано сисопом вручну, відкриті форварди прибрано з черги. Після звільнення маршрут будується '
+        'наново; шляхи могли змінитися.',
+        'Retenido a mano por el sysop, sus forwards abiertos salieron de la cola. Tras liberarlo se enruta de '
+        'nuevo; los caminos pueden haber cambiado.'),
     'bbs_hold_r_old': (
         'oud',
         'ancien',

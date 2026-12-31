@@ -2544,9 +2544,12 @@ class BBS:
         out = []
         for ts, bid, msgid, action, reason, by_call, via in rows[offset:offset + limit]:
             key, arg = bbs_hold.reason_parts(reason)
+            words = bbs_hold.reason_words(reason)
+            if str(action or '') == bbs_hold.ACT_UNQUEUE:
+                key, arg, words = '', str(reason or ''), str(reason or '')     # BBS-295 b: '<partner>:<flag>'
             out.append({'ts': float(ts or 0), 'bid': str(bid or ''), 'msgid': msgid, 'action': str(action or ''),
                         'reason': str(reason or ''), 'reason_key': key, 'reason_arg': arg,
-                        'reason_text': bbs_hold.reason_words(reason), 'by_call': str(by_call or ''),
+                        'reason_text': words, 'by_call': str(by_call or ''),
                         'via': str(via or '')})
         more = len(rows) > offset + limit
         return {'rows': out, 'offset': offset, 'next': offset + limit if more else None}

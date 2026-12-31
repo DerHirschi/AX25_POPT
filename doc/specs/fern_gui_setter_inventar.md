@@ -142,6 +142,7 @@ Die eigene Prüfung steht im Grund. Ferne Prüfung: die des Commands; Audit: ja;
 | `bbs.netx_set` | one NETX / WP sharing switch or timing key in its exact K1 form; netx_udb refused; no step-up (user 29.12.), one audit line per change (bbs_share_audit, SECURITY>BBS-136) |
 | `bbs.netx_send_now` | one whole run of the kinds already on, to a configured PoPT partner (NETX_MIN_VER), at most one a UTC day per kind; mask_ips drops a run with an IP |
 | `bbs.reach_apply` | the call window of a forward partner from the current suggestion (timing only) |
+| `bbs.hold_by_hand` | mails with an open forward into Hold (their open forward rows removed, each one in the hold log and the audit); reversible over the release - no route, no right, no address (KOORDINATION>BBS-HOLD-FREIGABE) |
 | `dx.set_cfg` | dx_mode_cfg: display and alarm settings (normalized, clamped) - no endpoint, no right |
 | `mh.set_alarm_cfg` | MH alarm settings (range checked) - no endpoint, no right |
 | `routeaudit.hide` | hides a route audit suggestion for 1..n days (no route changed) |

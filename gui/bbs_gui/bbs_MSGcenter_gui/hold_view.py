@@ -186,6 +186,8 @@ def reason_help(get, key: str, arg: str = '') -> str:
             text = get('bbs_hold_l_passive_pn').format(get('bbs_pf_hold'), get('passive_fwd_settings'))
         elif key == 'no_crc':
             text = get('bbs_hold_l_no_crc')
+        elif key == 'by_hand':
+            text = get('bbs_hold_l_by_hand')        # BBS-295 (b)
         else:
             text = get('bbs_hold_l_old')
         return text + '\n' + get('bbs_hold_l_release').format(get('mc_a_release'))

@@ -35,6 +35,10 @@ HOLD_VIA = ('BOX', 'NODE', 'GUI', 'WEB', 'POP3', 'HOLDTIME', '')     # POP3: DEL
 # R43 (BBS sysop web B3, decision F2): incoming mail to the trash and back, no schema change - the flag before goes
 # to pms_hold_log.reason of the 'trash' entry, 'untrash' puts it back. Held mails ('H') go through the hold actions.
 HOLD_BY_BID_FROM = ('$', 'S+')     # A7 3.8.3 b: bbs_hold_by_bid holds only a mail not yet sent on
+# BBS-295 (b): hold by hand - the open forward rows of the BID go, 'SW' (an offer runs) refuses all of it
+HOLD_HAND_OPEN = ('F', 'S=', '$', 'SW')     # = bbs_center_facade.QUEUE_OPEN
+HOLD_HAND_RUNNING = 'SW'
+HOLD_HAND_REASON = 'by_hand'
 TRASH_ACTIONS = ('trash', 'untrash')
 TRASH_FLAG = 'DL'
 TRASH_SKIP_FLAGS = ('DL', 'H')
@@ -210,6 +214,58 @@ class BbsHoldMixin:
                           (msgid, bid, reason, now), commit=True)
                 self._hold_log(now, bid, msgid, 'hold', reason, by_call, '')
         return 'ok' if self.db is not None else None
+
+    def bbs_hold_by_hand(self, bid: str, by_call: str = '', via: str = '', now=None) -> tuple:
+        """ BBS-295 (b, KOORDINATION>BBS-HOLD-FREIGABE): the sysop holds a mail by hand while a forward of it is
+            still open. ONE transaction - the check for a running offer and the delete see the same rows, a forward
+            run that starts in between finds no open row any more (or this call finds its 'SW' and changes nothing):
+            - its pms_fwd_q rows with an open flag (HOLD_HAND_OPEN): none -> ('no_open', []); one of them 'SW' (an
+              offer runs) -> ('running', []), nothing changed
+            - the incoming copy (pms_in_msg '$' / 'S+', as bbs_hold_by_bid): none -> ('not_in_box', []); held
+              already or another state -> (that flag, [])
+            - else the open rows are DELETED (with 'DL' the FWDID would stay and the routing after a release would
+              never queue it again for that partner - bbs_insert_msg_to_fwd); sent rows stay, so a partner that has
+              the mail does not get it twice. The mail -> 'H', reason 'by_hand', a 'hold' log entry per copy and an
+              'unqueue' entry per deleted row (reason '<partner>:<flag>').
+            Returns ('ok', [(partner, flag), ...]); (None, []) for an empty BID or a DB without the hold tables.
+            ValueError for an unknown via. """
+        bid = str(bid or '').strip()[:HOLD_BID_MAX]
+        via = str(via or '').upper()
+        if via not in HOLD_VIA:
+            raise ValueError(f"bbs_hold_by_hand: unknown via {via!r}")
+        if not bid or not self._hold_tables():
+            return None, []
+        by_call = str(by_call or '').strip().upper()[:HOLD_CALL_MAX]
+        now = time.time() if now is None else float(now)
+        open_str, open_data = self._in_list(list(HOLD_HAND_OPEN))
+        with self.transaction():
+            rows = self._run(f"SELECT FWDID, fwd_bbs_call, flag FROM pms_fwd_q WHERE BID = %s AND flag IN {open_str} "
+                             "ORDER BY FWDID;", (bid,) + tuple(open_data)) or []
+            if not rows:
+                return 'no_open', []
+            if any(str(r[2]) == HOLD_HAND_RUNNING for r in rows):
+                return 'running', []
+            mails = self._run("SELECT MSGID, flag FROM pms_in_msg WHERE BID = %s ORDER BY MSGID;", (bid,)) or []
+            if not mails:
+                return 'not_in_box', []
+            open_ids = [m[0] for m in mails if m[1] in HOLD_BY_BID_FROM]
+            if not open_ids:
+                return str(mails[-1][1] or ''), []
+            gone = [(str(r[1] or ''), str(r[2] or '')) for r in rows]
+            id_str, id_data = self._in_list([r[0] for r in rows])
+            del_str, del_data = self._in_list([f for f in HOLD_HAND_OPEN if f != HOLD_HAND_RUNNING])
+            self._run(f"DELETE FROM pms_fwd_q WHERE FWDID IN {id_str} AND flag IN {del_str};",
+                      tuple(id_data) + tuple(del_data), commit=True)
+            id_str, id_data = self._in_list(open_ids)
+            self._run(f"UPDATE pms_in_msg SET flag = 'H' WHERE MSGID IN {id_str};", id_data, commit=True)
+            for msgid in open_ids:
+                self._run("DELETE FROM pms_in_hold WHERE MSGID = %s;", (msgid,), commit=True)
+                self._run("INSERT INTO pms_in_hold (MSGID, BID, reason, ts) VALUES (%s, %s, %s, %s);",
+                          (msgid, bid, HOLD_HAND_REASON, now), commit=True)
+                self._hold_log(now, bid, msgid, 'hold', HOLD_HAND_REASON, by_call, via)
+            for partner, flag in gone:
+                self._hold_log(now, bid, open_ids[0], 'unqueue', f'{partner}:{flag}'[:HOLD_REASON_MAX], by_call, via)
+        return ('ok', gone) if self.db is not None else (None, [])
 
     def bbs_trash_apply(self, bids, action: str, by_call: str = '', via: str = '', now=None) -> list:
         """

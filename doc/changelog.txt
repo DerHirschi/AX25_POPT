@@ -17,6 +17,10 @@ Neu:
 - Nachrichten-Center: Das Rechtsklick-Menü der Mail-Liste kann jetzt „BID kopieren“ und „Absenderadresse
   kopieren“ (CALL@BBS.#HIER.ARCHIE), in allen Ordnern und auch in der Fern-GUI. In Entwürfe, Postausgang,
   Gesendet und Vorlagen zeigt die Spalte „Größe“ jetzt die Größe; bisher war sie dort leer (BBS-295).
+- Nachrichten-Center: „Halten“ geht jetzt (Knopf und Rechtsklick in Alle PN, Alle Bulletins und der
+  Forward-Warteschlange), solange für die Mail noch ein Forward offen ist. Die offenen Forwards kommen aus der
+  Warteschlange, die Mail wartet in Hold mit dem Grund „von Hand“ und wird nach dem Freigeben neu geleitet.
+  Läuft gerade ein Forward der Mail, sagt die Statuszeile „später erneut versuchen“ (BBS-295).
 - Fern-GUI: Die BBS-Übersicht (neu / gehalten / heute abgelehnt) zeigt nach dem Anmelden gleich die Zähler.
   Bisher blieb bis zu 30 s der Stand vom Login stehen, ohne Zähler (GCV-33).
 - NETX (BBS-Einstellungen, Partner > NETX): Der Abstand kennt jetzt auch „täglich“ (ab Werk weiter wöchentlich).

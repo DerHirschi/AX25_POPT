@@ -356,6 +356,14 @@ def _msg_release(core, bids):
     _done(core, _writer(core).release(_texts('bids', bids)))
 
 
+@command('bbs.hold_by_hand', role='admin', slow=True, local_only=True, key='', args={'bids': list})
+def _hold_by_hand(core, bids):
+    """ BBS-295 (b, KOORDINATION>BBS-HOLD-FREIGABE): mails (BIDs, 1..50) with an open forward held by hand - their
+        open forward rows go, the mail waits in Hold (reason by_hand) for release / discard; refused as a whole
+        while an offer of it runs. error = the text key (bbs_hbh_*) """
+    _done(core, _writer(core).hold(_texts('bids', bids)))
+
+
 @command('bbs.msg_dequeue', role='admin', slow=True, local_only=True, key='', args={'fwd_ids': list})
 def _msg_dequeue(core, fwd_ids):
     """ forward queue entries (FWDID, 1..50) out: flag DL as the center did (not bbs.fwd_q_delete, the queue

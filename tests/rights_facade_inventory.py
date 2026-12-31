@@ -105,6 +105,7 @@ INVENTORY = {
     'bbs.hk_confirm': 'C:admin:admin+step_up',
     'bbs.hk_run_now': 'C:admin:admin+step_up_if',
     'bbs.hk_status': 'Q:admin:admin',
+    'bbs.hold_by_hand': 'C:admin:admin',
     'bbs.hold_log': 'Q:admin:net',
     'bbs.import_state': 'Q:admin:admin',
     'bbs.mailsrv_apply': 'C:admin:rule',

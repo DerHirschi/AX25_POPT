@@ -1654,7 +1654,7 @@ class BoxCLI(DefaultCLI):
         tab = self._getTabStr_CLI
         texts = {k: tab(f'bbs_hold_{k}') for k in ('head', 'cols', 'more', 'view_head', 'view_addr', 'view_subj',
                                                     'view_foot')}
-        for key in ('rule', 'passive_pn', 'no_crc', 'old'):
+        for key in ('rule', 'passive_pn', 'no_crc', 'by_hand', 'old'):       # by_hand: BBS-295 (b)
             texts[key] = tab(f'bbs_hold_r_{key}')
         return texts
 

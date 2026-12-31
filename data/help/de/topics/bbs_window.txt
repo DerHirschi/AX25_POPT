@@ -32,6 +32,12 @@ Diagnose > Ereignisse: das Ereignisprotokoll der Box (Forward, Fehler,
 Diagnose > Hold-Protokoll: jede gehaltene, freigegebene, verworfene oder
   zurückgeholte Mail mit Grund, je 100 Einträge eine Seite. Doppelklick
   öffnet den Hold-Ordner im Nachrichten-Center.
+  Grund „von Hand“: Der Sysop hat die Mail im Nachrichten-Center mit
+  „Halten“ angehalten (Knopf oder Rechtsklick, nur mit offenem Forward).
+  Ihre offenen Forwards stehen als „aus Warteschlange“ mit Partner und
+  Flag darunter. Nach dem Freigeben wird neu geleitet; die Wege können
+  sich geändert haben. Läuft gerade ein Forward der Mail, geht Halten
+  nicht: später erneut versuchen.
 Diagnose > Empfangsfehler: Mails, die wir mit „+“ angenommen, aber nicht
   speichern konnten (data/bbs/rx_error). „Ansehen“ zeigt den Text (lange
   Mails gekürzt), „Löschen …“ fragt vorher. Ansehen und Löschen stehen im

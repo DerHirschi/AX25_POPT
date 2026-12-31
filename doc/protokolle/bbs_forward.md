@@ -1760,6 +1760,31 @@ before, a new partner gets `on` written; store bounds (3 per origin, 2000 origin
   after and the rule numbers added / changed / removed, at most 20 each) - **never the patterns or addresses**.
   A refused save writes none.
 
+### 3.29 Hold by hand (BBS-295 b, user, KOORDINATION>BBS-HOLD-FREIGABE / BBS-602, R83)
+
+The sysop holds a mail whose forward is still open: the message center's button **Hold** (All PN, All
+bulletins, forward queue) and the same item in its row menu, facade command `bbs.hold_by_hand(bids)` (admin,
+1..50 BIDs; a remote admin may, N172: warning and audit). Code: `bbs/bbs_hold_hand.py`, DB step
+`bbs_hold_by_hand` (`sql_db/db_bbs_hold.py`).
+
+- **Only with an open forward:** a row of `pms_fwd_q` with flag `F`, `S=` or `$` for the BID. It acts on ALL open
+  rows of the BID; rows sent already (`S+`, `S-`, ...) stay, so a partner that has the mail does not get it twice.
+- **An offer runs: refused as a whole** (`bbs_hbh_running`, "forward running - try again later"), no partial hold:
+  a row `SW`, the BID in the next queue of a partner or a session with one of its partners.
+- **One DB transaction:** the check for `SW`, the delete of the open rows, `pms_in_msg` `$` / `S+` -> `H` with the
+  reason `by_hand` (`pms_in_hold`), a `hold` log entry per copy and an `unqueue` log entry per deleted row (reason
+  `<partner>:<flag>`). A forward run that starts in between finds no open row any more, or this step finds its
+  `SW` and changes nothing.
+- **Why delete, not `DL`:** a release sets `H` -> `$` and the mail is routed again; `bbs_insert_msg_to_fwd` refuses
+  a FWDID that exists, so a `DL` row would keep that partner out for good.
+- **Memory:** the BID leaves the memory queues of its partners before the DB step (a session starting now does
+  not take it) and goes back when the DB step refuses - the same order as the reroute (3.8.1).
+- **Afterwards** a normal held mail: release (routed again; the ways may have changed meanwhile) or discard over
+  `bbs.msg_release` / `bbs.msg_delete` (hold), BOX `RE` / `KH`. The audit `bbs_hold_by_hand` names BID, sysop,
+  way and the removed rows.
+- Refusals (text keys, 11 languages): `bbs_hbh_no_open`, `bbs_hbh_running`, `bbs_hbh_not_in_box` (no incoming
+  copy), `bbs_hbh_held`, `bbs_hbh_state`, `bbs_hbh_failed`.
+
 ## 4. States
 
 Coarse view of a forward session (`bbs/bbs_fwd_connection.py`, `BBSConnection`). The internal state numbers are

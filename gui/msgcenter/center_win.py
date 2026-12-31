@@ -440,7 +440,17 @@ class MessageCenter(PoPTToplevel):
                              ('sep',),
                              ('action', 'mc_all_read', lambda _v: self.mark_all_read(fm.folder_of(self._item)),
                               '#iid', lambda _v: self.can_all_read(fm.folder_of(self._item)),
-                              lambda _v: fm.folder_of(self._item) in ALL_READ_FOLDERS)],
+                              lambda _v: fm.folder_of(self._item) in ALL_READ_FOLDERS),
+                             # BBS-295 (b, user): 'Hold' in the BBS admin area - the reason in the label when it
+                             # cannot (Tk shows no tooltip on a grey menu line, GUI-2-350)
+                             ('sep',),
+                             ('action', 'mc_a_hold', self.hold_row, '#iid', lambda v: self.can_hold_row(v),
+                              lambda v: self.row_hold_state(v) == wm.HOLD_OK),
+                             ('action', 'mc_rm_hold_running', self.hold_row, '#iid', lambda _v: False,
+                              lambda v: self.row_hold_state(v) == wm.HOLD_RUNNING),
+                             ('action', 'mc_rm_hold_no_fwd', self.hold_row, '#iid', lambda _v: False,
+                              lambda v: self.row_hold_state(v) == wm.HOLD_NO_OPEN
+                              and fm.folder_of(self._item) in wm.HOLD_FOLDERS)],
                 self._getTabStr)
         self._tips.append(CellTip(self._list, self.cell_tip))
         right.add(top, weight=2)
@@ -805,6 +815,28 @@ class MessageCenter(PoPTToplevel):
         """ row menu 'Copy sender address' (BBS-295): CALL@BBS.#HIER.ARCHIE; an own mail of the out folders
             with its from_bbs (bbs_web_out_page wide), a local one without a box: the call alone """
         return self._to_clipboard(self.row_value(iid, 'from'))
+
+    def _menu_row(self, values) -> dict:
+        iid = str((values or {}).get('#iid', '') if isinstance(values, dict) else values or '')
+        return self._rows[int(iid)] if iid.isdigit() and int(iid) < len(self._rows) else {}
+
+    def row_hold_state(self, values) -> str:
+        """ BBS-295 (b): wm.hold_state of the row under the mouse (loaded data, no query) """
+        row = self._menu_row(values)
+        return wm.hold_state(self._item, [row] if row else [])
+
+    def can_hold_row(self, values) -> bool:
+        return self.row_hold_state(values) == wm.HOLD_OK and wm.can(self._writer(), fm.A_HOLD)
+
+    def hold_row(self, iid) -> bool:
+        """ row menu 'Hold' (BBS-295 b): this row's mail by hand, as the toolbar button does (bbs.hold_by_hand;
+            reversible over Hold > Release, so no question); the status line says why when the core refuses """
+        row = self._menu_row({'#iid': iid})
+        plan = wm.write_plan(fm.A_HOLD, self._item, [row] if row else [])
+        if not plan or not self.can_hold_row({'#iid': iid}):
+            return False
+        self._run_write(plan, on_done=self._write_done)
+        return True
 
     def save_mail_file(self, iid) -> bool:
         """ row menu 'save mail': the mail as text file on this computer (the remote GUI's: where its user sits) """
@@ -1192,6 +1224,8 @@ class MessageCenter(PoPTToplevel):
         rows = self.selected_rows()
         if len(rows) != 1 or not wy.can_reroute(rows[0]):     # stage B: only a waiting entry moves
             acts.discard(fm.A_REROUTE)
+        if wm.hold_state(self._item, rows) != wm.HOLD_OK:      # BBS-295 (b): only a mail with an open forward
+            acts.discard(fm.A_HOLD)
         return frozenset(acts)
 
     def folder_buttons(self) -> tuple:
@@ -1273,6 +1307,8 @@ class MessageCenter(PoPTToplevel):
             return
         ok, text = result if error is None and result else (False, '')
         # the status line keeps the error until the next write (the 5 s refresh would wipe it)
+        if not ok and str(text or '').startswith('bbs_hbh_'):
+            text = self._getTabStr(text)                # BBS-295 (b): why the hold by hand was refused
         self._write_error = '' if ok else (text or self._getTabStr('mc_no_data'))
         self.on_bbsTab_select()
 
