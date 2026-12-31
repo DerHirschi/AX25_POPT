@@ -924,8 +924,11 @@ class KpiTiles(ttk.Frame):
         if not kpis:
             ttk.Label(self, text=self._tr('stat_win_no_data')).grid(row=0, column=0, padx=8, pady=8)
             return
-        for pid, kpi in kpis:
-            tile = ttk.LabelFrame(self, text=(area_titles or {}).get(pid, pid))
+        # GCV-34: a fixed name per place - a rebuild (one per answer of a provider) gives its tiles the names of the
+        # last one, not Tk's next numbers: the same tiles have the same paths whatever answers came before (local and
+        # remote GUI get them in other steps). The old tiles are destroyed above, the names are free
+        for i, (pid, kpi) in enumerate(kpis):
+            tile = ttk.LabelFrame(self, text=(area_titles or {}).get(pid, pid), name=f'tile{i}')
             title = self._tr(kpi.title_key)
             shown = self._fit_title(title)
             label = ttk.Label(tile, text=shown)
