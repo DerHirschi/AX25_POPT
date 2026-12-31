@@ -124,5 +124,44 @@ class TestPortPage(_Tk):
                     self.assertLessEqual(label.winfo_reqwidth(), head.winfo_width() - x - w + 2)
 
 
+
+from fit_themes import each_theme  # noqa: E402
+
+
+@each_theme
+class TestHeaderFit(TestPortPage):
+    """ the unknown state in the header: 11 languages x 6 themes, +10 % fonts, 1280x720 and 1536x810 """
+    def _tab(self, core, lang=1, width=1280, height=720):
+        from cfg.popt_config import POPT_CFG
+        core.patch(self)
+        patcher = mock.patch.object(POPT_CFG, 'get_guiCFG_language', return_value=lang)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.top = self.window(width, height)
+        return self.tab_in(self.top, 'KISSTCP')
+
+    def test_header_fit_every_language(self):
+        from test_bbs_settings_bs3 import wider_fonts
+        from gui.gui_classes import guiCL_fit
+        worst = None
+        with wider_fonts(self.root):
+            for lang in range(11):
+                for width, height in ((1280, 720), (1536, 810)):
+                    tab = self._tab(_Core(), lang, width, height)
+                    head, label = tab._head, tab._state_label
+                    head.update()
+                    x, _y, w, _h = head.grid_bbox(0, 0, 3, 0)
+                    rest = head.winfo_width() - x - w - label.winfo_reqwidth()
+                    self.assertGreaterEqual(rest, -guiCL_fit.TOLERANCE, (lang, width))
+                    worst = rest if worst is None else min(worst, rest)
+                    self.top.destroy()
+        print(f'FIT-REST GCV-11 port state header: tightest rest {worst} px')
+
+    # the functional tests run in TestPortPage once
+    test_header_unknown_then_the_real_state = None
+    test_a_lost_answer_is_asked_again = None
+    test_eleven_languages_fit_the_header = None
+
+
 if __name__ == '__main__':
     unittest.main()

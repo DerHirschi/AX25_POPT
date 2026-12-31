@@ -77,17 +77,14 @@ NOTE_NAME = 'gcv20_unread_note'          # gui/guiMain/unread_note.NOTE_NAME (no
 # known findings whose press raises in the remote GUI (the part of the error text that must be in it)
 KNOWN_ERRORS = {'noapply_page_stat_settings': "KeyError('digi_cfg')"}      # GCV-18, with station texts
 # known findings that do not show in every run (timing): absent is no 'fixed' - they leave KNOWN by hand
-SPORADIC = {('settings:port', '.!scrollnotebook.!frame.!frame.!label3')}     # GCV-11
+SPORADIC = set()
 KNOWN = {
     # GCV-1 (route check remote without the core's values from the live form on): fixed by e19cd9938
     # GCV-2 (AXIP sharing remote the factory values): fixed by the routing places of leaks.py (31.12.)
 # GCV-6 / GCV-7 / GCV-10 (redaction rules took share_* / handshake_*): fixed by 381a6a69e + 055811752 (31.12.)
 # GCV-8 (APRS settings save unchanged changed be_tracer_wide): fixed on 055811752 (31.12., local and remote)
 # GCV-23 (RX-Echo, MCast: the page read by a query of its own, unread for good): fixed by CfgMirror.settle (31.12.)
-    ('settings:port', '.!scrollnotebook.!frame.!frame.!label3'): (
-        ('klein', 'x1', 'x10'),
-        'GCV-11 (31.12.): settings > port, status line - remote "port not initialised" while the port runs; '
-        'settings.port_live answers too late (0.5 s query timeout) and the page never asks again (sporadic)'),
+# GCV-11 (port state remote 'not initialised' while it runs): unknown, asked again async (31.12.)
     ('menu:user_db', '.!frame.!frame.!frame.!frame2.!treeview'): (
         ('x10',),
         'GCV-17 (31.12.): menu > user DB, x10 - the remote list stays empty (local 500 rows of 2073), no hint'),
