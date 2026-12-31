@@ -68,6 +68,18 @@ class Model(unittest.TestCase):
         self.assertEqual([(r[1][0], r[2]) for r in rows], [('1', ('wait',)), ('2', ())])
         self.assertEqual(rows[1][1][1], 'free')
 
+    def test_cut3_step_lines_of_a_run(self):
+        steps = [{'seq': 1, 'ts': 0, 'call': 'md2bbs', 'side': 'a', 'text': 'SID sent'},
+                 {'seq': 2, 'ts': 0, 'call': 'MD3BBS', 'side': 'B', 'text': 'x' * 300}, 'md9bad']
+        lines = bm.step_lines(steps)
+        self.assertEqual(len(lines), 2)                                          # a bad entry left out
+        self.assertIn('MD2BBS', lines[0])                                       # as status_rows names it
+        self.assertTrue(lines[1].endswith('x' * 200) and not lines[1].endswith('x' * 201))
+        only = bm.step_lines(steps, {'call': 'MD2BBS', 'side': 'A'})
+        self.assertEqual(len(only), 1)
+        self.assertIn('SID sent', only[0])
+        self.assertEqual(bm.step_lines(steps, {'call': 'MD2BBS', 'side': 'B'}), [])     # counter: the other side
+
     def test_every_text_in_11_languages(self):
         from cfg.string_tab_bbs_window import STR_TABLE_BBS_WINDOW
         for key, row in STR_TABLE_BBS_WINDOW.items():
@@ -99,7 +111,20 @@ class Window(unittest.TestCase):
                                          'next': 100},
                         'bbs.rx_errors': [{'name': 'a.mail', 'size': 10}],
                         'bbs.rx_error_read': {'name': 'a.mail', 'text': 'Hello', 'cut': False},
-                        'bbs.passive_stats': {'rx_P': 4}}
+                        'bbs.passive_stats': {'rx_P': 4},
+                        'bbs.wp_ask_state': {'MD2BBS': {'kind': 'all', 'requests': 3, 'done': 2, 'open': 1}},
+                        'bbs.fwdneg_status': {'running': [], 'transcripts': [],
+                                              'results': [{'call': 'MD2BBS', 'side': 'A', 'result': 'ok',
+                                                           'time': 1_800_000_000}]},
+                        'bbs.fwdneg_log': {'steps': [{'seq': 1, 'ts': 1, 'call': 'MD2BBS', 'side': 'A',
+                                                      'text': 'SID sent'},
+                                                     {'seq': 2, 'ts': 2, 'call': 'MD3BBS', 'side': 'B',
+                                                      'text': 'other run'}], 'last_seq': 2},
+                        'bbs.fwdneg_drafts': [{'call': 'MD4BBS', 'side': 'A', 'time': 1_800_000_000, 'pn': True}],
+                        'bbs.netx_state': {'box': {'wp_ask': True},
+                                           'partners': [{'call': 'MD2BBS', 'popt': False,
+                                                         'wp': {'out': 'auto', 'interval': 'daily', 'last': 0,
+                                                                'rx': 1_800_000_000, 'ask_auto': False}}]}}
         self.hold = False
 
         def query_async(_owner, name, done, /, **args):
@@ -138,6 +163,23 @@ class Window(unittest.TestCase):
         self.assertEqual(self.names(), [])                                       # the overview is the snapshot
         self.win.destroy_win()
         self.assertIsNone(self.manager.bbs_win)
+
+    def test_overview_kept_current_behind_other_tabs(self):
+        # PRIO 176 (cut 3): the overview of a tab left earlier showed the counts of its first snapshot; the
+        # remote GUI read it before the counts came, the local one after - the overview is a snapshot, no core
+        # round, so it is read on each refresh behind the other tabs too, and busy() waits for the first one
+        from gui.guiMain import ui_access
+        self.win.show('diag', 'events')
+        shown = []
+        with mock.patch.object(self.win._overview, 'update_snapshot', lambda snap: shown.append(snap)):
+            self.win.refresh()
+        self.assertEqual([s['bbs_call'] for s in shown], ['MD1BBS'])
+        self.assertEqual(self.names().count('bbs.events'), 2)                    # the tab in front as before
+        with mock.patch.object(ui_access, 'snapshot', lambda _o, _n: None):
+            self.win.refresh()
+        self.assertTrue(self.win.busy())                                          # first snapshot still out
+        self.win.refresh()
+        self.assertFalse(self.win.busy())
 
     def test_only_the_tab_in_front_asks(self):
         self.win.show('diag', 'events')
@@ -238,6 +280,81 @@ class Window(unittest.TestCase):
         self.win.destroy_win()
         self.assertTrue(panel._conn_closed)
         self.assertTrue(panel._q_reader._closed)
+
+    # ---------------------------------------------------------------- cut 3: Coordination > WP / PoPT boxes
+    def test_cut3_wp_reads_in_front_only_and_not_too_often(self):
+        patch = mock.patch('gui.bbs_gui.bbs_async_snap._async_ok', lambda _o: True)     # ask_soon goes async
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.assertNotIn('bbs.wp_ask_state', self.names())                     # not in front: not asked
+        self.win.show('coord', 'wp')
+        self.assertEqual(self.names().count('bbs.wp_ask_state'), 1)
+        self.assertFalse(self.win.busy())                   # the answer came at once: no ticket left over
+        self.win.refresh()
+        self.assertEqual(self.names().count('bbs.wp_ask_state'), 1)             # counter: at most every 5 s
+        self.win._wp_asked -= 10
+        self.win.refresh()
+        self.assertEqual(self.names().count('bbs.wp_ask_state'), 2)
+        self.win._wp.partner_var.set('MD2BBS')
+        self.assertIn('3', self.win._wp.state_label.cget('text'))
+        self.assertIs(self.win._wp.switch_on, True)                              # F5 from bbs.netx_state
+        self.assertEqual(self.win._wp_table.tree.get_children(), ('MD2BBS',))    # (f) the own WP updates
+        self.assertTrue(self.win._wp_edit_btn.instate(['disabled']))             # no partner chosen yet
+        self.hold = True                                    # an answer still out: the window is busy (PRIO 176)
+        self.win._wp_asked -= 10
+        self.win.refresh()
+        self.assertTrue(self.win.busy())
+
+    def test_cut3_boxes_runs_steps_drafts(self):
+        self.win.show('coord', 'boxes')
+        for name in ('bbs.fwdneg_status', 'bbs.fwdneg_log', 'bbs.fwdneg_drafts'):
+            self.assertIn(name, self.names())
+        self.assertEqual(self.win._runs_table.tree.get_children(), ('MD2BBS/A',))
+        self.assertEqual(self.win._drafts_table.tree.get_children(), ('MD4BBS',))
+        steps = lambda: self.win._steps_text.get('1.0', 'end-1c').splitlines()    # noqa: E731
+        self.assertEqual(len(steps()), 2)                                         # no run chosen: all
+        self.win._runs_table.tree.selection_set('MD2BBS/A')
+        self.tk_root.update()
+        self.assertEqual(len(steps()), 1)
+        self.assertIn('SID sent', steps()[0])
+        self.win.refresh()
+        self.assertEqual([a for n, a in self.asked if n == 'bbs.fwdneg_log'][-1], {'since_seq': 2})
+        self.assertEqual(len(self.win._steps), 2)                                # the same steps again: no twice
+        self.answers['bbs.fwdneg_log'] = {'steps': [], 'last_seq': 0}           # the core started anew
+        self.win.refresh()
+        self.assertEqual((self.win._steps, self.win._steps_seq), ([], 0))
+        self.assertEqual(self.win._box_note.cget('text'), '')                     # counter: there are rows
+
+    def test_cut3_negotiate_opens_the_settings_dialog(self):
+        self.assertIsNone(self.win.open_fwdneg())                     # counter: no settings opener, nothing
+        tab = SimpleNamespace(_fwdneg_win=None)
+        tab._fwdneg = lambda: setattr(tab, '_fwdneg_win', 'dialog')
+        chosen = []
+        win = SimpleNamespace(_tab_list={'fwd_settings': tab}, _tabControl=SimpleNamespace(select=chosen.append))
+        self.manager.open_settings_window = lambda key: win if key == 'pms_all_sett' else None
+        self.assertEqual(self.win.open_fwdneg(), 'dialog')
+        self.assertEqual(chosen, [tab])
+
+    def test_cut3_edit_partner_opens_its_netx_dialog(self):
+        self.assertIsNone(self.win.open_netx('MD2BBS'))               # counter: no settings opener, nothing
+        tab = SimpleNamespace(_call='MD3BBS', _netx_win=None, selected=[], committed=[])
+        tab._commit = lambda: tab.committed.append(1) or True
+        tab._tree = SimpleNamespace(exists=lambda c: c in ('MD2BBS', 'MD3BBS'))
+        tab._select = lambda c: (tab.selected.append(c), setattr(tab, '_call', c))
+        tab._netx = lambda: setattr(tab, '_netx_win', f'netx {tab._call}')
+        win = SimpleNamespace(_tab_list={'fwd_settings': tab}, _tabControl=SimpleNamespace(select=lambda _t: None))
+        self.manager.open_settings_window = lambda key: win
+        self.assertEqual(self.win.open_netx('MD2BBS'), 'netx MD2BBS')
+        self.assertEqual((tab.committed, tab.selected), ([1], ['MD2BBS']))
+        self.assertIsNone(self.win.open_netx('MD9XXX'))                          # counter: not a partner
+        tab._commit = lambda: False
+        tab._call = 'MD3BBS'
+        self.assertIsNone(self.win.open_netx('MD2BBS'))                          # an input error stays there
+
+    def test_cut3_close_stops_the_wp_panel(self):
+        panel = self.win._wp
+        self.win.destroy_win()
+        self.assertTrue(panel._closed)
 
     def test_failure_and_no_connection_in_the_status_line(self):
         del self.answers['bbs.hold_log']

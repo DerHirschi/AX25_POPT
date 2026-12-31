@@ -33,8 +33,26 @@ def answers():
              'by_call': 'MD1BBS', 'via': 'MD3BBS'} for i in range(100)]
     rx = [{'name': f'20270101-0000{i:02d}_MD2BBS_{i}.mail', 'size': 4096, 'partner': 'MD2BBS', 'bid': f'{i}_MD2BBS',
            'reason': LONG[:120], 'mtime': 1_800_000_000} for i in range(200)]
+    # cut 3: the longest WP state, 30 FWDNEG results, the 200 step lines the core keeps, 50 drafts (P131 forms)
+    wp = {f'MD{i}BBS': {'kind': 'calls', 'requests': 200, 'open': 1, 'done': 199, 'no_answer': 99, 'cut': 36,
+                        'todo': 36, 'start': 1_800_000_000, 'next': 1_800_003_600} for i in range(1, 51)}
+    results = [{'call': f'MD{i}BBS', 'side': 'AB'[i % 2], 'result': LONG[:40], 'time': 1_800_000_000}
+               for i in range(1, 31)]
+    steps = [{'seq': i, 'ts': 1_800_000_000 + i, 'call': f'MD{i % 30 + 1}BBS', 'side': 'AB'[i % 2],
+              'text': LONG[:200]} for i in range(1, 201)]
+    drafts = [{'call': f'MD{i}BBS', 'side': 'A', 'time': 1_800_000_000 + i, 'pn': True, 'bl': True,
+               'bin': ['B1', 'B2'], 'dist_out': ['EU', 'DEU', 'WW'], 'topic_out': ['ALL', 'TECH'],
+               'haddr': f'MD{i}BBS.#AB.DEU.EU'} for i in range(1, 51)]
     return {'bbs.events': {'events': events, 'last_seq': 2000}, 'bbs.hold_log': {'rows': hold, 'offset': 0, 'next': 100},
-            'bbs.rx_errors': rx, 'bbs.passive_stats': dict({f'rx_{k}': 10 for k in 'PBT'}, drop_dup=3)}
+            'bbs.rx_errors': rx, 'bbs.passive_stats': dict({f'rx_{k}': 10 for k in 'PBT'}, drop_dup=3),
+            'bbs.wp_ask_state': wp, 'bbs.fwdneg_status': {'running': [], 'results': results, 'transcripts': []},
+            'bbs.fwdneg_log': {'steps': steps, 'last_seq': 200}, 'bbs.fwdneg_drafts': drafts,
+            # F5 off (the hint shown, worst case) and (f) 50 partners with every column filled
+            'bbs.netx_state': {'box': {'wp_ask': False},
+                               'partners': [{'call': f'MD{i}BBS', 'popt': bool(i % 2),
+                                             'wp': {'out': ('off', 'on', 'auto')[i % 3], 'interval': 'weekly',
+                                                    'last': 1_800_000_000, 'rx': 1_800_000_000, 'ask_auto': True}}
+                                            for i in range(1, 51)]}}
 
 
 def snapshot(_owner, name):
@@ -66,7 +84,8 @@ class TestBBSWindowFits(unittest.TestCase):
             return 1
         cls.patches = [patch.object(ui_access, 'core_query_async', query_async),
                        patch.object(ui_access, 'snapshot', snapshot),
-                       patch.object(ui_access, 'core_query_cancel', lambda *_a: None)]
+                       patch.object(ui_access, 'core_query_cancel', lambda *_a: None),
+                       patch.object(ui_access, 'core_query', lambda _o, name, **_a: cls.answers.get(name))]
         cls.patches += list(FwdQFake().patches())
         for p in cls.patches:
             p.start()
@@ -92,10 +111,19 @@ class TestBBSWindowFits(unittest.TestCase):
                         win.geometry(f'{width}x{height}+0+0')
                         for area, key in bm.TABS:
                             win.show(area, key)
+                            if key == 'wp':         # cut 3: a partner with its state and the longest answer line
+                                wp = win._wp
+                                wp.partner_var.set('MD1BBS')
+                                wp.say(max((wp._t(k).format('MD1BBS') for k in ('bbs_wpa_failed', 'bbs_wpa_busy',
+                                                                                 'bbs_wpa_bad', 'bbs_wpa_done')),
+                                           key=len))
+                            if key == 'boxes':
+                                win._runs_table.tree.selection_set('MD1BBS/B')
                             for _ in range(3):
                                 win.update()
                             rows += [(lang, width, key, r) for r in guiCL_fit.overflow(win)]
-                            bar = {'events': win._ev_bar, 'hold': win._hold_bar, 'rx': win._rx_bar}.get(key)
+                            bar = {'events': win._ev_bar, 'hold': win._hold_bar, 'rx': win._rx_bar,
+                                   'boxes': win._box_bar}.get(key)
                             if rests is not None and bar is not None and width == 1280:
                                 rests.append((bar.winfo_width() - bar.winfo_reqwidth(), key, lang))
                 finally:

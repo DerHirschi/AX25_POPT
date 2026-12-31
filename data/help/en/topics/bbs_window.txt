@@ -38,5 +38,16 @@ Diagnostics > Receive errors: mails we accepted with "+" but could not
   the file name only.
 Diagnostics > Counters: the counters of the passive forward (taken,
   dropped by reason) and the port blocks.
+Coordination > WP: left the WP query at a forward partner as in the
+  dialog "WP query ...": partner, calls or patterns (empty = all), Start,
+  End the run, Restart and the counters of the run. Start and Restart work
+  only while "Send WP queries to partners" under "Exchange / reroute ..."
+  is on (off by default). Right the own WP updates per partner: mode,
+  interval, last sent, last WP received, automatic query. "Edit partner
+  ..." opens its NETX dialog of the BBS settings, where it is set.
+Coordination > PoPT boxes: runs and results of the negotiation (FWDNEG),
+  below the steps of the chosen run (else of all) and the drafts.
+  "Negotiate partner ..." opens the dialog of the BBS settings; start,
+  one-time code and taking a draft stay there.
 Only the tab in front asks the core, every 2 seconds. The status line
 shows the time of the last answer or the failure.

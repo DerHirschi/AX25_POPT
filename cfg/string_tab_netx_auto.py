@@ -1,10 +1,50 @@
 """
 Texts of the NETX automatic mode, stage 2 (bbs_netx.md 3.6.2, R83 A6, DEV-BBS): the third value of the box key
-route_auto with its question, the button and the window 'Automatic changes ...'. Full rows, 11 languages: DE, EN,
+route_auto with its question, the button and the window 'Automatic changes ...'; R83 P120 F5: the box key wp_ask. Full rows, 11 languages: DE, EN,
 NL, FR, CS, PL, PT, IT, RU, UK, ES.
 """
 
 _ROWS = (
+    # R83 P120 F5 (KOORDINATION>BBS-591): the box key wp_ask in the dialog 'Exchange / reroute ...'
+    ('bbs_bk_wp_ask', 'WP-Abfragen bei Partnern senden', 'Send WP queries to partners',
+     'WP-vragen naar partners sturen', 'Envoyer des requêtes WP aux partenaires', 'Posílat dotazy WP partnerům',
+     'Wysyłać zapytania WP do partnerów', 'Enviar consultas WP aos parceiros', 'Inviare richieste WP ai partner',
+     'Отправлять запросы WP партнёрам', 'Надсилати запити WP партнерам', 'Enviar consultas WP a los socios'),
+    ('bbs_bk_tip_wp_ask',
+     'Erlaubt WP-Abfragen bei Forward-Partnern: den Knopf „Start“ (BBS-Fenster, Koordinierung > WP) und die '
+     'automatische Abfrage je Partner. Jede Abfrage ist eine PN an WP@<Partner> über den normalen Forward. Aus: '
+     'keine Abfrage geht raus, laufende warten. Ab Werk aus, auch nach einem Update.',
+     'Allows WP queries at forward partners: the button "Start" (BBS window, Coordination > WP) and the automatic '
+     'query per partner. Each query is a PN to WP@<partner> over the normal forward. Off: no query goes out, '
+     'running ones wait. Off by default, also after an update.',
+     'Staat WP-vragen bij forward-partners toe: de knop "Start" (BBS-venster, Coördinatie > WP) en de automatische '
+     'vraag per partner. Elke vraag is een PN aan WP@<partner> via de normale forward. Uit: er gaat geen vraag '
+     'weg, lopende wachten. Standaard uit, ook na een update.',
+     'Autorise les requêtes WP chez les partenaires de forward : le bouton « Démarrer » (fenêtre BBS, '
+     'Coordination > WP) et la requête automatique par partenaire. Chaque requête est un PN à WP@<partenaire> par '
+     'le forward normal. Désactivé : aucune requête ne part, celles en cours attendent. Désactivé par défaut, '
+     'aussi après une mise à jour.',
+     'Povoluje dotazy WP u forward partnerů: tlačítko „Start“ (okno BBS, Koordinace > WP) a automatický dotaz pro '
+     'každého partnera. Každý dotaz je PN na WP@<partner> přes běžný forward. Vypnuto: žádný dotaz neodejde, '
+     'běžící čekají. Výchozí vypnuto, i po aktualizaci.',
+     'Zezwala na zapytania WP u partnerów forward: przycisk „Start” (okno BBS, Koordynacja > WP) i automatyczne '
+     'zapytanie dla każdego partnera. Każde zapytanie to PN do WP@<partner> zwykłym forwardem. Wył.: żadne '
+     'zapytanie nie wychodzi, trwające czekają. Domyślnie wył., także po aktualizacji.',
+     'Permite consultas WP nos parceiros de forward: o botão «Iniciar» (janela BBS, Coordenação > WP) e a consulta '
+     'automática por parceiro. Cada consulta é uma PN para WP@<parceiro> pelo forward normal. Desligado: nenhuma '
+     'consulta sai, as em curso esperam. Desligado de origem, também após uma atualização.',
+     'Consente richieste WP ai partner di forward: il pulsante «Avvia» (finestra BBS, Coordinamento > WP) e la '
+     'richiesta automatica per partner. Ogni richiesta è una PN a WP@<partner> tramite il forward normale. Spento: '
+     'nessuna richiesta parte, quelle in corso attendono. Spento di fabbrica, anche dopo un aggiornamento.',
+     'Разрешает запросы WP у forward-партнёров: кнопку «Старт» (окно BBS, Координация > WP) и автоматический '
+     'запрос для каждого партнёра. Каждый запрос — это PN на WP@<партнёр> обычным forward. Выкл.: ни один запрос '
+     'не уходит, текущие ждут. По умолчанию выкл., и после обновления тоже.',
+     'Дозволяє запити WP у forward-партнерів: кнопку «Старт» (вікно BBS, Координація > WP) і автоматичний запит '
+     'для кожного партнера. Кожен запит — це PN на WP@<партнер> звичайним forward. Вимк.: жоден запит не йде, '
+     'поточні чекають. Типово вимк., і після оновлення теж.',
+     'Permite consultas WP a los socios de forward: el botón «Iniciar» (ventana BBS, Coordinación > WP) y la '
+     'consulta automática por socio. Cada consulta es una PN a WP@<socio> por el forward normal. Apagado: no sale '
+     'ninguna consulta, las en curso esperan. Apagado de fábrica, también tras una actualización.'),
     ('bbs_bk_route_auto_2', 'anwenden (Grenzen)', 'apply (limits)', 'toepassen (grenzen)', 'appliquer (limites)',
      'použít (limity)', 'stosować (limity)', 'aplicar (limites)', 'applicare (limiti)', 'применять (лимиты)',
      'застосовувати (ліміти)', 'aplicar (límites)'),

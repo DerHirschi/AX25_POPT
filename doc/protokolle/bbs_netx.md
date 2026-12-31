@@ -986,6 +986,15 @@ taken as WP updates (3.9); every other line is skipped without an error.
   button): once a `?` when a configured partner first connects with an FBB SID; later only the need list, at most
   once a week. PoPT SID: once `ask want=routes,links` (+ `udb` when the partner exchanges UDB), one exception to
   "ask only on the sysop's click", locked once per partner (stored).
+- **Switch `wp_ask`** (box key, R83 P120 F5, KOORDINATION>BBS-591): WP queries at all - the button (Start,
+  Restart) and the automatic query. Kept and new **off**; the core reads it fail closed (only `True` asks):
+  `bbs.wp_ask_start` / `bbs.wp_ask_restart` are refused (`WP queries are switched off (box key wp_ask)`), the cron
+  starts no automatic run and sends no request PN - running runs wait and go on when it is switched on again;
+  "End the run" stays allowed (it only stops). An answer that comes while it is off is read as before. An import
+  never switches it on (`cfg_transfer.IMPORT_NEVER_SWITCHED_ON`). GUI: a line in "Exchange / reroute ...";
+  while off, Start and Restart are grey with a hint (BBS window Coordination > WP, the dialog "WP query ..."), and
+  in the partner's NETX dialog the automatic query, "for all partners" and the gap are grey with the same hint.
+  `bbs.netx_state` `box.wp_ask` is the value as the core applies it.
 - **One open request per partner** at a time; at most **2 partners** with an open request at once (radio load).
   Outside a run in parts: at most 1 request mail a day per partner.
 - **Run in parts** (2.2a of the sketch): an answer of exactly 100 lines is cut. Then the patterns `A* ?` ... `Z* ?`,
@@ -1115,7 +1124,7 @@ Only calls, numbers and H addresses as in POPT-STATUS (§5 of its spec). Never: 
   - queries `bbs.fwdneg_status`, `bbs.netx_state`, `netrep.list`, `netrep.get`: also over the remote GUI (not `local_only`), when `A` and every address field fall under `leaks.ADDR_KEY` and the answers are paged below 256 KiB; each name is registered local only first and opened for the network after the release of the name by DEV-Security (`core/ui_port/REGISTRIEREN.md` 2); `netrep.*` released by SECURITY>BBS-105 with a value check: address-like values of other stations are `***` for a network client (`core/netrep/ui_port.py`);
   - commands `bbs.netx_set`, `bbs.netx_send_now`, `bbs.route_auto_set`, `bbs.route_auto_undo`: also remotely (N172), each with an audit line; `route_auto_set` to stage 2 like the remote switches with a warning, step-up when switching on.
   - Built in R82 (SECURITY>BBS-133, `bbs/bbs_ui_port_settings.py`), all `local_only` for now:
-    - `bbs.netx_state` is Q admin. It holds the box switches and, per partner, the NETX keys, PoPT/version, sendable, the last whole run per kind (seq, time) and the throttle. It also has the reader and sender counts (`ip_dropped`, `not_queued`, `no_seq` …). No address. The opening above is not in R82.
+    - `bbs.netx_state` is Q admin. It holds the box switches and, per partner, the NETX keys, PoPT/version, sendable, the last whole run per kind (seq, time) and the throttle. R83 P120 (f): per partner also `wp` = `{out: off|on|auto, interval: daily|weekly, last: time the last WP mail was queued (0 = never), rx: time a WP PN of it came (0), ask_auto: bool}` (never a cursor, a call of a user or an address), and `box.wp_ask` (3.11.2). It also has the reader and sender counts (`ip_dropped`, `not_queued`, `no_seq` …). No address. The opening above is not in R82.
     - `bbs.netx_set(call, name, value)` is C admin. It sets one key of K1 in its exact form: `1` is no `True`, and `netx_change_quiet_min` must be an int 10..240. A partner key needs a call; a box key needs call `''`. The value is saved over `apply_cfg`, the same value writes nothing, and each change is audited (`bbs_netx_set`). No step-up (user decision 29.12., KOORDINATION>BBS-263/266). `netx_udb` is allowed since R83 A6 (before: refused, the kind was not built).
     - **Sharing switches, one list and one audit** (SECURITY>BBS-136): `bbs/bbs_share_audit.py` `SHARING` = `netx`,
       `netx_routes`, `netx_links`, `netx_udb` (per partner), `netx_tell_ip_links`, `wp_server` (box). Every change of

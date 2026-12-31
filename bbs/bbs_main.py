@@ -1248,12 +1248,15 @@ class BBS:
 
     def netx_state(self) -> dict:
         """ {box: {key: value}, partners: [{call, keys, popt, version, capable, sid_known, sendable,
-            kinds: {kind: {seq, ts}}, throttle}],
+            kinds: {kind: {seq, ts}}, throttle, wp: {out, interval, last, rx, ask_auto}}],
             reader: counts, sender: counts, auto_changes: [stage 2 changes, newest first]} - numbers and calls
-            only, no address """
+            only, no address. R83 P120: box wp_ask (the switch as the core applies it, F5) and per partner 'wp'
+            (WP out mode and interval, when the last WP mail was queued and a WP PN of it came, wp_ask_auto) """
+        from bbs import bbs_wp_link
         from bbs.bbs_cfg_compat import new_key
         from bbs.bbs_netx_software import partner_capable
         sid = self.get_partner_sid()
+        wp_out = self.get_wp_out()
         sendable = {c for c, _p in self._netx_partners()}
         sender = self.__dict__.get('_netx_sender')        # only what exists: the state view builds nothing
         partners = []
@@ -1268,12 +1271,26 @@ class BBS:
                              'popt': bool(sid.is_popt(call)), 'version': '.'.join(str(v) for v in ver or ()),
                              'capable': partner_capable(sid, call), 'sid_known': bool(sid.get(call)),
                              'sendable': call in sendable, 'kinds': kinds,
-                             'throttle': dict(ent.get('throttle') or {})})
+                             'throttle': dict(ent.get('throttle') or {}), 'wp': self._wp_view(wp_out, call, pcfg)})
         reader = self.__dict__.get('_netx_reader')
-        return {'box': {k: self._netx_box_key(k) for k in self.NETX_BOX_KEYS}, 'partners': partners,
+        box = {k: self._netx_box_key(k) for k in self.NETX_BOX_KEYS}
+        box['wp_ask'] = bbs_wp_link.ask_on(self)
+        return {'box': box, 'partners': partners,
                 'reader': dict(reader.counts) if reader is not None else {},
                 'sender': dict(sender.counts) if sender is not None else {},
                 'auto_changes': self.route_auto_changes()}
+
+    @staticmethod
+    def _wp_view(wp_out, call: str, pcfg) -> dict:
+        """ P120 (f): one partner's WP out and WP ask view - modes and time stamps, never a cursor or an address """
+        from bbs.bbs_cfg_compat import new_key
+        got = wp_out.get(call) if wp_out is not None else {}
+
+        def stamp(key):
+            value = got.get(key)
+            return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0.0
+        return {'out': str(new_key(pcfg or {}, 'wp_out')), 'interval': str(new_key(pcfg or {}, 'wp_out_interval')),
+                'last': stamp('last'), 'rx': stamp('rx'), 'ask_auto': new_key(pcfg or {}, 'wp_ask_auto') is True}
 
     def netx_set(self, call: str, key: str, value) -> tuple:
         """ one NETX switch -> (ok, errors): a partner key (call given) or a box key (call ''), saved over

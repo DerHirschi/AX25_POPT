@@ -25,10 +25,12 @@ class _Sec:
 
 
 class FakeBBS:
-    def __init__(self, server=True, data_dir=None):
+    def __init__(self, server=True, data_dir=None, ask=True):
         self._pms_cfg = {'user': OWN}
         if server is not None:
             self._pms_cfg['wp_server'] = server
+        if ask is not None:                     # R83 F5: the box key wp_ask (the tests of asking switch it on)
+            self._pms_cfg['wp_ask'] = ask
         self._fwd_cfg = {P1: {'pn_fwd': True, 'regio': '#TST.DEU.EU'}, P2: {'pn_fwd': True, 'regio': '#TST.DEU.EU'}}
         self._own_bbs_address = OWN + '.#TST.DEU.EU'
         self.msgs, self.queued, self.sysop, self.applied = {}, [], [], []

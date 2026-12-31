@@ -119,7 +119,8 @@ class BBSNetxDialog(tk.Toplevel):
             .grid(row=3, column=0, columnspan=2, sticky='w', pady=(6, 0))
         ask = ttk.Frame(wp)
         ask.grid(row=4, column=0, columnspan=2, sticky='w', pady=(8, 0))
-        ttk.Checkbutton(ask, text=self._tr('bbs_netx_ask_auto'), variable=self._ask).grid(row=0, column=0, sticky='w')
+        self._ask_box = ttk.Checkbutton(ask, text=self._tr('bbs_netx_ask_auto'), variable=self._ask)
+        self._ask_box.grid(row=0, column=0, sticky='w')
         self._btn_all = ttk.Button(ask, text=self._tr('bbs_netx_ask_all'), command=self.ask_all)
         self._btn_all.grid(row=0, column=1, sticky='w', padx=(8, 0))
         gap = ttk.Frame(wp)
@@ -129,6 +130,23 @@ class BBSNetxDialog(tk.Toplevel):
         self._gap_box = ttk.Spinbox(gap, from_=nm.GAP_LOW, to=nm.GAP_HIGH, increment=1, width=5,
                                     textvariable=self._gap)
         self._gap_box.grid(row=0, column=1, sticky='w', padx=(6, 0))
+        self._ask_off = ttk.Label(wp, text='', foreground=hint_fg(wp), wraplength=WRAP, justify=tk.LEFT)
+        self._ask_off.grid(row=6, column=0, columnspan=2, sticky='w', pady=(2, 0))
+        self._ask_off.grid_remove()             # R83 F5: only while the box key wp_ask is off
+
+    def show_ask_switch(self, on):
+        """ R83 F5 (bbs_netx.md 3.11.2): the box key wp_ask off - the automatic query and its gap grey with the
+            hint (the stored values stay as they are); None (no answer): as they are """
+        if on is None:
+            return
+        state = ['!disabled'] if on else ['disabled']
+        for widget in (self._ask_box, self._btn_all, self._gap_box):
+            widget.state(state)
+        if on:
+            self._ask_off.grid_remove()
+        else:
+            self._ask_off.configure(text=self._tr('bw_wp_off'))
+            self._ask_off.grid()
 
     def _build_netx(self, page):
         nx = ttk.LabelFrame(page, text=self._tr('bbs_netx_grp_netx'), padding=6)
@@ -214,6 +232,8 @@ class BBSNetxDialog(tk.Toplevel):
         self._cap_text.set(self._tr(nm.CAP_HINT[self._cap]) if self._cap in nm.CAP_HINT else '')
         self._entry_state = nm.partner_state(state, self._call)
         self._send_text.set('\n'.join(nm.send_lines(self._entry_state, self._tr, _when)))
+        box = (state or {}).get('box') if isinstance(state, dict) else None
+        self.show_ask_switch((box.get('wp_ask') is True) if isinstance(box, dict) and 'wp_ask' in box else None)
         self._netx_changed()
 
     def busy(self) -> bool:

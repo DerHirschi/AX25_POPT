@@ -788,7 +788,9 @@ IMPORT_NEVER_SWITCHED_ON = {
                  # R42 block A: master switch for outgoing forward calls; a file never switches them on here
                  ('auto_conn',),
                  # UDB GET (PRIO 91 S3f): giving the user DB out as a file is a decision of this sysop
-                 ('udb_get_enabled',)),
+                 ('udb_get_enabled',),
+                 # R83 P120 F5: WP queries at other boxes send PNs in this sysop's name (KOORDINATION>BBS-591)
+                 ('wp_ask',)),
     # RNR channel courtesy (R43, B-0500): PoPT then sends RNR to its peers by itself - switched on only locally
     # timing automatic (P99 (2), SECURITY>DIREWOLF-24): changes port values from measurements the air can sway -
     # switched on only locally

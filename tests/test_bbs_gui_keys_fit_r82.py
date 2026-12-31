@@ -107,11 +107,12 @@ class GuiKeysFit(TestWindow):
                         part._netx()
                         dlg = part._netx_win              # the longer note of BBS-265 4 shown (worst case)
                         longest = max(('not_capable', 'no_sid'), key=lambda k: len(dlg._tr('bbs_netx_' + k)))
-                        dlg.show_capability({'partners': [{'call': 'MD2BBS', 'capable': False,
-                                                           'sid_known': longest == 'not_capable',
-                                                           'kinds': {'routes': {'seq': 1, 'ts': 1766900000},
-                                                                     'links': {'seq': 2, 'ts': 1766900000}},
-                                                           'throttle': {'last_change': 1766900000}}]})
+                        dlg.show_capability({'box': {'wp_ask': False},      # R83 F5: the hint shown
+                                             'partners': [{'call': 'MD2BBS', 'capable': False,
+                                                            'sid_known': longest == 'not_capable',
+                                                            'kinds': {'routes': {'seq': 1, 'ts': 1766900000},
+                                                                      'links': {'seq': 2, 'ts': 1766900000}},
+                                                            'throttle': {'last_change': 1766900000}}]})
                         # GUI-308 (1): both state lines and the longest line beside 'Send now' (worst case)
                         hint = max(('send_wait', 'send_save_first', 'send_not_sendable', 'sent_none',
                                     'send_failed'), key=lambda k: len(dlg._tr('bbs_netx_' + k)))

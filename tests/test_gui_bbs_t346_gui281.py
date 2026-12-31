@@ -189,7 +189,12 @@ class TestDialogs(unittest.TestCase):
             sent.append((name, args))
             done(True, '', name != 'bbs.wp_ask_start' or bool(args['calls']))   # [] = all: one runs already
             return 7, ''
-        with mock.patch.object(W, 'ask_soon', lambda _o, _n, done, **_a: done(True, '', state) or -1), \
+        answers = {W.SWITCH_QUERY: {'box': {'wp_ask': True}}}               # R83 F5: WP queries switched on
+
+        def ask(_o, name, done, **_a):
+            done(True, '', answers.get(name, state))
+            return -1
+        with mock.patch.object(W, 'ask_soon', ask), \
                 mock.patch.object(W.ui_access, 'core_call_result_try', call):
             dlg = W.WpAskDialog(self.root, self.root, partners=lambda: ['MD2AAA', 'MD3BBB'], lang=1)
             self.addCleanup(dlg.close)

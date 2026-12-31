@@ -5,7 +5,8 @@ Operation > Overview (the BBS status view, large) and the Diagnostics tabs Event
 (bbs.hold_log), Receive errors (bbs.rx_errors / rx_error_read / rx_error_delete) and Counters (bbs.passive_stats,
 bbs.fwd_q_state ports). Cut 2: Operation > Queue / Partner / Statistics - the tabs of the forward queue window
 (gui/bbs_gui/guiBBS_fwd_q.FwdQPanel, the same code; the old window goes once this is green in the remote GUI).
-Cut 3 Coordination.
+Cut 3: Coordination > WP (the WP query, guiBBS_wp_ask.WpAskEmbed) and PoPT boxes (FWDNEG runs, steps and drafts;
+'Negotiate ...' opens the dialog of the BBS settings) - coord.CoordTabs.
 
 Data only over the facade, without waiting in the Tk thread (core_query_async; the overview from the snapshot
 bbs.state); only the tab in front is asked, every REFRESH_MS, one query at a time per tab. No window scroll:
@@ -18,6 +19,7 @@ from tkinter import messagebox, ttk
 
 from gui.bbs_gui.bbs_status_view import BBSStatusView
 from gui.bbs_gui.bbs_window import model as bm
+from gui.bbs_gui.bbs_window.coord import CoordTabs
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.guiMain import ui_access
 from gui.guiToplevelBase import PoPTToplevel
@@ -30,7 +32,7 @@ DETAIL_H = 6
 NOTE_S = 5.0                    # an action's answer stays this long in the status line
 
 
-class BBSWindow(PoPTToplevel):
+class BBSWindow(CoordTabs, PoPTToplevel):
     def __init__(self, root_win, manager_attr: str = 'bbs_win'):
         super().__init__(root_win, manager_attr=manager_attr)
         main = root_win.main_win
@@ -57,7 +59,8 @@ class BBSWindow(PoPTToplevel):
         self._areas = ttk.Notebook(self)
         self._areas.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
         build = {'overview': self._build_overview, 'events': self._build_events, 'hold': self._build_hold,
-                 'rx': self._build_rx, 'counters': self._build_counters}
+                 'rx': self._build_rx, 'counters': self._build_counters, 'wp': self._build_wp,
+                 'boxes': self._build_boxes}
         build.update({key: lambda _frame: None for key in bm.FWDQ_TABS})        # the panel below fills them
         for area, title, tabs in bm.AREAS:
             sub = ttk.Notebook(self._areas)
@@ -77,7 +80,8 @@ class BBSWindow(PoPTToplevel):
     def busy(self) -> bool:
         """ PRIO 176: a query of this window is out """
         return bool(self._pending) or bool(getattr(self, '_fwdq', None) and self._fwdq.busy()) \
-            or (getattr(self, '_overview_wait', False) and self.visible_tab() == ('operation', 'overview'))
+            or getattr(self, '_overview_wait', False) \
+            or self._coord_busy()
 
     def visible_tab(self) -> tuple:
         try:
@@ -123,6 +127,10 @@ class BBSWindow(PoPTToplevel):
             return
         area, key = self.visible_tab()
         getattr(self, f'_ask_{key}')()
+        if key != 'overview' and getattr(self, '_overview', None) is not None:
+            # the overview reads a snapshot (no core round): kept current behind the other tabs too, so a tab
+            # change shows no old counts (PRIO 176: local and remote show the same once both have it)
+            self._ask_overview()
         self._after = self.after(REFRESH_MS, self.refresh)
 
     def _ask(self, tab: str, query: str, done, **args) -> bool:
@@ -166,6 +174,7 @@ class BBSWindow(PoPTToplevel):
             self._overview.destroy()
         if getattr(self, '_fwdq', None) is not None:
             self._fwdq.close()
+        self._close_coord()
         super().destroy_win()
 
     def _table(self, parent, cols, height=TABLE_H):
@@ -202,7 +211,7 @@ class BBSWindow(PoPTToplevel):
         if snap is None:
             return
         self._overview.update_snapshot(snap if snap.get('on') else None)
-        if not snap.get('on'):
+        if not snap.get('on') and self.visible_tab()[1] == 'overview':
             self.set_status(self._tr('bw_off'))
 
     def _overview_select(self, area: str, key: str):

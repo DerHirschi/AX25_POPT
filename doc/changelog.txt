@@ -20,6 +20,13 @@ Neu:
   Warteschlange zeigt der Filter "given up" solche Mails, "Erneut anbieten" gibt sie wieder frei. Die FS-Antwort
   steht jetzt im BBS-Log (INFO). Als Empfänger gibt PoPT das BID einer nie gekommenen Mail wieder frei, so dass
   kein dauerhaftes '=' mehr entsteht.
+- WP-Abfragen bei Partnern (BBS) haben einen eigenen Schalter: BBS-Einstellungen › Housekeeping › „Austausch /
+  Umleiten …“ › „WP-Abfragen bei Partnern senden“. Ab Werk aus, auch nach dem Update: Wer WP-Abfragen nutzt
+  (Knopf „Start“ oder die automatische Abfrage je Partner), schaltet sie nach dem Update einmal ein. Ein Import
+  schaltet ihn nie ein.
+- BBS-Fenster, Koordinierung (PRIO 120): Reiter WP mit der WP-Abfrage und einer Übersicht der eigenen WP-Updates je
+  Partner („Partner bearbeiten …“ öffnet dessen NETX-Dialog) und Reiter PoPT-Boxen mit den Läufen, Schritten und
+  Entwürfen der Aushandlung (FWDNEG); „Partner aushandeln …“ öffnet den Dialog der BBS-Einstellungen.
 - Zeilenumbruch abschaltbar (PRIO 184): Im Menü Ansicht und unter Einstellungen › Allgemein › Anzeige gibt es zwei
   Schalter. „QSO-Umbruch bei 100 Zeichen“ aus: Eine QSO-Zeile bricht nicht mehr nach 100 Zeichen um, sondern erst am
   Fensterrand, auch in Kanälen im Hintergrund. „Monitor-Zeilenumbruch“ aus: Monitorzeilen brechen gar nicht um, unter

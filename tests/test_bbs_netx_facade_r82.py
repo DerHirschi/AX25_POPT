@@ -90,7 +90,7 @@ class TestState(unittest.TestCase):
                                      'netx_change_quiet_min': 30, 'route_auto': 0}[k]
         st = b.netx_state()
         self.assertEqual(st['box'], {'netx_tell_ip_links': False, 'netx_change_update': True,
-                                     'netx_change_quiet_min': 30})
+                                     'netx_change_quiet_min': 30, 'wp_ask': False})     # R83 F5: off, fail closed
         self.assertEqual([p['call'] for p in st['partners']], ['MD2BBS', 'MD3BBS'])
         p2, p3 = st['partners']
         self.assertEqual((p2['popt'], p2['version'], p2['sendable']), (False, '', False))
@@ -100,6 +100,7 @@ class TestState(unittest.TestCase):
         self.assertEqual((st['reader'], st['sender']), ({}, {}))
         self.assertNotIn('_netx_sender', b.__dict__)                 # the view builds nothing
         self.assertNotIn('axip', repr(st))
+        self.assertEqual(p2['wp'], {'out': 'off', 'interval': 'daily', 'last': 0.0, 'rx': 0.0, 'ask_auto': False})
 
     def test_sender_counts_shown(self):
         """ SECURITY>BBS-133 KANN 1: ip_dropped, not_queued, no_seq visible """

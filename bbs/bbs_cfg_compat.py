@@ -27,6 +27,8 @@ NEW_KEYS = {
     # PRIO 153 T4 (bbs_netx.md 3.11.2/3.11.3): WP server new on, kept off; asking automatically off for every partner
     'wp_server':       dict(scope='box', old=False, factory=True, values=(False, True), stage='T4'),
     'wp_ask_auto':     dict(scope='partner', old=False, factory=False, values=(False, True), stage='T4'),
+    # R83 P120 F5 (KOORDINATION>BBS-591): WP queries at all (button and automatic) - kept and new off, fail closed
+    'wp_ask':          dict(scope='box', old=False, factory=False, values=(False, True), stage='R83'),
     'wp_ask_gap_h':    dict(scope='partner', old=6, factory=6, values='hours', stage='T4'),
     # PRIO 163 (KOORDINATION>BBS-212 F4): a new installation gets the factory themes, a kept box none (its button)
     'bl_themes':       dict(scope='box', old=None, factory='themes', values='themes', stage='P163'),

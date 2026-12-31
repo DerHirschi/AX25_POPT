@@ -27,6 +27,21 @@ def _bbs_reach(gui):
     return win._tab_list['fwd_settings'].open_reach('MD2BBS')
 
 
+def _bbs_window_tab(area: str, key: str):
+    """ PRIO 120 cuts 1-3: one tab of the BBS window (the case 'window:bbs_window' takes the overview) - opened
+        over the menu way, then show(area, key); the window is the new Toplevel """
+    def open_tab(gui):
+        _tm(gui).open_window('bbs_window')
+        win = getattr(_tm(gui), 'bbs_win', None)
+        if win is not None:
+            win.show(area, key)
+    return open_tab
+
+
+BBS_WINDOW_TABS = (('operation', 'queue'), ('operation', 'partner'), ('operation', 'statistic'), ('diag', 'events'),
+                   ('diag', 'hold'), ('diag', 'rx'), ('diag', 'counters'), ('coord', 'wp'), ('coord', 'boxes'))
+
+
 def _bbs_box_keys(gui):
     """ KOORDINATION>BBS-262 b: BBS settings > Housekeeping > 'Exchange / reroute ...' (the settings window stays,
         the driver closes only the dialog; the next open lifts it) """
@@ -233,6 +248,7 @@ DIALOGS = {
     'window:guestbook_entries': _guestbook,
     'window:tnc_term_commands': _tnc_term_commands,
 }
+DIALOGS.update({f'bbs:window_{key}': _bbs_window_tab(area, key) for area, key in BBS_WINDOW_TABS})
 WINDOWS.update({key: (fnc, None) for key, fnc in DIALOGS.items()})
 # panes of the main window that the remote GUI shows from the station (no window of the register)
 PANES = {

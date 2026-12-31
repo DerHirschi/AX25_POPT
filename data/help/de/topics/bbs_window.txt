@@ -38,5 +38,17 @@ Diagnose > Empfangsfehler: Mails, die wir mit „+“ angenommen, aber nicht
   Sicherheits-Audit, nur mit dem Dateinamen.
 Diagnose > Zähler: die Zähler des passiven Forwards (übernommen, verworfen
   nach Grund) und die Port-Blocks.
+Koordinierung > WP: links die WP-Abfrage bei einem Forward-Partner wie im
+  Dialog „WP-Abfrage …“: Partner, Rufzeichen oder Muster (leer = alle),
+  Start, Lauf beenden, Neu starten und die Zähler des Laufs. Start und Neu
+  starten gehen nur, wenn „WP-Abfragen bei Partnern senden“ unter
+  „Austausch / Umleiten …“ an ist (ab Werk aus). Rechts die eigenen
+  WP-Updates je Partner: Modus, Intervall, zuletzt gesendet, zuletzt WP
+  erhalten, Auto-Abfrage. „Partner bearbeiten …“ öffnet dessen NETX-Dialog
+  in den BBS-Einstellungen, dort wird es eingestellt.
+Koordinierung > PoPT-Boxen: Läufe und Ergebnisse der Aushandlung (FWDNEG),
+  darunter die Schritte des gewählten Laufs (sonst aller) und die Entwürfe.
+  „Partner aushandeln …“ öffnet den Dialog der BBS-Einstellungen; Start,
+  Einmal-Code und Übernahme eines Entwurfs bleiben dort.
 Nur der sichtbare Reiter fragt den Kern, alle 2 Sekunden. Die Statuszeile
 unten zeigt die Uhrzeit der letzten Antwort oder den Fehler.
