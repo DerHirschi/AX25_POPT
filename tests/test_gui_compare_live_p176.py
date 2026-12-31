@@ -304,7 +304,8 @@ class LiveCase(tv.ValuesCase):
             else:
                 src_rows, dst_rows = _rows(now[src_i], key), _rows(now[dst_i], key)
                 texts = [snap.explain((p, src_rows.get(p), dst_rows.get(p)))[:300] for p in missing[:cases.SHOWN]]
-                msg = (f'GCLF {head}: {dst_side} stays old, not even after {round(OBSERVE * deadline, 1)} s (source '
+                msg = (f'GCLF {head}: {dst_side} stays old, not even after '
+                       f'{round(OBSERVE * deadline + self._source_wait(trigger), 1)} s (source '
                        f'changed after '
                        f'{src_seen.get(key)} s): {texts}; title {now[dst_i].get("title", "")!r}')
                 self._note(msg)
