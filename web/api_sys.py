@@ -62,7 +62,9 @@ class SysApi:
         # request, not up to SESSION_RECHECK (60 s) later - no hook in UserDB/rights_manager needed, every way of
         # change (GUI, console --set-password/--set-rights, import) counts. One UserDB lookup per request.
         listener.recheck_every = 0.0
-        listener.refuse_proxy_headers = True             # stage A: no reverse proxy in front (SECURITY>WEB-15)
+        # stage A: no reverse proxy in front (SECURITY>WEB-15); W3-3: with behind_proxy (net on, the service) the
+        # proxy headers come from the trusted proxy only (_verify: R18 S6) and must say https (proxy_https)
+        listener.refuse_proxy_headers = not listener.cfg.get('behind_proxy')
         # PRIO 100 W3-2 (KOORDINATION 30.12. question 1): web.sys.net - home: private sources only; public without
         # TLS: every source, a second red warning (GUI) and an audit line sysweb_plain_public at each such login
         # (the listener sets private_only / plain_public itself from its config, web/server.py)

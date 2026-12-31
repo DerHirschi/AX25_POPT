@@ -43,10 +43,11 @@ SYS_LOOPBACK_ONLY = 'System-Web is for this computer only (loopback host) while 
 # PRIO 100 W3-1 (PLAN_P100_W2W3_R83): TLS is free - System-Web on this computer may run with tls_cert / tls_key
 # (the listener's own checks: TLS 1.2 at least, the key not readable by others); proxy and allowed hosts follow
 # with W3-3, the net (a host outside loopback) with W3-2 (web.sys.net)
-# PRIO 100 W3-2: with web.sys.net on (home or public) allowed_hosts is free (the Host check of a listener outside
-# loopback needs the names it is reached by); off: as before. behind_proxy stays fixed until W3-3.
+# PRIO 100 W3-2/W3-3: with web.sys.net on (home or public) allowed_hosts and behind_proxy are free (the Host check
+# needs the names the listener is reached by; a reverse proxy only with TLS at the proxy, web/server.py); off: the
+# listener ignores both - they stay in the config, switching the net on again finds them there
 SYS_STAGE_A_IGNORED = ('behind_proxy', 'allowed_hosts')
-SYS_NET_IGNORED = ('behind_proxy',)
+SYS_NET_IGNORED = ()
 FACADE_QUERIES = ('bbs_web_in_page', 'bbs_web_in_count', 'bbs_web_in_get', 'bbs_web_out_page', 'bbs_web_rubrics')
 
 
@@ -318,9 +319,9 @@ class WebService:
         self._install_mail(listener, api)
 
     def _stage_a_cfg(self, area_cfg: dict) -> dict:
-        """ System-Web: behind_proxy has no place yet (W3-3) - an old value is ignored (the listener never sees it)
-        and cleared once in the config, with a note. allowed_hosts (W3-2 review): with web.sys.net off the
-        listener does not take it, but it stays in the config - switching the net on again finds it there """
+        """ System-Web: with web.sys.net off the listener takes neither behind_proxy nor allowed_hosts (W3-3: both
+        free with the net on); they stay in the config - switching the net on again finds them there.
+        SYS_NET_IGNORED (empty since W3-3): keys cleared once in the config, with a note """
         from cfg.web_cfg import getNew_web_area_cfg
         from web.web_cfg import sys_net
         default = getNew_web_area_cfg('sys')
@@ -333,7 +334,7 @@ class WebService:
         clean = dict(area_cfg)
         clean.update({key: default[key] for key in SYS_NET_IGNORED})
         listener_cfg.update({key: default[key] for key in SYS_NET_IGNORED})
-        logger.warning(f"Web sys: no reverse proxy before W3-3 - old {', '.join(old)} ignored and cleared")
+        logger.warning(f"Web sys: old {', '.join(old)} ignored and cleared")
         try:                            # also in the monitor, not only in the log (KOORDINATION>WEB-18)
             from cfg import cfg_notices
             cfg_notices.add('web_note_stage_a_cleared', ', '.join(old))

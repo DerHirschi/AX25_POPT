@@ -3,7 +3,8 @@ PRIO 100 W3-2 (berichte/PLAN_P100_W2W3_R83.md W3-2, KOORDINATION 30.12. question
 
 web.sys.net: 'off' (default, this computer only) / 'home' (private sources) / 'public' (every source).
 - config: the default is off, an unknown value is off (fail closed); start_problem and the service start a host
-  outside loopback only with the switch, then also without TLS; allowed_hosts is free with it, behind_proxy not;
+  outside loopback only with the switch, then also without TLS; allowed_hosts is free with it (behind_proxy too
+  since W3-3, test_web_sys_proxy_w33);
 - the source filter of the listener: home refuses a public peer (fail closed when the helper breaks), public without
   TLS takes it with a log warning and an audit line sysweb_plain_public at each login (never for a private one);
 - ActionGate check 2 (review W3-1 B1): TLS with the switch off -> 403 'local' for a peer outside loopback, actions
@@ -93,13 +94,11 @@ class TestService(unittest.TestCase):
         hints = [h for h in service_mod.setup_hints(svc) if h['obj'] == 'sys']
         self.assertEqual([(h['check'], h['severity']) for h in hints], [('web_plain', 'alarm')])
 
-    def test_allowed_hosts_free_with_the_switch_proxy_not(self):
-        svc, problem = self.start(net='home', allowed_hosts=['popt.example'], behind_proxy=True)
+    def test_allowed_hosts_free_with_the_switch(self):
+        svc, problem = self.start(net='home', allowed_hosts=['popt.example'])
         self.assertEqual(problem, '')
-        listener = svc.listeners['sys']
-        self.assertEqual(listener.cfg['allowed_hosts'], ['popt.example'])
-        self.assertFalse(listener.cfg['behind_proxy'])
-        self.assertEqual([(area, sorted(values)) for area, values in self.cleared], [('sys', ['behind_proxy'])])
+        self.assertEqual(svc.listeners['sys'].cfg['allowed_hosts'], ['popt.example'])
+        self.assertEqual(self.cleared, [])
 
     def test_counter_switch_off_ignores_allowed_hosts_keeps_them(self):
         svc, problem = self.start(host='127.0.0.1', allowed_hosts=['popt.example'])
@@ -366,7 +365,7 @@ class TestSettingsModel(unittest.TestCase):
         for net in ('home', 'public'):
             fixed = self.wm.sys_fixed({'net': net})
             self.assertNotIn('allowed_hosts', fixed)
-            self.assertIn('behind_proxy', fixed)
+            self.assertNotIn('behind_proxy', fixed)              # W3-3
             self.assertIn('allow_plain', fixed)
 
 

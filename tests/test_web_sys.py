@@ -768,20 +768,17 @@ class TestSysNoProxy(unittest.TestCase):
         self.addCleanup(svc.stop)
         return svc, svc.start()['sys']
 
-    def test_old_proxy_values_ignored_and_cleared(self):
-        """ KOORDINATION>WEB-17: behind_proxy is greyed out (no proxy before W3-3); an old value no longer keeps the
-        System-Web from starting - ignored (the listener never sees it, proxy headers stay refused) and cleared once
-        in the config, with a WARNING line. PRIO 100 W3-1: TLS is free - kept, never cleared. W3-2 (review):
-        allowed_hosts with web.sys.net off is not taken by the listener but stays in the config (no note) """
-        with self.assertLogs('PoPT', level='WARNING') as logs:
-            svc, problem = self.start(behind_proxy=True)
+    def test_old_proxy_values_ignored_while_net_off_but_kept(self):
+        """ KOORDINATION>WEB-17: an old behind_proxy never keeps the System-Web from starting. PRIO 100 W3-3: with
+        web.sys.net off it is ignored (the listener never sees it, proxy headers stay refused) but stays in the
+        config, like allowed_hosts (W3-2) - with the net on it is free (test_web_sys_proxy_w33) """
+        svc, problem = self.start(behind_proxy=True)
         self.assertEqual(problem, '')
         listener = svc.listeners['sys']
         self.assertTrue(listener.refuse_proxy_headers)
         self.assertFalse(listener.cfg.get('behind_proxy'))
-        self.assertTrue(any('ignored and cleared' in ln and 'behind_proxy' in ln for ln in logs.output))
-        self.assertEqual(self.notes, [('web_note_stage_a_cleared', ('behind_proxy',))])
-        self.assertEqual(self.cleared, [('sys', {'behind_proxy': False})])
+        self.assertNotIn('behind_proxy', repr(self.notes))     # (a note of an earlier test may still arrive)
+        self.assertEqual(self.cleared, [])
         svc.apply()                                             # same config: no second note, no restart
         self.assertIs(svc.listeners.get('sys'), listener)
         svc.stop()

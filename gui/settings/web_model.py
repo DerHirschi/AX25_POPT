@@ -233,7 +233,8 @@ def sys_net_warning(form_area: dict, lang: int):
     outside loopback with the switch on ('public': the second one is the start hint, start_hint) """
     from fnc.str_fnc import get_strTab
     net = form_area.get('net')
-    if net not in ('home', 'public') or _form_tls(form_area) or _form_loopback(form_area):
+    if net not in ('home', 'public') or _form_tls(form_area) or _form_loopback(form_area) \
+            or form_area.get('behind_proxy'):          # W3-3: TLS at the proxy
         return None
     return 'down', get_strTab('web_sys_net_plain', lang)
 
@@ -261,7 +262,7 @@ def start_hint(form_area: dict):
     if 'net' in form_area:          # System-Web (W3-2): outside loopback only with web.sys.net
         if form_area.get('net') not in ('home', 'public'):
             return 'down', 'web_hint_sys_net'
-        if tls:
+        if tls or form_area.get('behind_proxy'):      # W3-3: TLS at the reverse proxy (the listener insists)
             return 'up', 'web_hint_tls'
         # public without TLS: the second red warning (WEB-74: in the start line, no extra row)
         return 'down', ('web_sys_net_public' if form_area.get('net') == 'public' else 'web_hint_plain')
@@ -276,12 +277,12 @@ def start_hint(form_area: dict):
 # System-Web stage A runs on this computer only (web/service.py SYS_STAGE_A): these fields have no effect
 # there and are greyed out with a note (gap audit R42 A29); the service ignores and clears old values
 SYS_STAGE_A_FIXED = ('behind_proxy', 'allowed_hosts')      # = service.SYS_STAGE_A_IGNORED (W3-1: TLS is free)
-SYS_NET_FIXED = ('behind_proxy',)                           # = service.SYS_NET_IGNORED (W3-2: net on)
+SYS_NET_FIXED = ()                  # W3-3: with the net on behind_proxy is free too (service: none ignored)
 SYS_NO_EFFECT = ('allow_plain',)    # W3-2: web.sys.net decides System-Web outside loopback, allow_plain does not
 
 
 def sys_fixed(form_area: dict) -> tuple:
-    """ the System-Web fields greyed out now: with web.sys.net on allowed_hosts is free """
+    """ the System-Web fields greyed out now: with web.sys.net on allowed_hosts and behind_proxy are free """
     on = (form_area or {}).get('net') in ('home', 'public')
     return (SYS_NET_FIXED if on else SYS_STAGE_A_FIXED) + SYS_NO_EFFECT
 

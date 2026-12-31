@@ -51,6 +51,25 @@ FIRST_BYTE_TIMEOUT = 5.0          # seconds from accept to the first byte (R20b 
 SILENT_PER_IP = 2                 # connections of one IP that have not sent a byte yet (R20b W-S2)
 
 
+def proxy_said_https(headers) -> bool:
+    """ PRIO 100 W3-3: the trusted proxy says the client spoke https - exactly one X-Forwarded-Proto 'https', or
+    (without it) every proto= of Forwarded 'https'; nothing, both disagreeing or anything else: False (fail closed) """
+    try:
+        xfp = headers.get_all('X-Forwarded-Proto') or []
+        fwd = headers.get_all('Forwarded') or []
+    except Exception:       # noqa: BLE001 - headers of an odd kind: no https said
+        return False
+    protos = []
+    for value in xfp:
+        protos += [p.strip().lower() for p in str(value).split(',')]
+    for value in fwd:
+        for part in str(value).replace(',', ';').split(';'):
+            name, _, val = part.strip().partition('=')
+            if name.strip().lower() == 'proto':
+                protos.append(val.strip().strip('"').lower())
+    return bool(protos) and all(p == 'https' for p in protos)
+
+
 def _silent_limit(cfg: dict) -> int:
     """ Silent connections allowed per IP; behind a proxy (one IP for all clients) half of max_conn. """
     if cfg.get('behind_proxy'):
@@ -511,6 +530,12 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
         if listener.refuse_proxy_headers and any(self.headers.get(name) is not None for name in PROXY_HEADERS):
             self._refuse(400, 'proxy_header', rx=rx)      # System-Web stage A: this computer only (SECURITY>WEB-15)
             return
+        if listener.proxy_https and not proxy_said_https(self.headers):
+            self._refuse(403, 'proxy_plain', rx=rx)       # PRIO 100 W3-3: System-Web behind a proxy only with TLS there
+            return
+        if listener.proxy_https and not listener.source_ok(self.ip):
+            self._refuse(403, 'source', rx=rx)            # W3-3: 'home' - the client behind the proxy, not the proxy
+            return
 
         body = b''
         if self.headers.get('Transfer-Encoding') is not None:      # also an empty one (R20b W-N2)
@@ -683,6 +708,8 @@ class WebListener:
         net = sys_net(self.cfg) if area == 'sys' else 'off'
         self.private_only = net == 'home'
         self.plain_public = net == 'public' and sys_plain(self.cfg)
+        # W3-3: System-Web behind a reverse proxy - every request must come by https to the proxy (proxy_said_https)
+        self.proxy_https = area == 'sys' and net != 'off' and bool(self.cfg['behind_proxy'])
         self.host_status = 400              # answer to a Host header not on the list (gui listener: 403)
         self.chunked_status = 501           # answer to Transfer-Encoding (gui listener: 411, fern_gui.md §2)
         self._recheck_now = {}             # user -> monotonic time until every request rechecks (B10)

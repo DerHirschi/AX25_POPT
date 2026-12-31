@@ -82,8 +82,11 @@ def sys_net(area_cfg) -> str:
 
 
 def sys_plain(area_cfg) -> bool:
-    """ System-Web outside loopback without TLS (W3-2: only with web.sys.net; password and contents in clear text) """
-    return not is_loopback((area_cfg or {}).get('host')) and not uses_tls(area_cfg or {})
+    """ System-Web outside loopback without TLS (W3-2: only with web.sys.net; password and contents in clear text).
+    W3-3: behind a reverse proxy TLS ends at the proxy - the listener takes no request the proxy did not get by
+    https (web/server.py proxy_https), so that is no clear text """
+    area_cfg = area_cfg or {}
+    return not is_loopback(area_cfg.get('host')) and not uses_tls(area_cfg) and not area_cfg.get('behind_proxy')
 
 
 def gui_plain(area_cfg: dict) -> bool:
