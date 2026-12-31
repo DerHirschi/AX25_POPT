@@ -238,6 +238,9 @@ IMPORT_PURE = frozenset((
 # modules a pure module may load (same proof), never a GUI import of their own (CONFIG-94, decision A): their functions
 # read files, POPT_CFG or the core when called - an import from gui/ keeps counting as runtime_import
 IMPORT_PURE_DEPS = frozenset((
+    # GCV-12/13 (R83a): AreaVersions for cfg.cfg_remote_copy (CONFLICT_MARK above) - stdlib only, at import a logger,
+    # the ARG0 mark and the WRITER_AREAS table; the counters and their locks are made per instance (Main_CFG, copy)
+    'cfg.cfg_versions',
     'cfg.value_check',                  # R60 CONFIG-99 1.: number checks of guestbook_cfg / printer_cfg (schemas)
     'ax25aprs.aprs_route_provider',     # R82 B3: beacon_path/path_hops for aprs_beacon_limits (time, stat types)
     'ax25aprs.aprs_parse_safe',         # R82 BB-01/02: the one aprslib.parse() (aprslib, logger; no state)
