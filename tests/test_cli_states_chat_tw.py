@@ -189,10 +189,8 @@ class _Chat(PairCase):
         sa.disc()
         sb.disc()
 
-    # KNOWN GCV-62 (TW207-M1-F1, mock, real and delay): the talk mode notices the gone partner only at the next own
-    # line (cli_cmd_tnn.talk_state); handbook talk.txt: 'wenn die Station geht, endet es von selbst'. Fix 52a0b8b23
-    # (fix/auto-r83-talk-end): after its pick this test is green - take the expectedFailure out then
-    @unittest.expectedFailure
+    # GCV-62 (TW207-M1-F1, fixed a8aa59d13): before the talk mode noticed the gone partner only at the next own line
+    # (cli_cmd_tnn.talk_state); handbook talk.txt: 'wenn die Station geht, endet es von selbst'
     def test_talk_partner_goes_ends_by_itself(self):
         """ handbook: 'wenn die Station geht, endet es von selbst' - without a line of the user """
         sa, sb = self._talk('MD1TTG', 'MD1TTH')
@@ -313,7 +311,8 @@ class TalkIdleHandbookTest(unittest.TestCase):
         self.assertEqual(cli_cmd_beacon.TEXT_MAX, 79)
 
 
-globals().update(form_classes(_Chat))
+# one module per form (each under 5 min): real and delay in test_cli_states_chat_real_tw / _delay_tw
+globals().update(form_classes(_Chat, forms=('mock',)))
 
 if __name__ == '__main__':
     unittest.main()
