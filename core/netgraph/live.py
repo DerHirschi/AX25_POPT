@@ -4,6 +4,7 @@ core fills itself from the typed livepath events, its storage in the config area
 takeover of gui_pacman / netplan.
 
     learn_livepath(core, ch_id, port_id, my_call, hops, reset)   the hops of a livepath event into the edge list
+    learn_onward_edge(core, port_id, prev, call, kind)           a confirmed onward connect (CORE-FWDCONN-R83)
     forget_path(core, ch_id)                                     disconnect: the channel path is emptied
     onward_kind(core, prev, call, port_id)                              §3.3: (kind, cert) of an onward connect
 
@@ -49,9 +50,11 @@ class LiveEdges:
         self._max, self._port_max, self._next_max = int(edges_max), int(port_max), int(next_max)
 
     # ---- learning ---------------------------------------------------------------------------------------------
-    def learn(self, ch_id: int, port_id: int, my_call: str, hops, now: float = None, reset: bool = False) -> int:
+    def learn(self, ch_id: int, port_id: int, my_call: str, hops, now: float = None, reset: bool = False,
+              edges: bool = True) -> int:
         """ the hops of one event, after the channel's path (reset: the path starts at my_call); returns the
-        number of edges learnt. Only edges of this connection, with its port (review F5) """
+        number of edges learnt. Only edges of this connection, with its port (review F5). edges=False: the path
+        only (an onward connect before its confirmation, CORE-FWDCONN-R83: learn_edge later) """
         now = time.time() if now is None else float(now)
         if not ch_id and not reset:
             return 0            # channel 0 keeps no path: an onward hop there has no known start
@@ -73,7 +76,7 @@ class LiveEdges:
                     del path[back[-1] + 1:]         # 'reconnected to' an earlier hop: back there, nothing learnt
                     prev = name
                     continue
-                if prev and prev != name:
+                if edges and prev and prev != name:
                     self._add(prev, name, int(port_id), kind, now, now, 1, proven)
                     n += 1
                 if not path or path[-1]['call'] != name:
@@ -86,6 +89,19 @@ class LiveEdges:
                 self.dirty = True
                 self.version += 1
         return n
+
+    def learn_edge(self, a: str, b: str, port_id: int, kind: str, now: float = None) -> int:
+        """ one unproven edge a -> b of a confirmed onward connect (CORE-FWDCONN-R83); 1 if learnt """
+        hop_a, hop_b = _hop((a, kind, False, '')), _hop((b, kind, False, ''))
+        if hop_a is None or hop_b is None or hop_a[0] == hop_b[0]:
+            self.refused += 1
+            return 0
+        now = time.time() if now is None else float(now)
+        with self._lock:
+            self._add(hop_a[0], hop_b[0], int(port_id), kind, now, now, 1, False)
+            self.dirty = True
+            self.version += 1
+        return 1
 
     def reset(self, ch_id: int):
         with self._lock:
@@ -246,18 +262,33 @@ def _store(core):
     return getattr(core, 'net_live', None)
 
 
-def learn_livepath(core, ch_id: int, port_id: int, my_call: str, hops, reset: bool = False) -> list:
+def learn_livepath(core, ch_id: int, port_id: int, my_call: str, hops, reset: bool = False,
+                   edges: bool = True) -> list:
     """ the hops of a livepath event into the core's live edges (if it has the store); returns the hops as lists
-    for the event fields my_call / hops (§4.1). Never raises: the event goes out anyway """
+    for the event fields my_call / hops (§4.1). edges=False: the channel's path only, no edge (an onward connect
+    before its confirmation, §3.3). Never raises: the event goes out anyway """
     hops = list(hops or ())
     store = _store(core)
     if store is not None:
         try:
-            store.learn(ch_id, port_id, my_call, hops, reset=reset)
+            store.learn(ch_id, port_id, my_call, hops, reset=reset, edges=edges)
         except Exception:       # noqa: BLE001  the edge list is the picture only, the connection goes on
             logger.exception('netgraph: livepath not learnt')
     # Security KANN 1 (SECURITY>CORE-65): only checked hops go into the event, in the form the store keeps
     return [list(h) for h in (_hop(raw) for raw in hops) if h is not None]
+
+
+def learn_onward_edge(core, port_id: int, prev: str, call: str, kind: str) -> int:
+    """ CORE-FWDCONN-R83 (§3.3): the edge prev -> call of an onward connect, once the next prompt or C text of
+    the node confirmed it. Never raises """
+    store = _store(core)
+    if store is None:
+        return 0
+    try:
+        return store.learn_edge(prev, call, port_id, kind)
+    except Exception:       # noqa: BLE001  the edge list is the picture only, the connection goes on
+        logger.exception('netgraph: onward edge not learnt')
+        return 0
 
 
 def forget_path(core, ch_id: int):

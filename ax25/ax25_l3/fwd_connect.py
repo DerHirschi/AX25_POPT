@@ -39,6 +39,24 @@ a mail, a foreign station's text): the link took a call it never connected to. N
    (call_by_alias), and only when the current hop is a node the sysop set (user DB TYP NODE of source M: the caller
    checks). The first answer uses it up, so do an end answer and any other line of the node but a progress line
    ('Link setup', 'Trying'). An expected connect (1.) goes first; its destination check is never bypassed.
+7. CORE-FWDCONN-R83 (user decision 31.12., table tests/fixtures/fwd_connect_expect.json):
+   a) a bare 'Connected to [ALIAS:]CALL' (no '***', no node prefix: Linux NET/ROM, unknown nodes) is an answer
+      only while our own connect waits for it (1., or a script's expect_onward_connect), never in the short
+      command's window (6.) nor on a running link.
+   b) back lines and end lines count at a line start of the joined stream (4.), never quoted ('> ...': no match)
+      and never in a read window: after a line of ours that reads (READ_WORDS: R 12, RN, L, LM ...) until the next
+      prompt of the remote side (a frame ends with a prompt-shaped tail, or with the learnt prompt), our next
+      other line, or READ_WINDOW_S.
+   c) end: 'Link to X lost', 'Disconnected fm X', '*** X disconnected' with X the CURRENT call (and a hop below
+      it): the hop goes, the link is back on the hop below, unproven as after a reconnect. During an expectation
+      such a line stays the end answer of 1.
+   d) the call changes at once (channel, live path), the ROUTE (live edge, NETZ_LAGEBILD 3.3) only after the
+      next lines confirm it (RouteCheck): the expected call in a following line or prompt, or the prompt learnt
+      for it. Another call in the prompt, a prompt without it, ROUTE_CHECK_LINES lines or ROUTE_CHECK_S without
+      it: 'nicht eindeutig' (uncertain), no edge.
+   e) prompts are learnt per link in memory only (PromptBook): a prompt-shaped frame end seen twice on one hop;
+      digit fields (time, date, counter, channel) become variable fields, calls stay fixed; ASCII art (frames,
+      pictures, runs of one sign) never; at most PROMPT_LEN chars, PROMPTS_PER_HOP per hop, PROMPT_HOPS hops.
 Formats from the node manuals and own captures, no foreign source code. Protocol code, no Tk.
 """
 import re
@@ -78,7 +96,7 @@ _BACK = re.compile(rb'^\s*(?:\*\*\*\s*|' + _NODE + rb'\s*)?(?:reconnected\s+to|r
 _END = re.compile(rb'^\s*(?:\*\*\*\s*|' + _NODE + rb'\s*)?(?:(?:busy\s+f(?:ro)?m|failure\s+with|link\s+failure|no\s+route'
                   rb'|node\s+not\s+(?:available|avilabile)|node\s+busy|link\s+table\s+full'
                   rb'|circuit\s+table\s+full|port\s+not\s+in\s+use|failed\s+to\s+connect\s+to|link\s+busy'
-                  rb'|disconnected\s+fm)\b|disconnected\s*$)', re.I)
+                  rb'|disconnected\s+fm|link\s+to\s+\S+\s+lost)\b|disconnected\s*$)', re.I)
 # progress lines of a node while it builds the onward connect (TNN 'Link setup...', TheNet/BPQ 'Trying ...',
 # 'Connecting ...'): they do not use up the typed window (6.)
 _PROGRESS = re.compile(rb'^\s*(?:\*\*\*\s*|' + _NODE + rb'\s*)?(?:link\s+setup|trying|connecting|please\s+wait|wait)\b',
@@ -92,6 +110,26 @@ _ALIAS = re.compile(r'[A-Z0-9#_\-]{2,6}')
 # GCV-73: in the CB net a pure number is a call ('C 1234'); 1 or 2 digits are a node port ('C 2 MD1ABC'), 3 digits
 # chat (Security NIT 6: 'C 123')
 _NUMBER_CALL = re.compile(r'[0-9]{4,6}(?:-(?:[0-9]|1[0-5]))?')
+
+
+# 7a: the bare answer (no '***', no node prefix); only while our own connect waits (onward_rx)
+_BARE_CONNECT = re.compile(rb'^\s*connected\s+to\s+(?P<dest>\S+)', re.I)
+# 7c: the end of the current hop, the node below speaks again (Q-NE 3)
+_END_HOP = re.compile(rb'^\s*(?:\*\*\*\s*|' + _NODE + rb'\s*)?(?:link\s+to\s+(?P<a>\S+)\s+lost\b'
+                      rb'|disconnected\s+fm\s+(?P<b>\S+)|(?P<c>[A-Za-z0-9:\-]{1,16})\s+disconnected\s*$)', re.I)
+# 7b: lines of ours that read a mail or a list: until the next prompt their text is no node's line
+READ_WORDS = frozenset(('R', 'RN', 'RM', 'RA', 'READ', 'L', 'LM', 'LN', 'LL', 'LB', 'LR', 'LA', 'LIST'))
+READ_WINDOW_S = 600.0
+ROUTE_CHECK_LINES = 12
+ROUTE_CHECK_S = 60.0
+PROMPT_LEN = 80
+PROMPTS_PER_HOP = 4
+PROMPT_HOPS = 8
+_PROMPT_CANDIDATES = 8
+_PROMPT_END = frozenset('>}]:#$?')
+_ART_RUN = re.compile(r'([^\w\s])\1{3,}')
+_WORDS = re.compile(r'[A-Z0-9][A-Z0-9\-]*')
+_DIGIT_FIELD = re.compile(r'(?<![A-Za-z0-9\-])\d+(?![A-Za-z0-9])')
 
 
 def is_monitor_line(line: bytes) -> bool:
@@ -118,6 +156,126 @@ def parse_answer(line: bytes):
     if bare and not any(c.isdigit() for c in call):
         return None         # 'Returned to the menu', 'Returned to Node': a bare form needs a real call (with a digit)
     return again, call, alias
+
+
+def parse_bare_connect(line: bytes):
+    """ 7a: (call, alias) of a bare 'Connected to [ALIAS:]CALL' line, else None (parse_answer: None for it) """
+    if is_monitor_line(line):
+        return None
+    m = _BARE_CONNECT.match(line)
+    if m is None:
+        return None
+    dest = m.group('dest').decode('ASCII', 'ignore').strip('.,;()[]<>')
+    alias, _sep, call = dest.rpartition(':')
+    call = call.upper()
+    if not (is_call(call) or _NUMBER_CALL.fullmatch(call)):
+        return None
+    return call, alias
+
+
+def parse_end_hop(line: bytes):
+    """ 7c: the call of an end line ('Link to X lost', 'Disconnected fm X', '*** X disconnected'), else None """
+    if is_monitor_line(line):
+        return None
+    m = _END_HOP.match(line)
+    if m is None:
+        return None
+    dest = (m.group('a') or m.group('b') or m.group('c') or b'').decode('ASCII', 'ignore').strip('.,;()[]<>')
+    call = dest.rpartition(':')[2].upper()
+    if not (is_call(call) or _NUMBER_CALL.fullmatch(call)):
+        return None
+    return call
+
+
+def is_read_command(line: bytes) -> bool:
+    """ 7b: a line of ours that reads a mail or a list (R 12, RN, L, LM ...) """
+    try:
+        words = bytes(line).decode('ASCII').upper().split()
+    except UnicodeDecodeError:
+        return False
+    return bool(words) and words[0] in READ_WORDS
+
+
+def names_call(text: str, call: str) -> bool:
+    """ the text names call as a word (SSID exact, -0 = none): 'NOA:MD2NOA} ' names MD2NOA """
+    want = _norm(call)
+    return bool(want) and any(_norm(w) == want for w in _WORDS.findall(str(text or '').upper()))
+
+
+def calls_in(text: str) -> list:
+    return [_norm(w) for w in _WORDS.findall(str(text or '').upper()) if is_call(w)]
+
+
+def is_ascii_art(text: str) -> bool:
+    """ 7e: frames, banners and pictures: runs of one sign, more signs than letters and digits """
+    body = str(text or '').strip()
+    if not body or _ART_RUN.search(body):
+        return True
+    if len(body) > 2 and body[0] == body[-1] and not body[0].isalnum():
+        return True                 # '| ... |', '* ... *': a frame line
+    signs = sum(1 for c in body if not c.isalnum() and not c.isspace())
+    return signs * 2 > sum(1 for c in body if c.isalnum())
+
+
+def prompt_shape(tail: bytes):
+    """ 7b/7e: the text of a frame end without CR that looks like a prompt ('NOA:MD2NOA} ', '(12) MD4USR BBS> ',
+        'MD2NOA 12:03:44> '), else None. Never a quote ('> ...') nor ASCII art """
+    text = bytes(tail or b'').decode('ASCII', 'ignore').strip()
+    if len(text) < 2 or len(text) > PROMPT_LEN or text[-1] not in _PROMPT_END or text[0] == '>':
+        return None
+    if not any(c.isalnum() for c in text) or is_ascii_art(text):
+        return None
+    return text
+
+
+def prompt_pattern(text: str) -> str:
+    """ 7e: the prompt with its digit fields (time, date, counter, channel) as '#'; calls stay as they are """
+    return _DIGIT_FIELD.sub('#', text.replace('#', '\\#'))
+
+
+class PromptBook:
+    """ 7e: the prompts of the remote hops of one link, in memory only, bounded """
+
+    def __init__(self):
+        self.seen = {}          # hop -> {pattern: count}
+        self.learnt = {}        # hop -> [pattern]
+
+    def note(self, hop: str, text: str) -> bool:
+        """ a prompt-shaped frame end on this hop; True when it is (now) a learnt prompt of the hop """
+        pattern = prompt_pattern(text)
+        known = self.learnt.get(hop, [])
+        if pattern in known:
+            return True
+        seen = self.seen.setdefault(hop, {})
+        seen[pattern] = seen.get(pattern, 0) + 1
+        if seen[pattern] >= 2:
+            del seen[pattern]
+            if len(known) >= PROMPTS_PER_HOP:
+                known.pop(0)
+            self.learnt[hop] = known + [pattern]
+            self._trim(self.learnt)
+            return True
+        while len(seen) > _PROMPT_CANDIDATES:
+            seen.pop(next(iter(seen)))
+        self._trim(self.seen)
+        return False
+
+    @staticmethod
+    def _trim(book: dict):
+        while len(book) > PROMPT_HOPS:
+            book.pop(next(iter(book)))
+
+    def matches(self, hop: str, text: str) -> bool:
+        return bool(text) and prompt_pattern(text) in self.learnt.get(hop, ())
+
+
+class RouteCheck:
+    """ 7d: a call change that waits for its confirmation (the route only then) """
+
+    def __init__(self, call: str, prev: str, kind: str, back: bool, now: float):
+        self.call, self.prev, self.kind, self.back = call, prev, kind, back
+        self.until = now + ROUTE_CHECK_S
+        self.lines = 0
 
 
 def is_end_answer(line: bytes) -> bool:
@@ -267,6 +425,10 @@ class FwdConnect:
         self.rx_buf = b''           # the line in work (no CR yet)
         self.rx_broken = False      # ... does not start at a line start (too long, data passed by: rx_gap)
         self.rx_mon_carry = False   # the last line of the last frame was a monitor head: skip the next line
+        self.read_until = 0.0       # 7b: a read command of ours, its text is no node's line until the prompt
+        self.prompts = PromptBook()  # 7e
+        self.route = None           # 7d: RouteCheck of the last call change
+        self.route_result = None    # 7d: 'confirmed' / 'uncertain' of the last finished check (tests, log)
 
     def note_tx(self, data: bytes, now: float):
         """ text our side sends over the link: a connect command line sets the expectation """
@@ -283,6 +445,8 @@ class FwdConnect:
             if i == 0 and first_broken:
                 continue
             target = command_target(line)
+            if line.strip():
+                self.read_until = now + READ_WINDOW_S if is_read_command(line) else 0.0
             if target:
                 self.expect_target(target, now)
             elif line.strip():
@@ -352,6 +516,56 @@ class FwdConnect:
 
     def typed_used(self):
         self.typed_until = 0.0
+
+    def reading(self, now: float) -> bool:
+        """ 7b: a read command of ours went out and no prompt came since """
+        if self.read_until and now > self.read_until:
+            self.read_until = 0.0
+        return bool(self.read_until)
+
+    def end_hop(self, call: str, current: str):
+        """ 7c: an end line naming the CURRENT call: the hop below (call, alias, call_by_alias), taken off the stack;
+            else None (a call deeper on the stack, a foreign one, no hop below) """
+        if not self.hops or _norm(call) != _norm(current):
+            return None
+        return self.hops.pop()
+
+    def check_route(self, call: str, prev: str, kind: str, back: bool, now: float):
+        """ 7d: a call change waits for its confirmation; an open check before it ends 'uncertain' """
+        finished = self.route_done('uncertain') if self.route is not None else None
+        self.route = RouteCheck(norm_call(call), norm_call(prev), kind, back, now)
+        self.route_result = None
+        return finished
+
+    def route_done(self, result: str):
+        check, self.route = self.route, None
+        self.route_result = result
+        return check, result
+
+    def route_line(self, text: str, now: float, prompt: bool = False):
+        """ 7d: a line (or, prompt=True, a prompt-shaped frame end) after the change: (check, result) when it decides
+            the open check, else None """
+        check = self.route
+        if check is None:
+            return None
+        if names_call(text, check.call) or self.prompts.matches(check.call, text):
+            return self.route_done('confirmed')
+        check.lines += 1
+        if prompt or now > check.until or check.lines >= ROUTE_CHECK_LINES:
+            return self.route_done('uncertain')
+        return None
+
+    def frame_end(self, current: str, now: float):
+        """ 7b/7d/7e: the tail of the frame (no CR yet) is looked at as a prompt: it learns the prompt of the hop,
+            ends a read window and decides an open route check. Returns the decided check or None """
+        text = prompt_shape(self.rx_buf) if not self.rx_broken else None
+        if text is None:
+            if self.route is not None and now > self.route.until:
+                return self.route_done('uncertain')
+            return None
+        self.prompts.note(_norm(current), text)
+        self.read_until = 0.0
+        return self.route_line(text, now, prompt=True)
 
     def back_to(self, call: str, alias: str):
         """ 'reconnected to': the nearest hop below that matches (call, alias, call_by_alias); it and the hops above

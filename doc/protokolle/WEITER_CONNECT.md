@@ -37,6 +37,21 @@ gelernt hat, genügt nicht. Das Rufzeichen gilt dann als unbestätigt: keine SYS
 Fremden, Logbuch mit „(unbestätigt)“. Damit Kurzbefehle wie „m“ übernommen werden, trägt der Sysop den Typ NODE
 im User-DB-Eintrag des Knotens ein.
 
+**Neu R83 (Nutzerentscheidung 31.12., CORE-FWDCONN-R83, Abschnitt 3.7):**
+
+- Ein blankes „Connected to X“ ohne „***“ und ohne Knotenpräfix (Linux-NET/ROM, unbekannte Knoten) zählt nur,
+  solange unser eigener C wartet.
+- „Reconnected to“ und die neuen Endzeilen („Link to X lost“, „Disconnected fm X“, „*** X disconnected“) zählen:
+  - am Zeilenanfang des zusammengesetzten Stroms, auch über Frames hinweg;
+  - nie zitiert;
+  - nie im Lesefenster, also nach unserem R, RN, L, LM … bis zum nächsten Prompt.
+- Eine Endzeile nimmt nur den aktuellen Hop ab.
+- Der Kanal wechselt sofort. Als Route (Live-Kante) zählt der Wechsel erst, wenn der nächste Prompt oder C-Text
+  das Rufzeichen nennt. Sonst ist er „nicht eindeutig“ und zählt nicht.
+- Prompts lernt PoPT je Verbindung, nur im Speicher und begrenzt:
+  - Uhrzeit und Zähler werden als Muster gelernt;
+  - ASCII-Art nie.
+
 **Neu (MUSS, Befund DEV-Security):** Nach einem Rufzeichenwechsel durch eine solche Zeile meldet sich PoPT bei
 der neuen Gegenstation nie automatisch mit SYS an. Den SYS-Login startet der Nutzer selbst.
 
@@ -233,6 +248,73 @@ When an answer is taken (3.1 step 2 or 3.3):
 - The window is used up by the first answer, by an end answer (2.2) and by any other non-empty line of the node
   except a progress line (`Link setup`, `Trying`, `Connecting`, `wait`).
 - An expectation (3.1) goes first: an answer that does not fit it is ignored and never falls back to the window.
+
+### 3.7 Bare answers, read window, end lines, route confirmation, prompts (R83, user decision 31.12.)
+
+CORE-FWDCONN-R83 (`fwd_connect.py` rules 7a-7e). Expectation table of the Testwache:
+`tests/fixtures/fwd_connect_expect.json`. Tests: `tests/test_fwd_connect_matrix_r83.py`.
+
+1. **Bare answer.** A `Connected to [ALIAS:]CALL` without `***` and without node prefix (Linux NET/ROM, unknown
+   nodes) is an answer (3.1, 3.2) **only while an expectation is open**. Our connect command counts, and so does
+   a connect script's `expect_onward_connect`.
+   - It never counts in the short command's window (3.6) or on a running link.
+   - Its call must be a call (with a digit) or a number call.
+   - It takes the expectation as any answer does. A connect script step therefore goes on once: a bare and a
+     `***` form in one frame give one hop. A late bare line to an answered step is foreign text.
+   - The parser keeps `parse_answer` as before (`None` for the bare form). The bare form is a separate
+     `parse_bare_connect`.
+2. **Where back and end lines count.**
+   - At a line start of the joined receive stream (3.5), so also in the middle of a frame after `Link setup to …`
+     and over frames (PacLen 60/80).
+   - Never quoted: a line starting with `>` does not match.
+   - Never in the **read window**. It opens with a line of ours whose first word is a read command
+     (`READ_WORDS`: R, RN, RM, RA, READ, L, LM, LN, LL, LB, LR, LA, LIST). It ends at the first of:
+     - the next prompt of the remote side (a frame ending in a prompt-shaped tail, 3.7.5);
+     - our next other line;
+     - `READ_WINDOW_S` (600 s).
+   - Connect answers to an open expectation are not affected by the read window.
+3. **End lines.** `Link to X lost`, `Disconnected fm X` and `*** X disconnected` (optionally with `***` or a node
+   prefix) count when X is the **current** call and a hop lies below it.
+   - The current hop is taken off and the link goes to the hop below. The stored call and alias are used, the
+     call is unproven (`call_by_reconnect`), and the steps are those of 3.4.
+   - X deeper on the stack, a foreign X, or a bare `*** DISCONNECTED`: nothing.
+   - While an expectation is open, such a line is the end answer of 2.2 (`Link to X lost` is in that list now).
+   - A `reconnected to` the same hop afterwards changes nothing (it is no hop below any more).
+4. **Route confirmation.** The call, the channel and the live path change at once, as before. The live edge
+   (NETZ_LAGEBILD 3.3, `learn_livepath(edges=False)`, later `learn_onward_edge`) is learnt only when the change
+   is confirmed.
+   - **Confirmed:** a following line of the remote side (C text), or the prompt at a frame end, names the
+     expected call as a word (SSID exact, `-0` = none), or the prompt learnt for that call comes.
+   - **Not clear (`nicht eindeutig`):** one of these comes first:
+     - a prompt-shaped frame end without the call, also one naming another node;
+     - `ROUTE_CHECK_LINES` (12) lines without the call;
+     - `ROUTE_CHECK_S` (60 s);
+     - the next change.
+     Then there is no edge and an INFO log line. A back or end line learns no edge either way: the path goes
+     back.
+   - The change line itself confirms nothing.
+5. **Prompts.** A frame end without CR is prompt-shaped when all of these hold:
+   - it is 2 to `PROMPT_LEN` (80) characters long;
+   - it ends with one of `> } ] : # $ ?`;
+   - it does not start with `>`;
+   - it holds a letter or digit;
+   - it is no ASCII art: no run of four equal signs, no line framed by the same sign (`| … |`), and not more
+     than half as many signs as letters and digits.
+
+   Each link learns, in memory only, the prompts of its hops (`PromptBook`):
+   - A prompt-shaped frame end seen twice on the same hop is learnt.
+   - Digit fields (time, date, counter, channel number) become variable fields; calls stay fixed
+     (`MD2NOA 12:03:44>` → `MD2NOA #:#:#>`).
+   - Limits: `PROMPTS_PER_HOP` (4) prompts per hop, `PROMPT_HOPS` (8) hops, at most 8 candidates per hop; the
+     oldest goes first.
+   - Nothing is written to disk. A new link starts empty.
+   - A learnt prompt confirms the route of its hop (3.7.4) and ends a read window.
+6. **Proposals of the table that are not built.** They stay open until the coordinator or the user decides:
+   - TNN-22: `Node / User unknown! Please specify port …` as fail;
+   - M-12: a back ends an open expectation;
+   - V-18: a status after a progress text in the same line.
+
+   The test runs the proposals only with `POPT_FUNK_FWD_VORSCHLAG=1`.
 
 ## 4. States
 

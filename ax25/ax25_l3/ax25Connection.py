@@ -19,7 +19,7 @@ from ax25.ax25_l3.ax25Pid8 import Pid8Reassembler, segment, PID_SEGMENT
 from ax25.ax25_l3.rnr_courtesy import (COURTESY_BOOL, COURTESY_INT, NO_COURTESY_PORT_TYPES, REASONS, STATES,
                                        Courtesy, courtesy_cfg)
 from ax25.ax25_l3.fwd_connect import (answer_by_alias, by_alias, fwd_state, is_end_answer, is_progress_line, norm_call,
-                                      parse_answer,
+                                      parse_answer, parse_bare_connect, parse_end_hop,
                                       target_matches, alias_hop_is_own)
 from cfg.constant import TAG_QSO_PRP_STATUS_RX, TAG_QSO_PRP_STATUS_TX, CLI_TYP_PIPE, CLI_TYP_NO_CLI, CLI_TYP_TASK_FWD, \
     CLI_TYP_TNC, CLI_TYP_NODE, CLI_TYP_CONVERSE, CLI_TYP_MCAST
@@ -252,112 +252,175 @@ def onward_rx(conn, raw_data: bytes) -> bool:
     now = time.time()
     fwd = fwd_state(conn)
     data = fwd.rx_lines(raw_data)
-    if not data:
-        return False
-    # KOORDINATION>AX25-34: only an expected onward connect (our connect command before it) and a reconnect to
-    # the hop below; TNN and TheNet/BPQ formats (fwd_connect)
-    answers = [parse_answer(line) for line in data]
-    uid = getattr(conn, 'uid', '')
-    for line, answer in zip(data, answers):
-        if answer is None:
-            if fwd.expecting(now) is not None and is_end_answer(line):
-                logger.debug(f"Conn {uid}: onward connect to {fwd.expect['target']} did not come off")
-                fwd.expect = None
-            if fwd.typed(now) and line.strip() and not is_progress_line(line):
-                fwd.typed_used()        # 6.: any other line of the node ends the short command's window
+    changed = False
+    for line in data:
+        if changed:
+            # one change per frame, as before: the rest is the new hop's text, it may confirm the route (7d)
+            if fwd.route is None:
+                break
+            _route_decided(conn, fwd.route_line(line.decode('ASCII', 'ignore'), now))
             continue
-        again, call, alias = answer
-        typed = False
-        tmp_line = line.decode('ASCII', 'ignore').strip()
-        if again:
+        if _onward_line(conn, fwd, line, now):
+            changed = True
+    if changed or data or fwd.rx_buf:
+        # CORE-FWDCONN-R83 7b/7d/7e: the frame end as a prompt (learnt, end of a read window, the route decided)
+        _route_decided(conn, fwd.frame_end(norm_call(conn.to_call_str), now))
+    return changed
+
+
+def _onward_line(conn, fwd, line: bytes, now: float) -> bool:
+    """ one complete line of the remote side: True when it changed the link's call """
+    if fwd.route is not None:
+        # CORE-FWDCONN-R83 7d: the lines after a call change confirm its route (or not)
+        _route_decided(conn, fwd.route_line(line.decode('ASCII', 'ignore'), now))
+    uid = getattr(conn, 'uid', '')
+    answer = parse_answer(line)
+    bare = False
+    reading = fwd.reading(now)
+    end_call = None
+    if answer is None:
+        if fwd.expecting(now) is not None and is_end_answer(line):
+            logger.debug(f"Conn {uid}: onward connect to {fwd.expect['target']} did not come off")
+            fwd.expect = None
+            return False
+        found = parse_bare_connect(line) if fwd.expecting(now) is not None else None
+        if found is not None:
+            # 7a: a bare 'Connected to' only while our own connect waits (Linux NET/ROM, unknown nodes)
+            answer, bare = (False, found[0], found[1]), True
+        else:
+            end_call = parse_end_hop(line) if fwd.expecting(now) is None else None
+            if end_call is None:
+                if fwd.typed(now) and line.strip() and not is_progress_line(line):
+                    fwd.typed_used()        # 6.: any other line of the node ends the short command's window
+                return False
+    tmp_line = line.decode('ASCII', 'ignore').strip()
+    typed = False
+    if end_call is not None or answer[0]:
+        if reading:
+            # 7b: the text of a mail or a list we read (until the next prompt), no node's line
+            logger.debug(f"Conn {uid}: '{safe_text(tmp_line)}' ignored, in the read window")
+            return False
+        if end_call is not None:
+            # 7c: the current hop is gone, the node below speaks again
+            hop = fwd.end_hop(end_call, conn.to_call_str)
+            if hop is None:
+                logger.debug(f"Conn {uid}: '{safe_text(tmp_line)}' ignored, {end_call} is not the current hop "
+                             f"above a hop below")
+                return False
+        else:
             # KOORDINATION>AX25-46, PP AX25-50: any hop below, also without our leave command (the remote side
             # ended by itself)
+            again, call, alias = answer
             hop = fwd.back_to(call, alias)
             if hop is None:
                 logger.debug(f"Conn {uid}: '{tmp_line}' ignored, {call} was no hop below on this link")
-                continue
-            call, alias = hop[0], hop[1]   # MUSS AX25-36, PP AX25-50: the stored hop and its alias
-            # SECURITY>CORE-35 SOLL: a hop entry without its state counts as unproven
-            unproven = hop[2] is not False if len(hop) > 2 else True
-            reconnect = True
-            fwd.typed_used()                # CORE-35 KANN: the reconnect is the answer to the line before it
-        else:
-            expect = fwd.expecting(now)
-            if expect is None:
-                # fwd_connect 6.: after a line of ours without connect command ('m' of a node), only on a node
-                # the sysop set, always unproven (Security SECURITY>CORE-32/33)
-                if not fwd.typed(now) or not hop_is_node(conn):
-                    logger.debug(f"Conn {uid}: '{safe_text(tmp_line)}' ignored, no connect command of ours "
-                                 f"before it")
-                    continue
-                typed = True
-                fwd.typed_used()
-            elif not target_matches(expect['target'], call, alias):
-                # never another destination than typed (Security SOLL S1): foreign text in the window
-                logger.debug(f"Conn {uid}: '{tmp_line}' ignored, not the destination {expect['target']}")
-                continue
-            elif alias_hop_is_own(expect['target'], call):
-                # BBS-243 a): an alias target resolved to one of our own calls - never our own next hop
-                logger.info(f"Conn {uid}: '{safe_text(tmp_line)}' ignored, alias {expect['target']} names an own "
-                            f"call")
-                continue
-            unproven = True if typed else answer_by_alias(expect['target'], call)    # GCV-73
-            reconnect = False
-            fwd.hops.append((norm_call(conn.to_call_str), str(getattr(conn, '_to_call_alias', '') or ''),
-                             getattr(conn, 'call_by_alias', False) is True))
-            if not typed:
-                fwd.expect = None
+                return False
+        call, alias = hop[0], hop[1]   # MUSS AX25-36, PP AX25-50: the stored hop and its alias
+        # SECURITY>CORE-35 SOLL: a hop entry without its state counts as unproven
+        unproven = hop[2] is not False if len(hop) > 2 else True
+        reconnect = True
+        fwd.typed_used()                # CORE-35 KANN: the reconnect is the answer to the line before it
+    else:
+        again, call, alias = answer
+        expect = fwd.expecting(now)
+        if expect is None:
+            # fwd_connect 6.: after a line of ours without connect command ('m' of a node), only on a node
+            # the sysop set, always unproven (Security SECURITY>CORE-32/33)
+            if bare or not fwd.typed(now) or not hop_is_node(conn):
+                logger.debug(f"Conn {uid}: '{safe_text(tmp_line)}' ignored, no connect command of ours "
+                             f"before it")
+                return False
+            typed = True
             fwd.typed_used()
-        call = norm_call(call)                  # SOLL 4: 'MD6NOD-0' is MD6NOD (user DB, logbook)
-        old_call = conn.to_call_str
-        conn.to_call_str = call
-        conn._to_call_alias = alias
-        conn.call_by_alias = unproven       # before the user DB entry and the CLI (R43)
-        conn.call_by_reconnect = reconnect
-        conn.call_by_line = True
-        if reconnect:
-            # Security AX25-39 NIT: old and new call, so a wrong assignment can be followed in the log
-            log_throttled(logger, logging.INFO, ('fwd_reconnect', uid),
-                          f"Conn {uid}: {old_call} -> back to {call} on the node's 'reconnected to', unproven "
-                          f"(no SYS auto login)")
-        elif typed:
-            logger.info(f"Conn {uid}: {safe_text(old_call)} -> {safe_text(call)} taken from the node's answer "
-                        f"after a line of ours without connect command, unproven (CLI rights, user DB type, "
-                        f"no SYS auto login)")
-        elif unproven:
-            logger.info(f"Conn {uid}: {call} taken from the node's answer to an alias, unproven for CLI rights "
-                        f"and the user DB type")
-        conn.tx_byte_count  = 0
-        conn.rx_byte_count  = 0
-        conn.rx_buf_rawData = bytearray()
-        conn._set_user_db_ent()
-        #conn._set_packet_param()
-        conn._reinit_cli()
-        # Security SOLL 2 (SECURITY>CORE-32): an unproven call is marked in the logbook
-        book_line = f"{safe_text(tmp_line, 120)} (unbestätigt)"     # call_by_line: always (CORE>RECHTE-5)
-        LOG_BOOK.info(fmt_logbook(int(conn.ch_index), conn.my_call_str, book_line, conn.uid, int(conn.port_id)))
-        gui = conn._popt_handler.get_gui()
-        if hasattr(gui, 'add_LivePath_plot') and hasattr(gui, 'on_channel_status_change'):
-            # the reached call is spoken on the user channels 1-10 only, never on a service connection (forward
-            # task, BBS forward ...: KOORDINATION>CORE-54, conn_sound_ok); wait=False: interrupts the connect
-            # announcement instead of queueing behind it. As before only with a window (TODO)
-            announce = getattr(getattr(conn._popt_handler, 'connection_manager', None), 'announce_call', None)
-            if callable(announce):
-                announce(conn, str(conn.to_call_str))
-        # S1 U4 (CORE>AX25-35): live path and channel state as UI events, no call into the window
-        # NETZ_LAGEBILD 4.1 (D3): the reached call as an onward hop, kind of 3.3, never proven
-        from core.netgraph.live import learn_livepath, onward_kind
-        kind = onward_kind(conn._popt_handler, old_call, conn.to_call_str, conn.port_id)
-        hops = learn_livepath(conn._popt_handler, int(conn.ch_index), int(conn.port_id), str(conn.my_call_str),
-                              [[str(conn.to_call_str), kind, False, str(alias or '')]])
-        events = getattr(conn._popt_handler, 'ui_events', None)
-        if events is not None:
-            events.publish('livepath', node=str(conn.to_call_str), ch_id=int(conn.ch_index),
-                           port_id=int(conn.port_id), path=[], my_call=str(conn.my_call_str), hops=hops)
-            events.publish('channel_changed', what='channel')
-        # Maybe it's better to look at the whole string (include last frame)?
-        return True
-    return False
+        elif not target_matches(expect['target'], call, alias):
+            # never another destination than typed (Security SOLL S1): foreign text in the window
+            logger.debug(f"Conn {uid}: '{tmp_line}' ignored, not the destination {expect['target']}")
+            return False
+        elif alias_hop_is_own(expect['target'], call):
+            # BBS-243 a): an alias target resolved to one of our own calls - never our own next hop
+            logger.info(f"Conn {uid}: '{safe_text(tmp_line)}' ignored, alias {expect['target']} names an own "
+                        f"call")
+            return False
+        unproven = True if typed else answer_by_alias(expect['target'], call)    # GCV-73
+        reconnect = False
+        fwd.hops.append((norm_call(conn.to_call_str), str(getattr(conn, '_to_call_alias', '') or ''),
+                         getattr(conn, 'call_by_alias', False) is True))
+        if not typed:
+            fwd.expect = None
+        fwd.typed_used()
+    _onward_change(conn, fwd, tmp_line, call, alias, unproven, reconnect, typed, now)
+    return True
+
+
+def _onward_change(conn, fwd, tmp_line: str, call: str, alias: str, unproven: bool, reconnect: bool, typed: bool,
+                   now: float):
+    uid = getattr(conn, 'uid', '')
+    call = norm_call(call)                  # SOLL 4: 'MD6NOD-0' is MD6NOD (user DB, logbook)
+    old_call = conn.to_call_str
+    conn.to_call_str = call
+    conn._to_call_alias = alias
+    conn.call_by_alias = unproven       # before the user DB entry and the CLI (R43)
+    conn.call_by_reconnect = reconnect
+    conn.call_by_line = True
+    if reconnect:
+        # Security AX25-39 NIT: old and new call, so a wrong assignment can be followed in the log
+        log_throttled(logger, logging.INFO, ('fwd_reconnect', uid),
+                      f"Conn {uid}: {old_call} -> back to {call} on the node's 'reconnected to', unproven "
+                      f"(no SYS auto login)")
+    elif typed:
+        logger.info(f"Conn {uid}: {safe_text(old_call)} -> {safe_text(call)} taken from the node's answer "
+                    f"after a line of ours without connect command, unproven (CLI rights, user DB type, "
+                    f"no SYS auto login)")
+    elif unproven:
+        logger.info(f"Conn {uid}: {call} taken from the node's answer to an alias, unproven for CLI rights "
+                    f"and the user DB type")
+    conn.tx_byte_count  = 0
+    conn.rx_byte_count  = 0
+    conn.rx_buf_rawData = bytearray()
+    conn._set_user_db_ent()
+    #conn._set_packet_param()
+    conn._reinit_cli()
+    # Security SOLL 2 (SECURITY>CORE-32): an unproven call is marked in the logbook
+    book_line = f"{safe_text(tmp_line, 120)} (unbestätigt)"     # call_by_line: always (CORE>RECHTE-5)
+    LOG_BOOK.info(fmt_logbook(int(conn.ch_index), conn.my_call_str, book_line, conn.uid, int(conn.port_id)))
+    gui = conn._popt_handler.get_gui()
+    if hasattr(gui, 'add_LivePath_plot') and hasattr(gui, 'on_channel_status_change'):
+        # the reached call is spoken on the user channels 1-10 only, never on a service connection (forward
+        # task, BBS forward ...: KOORDINATION>CORE-54, conn_sound_ok); wait=False: interrupts the connect
+        # announcement instead of queueing behind it. As before only with a window (TODO)
+        announce = getattr(getattr(conn._popt_handler, 'connection_manager', None), 'announce_call', None)
+        if callable(announce):
+            announce(conn, str(conn.to_call_str))
+    # S1 U4 (CORE>AX25-35): live path and channel state as UI events, no call into the window
+    # NETZ_LAGEBILD 4.1 (D3): the reached call as an onward hop, kind of 3.3, never proven
+    from core.netgraph.live import learn_livepath, onward_kind
+    kind = onward_kind(conn._popt_handler, old_call, conn.to_call_str, conn.port_id)
+    # CORE-FWDCONN-R83 7d: the path at once, the edge only when the next prompt or C text confirms it
+    hops = learn_livepath(conn._popt_handler, int(conn.ch_index), int(conn.port_id), str(conn.my_call_str),
+                          [[str(conn.to_call_str), kind, False, str(alias or '')]], edges=False)
+    _route_decided(conn, fwd.check_route(conn.to_call_str, old_call, kind, reconnect, now))
+    events = getattr(conn._popt_handler, 'ui_events', None)
+    if events is not None:
+        events.publish('livepath', node=str(conn.to_call_str), ch_id=int(conn.ch_index),
+                       port_id=int(conn.port_id), path=[], my_call=str(conn.my_call_str), hops=hops)
+        events.publish('channel_changed', what='channel')
+
+
+def _route_decided(conn, decided):
+    """ CORE-FWDCONN-R83 7d: a confirmed onward connect learns its edge; a back / end learns none (the path went
+        back); 'nicht eindeutig' is logged and counts as no route """
+    if not decided:
+        return
+    check, result = decided
+    uid = getattr(conn, 'uid', '')
+    if result != 'confirmed':
+        logger.info(f"Conn {uid}: route {safe_text(check.prev)} -> {safe_text(check.call)} not clear (nicht "
+                    f"eindeutig): no prompt or text of {safe_text(check.call)} after the change, not counted")
+        return
+    if check.back:
+        return
+    from core.netgraph.live import learn_onward_edge
+    learn_onward_edge(conn._popt_handler, int(conn.port_id), check.prev, check.call, check.kind)
 
 
 
