@@ -818,6 +818,24 @@ def pin_restore(pin: str, before: str) -> list:
     return [] if want == got else [f'pin {pin} not back: before {before!r}, after {after!r} (set {args})']
 
 
+GPIO_RESTORE = os.environ.get('POPT_FUNK_GC_GPIO_RESTORE', '')     # '<pin>.<func>.<pull>.<level>', e.g. 17.op.pd.lo
+
+
+@unittest.skipUnless(GPIO_RESTORE and __import__('shutil').which('pinctrl'), 'POPT_FUNK_GC_GPIO_RESTORE not set')
+class TestGpioRestore(unittest.TestCase):
+    """ TESTWACHE R83: one pin back to a state read before (coordination's release only): GCLG lines """
+    def test_restore(self):
+        pin, func, pull, level = GPIO_RESTORE.split('.')
+        self.assertTrue(pin.isdigit() and int(pin) not in onewire_pins(), f'pin {pin}: not used (1-Wire)')
+        before = f'{pin}: {func} {"-- " if func == "op" else ""}{pull} | {level} // wanted'
+        now = pinctrl('get', pin)
+        print(f'GCLG restore {time.strftime("%H:%M:%S")} pin {pin} now {now!r}, wanted {before!r}', file=sys.stderr)
+        problems = pin_restore(pin, before)
+        print(f'GCLG restore {time.strftime("%H:%M:%S")} pin {pin} after {pinctrl("get", pin)!r} {problems}',
+              file=sys.stderr)
+        self.assertEqual([], problems)
+
+
 @unittest.skipUnless(__import__('shutil').which('pinctrl'), 'GPIO case: a Raspberry Pi with pinctrl (SUITE_PI=pi2)')
 class TestLiveGpio(LiveCase):
     """ side frame page GPIO and the pane 'GPIO status' with one pin of gpio_cfg (seed.seed_gpio): without
@@ -847,7 +865,9 @@ class TestLiveGpio(LiveCase):
 
     @classmethod
     def _gpio_back(cls) -> list:
-        problems = pin_restore(GPIO_PIN, getattr(cls, 'pin_before', '')) if GPIO_OUT.isdigit() else []
+        # TESTWACHE R83 (pi1 31.12. 07:38): the read-only run set the pin up as an input too (op lo -> ip) - the
+        # state before comes back in every run, not only after switching
+        problems = pin_restore(GPIO_PIN, getattr(cls, 'pin_before', ''))
         print(f'GCLG pin {GPIO_PIN} after: {pinctrl("get", GPIO_PIN)!r} (before {getattr(cls, "pin_before", "")!r})'
               f'{"; " + "; ".join(problems) if problems else ""}', file=sys.stderr)
         return problems
