@@ -229,6 +229,26 @@ def hop_is_node(conn) -> bool:
 
 
 
+def _hold_while_setup(conn, data, gui_echo, file_trans, use_prp, from_cli) -> bool:
+    """ GCV-53: text given while our connect is set up (state 2, SABM out, no UA yet) waits here and goes after
+        the UA, in its order, with its QSO echo only then (behind '*** Connected to'): before, S2's accept
+        emptied the send buffer - the text never went out, but the QSO showed it as sent. No link (DM, T1/N2,
+        end): it is dropped, never shown as sent. Not during our own link reset (FRMR): its data stays as it is.
+        A function (as fwd_state): test stand-ins call send_data unbound """
+    state = conn.__dict__.get('_l3_state_exec')
+    if file_trans or getattr(state, 'stat_index', 0) != 2 or conn.__dict__.get('_own_link_reset'):
+        return False
+    conn.__dict__.setdefault('_setup_held', []).append((bytes(data), gui_echo, use_prp, from_cli))
+    return True
+
+
+def _drop_setup_held(conn):
+    held, conn.__dict__['_setup_held'] = conn.__dict__.get('_setup_held') or [], []
+    if held:
+        logger.info(f"Conn {conn.__dict__.get('uid', '?')}: no link - {sum(len(x[0]) for x in held)} bytes given "
+                    f"during the connect not sent")
+
+
 def _takes_digi(link_conn) -> bool:
     """ the linked connection sits on a real AX.25 port that can join a digi (not an L4 session's _DummyPort) """
     return callable(getattr(getattr(link_conn, 'own_port', None), 'accept_digi_conn', None))
@@ -786,6 +806,8 @@ class AX25Conn:
         if not isinstance(data, (bytes, bytearray)):
             logger.error(f"Incorrect Datatype: data({type(data)}) should be bytes or bytearray")
             return False
+        if _hold_while_setup(self, data, gui_echo, file_trans, use_prp, from_cli):
+            return True
         if not file_trans:
             # R82 (cli_station_ident_login.md 2.5): no ESC sequences to a peer that shows no ANSI
             data = conn_text_out(self, data)
@@ -2880,8 +2902,15 @@ class AX25Conn:
         self._popt_handler.connection_manager.end_connection(self)   # once per link (_cleaned_up)
         # TODO def is_conn_cleanup(self) -> return"
 
+    def release_setup_held(self):
+        """ the link is up (S2 accept): the held text goes out now, as if given right after the UA """
+        held, self._setup_held = self.__dict__.get('_setup_held') or [], []
+        for data, gui_echo, use_prp, from_cli in held:
+            self.send_data(data, gui_echo=gui_echo, use_prp=use_prp, from_cli=from_cli)
+
     def end_connection(self, reconn=True):
         logger.debug(f"end_connection: {self.uid}")
+        _drop_setup_held(self)      # GCV-53: no link, the held text never goes (and was never shown as sent)
         boxmail_link_end(self)              # GCV-59: the box mail hub closes the channel (one flag check while off)
         self._bbsFwd_disc()
         self.ft_discard = None

@@ -246,7 +246,6 @@ class WaysCore:
         s.wait_end()
         s.check(once=(IDENT, 'SYSOP-N early', INVALID))
 
-    @known('GCV-53', 'S2 _accept clears the send buffer: the line typed before the UA never goes out (TX echo shown)')
     def test_04b_l2_user_types_while_link_set_up(self):
         """ the user types into the channel right after the connect request (before the UA): the line goes out
         once the link is up and gets its answer - nothing lost """

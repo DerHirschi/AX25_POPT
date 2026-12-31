@@ -627,6 +627,10 @@ class S2Aufbau(DefaultStat):  # INIT TX
         self._ax25conn.n2 = 0
         self._ax25conn.accept_connection()
         self._change_state(5)
+        # GCV-53: text given during the setup (held by send_data, not in the buffer cleared above) goes now
+        release = getattr(self._ax25conn, 'release_setup_held', None)
+        if callable(release):
+            release()
 
     def _reject(self):
         self._ax25conn.l2_end_reason = 'busy'       # DM on our SABM (TNN L2MBUSYF)
