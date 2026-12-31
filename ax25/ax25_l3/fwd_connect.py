@@ -89,6 +89,9 @@ _MONITOR_CTL = re.compile(rb'\sctl\s', re.I)
 _PORT_NAME = re.compile(r'[A-Z0-9_\-]{1,10}')      # fullmatch (R73 RE-DOLLAR: '$' lets '\n' through)
 _CALL = re.compile(r'[A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?')
 _ALIAS = re.compile(r'[A-Z0-9#_\-]{2,6}')
+# GCV-73: in the CB net a pure number is a call ('C 1234'); 1 or 2 digits are a node port ('C 2 MD1ABC'), 3 digits
+# chat (Security NIT 6: 'C 123')
+_NUMBER_CALL = re.compile(r'[0-9]{4,6}(?:-(?:[0-9]|1[0-5]))?')
 
 
 def is_monitor_line(line: bytes) -> bool:
@@ -185,7 +188,7 @@ def _is_destination(word: str) -> bool:
     alias, sep, call = word.upper().rpartition(':')
     if sep:
         return bool(_ALIAS.fullmatch(alias) or alias.isalnum()) and is_call(call)
-    return is_call(call) or _is_alias(call)
+    return is_call(call) or _is_alias(call) or bool(_NUMBER_CALL.fullmatch(call))
 
 
 def _is_alias(word: str) -> bool:
@@ -204,12 +207,27 @@ def norm_call(call: str) -> str:
 
 
 def target_matches(target: str, call: str, alias: str) -> bool:
-    """ the answer's call fits the typed destination: a typed call SSID exact (-0 = none), a typed alias any call
-        (the node resolved it) """
-    typed = (target or '').upper().rpartition(':')[2]
-    if is_call(typed):
-        return _norm(typed) == _norm(call)
-    return bool(typed)
+    """ the answer fits the typed destination (GCV-73, KOORDINATION>CORE-291): the answer's ALIAS:CALL is taken
+        apart, the destination is reached when it is the call or the alias, SSID exact (-0 = none) - a digit says
+        nothing (CB net: calls without one, pure numbers; aliases with one, 'ZZZ3'). An answer with an alias that is
+        neither: not clear, not taken. An answer without alias: a typed alias (no digit, no number) any call (the
+        node resolved it), a typed call only itself """
+    typed = _norm((target or '').upper().rpartition(':')[2])
+    if not typed:
+        return False
+    if typed == _norm(call) or (alias and typed == _norm(alias)):
+        return True
+    if alias:
+        logger.info(f'fwd_connect: answer {str(alias)[:9]}:{str(call)[:9]} to {typed[:9]} not clear, not taken')
+        return False
+    return not is_call(typed) and not _NUMBER_CALL.fullmatch(typed)
+
+
+def answer_by_alias(target: str, call: str) -> bool:
+    """ GCV-73: the answer's call is not the typed destination itself (an alias led to it): the node's word only,
+        unproven (as by_alias, which judges the typed word alone) """
+    typed = _norm((target or '').upper().rpartition(':')[2])
+    return bool(typed) and typed != _norm(call)
 
 
 def alias_hop_is_own(target: str, call: str, own_calls=None) -> bool:
@@ -217,7 +235,7 @@ def alias_hop_is_own(target: str, call: str, own_calls=None) -> bool:
         one of our own station calls (core.routing.config.get_own_calls: station configs with the node station,
         the station calls of all ports; exact SSID) would make us our own next hop. True: such an answer of an alias
         target, never taken. own_calls: for tests; unreadable config: no own calls known (nothing refused) """
-    if not by_alias(target):
+    if not answer_by_alias(target, call):
         return False
     if own_calls is None:
         try:

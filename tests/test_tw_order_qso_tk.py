@@ -297,8 +297,6 @@ class _QsoTk:
         self.system_line(pic, 'Disconnected')
         self.no_button_diffs()
 
-    @known('GCV-73', "fwd_connect.is_call takes the alias ZZZ3 (letters and a digit) as a call: the node's answer "
-                     "'*** Connected to ZZZ3:MD3ZZZ' is dropped, the channel stays at the node")
     def test_05_l4_node_alias_and_back(self):
         """ the node typed as its alias (ZZZ3: letters and a digit) """
         self._l4_and_back(5, 'ZZZ3')
