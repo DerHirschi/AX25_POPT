@@ -41,6 +41,20 @@ EXPECT = {
     'C_R6': (['MD5TNN'], None),
     'C_R7': (['MD5TNN', 'MD5LBQ'], 'MD4USR'),          # GCV-107
     'C_R8': ([], None),                     # GCV-109
+    # DEV-TestBBS 31.12.: the far end of the onward connect is a stand-in on the same UDP place (MD5BSY answers DM,
+    # MD5DSC ends after 12 s, MD5CTX sends only a C text, MD5SIL falls silent: T1/N2 at the node)
+    'TB_X1': ([], None),                        # Xnet '*** busy from' + '*** reconnected to MD5XNT' in one frame
+    'TB_X2': (['MD5DSC', 'MD5XNT'], None),      # far end ends: Xnet says only '*** reconnected to MD5XNT'
+    'TB_X3': (['MD5CTX'], None),
+    'TB_X4': (['MD5SIL', 'MD5XNT'], None),      # '*** link failure with' on the running hop, then the way back
+    'TB_R1': ([], None),                        # XRouter: DM -> 'Failure with', no busy form
+    'TB_R2': (['MD5DSC'], None),                # far end ends: XRouter ends our link, no text
+    'TB_R3': (['MD5CTX'], None),
+    'TB_R4': (['MD5SIL'], None),                # silent far end: XRouter ends our link after ~34 s, no text
+    'TB_L1': ([], None),                        # LinBPQ 'Busy from'
+    'TB_L2': (['MD5DSC'], None),                # far end ends: LinBPQ ends our link, no 'Returned to Node'
+    'TB_L3': (['MD5CTX'], None),
+    'TB_L4': (['MD5SIL'], None),                # silent far end: LinBPQ ends our link after ~50 s, no text
 }
 KNOWN = {}       # all decided and fixed: GCV-107, GCV-108, GCV-109 (KOORDINATION>CORE-303/304)
 
@@ -87,6 +101,26 @@ class Replay(unittest.TestCase):
         """ 7d: BPQ -> TNN and TNN -> BPQ (interlink) confirmed by the next prompt / C text """
         for name in ('B_LBQ5', 'C_R6', 'C_R7'):
             self.assertIn('confirmed', replay(cases()[name])[2], name)
+
+    def test_routes_confirmed_by_the_c_text(self):
+        """ 7d: a C text that names the expected call confirms the route (Xnet, XRouter, LinBPQ -> MD5CTX) """
+        for name in ('TB_X3', 'TB_R3', 'TB_L3'):
+            routes = replay(cases()[name])[2]
+            self.assertIn('confirmed', routes, name)
+            self.assertNotIn('uncertain', routes, name)
+
+    def test_back_to_xnet_without_call_in_the_prompt(self):
+        """ 7d: Xnet's prompt '=>' names no call: the way back after the link failure stays 'nicht eindeutig'
+        once ROUTE_CHECK_S is over (TB_X4), it is never confirmed by '=>' alone """
+        routes = replay(cases()['TB_X4'])[2]
+        self.assertEqual(routes[-1], 'uncertain')
+
+    def test_stand_in_frames_only_for_the_reader(self):
+        """ the stand-ins' own frames ('gegenstelle') are not replayed; every TB_ case has its far-end log """
+        for name, case in cases().items():
+            if name.startswith('TB_'):
+                self.assertTrue(case.get('gegenstelle'), name)
+                self.assertTrue(all(k in ('rx', 'tx', 'ev') for k, _t, _d in case['steps']), name)
 
 
 def _make(name):

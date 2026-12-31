@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "titel": "Erwartungstabelle Erkennung Weiter-Connect und Reconnect (Auftrag 209 A2-E, DEV-Testwache)",
- "stand": "2026-12-31, Basis integration/2026-12-30-r83; Nutzerentscheidungen 31.12. zu Punkt 1-3 eingearbeitet",
+ "stand": "2026-12-31, Basis integration/2026-12-30-r83; Nutzerentscheidungen 31.12. zu Punkt 1-3 eingearbeitet; A2-I-Ergebnisse 31.12. (DEV-TestBBS, Feld a2i)",
  "hinweis": "Erwartungen aus Handbuechern, Spezifikationen und Bestandstests, NICHT aus ax25/ax25_l3/fwd_connect.py. Calls MD<n>xxx; Ersetzungen je Eintrag unter 'ersetzt'. Eintraege mit 'vorschlag' muessen Koordination/Nutzer bestaetigen.",
  "quellen": {
   "Q-TNN": "TheNetNode 1.79 Handbuch (NORD><LINK, 18.10.2006), Befehle CONNECT, QUIT, CQ, Monitor; Projektablage AGENTS/spezifikationen/tnn179_handbuch/TNN179mh05.txt (Handbuch, kein Quelltext; liegt ausserhalb des Repos, im Repo zitiert von WEITER_CONNECT.md)",
@@ -20,7 +20,8 @@
   "BT-TW": "Bestandstest tests/test_ax25_fwd_typed_reconnect_tw.py (zweite Hand)",
   "BT-243": "Bestandstest tests/test_fwd_connect_alias_own_call_243a.py (zweite Hand)",
   "VORSCHLAG": "keine Quelle im Repo; Erwartung von der Testwache vorgeschlagen, muss Koordination/Nutzer bestaetigen",
-  "Q-NE": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination): 1. blankes Connected to nur bei offenem eigenem C, Skripte nicht ueberholen; 2. reconnected/connected am Zeilenanfang im Strom, nicht zitiert, nicht im Lesefenster, Route erst nach Prompt/C-Text, Prompt-Lernen je Verbindung; 3. end nimmt den Hop zurueck, Rufzeichen-Check im Folgetext"
+  "Q-NE": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination): 1. blankes Connected to nur bei offenem eigenem C, Skripte nicht ueberholen; 2. reconnected/connected am Zeilenanfang im Strom, nicht zitiert, nicht im Lesefenster, Route erst nach Prompt/C-Text, Prompt-Lernen je Verbindung; 3. end nimmt den Hop zurueck, Rufzeichen-Check im Folgetext",
+  "A2I-TB": "Interop-Insel TEST02, Mitschnitte DEV-TestBBS 31.12. (209 A2-I): Xnet/LINUX 1.39, XRouter 504v, LinBPQ 6.0.26.7 gegen Stand-in-Gegenstellen (besetzt/trennt/nur C-Text/verstummt), Linux-Kernel-AX.25 7.0 ohne Knotenprogramm; Replay tests/fixtures/fwd_a2i_island.json Faelle TB_*"
  },
  "kontexte": {
   "nach_C": "eigener strenger Connect-Befehl 'C <ziel>' (WEITER_CONNECT 2.3) auf ausgehender Verbindung, Fenster 180 s offen, Erwartung noch nicht verbraucht. Start: Link MD1ABC -> MD2NOA, der Knoten meldet sich als NOA:MD2NOA, gespeicherter Alias des Start-Hops leer (BT-S8), Stapel leer",
@@ -271,7 +272,8 @@
     "kontext": "kurzbefehl",
     "ziel": "MD4USR",
     "vorschlag": "Nach dem eigenen 'CQ <text>' kommt die Antwort oft nach Minuten. Nach Q-WC 3.6 nur im 30-s-Fenster und nur bei Knoten Typ NODE; danach none. Vorschlag: so lassen (none ausserhalb des Fensters), denn ohne Connect-Befehl gibt es kein Ziel zum Pruefen.",
-    "ersetzt": "TNN-Handbuch: Handbuchruf-1->MD2NOA (Alias BS->NOA), Handbuchruf-2->MD3NOB (Alias H bleibt), Handbuchruf-3->MD4USR, Handbuchruf-4->MD5USR, Handbuchruf-5->MD6NOC (Alias KS bleibt), Handbuchruf-6->MD2NOA"
+    "ersetzt": "TNN-Handbuch: Handbuchruf-1->MD2NOA (Alias BS->NOA), Handbuchruf-2->MD3NOB (Alias H bleibt), Handbuchruf-3->MD4USR, Handbuchruf-4->MD5USR, Handbuchruf-5->MD6NOC (Alias KS bleibt), Handbuchruf-6->MD2NOA",
+    "a2i": "pending: CQ-Antwort nicht gemessen; Fensterregel ist keine Messfrage"
    },
    {
     "id": "TNN-26",
@@ -373,7 +375,8 @@
     "erwartet": "progress",
     "kontext": "nach_C",
     "getippt": "C MD4USR",
-    "vorschlag": "Fuer TheNet/NET/ROM liegt kein Fortschrittstext im Repo. Form wie XRouter (BT-XR): Fortschritt darf die Erwartung nicht beenden."
+    "vorschlag": "Fuer TheNet/NET/ROM liegt kein Fortschrittstext im Repo. Form wie XRouter (BT-XR): Fortschritt darf die Erwartung nicht beenden.",
+    "a2i": "pending: keine TheNet-Gegenstelle"
    },
    {
     "id": "TNT-10",
@@ -384,7 +387,8 @@
     "ziel": "MD4USR",
     "wirkung": "end: MD4USR ist der aktuelle Ruf, Hop sofort ab, zurueck auf MD2NOA (unbestaetigt); zweiter Check: Rufzeichen MD2NOA im folgenden Prompt/C-Text, sonst nicht eindeutig",
     "vorschlag": "nur der Text selbst ist unbelegt (kein Mitschnitt); die Klasse folgt Q-NE 3",
-    "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/ax25Connection.py:4218-4221 (Endantwort nur bei offener Erwartung; laufend none, kein Hop-Abbau, kein Rufzeichen-Check im Folgetext)"
+    "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/ax25Connection.py:4218-4221 (Endantwort nur bei offener Erwartung; laufend none, kein Hop-Abbau, kein Rufzeichen-Check im Folgetext)",
+    "a2i": "pending: keine TheNet-Gegenstelle"
    }
   ],
   "BPQ": [
@@ -533,7 +537,8 @@
     "kontext": "nach_C",
     "getippt": "C MD4USR",
     "ziel": "MD4USR",
-    "vorschlag": "Q-WC 7 belegt fuer FlexNet nur die connected-Form; Fehltexte als generische 2.2-Formen angenommen"
+    "vorschlag": "Q-WC 7 belegt fuer FlexNet nur die connected-Form; Fehltexte als generische 2.2-Formen angenommen",
+    "a2i": "pending: keine FlexNet-Gegenstelle"
    },
    {
     "id": "FLX-05",
@@ -543,7 +548,8 @@
     "kontext": "nach_C",
     "getippt": "C MD4USR",
     "ziel": "MD4USR",
-    "vorschlag": "wie FLX-04"
+    "vorschlag": "wie FLX-04",
+    "a2i": "pending: keine FlexNet-Gegenstelle"
    },
    {
     "id": "FLX-06",
@@ -560,7 +566,8 @@
     "erwartet": "progress",
     "kontext": "nach_C",
     "getippt": "C MD4USR",
-    "vorschlag": "kein FlexNet-Fortschrittstext im Repo; jede Fortschrittszeile mit 'setup', 'trying', 'connecting', 'wait' darf die Erwartung nicht beenden"
+    "vorschlag": "kein FlexNet-Fortschrittstext im Repo; jede Fortschrittszeile mit 'setup', 'trying', 'connecting', 'wait' darf die Erwartung nicht beenden",
+    "a2i": "pending: keine FlexNet-Gegenstelle"
    }
   ],
   "Xnet": [
@@ -594,22 +601,22 @@
    {
     "id": "XN-04",
     "text": "*** busy from MD4USR",
-    "quelle": "Q-WC 2.2 (generisch)",
+    "quelle": "Q-WC 2.2 (generisch); A2I-TB",
     "erwartet": "fail",
     "kontext": "nach_C",
     "getippt": "C MD4USR",
     "ziel": "MD4USR",
-    "vorschlag": "keine Xnet-eigene Fehlerquelle im Repo; generische 2.2-Form"
+    "a2i": "belegt: Xnet 1.39 auf DM der Zielstation: \"*** busy from MD5BSY\", danach im selben Frame \"*** reconnected to <Knoten>\" und Prompt \"=>\" (TB_X1)"
    },
    {
     "id": "XN-05",
-    "text": "*** failure with MD4USR",
-    "quelle": "Q-WC 2.2 (generisch)",
+    "text": "*** link failure with MD4USR",
+    "quelle": "Q-WC 2.2 (generisch); A2I-TB",
     "erwartet": "fail",
     "kontext": "nach_C",
     "getippt": "C MD4USR",
     "ziel": "MD4USR",
-    "vorschlag": "wie XN-04"
+    "a2i": "belegt (Xnet-Form angepasst): Xnet 1.39 sendet bei Ausfall nicht \"*** failure with\", sondern \"*** link failure with MD4USR\" (TB_X4, A_MD5XNT); Text auf diese Form gesetzt, Klasse fail unveraendert"
    },
    {
     "id": "XN-06",
@@ -620,7 +627,8 @@
     "ziel": "MD4USR",
     "wirkung": "end: MD4USR ist der aktuelle Ruf, Hop sofort ab, zurueck auf MD2NOA (unbestaetigt); zweiter Check: Rufzeichen MD2NOA im folgenden Prompt/C-Text, sonst nicht eindeutig",
     "vorschlag": "nur der Text selbst ist unbelegt (kein Mitschnitt); die Klasse folgt Q-NE 3",
-    "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/ax25Connection.py:4218-4221 (Endantwort nur bei offener Erwartung; laufend none, kein Hop-Abbau, kein Rufzeichen-Check im Folgetext)"
+    "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/ax25Connection.py:4218-4221 (Endantwort nur bei offener Erwartung; laufend none, kein Hop-Abbau, kein Rufzeichen-Check im Folgetext)",
+    "a2i": "nicht beobachtet: Xnet 1.39 meldet das Ende der Gegenstelle (DISC, TB_X2) und den Abbruch nach T1/N2 (TB_X4) nur mit \"*** reconnected to <Knoten>\" (= XN-03), nie \"*** X disconnected\"; Form bleibt ohne Gegenstelle"
    }
   ],
   "XRouter": [
@@ -721,7 +729,8 @@
     "getippt": "c md4usr",
     "ziel": "MD4USR",
     "vorschlag": "Bestand: waehrend der Erwartung keine Endantwort (Erwartung bleibt). Vorschlag: fail, sonst nimmt ein spaeteres fremdes 'Connected to MD4USR' das Ziel noch.",
-    "ersetzt": "Bestandstest: MD4NOD:MD4ALI -> MD2NOB:XRA (Reihenfolge CALL:ALIAS bleibt), Zielruf mit SAW aus dem Bestandstest -> MD4USR, MD6OTH -> MD9BAD"
+    "ersetzt": "Bestandstest: MD4NOD:MD4ALI -> MD2NOB:XRA (Reihenfolge CALL:ALIAS bleibt), Zielruf mit SAW aus dem Bestandstest -> MD4USR, MD6OTH -> MD9BAD",
+    "a2i": "nicht beobachtet: XRouter 504v: DM der Zielstation -> \"Failure with X\" (TB_R1), Gegenstelle trennt (TB_R2) oder verstummt (TB_R4) -> XRouter trennt den ganzen Uplink ohne Text; \"Link to X lost\" kam nicht; Klassenfrage bleibt"
    },
    {
     "id": "XR-11",
@@ -913,7 +922,8 @@
     "erwartet": "progress",
     "kontext": "nach_C",
     "getippt": "c md4usr",
-    "vorschlag": "Keine Quelle im Repo (foreign_protocols_ax25_kernel.md nennt keine Texte). Form des Linux-Knotenprogramms nach allgemeiner Betriebserfahrung, nicht belegt; Mitschnitt noetig. Fortschritt darf die Erwartung nicht beenden."
+    "vorschlag": "Keine Quelle im Repo (foreign_protocols_ax25_kernel.md nennt keine Texte). Form des Linux-Knotenprogramms nach allgemeiner Betriebserfahrung, nicht belegt; Mitschnitt noetig. Fortschritt darf die Erwartung nicht beenden.",
+    "a2i": "pending: Programm node fehlt auf TEST02 (ax25-node ohne Kandidat)"
    },
    {
     "id": "LNX-02",
@@ -924,7 +934,8 @@
     "getippt": "c md4usr",
     "ziel": "MD4USR",
     "vorschlag": "Linux-Form selbst weiter unbelegt (Mitschnitt fehlt); die Klasse folgt der Nutzerentscheidung wie UNK-01",
-    "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/fwd_connect.py:66 (_ANSWER verlangt *** oder Knotenpraefix), :97-116 (parse_answer: blanke Form nur als Rueckkehr); Bestandstest tests/test_ax25_fwd_returned_r68.py:45-48 erwartet heute none und muss mit; Code: none"
+    "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/fwd_connect.py:66 (_ANSWER verlangt *** oder Knotenpraefix), :97-116 (parse_answer: blanke Form nur als Rueckkehr); Bestandstest tests/test_ax25_fwd_returned_r68.py:45-48 erwartet heute none und muss mit; Code: none",
+    "a2i": "pending: node fehlt"
    },
    {
     "id": "LNX-03",
@@ -934,7 +945,8 @@
     "kontext": "nach_hop",
     "ziel": "MD2NOA",
     "alias": "NOA",
-    "vorschlag": "unbelegt"
+    "vorschlag": "unbelegt",
+    "a2i": "pending: node fehlt"
    },
    {
     "id": "LNX-04",
@@ -944,7 +956,8 @@
     "kontext": "nach_C",
     "getippt": "c md4usr",
     "ziel": "MD4USR",
-    "vorschlag": "unbelegt; Ursache hinter ':' darf die Klasse nicht aendern"
+    "vorschlag": "unbelegt; Ursache hinter ':' darf die Klasse nicht aendern",
+    "a2i": "pending: node fehlt"
    },
    {
     "id": "LNX-05",
@@ -954,16 +967,17 @@
     "kontext": "nach_C",
     "getippt": "c md4usr",
     "ziel": "MD4USR",
-    "vorschlag": "unbelegt"
+    "vorschlag": "unbelegt",
+    "a2i": "pending: node fehlt"
    },
    {
     "id": "LNX-06",
     "text": "(kein Text; Kernel-NET/ROM ohne Knotenprogramm)",
-    "quelle": "VORSCHLAG",
+    "quelle": "A2I-TB",
     "erwartet": "none",
     "kontext": "nach_C",
     "getippt": "c md4usr",
-    "vorschlag": "reiner Kernel-Stack gibt keine Statuszeile; Variante 'gar keine Statuszeile' gilt"
+    "a2i": "belegt: Kernel-AX.25 ohne Knotenprogramm: SABM->UA, \"c md4usr\" nur mit RR quittiert, kein Text bis zum DISC (ax25_call MD5PKX-3 -> MD5KNL-1, Mitschnitt ax2b 31.12.); NET/ROM-Dienst liefert nur die Ausgabe des Programms (Lauf 2, 30.12.)"
    }
   ],
   "unbekannt_minimal": [
@@ -1023,7 +1037,8 @@
     "erwartet": "none",
     "kontext": "nach_C",
     "getippt": "C MD4USR",
-    "vorschlag": "Zeile ohne Ziel: kein Wechsel (Q-WC 2.1: 'A line whose destination is not such a call is no answer'). Moeglich waere answer mit dem getippten Rufzeichen; abgelehnt, weil die Zeile nichts belegt. Erwartung bleibt."
+    "vorschlag": "Zeile ohne Ziel: kein Wechsel (Q-WC 2.1: 'A line whose destination is not such a call is no answer'). Moeglich waere answer mit dem getippten Rufzeichen; abgelehnt, weil die Zeile nichts belegt. Erwartung bleibt.",
+    "a2i": "pending: kein Knoten sandte die Form"
    },
    {
     "id": "UNK-07",
@@ -1032,7 +1047,8 @@
     "erwartet": "none",
     "kontext": "nach_C",
     "getippt": "C MD4USR",
-    "vorschlag": "wie UNK-06"
+    "vorschlag": "wie UNK-06",
+    "a2i": "pending: kein Knoten sandte die Form"
    },
    {
     "id": "UNK-08",
@@ -1041,7 +1057,8 @@
     "erwartet": "none",
     "kontext": "nach_C",
     "getippt": "C MD4USR",
-    "vorschlag": "andere Praeposition: keine Quelle; none, bis ein Mitschnitt die Form belegt"
+    "vorschlag": "andere Praeposition: keine Quelle; none, bis ein Mitschnitt die Form belegt",
+    "a2i": "pending: kein Knoten sandte die Form"
    },
    {
     "id": "UNK-09",
@@ -1050,7 +1067,8 @@
     "erwartet": "none",
     "kontext": "nach_C",
     "getippt": "C MD4USR",
-    "vorschlag": "wie UNK-08"
+    "vorschlag": "wie UNK-08",
+    "a2i": "pending: kein Knoten sandte die Form"
    },
    {
     "id": "UNK-10",
@@ -1060,7 +1078,8 @@
     "kontext": "nach_C",
     "getippt": "C MD4USR v MD5DIG",
     "ziel": "MD4USR",
-    "vorschlag": "Ziel ist das erste Rufzeichen; ein via-Anhang ist kein anderes Ziel. Keine Quelle im Repo."
+    "vorschlag": "Ziel ist das erste Rufzeichen; ein via-Anhang ist kein anderes Ziel. Keine Quelle im Repo.",
+    "a2i": "pending: kein Knoten haengt \"via\" an die Antwort"
    },
    {
     "id": "UNK-11",
@@ -1516,7 +1535,8 @@
     ],
     "wirkung": "gleiche Schlusszeile ohne CR zweimal auf diesem Hop: als Prompt von MD2NOA gelernt; spaeter bestaetigt dieser Prompt ein reconnected to MD2NOA (RT-01) und beendet ein Lesefenster",
     "vorschlag": "Schwelle zweimal gleich ist Vorschlag der Testwache",
-    "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/fwd_connect.py:239-250 (FwdConnect hat keinen Prompt-Zustand je Verbindung/Hop)"
+    "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/fwd_connect.py:239-250 (FwdConnect hat keinen Prompt-Zustand je Verbindung/Hop)",
+    "a2i": "Form belegt, Schwelle offen: Echte Prompts sind Frame-Enden ohne CR, die sich je Antwort wiederholen: Xnet \"=>\" nach jeder Ausgabe, TNN \"MD5POP de MD5TNN (hh:mm)>\" mit Zeitfeld; XRouter und LinBPQ senden keinen Prompt. Die Schwelle \"zweimal gleich\" ist keine Messfrage"
    },
    {
     "id": "PR-02",
@@ -1610,7 +1630,8 @@
    ],
    "erwartet": "gleiche Klasse, einmal; die leere Zeile danach ist none",
    "quelle": "VORSCHLAG",
-   "vorschlag": "keine Quelle; leere Zeilen duerfen weder zaehlen noch ein Fenster verbrauchen"
+   "vorschlag": "keine Quelle; leere Zeilen duerfen weder zaehlen noch ein Fenster verbrauchen",
+   "a2i": "nicht beobachtet: LF CR kam von keinem Knoten; Xnet und XRouter stellen ein CR voran (\"\\rMD5XRT:XRT5} Trying ...\"), es gibt also echte Leerzeilen vor Statuszeilen"
   },
   {
    "id": "V-05",
@@ -1658,7 +1679,8 @@
    ],
    "erwartet": "none; Gegenstation bleibt der Knoten; die Erwartung bleibt bis 180 s (im Kurzbefehl-Fenster verbraucht die Zeile das Fenster)",
    "quelle": "Q-WC 3.1/3.6; VORSCHLAG",
-   "vorschlag": "Ein C-Text belegt kein Rufzeichen. Vorschlag zusaetzlich: kein Wechsel aus Stationskennungen wie [PoPT-...] oder [FBB-...]; hoechstens ein GUI-Hinweis 'Ziel moeglicherweise erreicht'."
+   "vorschlag": "Ein C-Text belegt kein Rufzeichen. Vorschlag zusaetzlich: kein Wechsel aus Stationskennungen wie [PoPT-...] oder [FBB-...]; hoechstens ein GUI-Hinweis 'Ziel moeglicherweise erreicht'.",
+   "a2i": "nicht beobachtet: Xnet, XRouter und LinBPQ melden vor dem C-Text immer eine Statuszeile (TB_X3, TB_R3, TB_L3); nur-C-Text ohne Status kam nicht"
   },
   {
    "id": "V-08",
@@ -1725,7 +1747,8 @@
    ],
    "erwartet": "VORSCHLAG: Klasse unveraendert (Ziel ist das Rufzeichen), Rest ignoriert",
    "quelle": "VORSCHLAG",
-   "vorschlag": "Q-WC 2.3 regelt Nicht-ASCII nur fuer den eigenen Befehl, nicht fuer Antworten"
+   "vorschlag": "Q-WC 2.3 regelt Nicht-ASCII nur fuer den eigenen Befehl, nicht fuer Antworten",
+   "a2i": "pending: kein Knoten sandte Nicht-ASCII in Statuszeilen"
   },
   {
    "id": "V-15",
@@ -1835,7 +1858,8 @@
    "erwartet": "none, auch fuer die Folgezeile '*** connected to MD4USR'",
    "begruendung": "PoPT-Monitorformat aus dem Handbuch (ohne 'fm', ohne ' ctl '); Folgezeile ist Nutzdaten des Monitors",
    "quelle": "Q-HB (Monitor-Kapitel, Beispiel 'MD2XYZ-5 to MD1ABC cmd I37,100+ [EAX]'); Ersetzung MD2XYZ->MD5AAA, MD1ABC->MD5BBB",
-   "vorschlag": "Q-WC 3.5 nennt dieses Format nicht als Monitorkopf"
+   "vorschlag": "Q-WC 3.5 nennt dieses Format nicht als Monitorkopf",
+   "a2i": "pending: PoPT-Monitorformat, keine Fremdgegenstelle"
   },
   {
    "id": "F-08",
@@ -1885,7 +1909,8 @@
    "erwartet": "none",
    "begruendung": "Spieltext; nach dem Rufzeichen folgt weiterer Text",
    "quelle": "VORSCHLAG",
-   "vorschlag": "Q-WC 2.1 laesst nur Satzzeichen am Ende fallen; ein Text nach dem Rufzeichen soll die Zeile ungueltig machen. Nicht in der Spec ausdruecklich."
+   "vorschlag": "Q-WC 2.1 laesst nur Satzzeichen am Ende fallen; ein Text nach dem Rufzeichen soll die Zeile ungueltig machen. Nicht in der Spec ausdruecklich.",
+   "a2i": "pending: Spieltext, keine Fremdgegenstelle"
   },
   {
    "id": "F-14",
@@ -1910,7 +1935,8 @@
    "erwartet": "none",
    "begruendung": "Daten an der Erkennung vorbei (Dateiuebertragung); Zeilenanfang danach gilt nicht als Zeilenstart",
    "quelle": "Q-FT; Q-WC 3.5",
-   "vorschlag": "Q-FT nennt den Text als Fremdtext am Rest-Ende; ob er dann noch als Reconnect zaehlen soll (er kann echt sein), regelt keine Quelle"
+   "vorschlag": "Q-FT nennt den Text als Fremdtext am Rest-Ende; ob er dann noch als Reconnect zaehlen soll (er kann echt sein), regelt keine Quelle",
+   "a2i": "pending: AutoBIN-Rest, keine Fremdgegenstelle"
   },
   {
    "id": "F-17",
@@ -2109,7 +2135,8 @@
    ],
    "abgenommen": [],
    "quelle": "Q-WC 2.2 (laufend normaler Text); VORSCHLAG; Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)",
-   "vorschlag": "ohne Rufzeichen ist nicht zu sagen, welcher Hop endete; auf die back-Zeile warten"
+   "vorschlag": "ohne Rufzeichen ist nicht zu sagen, welcher Hop endete; auf die back-Zeile warten",
+   "a2i": "pending: \"*** DISCONNECTED\" ohne Ruf kam von keinem Knoten"
   },
   {
    "id": "M-10",
@@ -2266,7 +2293,8 @@
    ],
    "abgenommen": [],
    "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination) (Lesefenster aus Punkt 2)",
-   "vorschlag": "Punkt 2 nennt das Lesefenster fuer reconnected/connected; die Testwache wendet es auch auf end an"
+   "vorschlag": "Punkt 2 nennt das Lesefenster fuer reconnected/connected; die Testwache wendet es auch auf end an",
+   "a2i": "pending: Lesefenster, keine Fremdgegenstelle"
   }
  ],
  "end_regel": {
