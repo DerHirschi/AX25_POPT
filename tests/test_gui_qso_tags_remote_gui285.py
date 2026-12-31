@@ -82,9 +82,11 @@ class TestMainWindow(unittest.TestCase):
     def test_stations_or_ports_came_tags_again_and_the_mark_stays(self):
         from gui.guiMain.guiMain import PoPT_GUI_Main
         for areas, called in ((('stat_cfgs',), 1), (('port_cfgs', 'aprs_ais'), 1), (('aprs_ais',), 0)):
-            win = SimpleNamespace(set_text_tags=mock.Mock())
+            win = SimpleNamespace(set_text_tags=mock.Mock(), mon_ports_changed=mock.Mock())
             self.assertFalse(PoPT_GUI_Main.cfg_reloaded(win, areas))      # GUI-44: holds the mark
             self.assertEqual(win.set_text_tags.call_count, called, areas)
+            # GCV-21 (2d7a89ea9): the port mirror came - the monitor's port boxes are drawn again, only then
+            self.assertEqual(win.mon_ports_changed.call_count, int('port_cfgs' in areas), areas)
 
 
 @unittest.skipUnless(display_ok(), 'needs a display (xvfb)')

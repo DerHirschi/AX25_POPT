@@ -34,6 +34,19 @@ FUNC_KEYS = ('reg_radio', 'reg_approve', 'aprs_map', 'converse', 'send', 'send_b
 # the map on the functions tab (a number field, so not in FUNC_KEYS: those are the switches and the choice)
 FUNC_NUMBER_KEYS = ('map_max_age_min',)
 APPLY_POLL_MS = 100              # check of the account worker (WEB-8)
+def choice_width(widget, texts) -> int:
+    """ VOLLLAUF R83a (vps, ES/FR/PT +10 %): the combobox width in its own unit (the '0' of TkTextFont) from the
+    measured text - len() + 2 counted every letter as a '0' and made the System-Web tab 7-21 px too wide;
+    the arrow and padding: + 2 (test_gui_web_choice_width_r83a: text and arrow seen in every theme) """
+    import tkinter.font as tkfont
+    try:
+        font = tkfont.Font(root=widget, name='TkTextFont', exists=True)
+        zero = max(1, font.measure('0'))
+        return max(8, -(-max(font.measure(t) for t in texts) // zero) + 2)
+    except (tk.TclError, ValueError):
+        return max(len(t) for t in texts) + 2
+
+
 SYS_NOTE_WRAP = 370              # px: System-Web note in the limits column (2/5 of the page at 1280x720)
 FIELD_PADY = 1                   # px above/below a field row (GUI-2>WEB-2: the other ttk themes need the height)
 ACC_ROWS = 9                     # accounts list: rows shown (the list scrolls, the page does not)
@@ -148,7 +161,8 @@ class WebSettings(SettingsTab):
             # the greyed fields carry it as tooltip too)
             box = ttk.Frame(limits)
             box.grid(row=rows[id(limits)], column=0, columnspan=3, sticky='w', pady=(3, 0))
-            note = ttk.Label(box, wraplength=SYS_NOTE_WRAP - 24, justify='left', text=self._sys_login_hint())
+            # VOLLLAUF R83a (vps, ES classic +10 %): 16 px narrower beside the ⓘ - the tab was 7 px too wide
+            note = ttk.Label(box, wraplength=SYS_NOTE_WRAP - 40, justify='left', text=self._sys_login_hint())
             note.pack(side='left', anchor='n')
             self._sys_note = note
             self._sys_stage_info = None
@@ -174,7 +188,7 @@ class WebSettings(SettingsTab):
             names = wm.choice_names(field, self._lang)
             shown = tk.StringVar(self, value=dict(names).get(value, names[0][1]))
             widget = ttk.Combobox(frame, textvariable=shown, values=[n for _v, n in names], state='readonly',
-                                  width=max(len(n) for _v, n in names) + 2)
+                                  width=choice_width(frame, [n for _v, n in names]))
             widget.grid(row=row, column=1, columnspan=2, sticky='w', pady=FIELD_PADY, padx=(6, 0))
             widget.bind('<<ComboboxSelected>>',
                         lambda _e, a=area, f=field, v=var, sh=shown: self._on_choice(a, f, v, sh))

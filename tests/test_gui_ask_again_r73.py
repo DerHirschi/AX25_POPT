@@ -140,6 +140,13 @@ INVENTORY = {
     'gui/UserDB/guiUserDB.py': (USER, 'per selection; userdb.sys_profiles at the next show'),
     'gui/UserDB/guiUserDB_connHistory.py': (USER, 'per selection'),
     'gui/UserDB/userdb_access.py': (WRAP, 'the UserDB link'),
+    # VOLLLAUF R83a (KOORDINATION>GUI-2-184): looked at on c0180717f
+    'gui/UserDB/userdb_known.py': (AGAIN, 'userdb.stations (P149 grey call menu): a timeout keeps the older answer, '
+                                          'asked again once due; a refusal for good (role, local) is "not known"'),
+    'gui/guiMain/pre_share.py': (AGAIN, 'pre.get (A12): a timeout asked again at the tick once due; pre.set: '
+                                        'written again (dirty) - a refusal for the session closes the channel'),
+    'gui/settings/guiMqttSettings.py': (USER, 'mqtt.paho: the note line when the page opens; no answer: no line, '
+                                              'the next opening asks'),
     'gui/wizard/modules_app.py': (AGAIN, 'sched.plan of the modules window'),
 }
 

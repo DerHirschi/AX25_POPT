@@ -203,6 +203,7 @@ QUERY_ARGS = {
     'port_groups': {},
     'portgroup.state': {'port_id': 0},
     'ports': {},
+    'pre.get': {'ch_id': 1},                                # A12 / CORE-495: the shared pre-write text
     'prp.admin_jobs': {},
     'prp.admin_result': {'ch_id': 1},
     'prp.cache': {},
@@ -220,6 +221,7 @@ QUERY_ARGS = {
     'prp.stations': {},
     'prp.ui_keys': {},
     'qso': {'ch_id': 1},
+    'qso.history_index': {},                                # A12: ended QSOs, admin only from the net
     'rgui.status': {},                                      # GUI-287: the remote GUI icon (CORE>GUI-52)
     'rights.function_right': {'call': 'MD2AAA', 'name': 'prp_admin'},
     'rights.level_calls': {'level': 'info'},

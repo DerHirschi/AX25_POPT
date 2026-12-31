@@ -86,6 +86,7 @@ class PreShare:
         self.too_long = {}              # ch_id -> length of a text the core would not take: not shared, kept here
         self._first = True
         self._later = set()             # ch_id whose pre.get could not go out async yet: asked at the next tick
+        self._get_again = {}            # ch_id -> AskAgain: a pre.get without answer (timeout), asked again once due
 
     # ------------------------------------------------------------------ state
     def on(self) -> bool:
@@ -135,7 +136,13 @@ class PreShare:
         self._getting.discard(ch_id)
         if not ok or not isinstance(res, dict):
             self._refused(ch_id, why)
+            if ch_id not in self.closed and self.available is not False and THROTTLED not in str(why or ''):
+                # VOLLLAUF R83a (NETMAP-LEER R73): a timeout / lost line is 'unknown' - asked again, waiting longer
+                from gui.guiMain.ask_again import AskAgain
+                self._get_again.setdefault(ch_id, AskAgain(clock=self._now)).failed()
+                self._later.add(ch_id)
             return
+        self._get_again.pop(ch_id, None)
         rev = _int(res.get('rev'))
         text = str(res.get('text') or '')
         if ch_id in self._dirty or ch_id in self._writing:
@@ -181,6 +188,10 @@ class PreShare:
         elif self._later:
             later, self._later = self._later, set()
             for ch_id in sorted(later):
+                again = self._get_again.get(ch_id)
+                if again is not None and not again.due():
+                    self._later.add(ch_id)          # VOLLLAUF R83a (ask_again): waits, growing up to MAX_S
+                    continue
                 self.show(ch_id)
         now = self._now()
         for ch_id, when in list(self._dirty.items()):

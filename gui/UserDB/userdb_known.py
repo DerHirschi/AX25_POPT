@@ -15,6 +15,7 @@ Tk-free (the owner is any window of the main GUI; gui/guiMain/ui_access finds th
 """
 import time
 
+from gui.guiMain.ask_again import AskAgain
 from gui.gui_classes.row_menu_model import call_from_shown, shown
 
 MAX_AGE_S = 20.0            # an answer counts this long (an entry made meanwhile in another window: forget())
@@ -44,9 +45,9 @@ def _state(main) -> dict:
     try:
         got = vars(main).get(_ATTR)
     except TypeError:       # no __dict__: nothing kept
-        return {'known': {}, 'asked': set()}
+        return {'known': {}, 'asked': set(), 'again': {}}
     if got is None:
-        got = {'known': {}, 'asked': set()}
+        got = {'known': {}, 'asked': set(), 'again': {}}
         try:
             setattr(main, _ATTR, got)
         except AttributeError:
@@ -64,9 +65,24 @@ def known(owner, call, clock=time.monotonic) -> bool:
     got = state['known'].get(call)
     if got is not None and now - got[1] <= MAX_AGE_S:
         return got[0]
-    if call not in state['asked']:
+    if _not_offered():
+        return False                # GCV-31 (remote operator / viewer: userdb.* local) - never asked into a refusal
+    again = state['again'].get(call)
+    if call not in state['asked'] and (again is None or again.due()):
         _ask(main, state, call, clock)
     return bool(got[0]) if got is not None else False     # an older answer until the new one came
+
+
+def _not_offered() -> bool:
+    from gui.guiMain import ui_access
+    return ui_access.login_offers('userdb.stations') is False
+
+
+def _lasting(error) -> bool:
+    """ a refusal that stays for the login (role, local only): no ask_again into it """
+    from gui.guiMain.ui_access import LOCAL_ONLY
+    text = str(error or '')
+    return 'needs role' in text or LOCAL_ONLY in text
 
 
 def _ask(main, state, call, clock):
@@ -76,6 +92,14 @@ def _ask(main, state, call, clock):
 
     def done(ok, _error='', value=None):
         state['asked'].discard(call)
+        if not ok and _lasting(_error):
+            ok, value = True, {}            # refused for good (role, local only): not in reach - as before
+        if not ok or not isinstance(value, dict):
+            # VOLLLAUF R83a (NETMAP-LEER R73): no answer (timeout, refusal) is 'unknown', not 'not in the user DB'
+            # for MAX_AGE_S - the older answer stays, asked again once the wait (ask_again) is over
+            state['again'].setdefault(call, AskAgain(clock=clock)).failed()
+            return
+        state['again'].pop(call, None)
         old = state['known'].get(call)
         hit = bool(ok) and isinstance(value, dict) and any(c in value for c in calls)
         state['known'][call] = (hit, clock())
