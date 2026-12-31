@@ -593,10 +593,11 @@ class TestSensorsInTheFrame(_FacadePage):
         from cfg.popt_config import POPT_CFG
         page, frame = self.page(remote=True)
         self.assertTrue(frame._remote)
-        self.assertEqual(self.slow('gpio.remote_sensors'), [])                   # local only: not asked
-        self.assertEqual(list(frame._sens_box.cget('values')), ['cpuTemp'])      # the released ones of the config
-        self.assertIn(frame._get('rg_s_sens_partial'), frame._sens_info.cget('text'))   # R73 (gap audit R6)
-        self.assertEqual(frame._sens_tip.text, frame._get('rg_s_sens_partial_tip'))      # why: in the tooltip
+        self.assertEqual(self.slow('gpio.remote_sensors'), [{}])     # R83 GCV-29: asked in the remote GUI too
+        local = self.page()[1]
+        self.assertEqual(list(frame._sens_box.cget('values')), list(local._sens_box.cget('values')))  # same list
+        self.assertIn('cpuTemp', list(frame._sens_box.cget('values')))
+        self.choose(frame, 'cpuTemp')
         self.assertNotIn('disabled', frame._sens_chk.state())
         frame._sens_var.set(False)
         frame._sens_clicked()

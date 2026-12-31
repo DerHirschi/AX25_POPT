@@ -20,6 +20,7 @@ from tkinter import ttk
 from cfg.popt_config import POPT_CFG  # noqa: F401  (the local mirror reads this module's POPT_CFG)
 from gui.settings import core_link
 from gui.settings import gpio_model as model
+from gui.settings import live_model
 from gui.settings.gpio_remote_frame import RemoteGpioFrame
 from gui.settings.guiGPIO_PinSetup import GPIO_pinSetup
 from gui.settings.port_settings.common import state_color
@@ -99,6 +100,28 @@ class GPIOSettings(SettingsTab):
         self._update_data_fm_cfg()
         self.remote_frame = RemoteGpioFrame(self, self, has_device=self._gpio is not None)
         self.remote_frame.grid(row=3, column=0, sticky='ew', pady=(8, 0))
+        self._live_after = self.after(live_model.LIVE_MS, self._live_tick)     # R83 GCV-29: follow the core
+
+    def _live_tick(self):
+        """ R83: levels and alarm pin errors of gpio.live; the table is redrawn only when they changed """
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        try:
+            if self.winfo_ismapped():
+                state = live_model.gpio_merge(self._state, core_link.snapshot(self, 'gpio.live'))
+                if state is not None:
+                    self._state = state
+                    selected = [self._tree.set(i, 'pin') for i in self._tree.selection()]
+                    self._update_data_fm_cfg()
+                    for item in self._tree.get_children():
+                        if self._tree.set(item, 'pin') in selected:
+                            self._tree.selection_add(item)
+        except Exception:                                # noqa: BLE001 - display only, the next tick tries again
+            pass
+        self._live_after = self.after(live_model.LIVE_MS, self._live_tick)
 
     # ------------------------------------------------------------------ table
     def _update_data_fm_cfg(self, event=None):
@@ -196,6 +219,10 @@ class GPIOSettings(SettingsTab):
         return True
 
     def destroy_win(self):
+        try:
+            self.after_cancel(self._live_after)
+        except (tk.TclError, AttributeError, ValueError):
+            pass                    # the live tick ran out already or the page never started one
         if hasattr(self.pin_setup_win, 'destroy_win'):
             self.pin_setup_win.destroy_win()
         self.destroy()

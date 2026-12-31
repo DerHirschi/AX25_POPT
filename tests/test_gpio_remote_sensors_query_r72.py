@@ -54,10 +54,11 @@ class RemoteSensorsQuery(unittest.TestCase):
         self.cfg.gpio_cfg = {}
         self.assertFalse(any(s['released'] for s in gup._remote_sensors(None, store=self.store)['sensors']))
 
-    def test_registered_admin_local_only(self):
+    def test_registered_admin_also_net(self):
+        """ R83 GCV-29: read only, also for the remote GUI (it saw 'no sensors') """
         from core.ui_port.queries import QUERIES
         q = QUERIES['gpio.remote_sensors']
-        self.assertEqual((q.role, q.local_only), ('admin', True))
+        self.assertEqual((q.role, q.local_only, q.kind), ('admin', False, 'job'))
 
 if __name__ == '__main__':
     unittest.main()

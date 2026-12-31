@@ -236,10 +236,8 @@ class RemoteGpioFrame(ttk.LabelFrame):
             self._dw_report = core_link.NO_CORE
 
     def _ask_sensors(self):
-        """ gpio.remote_sensors (admin, local only): the names, kinds and values of the store; the remote GUI is
-        refused there - it keeps the released ones of the config """
-        if self._remote:
-            return
+        """ gpio.remote_sensors (admin, read only, R83 GCV-29: also in the remote GUI): the names, kinds and values
+        of the store - the same list on both sides; releasing stays at the core's computer (core rule) """
 
         def done(ok, _error, answer=None):
             got = ok and hasattr(answer, 'get')

@@ -14,6 +14,7 @@ from cfg.popt_config import POPT_CFG  # noqa: F401  (the local mirror reads this
 from gui.settings.cfg_write import cfg_tx
 from cfg.units import fmt_temperature
 from gui.settings import core_link
+from gui.settings import live_model
 from gui.settings import onewire_model as model
 from gui.settings.port_settings.common import show_state, state_color
 from gui.settings.settings_base import SettingsTab
@@ -72,6 +73,25 @@ class OneWireSettings(SettingsTab):
         self.set_error_label(error_label)
         self._fill()
         self.start_read()
+        self.after(live_model.LIVE_MS, self._live_tick)     # R83 GCV-29: new readings without "Read bus"
+
+    def _live_tick(self):
+        """ R83: the 1-Wire values of the sensor store (gpio.live, every read interval of the core) """
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        try:
+            if self.winfo_ismapped() and not self._reading:
+                got = live_model.w1_merge(self._sensors, self._readings, self._notes,
+                                          core_link.snapshot(self, 'gpio.live'))
+                if got is not None:
+                    self._readings, self._notes = got
+                    self._fill()
+        except Exception:                                # noqa: BLE001 - display only, the next tick tries again
+            pass
+        self.after(live_model.LIVE_MS, self._live_tick)
 
     # ------------------------------------------------------------------ reading (over the core)
     def start_read(self):
