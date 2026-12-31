@@ -285,6 +285,9 @@ class UserDbAccess:
         owner = self._owner
 
         def ran(ok, error=''):
+            if ok and name in LIST_CHANGED:
+                from gui.UserDB.userdb_known import forget
+                forget(owner)                               # P149: the call menus ask again (made / deleted)
             cache = _kept(owner, create=False)
             if cache is not None:
                 if ok and name in LIST_CHANGED:
@@ -293,7 +296,9 @@ class UserDbAccess:
             if done is not None:
                 done(ok, error)
         if _kept(owner, create=False) is None:          # nothing kept: as before
-            if done is None:
+            if done is None and name not in LIST_CHANGED:
                 return core_call(owner, name, **args)
+            if name in LIST_CHANGED:
+                return core_call_then(owner, name, ran, **args)     # P149: the known calls forgotten after it
             return core_call_then(owner, name, done, **args)
         return core_call_then(owner, name, ran, **args)

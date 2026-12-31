@@ -118,7 +118,8 @@ class TestUserDbFallback(unittest.TestCase):
         ent = object()
         db = {'MD1XYZ': ent}            # Fern-S2 order 7: the window asks the facade (keys, get_entry)
         fake = SimpleNamespace(_user_db=SimpleNamespace(keys=lambda: list(db), get_entry=db.get), current_ent=None,
-                               _set_var_to_ent=mock.Mock())
+                               _set_var_to_ent=mock.Mock(), _show_unknown_call=mock.Mock())
+        fake._clean_ent = lambda: setattr(fake, 'current_ent', None)       # P149: a call without entry
         UserDB._select_entry_fm_key(fake, 'MD1XYZ-2')
         self.assertIs(fake.current_ent, ent)
         fake.current_ent = None
@@ -136,7 +137,7 @@ class TestSideFrameActions(unittest.TestCase):
         for bad in ('', '0', 'x', None):
             Side._rm_goto_channel(fake, bad)
         self.assertEqual(root.switch_channel.call_count, 1)
-        kind, label, cb, col = Side._rm_userdb(SimpleNamespace(_root_class=root), 'call')
+        kind, label, cb, col, _known = Side._rm_userdb(SimpleNamespace(_root_class=root), 'call')     # P149: + known
         self.assertEqual((kind, label, col), ('action', 'rm_open_userdb', 'call'))
         cb('MD1TES')
         root.toplevel_manager.open_user_db_win.assert_called_once_with(ent_key='MD1TES')

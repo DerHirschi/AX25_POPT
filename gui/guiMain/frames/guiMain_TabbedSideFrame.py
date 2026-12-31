@@ -12,7 +12,7 @@ from gui.guiMH.mh_facade import ConnHistSource, hist_mirror
 from gui.gui_classes.conn_hist_model import ConnHistFeed, SIDE_MAX_ROWS, side_row, image_key
 from gui.gui_classes.guiCL_tables import BoundedTree, feed_rows
 from gui.gui_classes import call_menu
-from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, remote_gpio_entry, station_monitor_entry
+from gui.gui_classes.guiCL_row_menu import RowMenu, remote_gpio_entry, station_monitor_entry, userdb_entry
 from gui.gui_classes.table_models import connect_rows, side_mh_rows, trace_rows
 from gui.schema.frame import SystemSchemaFrame
 from gui.guiMain.mon_filter_model import describe
@@ -702,7 +702,7 @@ class SideTabbedFrame:
 
     # RM2 menu actions (open / switch only)
     def _rm_userdb(self, column: str):
-        return 'action', 'rm_open_userdb', lambda call: open_userdb(self._root_class, call), column
+        return userdb_entry(self._root_class, column)          # P149: greyed for a call without entry
 
     def _rm_goto_channel(self, ch_text: str):
         try:

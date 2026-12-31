@@ -134,6 +134,12 @@ class TestActions(unittest.TestCase):
 
 
 class TestEntries(unittest.TestCase):
+    def setUp(self):
+        # P149: the calls of these rows have a User-DB entry (greyed without: test_gui_userdb_known_p149_r83)
+        p = mock.patch('gui.UserDB.userdb_known.known', return_value=True)
+        p.start()
+        self.addCleanup(p.stop)
+
     def lines(self, entries, values):
         return resolve(entries, dict(values, **{'#iid': '0', '#col': 'call'}), tr)
 
@@ -240,6 +246,13 @@ class TestInventory(unittest.TestCase):
 
 class TestNewConnMenu(unittest.TestCase):
     """ New connection's lists: route and user DB at the target of the row, greyed for a local target """
+
+    def setUp(self):
+        # P149: the calls of these rows have a User-DB entry (greyed without: test_gui_userdb_known_p149_r83)
+        p = mock.patch('gui.UserDB.userdb_known.known', return_value=True)
+        p.start()
+        self.addCleanup(p.stop)
+
 
     def menu_of(self, dest, port, local_word='LOKAL'):
         import gui.guiNewConnWin as nc

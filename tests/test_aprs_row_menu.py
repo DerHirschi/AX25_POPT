@@ -62,7 +62,8 @@ class TestActions(unittest.TestCase):
         from gui.gui_classes.row_menu_model import resolve
         opened = []
         gui = _gui(opened, msg=SimpleNamespace(new_message_to=lambda c: True))
-        lines = resolve(call_entries(gui, 'peer'), {'peer': 'MD1BBB'}, lambda k: k, [['MD1BBB']])
+        with mock.patch('gui.UserDB.userdb_known.known', return_value=True):        # P149: MD1BBB has an entry
+            lines = resolve(call_entries(gui, 'peer'), {'peer': 'MD1BBB'}, lambda k: k, [['MD1BBB']])
         self.assertEqual([(l[1], l[2]) for l in lines],
                          [('aprs_rm_show_map', False), ('aprs_rm_message_to', True), ('rm_open_userdb', True)])
         lines[2][3][0](lines[2][3][1])

@@ -140,6 +140,18 @@ def show_userdb(owner, call: str):
         log_throttled(logger, logging.WARNING, ('call_menu', 'userdb'), f'Call menu: user DB {call}: {ex!r}')
 
 
+def userdb_known(owner, call) -> bool:
+    """ P149 (user): 'In User-DB anzeigen' only for a call with an entry (gui/UserDB/userdb_known.py; never waits) """
+    call = clean_call(call)
+    if not call:
+        return False
+    try:
+        from gui.UserDB.userdb_known import known
+        return known(_main(owner), call)
+    except Exception:       # noqa: BLE001 - unknown: greyed
+        return False
+
+
 # ------------------------------------------------------------------ menu entries
 def _check(actions) -> tuple:
     actions = tuple(actions)
@@ -171,7 +183,7 @@ def call_entries(owner, column: str = 'call', actions=ACTIONS, port_column: str 
                         lambda v: bool(call_of(v))))
         else:
             out.append(('action', KEYS[action], lambda v: show_userdb(owner, call_of(v)), '',
-                        lambda v: bool(call_of(v))))
+                        lambda v: userdb_known(owner, call_of(v))))
     return out
 
 
@@ -194,7 +206,8 @@ def tree_entries(owner, call_of, column: str, actions=ACTIONS, port_of=None) -> 
         elif action == 'route':
             out.append(('action', KEYS[action], lambda iid: show_route(owner, call_of(iid)), has_call))
         else:
-            out.append(('action', KEYS[action], lambda iid: show_userdb(owner, call_of(iid)), has_call))
+            out.append(('action', KEYS[action], lambda iid: show_userdb(owner, call_of(iid)),
+                        lambda v: has_call(v) and userdb_known(owner, call_from_shown(shown(v.get(column))))))
     return out
 
 
@@ -209,7 +222,8 @@ def call_items(owner, call, actions=ACTIONS, port: int = -1) -> list:
         elif action == 'route':
             out.append(('action', KEYS[action], (lambda: show_route(owner, call)) if call else None))
         else:
-            out.append(('action', KEYS[action], (lambda: show_userdb(owner, call)) if call else None))
+            ok = bool(call) and userdb_known(owner, call)
+            out.append(('action', KEYS[action], (lambda: show_userdb(owner, call)) if ok else None))
     return out
 
 

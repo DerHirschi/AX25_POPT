@@ -654,6 +654,7 @@ class UserDB(tk.Toplevel):
             self._select_entry_fm_key(row.get('to_call', ''))
 
     def _select_entry_fm_key(self, key: str):
+        asked = str(key or '').strip().upper()
         keys = set(self._user_db.keys())
         if key not in keys and '-' in str(key):   # RM1: call with SSID, entry without
             key = str(key).split('-')[0]
@@ -661,6 +662,16 @@ class UserDB(tk.Toplevel):
         if ent is not None:
             self.current_ent = ent
             self._set_var_to_ent()
+        elif asked:
+            # P149 (user): a call without entry - an empty form and a hint, never the entry shown before
+            self._clean_ent()
+            self._show_unknown_call(asked)
+
+    def _show_unknown_call(self, call: str):
+        """ P149: the heading row says the call has no entry - in the place of the software (empty without entry), no
+            extra row (the window is at its height at 1280x720); the next entry shown writes its software there """
+        lang = POPT_CFG.get_guiCFG_language()
+        self._software_var.set(get_strTab('userdb_unknown_call', lang).format(call))
 
     def _update_tree(self, event=None):
         tree_filter = self._filter_var.get().upper()

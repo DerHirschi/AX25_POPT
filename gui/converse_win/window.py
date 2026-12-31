@@ -20,7 +20,7 @@ from cfg.logger_config import logger
 from cfg.log_helpers import log_throttled
 from gui.converse_win import model
 from gui.guiMain.ui_access import core_call, core_call_result, core_query_then
-from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, station_monitor_entry
+from gui.gui_classes.guiCL_row_menu import RowMenu, station_monitor_entry, userdb_entry
 from gui.gui_classes.guiCL_flow import FlowColumns, side_by_side
 from gui.gui_classes.guiCL_tooltip import CellTip, Tooltip
 from gui.guiToplevelBase import PoPTToplevel
@@ -180,7 +180,7 @@ class ConverseWin(PoPTToplevel):
         """ PRIO 67 stage 2: host links and local users get 'open in user DB' and 'station monitor' on the
         call; copy cell / row(s) come from the base menu. """
         root = self._root_win
-        entries = [('action', 'rm_open_userdb', lambda call: open_userdb(root, call), 'cv_call'),
+        entries = [userdb_entry(root, 'cv_call'),          # P149: greyed for a call without entry
                    station_monitor_entry(root, 'cv_call')]
         return [RowMenu(frame.tree, entries, self._tr) for frame in (self._links, self._users)]
 

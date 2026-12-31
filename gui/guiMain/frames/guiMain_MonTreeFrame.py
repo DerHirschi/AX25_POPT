@@ -10,7 +10,7 @@ from cfg.popt_config import POPT_CFG
 from fnc.mon_decode import payload_text
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab
 from gui.gui_classes import call_menu
-from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, station_monitor_entry
+from gui.gui_classes.guiCL_row_menu import RowMenu, station_monitor_entry, userdb_entry
 from gui.guiMain.mon_filter_model import only_call_config
 from gui.guiMain.ui_access import core_query, mirror_of, snapshot
 
@@ -123,7 +123,7 @@ class MonitorTreeFrame(ttk.Frame):
             ('copy', 'rm_copy_from', 'from'), ('copy', 'rm_copy_to', 'to'), ('copy', 'rm_copy_via', 'via'),
             ('copy', 'rm_copy_data', 'data'), ('copy_rows', 'rm_copy_rows'), ('sep',),
             *call_menu.call_entries(self._gui_root, 'from', ('connect', 'route')),           # PRIO 149 stage 2
-            ('action', 'rm_open_userdb', lambda call: open_userdb(self._gui_root, call), 'from'),
+            userdb_entry(self._gui_root, 'from'),           # P149: greyed for a call without entry
             ('action', 'rm_filter_call', self._filter_only_call, 'from'),
             station_monitor_entry(self._gui_root, 'from'),
         ), self._getTabStr)

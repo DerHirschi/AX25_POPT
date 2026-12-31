@@ -6,7 +6,7 @@ recipient filled in, it never sends; 'Show on the map' opens the APRS monitor at
 DB' is the shared action of DEV-GUI. Entries format: gui/gui_classes/row_menu_model.py.
 """
 from cfg.logger_config import logger
-from gui.gui_classes.guiCL_row_menu import open_userdb
+from gui.gui_classes.guiCL_row_menu import open_userdb, userdb_known
 from gui.gui_classes.row_menu_model import call_from_shown
 
 
@@ -60,5 +60,7 @@ def call_entries(gui_root, column: str) -> list:
         ('action', 'aprs_rm_show_map', lambda v: show_on_map(gui_root, v), column,
          lambda values: has_position(gui_root, values.get(column, ''))),
         ('action', 'aprs_rm_message_to', lambda v: message_to(gui_root, v), column),
-        ('action', 'rm_open_userdb', lambda v: open_userdb(gui_root, clean_call(v)), column),
+        ('action', 'rm_open_userdb', lambda v: open_userdb(gui_root, clean_call(v)), column,
+         lambda values: userdb_known(gui_root, clean_call(values.get(column, ''))) if clean_call(
+             values.get(column, '')) else False),      # P149: greyed for a call without entry
     ]

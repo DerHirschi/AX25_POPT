@@ -124,5 +124,12 @@ def open_userdb(win, tree, column='call') -> tuple:
         root = getattr(win, '_gui_root', None)
         if root is not None:
             _open(root, _value(tree, iid, column).split('|')[-1])
-    return 'action', tr('rm_open_userdb'), show, _col(column, is_call)
+    def known(value) -> bool:      # P149: greyed for a call without entry
+        root = getattr(win, '_gui_root', None)
+        call = str(value or '').split('|')[-1]
+        if root is None or not is_call(value):
+            return False
+        from gui.gui_classes.guiCL_row_menu import userdb_known
+        return userdb_known(root, call)
+    return 'action', tr('rm_open_userdb'), show, _col(column, known)
 
