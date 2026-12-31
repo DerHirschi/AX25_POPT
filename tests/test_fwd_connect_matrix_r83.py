@@ -233,7 +233,7 @@ class TestStream(_Link):
 
     def test_quoted_and_read_window(self):
         self.link.hop('MD4USR')
-        self.assertFalse(self.link.rx(b'> *** reconnected to MD2NOA\r'))
+        self.assertFalse(self.link.rx(b'> *** reconnected to MD2NOA\r(11) MD4USR BBS> '))   # GCV-114: box prompt seen
         self.link.send('R 12')
         self.assertFalse(self.link.rx(b'Msg 12 von MD5USR\r*** Reconnected to MD2NOA\r'))
         self.assertFalse(self.link.rx(b'Link to MD4USR lost\r'))                # M-18: no end either

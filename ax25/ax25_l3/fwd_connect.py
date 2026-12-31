@@ -264,6 +264,17 @@ def prompt_shape(tail: bytes):
     return text
 
 
+def is_call_prompt(text: str, call: str) -> bool:
+    """ GCV-114: a prompt that is only the call of the hop ('MD2NOA> ', 'NOA:MD2NOA} ', '[MD2NOA]', with digit
+        fields 'MD2NOA 12:03:44>'), not a line of text that names it ('Msg #12 MD4USR> ', '(12) MD4USR BBS> ') """
+    words = [w.strip('()[]{}<>') for w in prompt_pattern(str(text or ''))[:-1].split()]
+    words = [w for w in words if w.strip('#:./-')]
+    if len(words) != 1:
+        return False
+    want = _norm(call)
+    return bool(want) and want in {_norm(w) for w in words[0].upper().split(':') if w}
+
+
 def is_side_stop(text: str) -> bool:
     """ GCV-101: the page stop of a box in the middle of a text ('(A)=Cancel, (O)=continue ... -->'): no prompt """
     return bool(_SIDE_STOP.search(str(text or '')))
@@ -308,6 +319,10 @@ class PromptBook:
 
     def matches(self, hop: str, text: str) -> bool:
         return bool(text) and prompt_pattern(text) in self.learnt.get(hop, ())
+
+    def was_seen(self, hop: str, text: str) -> bool:
+        """ GCV-114: the prompt was seen on this hop at least once (not learnt yet) """
+        return bool(text) and prompt_pattern(text) in self.seen.get(hop, {})
 
 
 class RouteCheck:
@@ -701,21 +716,6 @@ class FwdConnect:
         finally:
             self.hops = hops
 
-    def read_back_confirmed(self, current: str, now: float):
-        """ GCV-103 (KOORDINATION>CORE-301, user rule 31.12.): the frame end is the prompt of the hop a back / end
-            line in the read window goes to (learnt, or it names its call, as 7e): the window ends, the line
-            (bytes) is returned to be taken as a line outside the window; else None """
-        cand = self.read_back
-        if cand is None or not self.reading(now) or self.rx_broken:
-            return None
-        text = self.frame_prompt()
-        if text is None or is_side_stop(text):
-            return None
-        if not (names_call(text, cand[1]) or self.prompts.matches(_norm(cand[1]), text)):
-            return None
-        self.read_until, self.read_back = 0.0, None
-        return cand[2]
-
     def end_hop(self, call: str, current: str):
         """ 7c: an end line naming the CURRENT call: the hop below (call, alias, call_by_alias), taken off the stack;
             else None (a call deeper on the stack, a foreign one, no hop below) """
@@ -761,6 +761,13 @@ class FwdConnect:
             self.prompt_tail_n = len(self.rx_buf)
         return text
 
+    def _read_prompt(self, text: str, hops) -> bool:
+        """ GCV-114: in the read window only the prompt of a hop: learnt, seen on it before the read command (the
+            box prompt we typed the read command at, RS-08), or only its call (is_call_prompt); a line of the text
+            naming the call ('Msg #12 MD4USR> ') is none """
+        return any(self.prompts.matches(_norm(h), text) or self.prompts.was_seen(_norm(h), text)
+                   or is_call_prompt(text, h) for h in hops)
+
     def pend_check(self, data: bytes):
         """ GCV-113/114: a prompt of the read window counts once its line ended with it (the next data starts a new
             line) or our side answered it (note_tx): the window ends, dict(n, back) is returned (back: the back /
@@ -794,11 +801,15 @@ class FwdConnect:
             # GCV-100: in the read window only a prompt naming the current call or a learnt prompt of a hop of the
             # link (this one or one below) ends it, never a frame end in the middle of the text ('see https:',
             # 'Subject:', 'what do you think?' cut by paclen)
-            if not (names_call(text, hop) or any(self.prompts.matches(_norm(h), text)
-                                                 for h in [hop] + [h[0] for h in self.hops])):
+            # GCV-114: only the prompt of a hop of the link (_read_prompt), never a line of the text naming a call;
+            # GCV-103: the prompt of the hop a back / end line goes to confirms that line. GCV-113: only once its
+            # line ended with it (pend_check); GCV-115: nothing is learnt in the read window
+            back = None
+            if self.read_back is not None and self._read_prompt(text, [self.read_back[1]]):
+                back = self.read_back[2]
+            elif not self._read_prompt(text, [hop] + [h[0] for h in self.hops]):
                 return None
-            # GCV-113: only once its line ended with it (pend_check); GCV-115: nothing is learnt in the read window
-            self.read_tail = dict(n=len(self.rx_buf), back=None)
+            self.read_tail = dict(n=len(self.rx_buf), back=back)
             return None
         self.prompts.note(hop, text)
         return self.route_line(text, now, prompt=True)

@@ -625,7 +625,8 @@ class NetRomL4Session:
         if gap or self.bbs_connection is not None or self.pipe is not None:
             fwd_state(self).note_tx_gap()   # our CLI's answer, forward or file data: no command (as AX25Conn)
         else:
-            fwd_state(self).note_tx(data, time.time())
+            from ax25.ax25_l3.ax25Connection import onward_tx
+            onward_tx(self, data)
 
     def _onward_gap(self):
         if self.onward_operator():

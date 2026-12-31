@@ -94,7 +94,8 @@ def _setup(kontext: str, e: dict) -> list:
             return [tx(typed or f'C {e.get("ziel") or TARGET}')]
         if k == 'bestaetigung' and e.get('ziel') == HOP2:
             return hop(HOP2, HOP2_ALIAS) + hop(TARGET)
-        return hop(TARGET) + ([tx(typed)] if typed else [])
+        box = [rx('(11) MD4USR BBS> ')] if k == 'lesefenster' else []     # the box prompt seen (GCV-114)
+        return hop(TARGET) + box + ([tx(typed)] if typed else [])
     if k == 'nach_hop2':
         return hop(HOP2, HOP2_ALIAS) + hop(TARGET)
     if k == 'kurzbefehl':

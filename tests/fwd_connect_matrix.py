@@ -48,7 +48,7 @@ class Link:
         return fwd_state(self.conn)
 
     def send(self, line: str):
-        self.fwd.note_tx(line.encode('latin-1') + b'\r', time.time())
+        ax25Connection.onward_tx(self.conn, line.encode('latin-1') + b'\r')     # as AX25Conn (GCV-114)
 
     def rx(self, data: bytes) -> bool:
         ret = ax25Connection.onward_rx(self.conn, data)
@@ -84,6 +84,8 @@ def setup(link: Link, kontext: str, entry: dict):
             link.send(typed or f'C {entry.get("ziel") or TARGET}')
         else:
             link.hop(TARGET)
+            if k == 'lesefenster':
+                link.rx(b'(11) MD4USR BBS> ')       # the box prompt the read command is typed at (GCV-114)
             if typed:
                 link.send(typed)
             if k == 'bestaetigung' and entry.get('ziel') == HOP2:

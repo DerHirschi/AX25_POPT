@@ -34,6 +34,8 @@ class Confirmed(Base):
     def test_reconnect_and_prompt_in_one_frame(self):
         link = self.reading_link()
         link.rx(b'*** reconnected to NOA:MD2NOA\rNOA:MD2NOA} ')
+        self.assertEqual(link.call(), TARGET)                   # GCV-114: the prompt's line may go on
+        link.rx(b'\r')
         self.assertEqual((link.call(), link.stack()), (START, []))
         self.assertTrue(link.conn.call_by_reconnect)
         self.assertFalse(link.fwd.reading(time.time()))
@@ -44,16 +46,38 @@ class Confirmed(Base):
         link.rx(b'*** reconnected to NOA:MD2NOA\r')
         self.assertEqual(link.call(), TARGET)
         link.rx(b'NOA:MD2NOA} ')
+        link.rx(b'\r')
         self.assertEqual(link.call(), START)
+
+    def test_our_line_answers_the_prompt(self):
+        """ GCV-114: our next line after the prompt: its line ended, the back line is taken before our line """
+        link = self.reading_link()
+        link.rx(b'*** reconnected to NOA:MD2NOA\rNOA:MD2NOA} ')
+        link.send('C MD5XYZ')
+        self.assertEqual(link.call(), START)
+        self.assertEqual(link.fwd.expect['target'], 'MD5XYZ')     # our connect on the node: expected
+
+    def test_prompt_line_goes_on(self):
+        """ GCV-114 (F2): 'NOA:MD2NOA}' cut in the mail text, the line goes on: no prompt """
+        for cut in (b'NOA:MD2NOA}', b'NOA:MD2NOA} '):
+            with self.subTest(cut=cut):
+                link = self.reading_link()
+                link.rx(b'Returned to Node NOA:MD2NOA\r' + cut)
+                link.rx(b'Reconnected to MD2NOA\r')
+                self.assertEqual(link.call(), TARGET)
+                self.assertTrue(link.fwd.reading(time.time()))
 
     def test_end_line_confirmed(self):
         link = self.reading_link()
         link.rx(b'NOA:MD2NOA} Link to MD4USR lost\rNOA:MD2NOA} ')
+        link.rx(b'\r')
         self.assertEqual((link.call(), link.stack()), (START, []))
 
     def test_back_to_a_deeper_hop(self):
+        """ a call prompt with digit fields of the hop below confirms """
         link = self.reading_link(two=True)
-        link.rx(b'*** reconnected to NOA:MD2NOA\rMD2NOA de MD1ABC> ')
+        link.rx(b'*** reconnected to NOA:MD2NOA\rMD2NOA 12:03:44> ')
+        link.rx(b'\r')
         self.assertEqual((link.call(), link.stack()), (START, []))
 
     def test_learnt_prompt_confirms(self):
@@ -64,6 +88,7 @@ class Confirmed(Base):
         link.hop(TARGET)
         link.send('R 12')
         link.rx(b'*** reconnected to MD2NOA\rnode> ')
+        link.rx(b'\r')
         self.assertEqual(link.call(), START)
 
 
@@ -72,7 +97,7 @@ class NotConfirmed(Base):
         link = self.reading_link()
         link.rx(b'*** reconnected to NOA:MD2NOA\rbye\rMD4USR> ')
         with self.assertLogs('', 'INFO') as log:
-            link.rx(b'\r')                                     # GCV-113: the prompt's line ended
+            link.rx(b'\r')
         self.assertEqual((link.call(), link.stack()), (TARGET, [START]))
         self.assertTrue(any('nicht eindeutig' in r for r in log.output), log.output)
         self.assertFalse(link.fwd.reading(time.time()))

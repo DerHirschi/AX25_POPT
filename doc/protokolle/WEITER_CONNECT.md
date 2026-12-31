@@ -306,8 +306,11 @@ CORE-FWDCONN-R83 (`fwd_connect.py` rules 7a-7e). Expectation table of the Testwa
    - Never quoted: a line starting with `>` does not match.
    - Not at once in the **read window**. It opens with a line of ours whose first word is a read command
      (`READ_WORDS`: R, RN, RM, RA, READ, L, LM, LN, LL, LB, LR, LA, LIST). It ends at the first of:
-     - the next prompt of the remote side (a frame ending in a prompt-shaped tail, 3.7.5) that names the
-       current call, or a learnt prompt of a hop of the link (this one or one below). GCV-100 (Jagd R83 J83-1): a
+     - the next prompt of a hop of the link (this one or one below; a frame ending in a prompt-shaped tail,
+       3.7.5). GCV-114 (false hit test F2): only its real prompt - learnt, seen on that hop before the read
+       command (the box prompt the read command was typed at), or a prompt that is only its call
+       (`is_call_prompt`: `MD4USR> `, `NOA:MD2NOA} `, `MD2NOA 12:03:44>`); a text line that names the call
+       (`Msg #12 MD4USR> `, an unseen `(12) MD4USR BBS> `) is none. GCV-100 (Jagd R83 J83-1): a
        bare prompt-shaped frame end in the middle of the text (`see https:`, `Subject:`, `what do you think?` cut
        by paclen) does not end the window and is not learnt. GCV-101 (J83-2): the side stop of a box
        (`(A)=Cancel, (O)=continue …, (Return)=continue -->`, a tail with `(A)=` or ending in `-->`) is no prompt:
@@ -321,9 +324,11 @@ CORE-FWDCONN-R83 (`fwd_connect.py` rules 7a-7e). Expectation table of the Testwa
      - `READ_WINDOW_S` (600 s).
    - GCV-103 (Jagd R83 J83-3, coordinator decision after the user rule of 31.12. "Reconnect im Lesefenster mit
      Bestätigung"): a back or end line in the read window that would take a hop off (3.3, 2.3) becomes a
-     **candidate**; nothing changes yet. When the next frame ends with the node prompt of the hop it goes to (a
-     prompt naming that call, or its learnt prompt, as 3.7.5), the window ends and the line counts as outside the
-     window: the hop goes, the route is confirmed by the same prompt. When the window ends another way (the
+     **candidate**; nothing changes yet. When a frame ends with the node prompt of the hop it goes to (as above,
+     GCV-114) and that line ends with it (GCV-113), the window ends and the line counts as outside the window: the
+     hop goes, the route is confirmed by the same prompt. Our next line after that prompt takes the line first,
+     then our line counts (`onward_tx`; a connect command on the node then waits as usual).
+     When the window ends another way (the
      box's prompt, our next line, the time), the line stays text: no change, an INFO log line `nicht eindeutig`.
      A line without a hop below (foreign call) is no candidate.
    - Connect answers to an open expectation are not affected by the read window.

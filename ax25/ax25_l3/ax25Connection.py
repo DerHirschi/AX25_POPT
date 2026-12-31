@@ -285,7 +285,10 @@ def onward_rx(conn, raw_data: bytes) -> bool:
     now = time.time()
     fwd = fwd_state(conn)
     changed = False
-    fwd.pend_check(raw_data)            # GCV-113: a prompt of the read window counts once its line ended
+    pend = fwd.pend_check(raw_data)     # GCV-113: a prompt of the read window counts once its line ended
+    if pend is not None and pend['back'] is not None:
+        # GCV-103/114: the prompt of the hop confirmed a back / end line of the read window
+        changed = _onward_line(conn, fwd, pend['back'], now)
     data = fwd.rx_lines(raw_data)
     for line in data:
         if changed:
@@ -304,15 +307,25 @@ def onward_rx(conn, raw_data: bytes) -> bool:
             if cand is not None:
                 changed = _onward_line(conn, fwd, cand, now)
                 fwd.confirmed = None
-    if not changed and fwd.rx_buf:
-        # GCV-103: the prompt of the hop confirms a back / end line of the read window
-        line = fwd.read_back_confirmed(norm_call(conn.to_call_str), now)
-        if line is not None:
-            changed = _onward_line(conn, fwd, line, now)
     if changed or data or fwd.rx_buf:
         # CORE-FWDCONN-R83 7b/7d/7e: the frame end as a prompt (learnt, end of a read window, the route decided)
         _route_decided(conn, fwd.frame_end(norm_call(conn.to_call_str), now))
     return changed
+
+
+def onward_tx(conn, data: bytes):
+    """ a line of our operator to the node (AX25Conn, GCV-76 L4): it answers a prompt of the read window that
+        confirmed a back / end line (GCV-114): that line is taken first, then our line counts (fwd_connect.note_tx:
+        it may open a new expectation) """
+    now = time.time()
+    fwd = fwd_state(conn)
+    cand = fwd.read_tail
+    if cand is not None and cand['back'] is not None and len(fwd.rx_buf) == cand['n'] and \
+            (b'\r' in data or b'\n' in data):
+        fwd.read_tail = None
+        fwd.read_until, fwd.read_back = 0.0, None
+        _onward_line(conn, fwd, cand['back'], now)
+    fwd.note_tx(data, now)
 
 
 def _names_current(conn, call: str, alias: str) -> bool:
@@ -367,7 +380,7 @@ def _onward_line(conn, fwd, line: bytes, now: float) -> bool:
     if end_call is not None or answer[0]:
         if reading:
             # 7b: the text of a mail or a list we read (until the next prompt), no node's line. GCV-103: it waits
-            # for the prompt of the hop it goes to (read_back_confirmed), else it stays text
+            # for the prompt of the hop it goes to (frame_end, pend_check), else it stays text
             if end_call is not None:
                 below = fwd.hops[-1] if fwd.hops and norm_call(end_call) == norm_call(conn.to_call_str) else None
             else:
@@ -1125,7 +1138,7 @@ class AX25Conn:
                 # is none either (fwd_connect 6.: a pipe line never opens the short command window)
                 fwd_state(self).note_tx_gap()
             else:
-                fwd_state(self).note_tx(data, time.time())  # a connect command to the node (fwd_connect)
+                onward_tx(self, data)       # a connect command to the node (fwd_connect)
         # Send via PRP CLI-ESC (not while the connection serves a link, a transfer, a forward or a pipe: B1)
         if use_prp and self.prp_active():
             # Version Check & CLI-ESC enabled & is sendet compressed?
