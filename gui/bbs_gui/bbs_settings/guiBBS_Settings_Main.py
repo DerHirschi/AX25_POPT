@@ -280,9 +280,14 @@ class BBSSettingsMain(tk.Toplevel):
             box.append(saved)
             done(saved)
 
+        def own_done(saved):
+            if saved:       # GCV-45 siblings: the praise only when the own areas (mail footer ...) were written too
+                self._root_win.sysMsg_to_monitor(lob_gen(self._lang))
+            finish(saved)
+
         def answer(res):
             if self._applied(res):
-                self._save_own(finish)
+                self._save_own(own_done)
             else:
                 finish(False)
         cfg = copy.deepcopy(self._pms_cfg)
@@ -347,7 +352,6 @@ class BBSSettingsMain(tk.Toplevel):
             self._msg_label.configure(text='')
         self._root_win.sysMsg_to_monitor(
             self._getTabStr('setting_saved').format(self.title()))
-        self._root_win.sysMsg_to_monitor(lob_gen(self._lang))
         return True
 
     def _show_errors(self, lines: list, tab_name: str):
@@ -444,6 +448,13 @@ class BBSSettingsMain(tk.Toplevel):
             BBSSettingsMain._say_unread(self)      # GUI-323: nothing of a window without the core's values
             self._root_win.sysMsg_to_monitor(get_strTab('cfg_page_unread_skipped', self._lang).format(
                 pages='PMS/BBS'))
+            if self.has_changes():
+                # GCV-45 siblings: input typed on the factory values is lost - a dialog, not only the lines
+                try:
+                    messagebox.showwarning(self.title(), get_strTab('cfg_page_unread_lost', self._lang).format(
+                        pages='PMS/BBS'), parent=self)
+                except tk.TclError:
+                    pass            # closing: the monitor line says it
             return False
         self._busy = True
         for btn in (self._ok_b, self._save_b):

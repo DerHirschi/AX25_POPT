@@ -15,7 +15,7 @@ from gui.UserDB.guiUserDB_connHistory import GuiUserDbConnHistory
 from gui.UserDB.guiUserDB_peer_params import GuiPeerParams
 from gui.UserDB.guiUserDB_prp import GUI_PRP_Options
 from gui.UserDB.guiUserDB_rights import GUI_PRP_Rights
-from gui.UserDB.userdb_access import UserDbAccess
+from gui.UserDB.userdb_access import NOT_SENT, UserDbAccess
 from UserDB.userdb_fields import ANSI_MODES, OWN_CALL_BLOCK
 from gui.UserDB import overview_model as ovm
 from gui.guiMsgBoxes import AskMsg, InfoMsg, WarningMsg
@@ -951,8 +951,27 @@ class UserDB(tk.Toplevel):
             (userdb.save waits for userdb.entry_set), then after(ok) in the Tk thread. """
         self._rights_tab.save()
         self._prp_tab.save()
-        self._save_vars(done=lambda ok, _err: self._user_db.call(
-            'save', (lambda ok_, _e: after(ok_)) if after else None, distances=distances))
+
+        def fields_done(ok, _err):
+            # GCV-45 siblings: after(ok) only for a save that stored all - the fields refused (said by
+            # _fields_sent in a dialog) or the file not written make after(False): no praise, no 'saved'
+            answered = []
+
+            def file_done(ok_, error=''):
+                answered.append(ok_)
+                if not ok_:
+                    self._say_not_saved(error)
+                if after:
+                    after(bool(ok and ok_))
+            if not self._user_db.call('save', file_done, distances=distances) and not answered:
+                file_done(False, NOT_SENT)          # refused at once: done is not called - say it now
+        self._save_vars(done=fields_done)
+
+    def _say_not_saved(self, error):
+        """ GCV-45 siblings: the file save was refused - the dialog of R71 #6, said even after OK (window gone) """
+        call = getattr(self.current_ent, 'call_str', '') or ''
+        WarningMsg(self._getTabStr('user_db'),
+                   self._getTabStr('userdb_entry_not_saved').format(call, str(error or '')[:160]))
 
     def _save_btn_cmd(self):
         call = getattr(self.current_ent, 'call_str', None)
@@ -965,7 +984,7 @@ class UserDB(tk.Toplevel):
             self._draw_connection()
             if self._user_db.save_blocked():
                 self._root_win.sysMsg_to_monitor(self._getTabStr('userdb_save_off'))      # L5: not 'saved'
-            elif call:
+            elif call and _ok:      # GCV-45 siblings: 'saved' only when it was (a refusal is said in a dialog)
                 self._root_win.sysMsg_to_monitor(self._getTabStr('userdb_save_hint').format(call))
             if call:
                 self._reload_entry(call)        # distance and last edit as the core computed them
@@ -1261,7 +1280,7 @@ class UserDB(tk.Toplevel):
             root.ConnStatusBar.update_station_info()
             if blocked:
                 root.sysMsg_to_monitor(self._getTabStr('userdb_save_off'))      # L5
-            else:
+            elif _ok:               # GCV-45 siblings: no praise for a refused save (said in a dialog)
                 root.sysMsg_to_monitor(lob_gen(POPT_CFG.get_guiCFG_language()))
         self._save_all(saved)
         self.destroy_win()

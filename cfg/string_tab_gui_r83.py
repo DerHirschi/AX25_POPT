@@ -262,6 +262,19 @@ _FULL_P184_PLOT_WIN = {
                  'сохранено', 'збережено', 'guardado'),
     'pe_save_failed': ('nicht gespeichert', 'not saved', 'niet opgeslagen', 'non enregistré', 'neuloženo',
                        'nie zapisano', 'não guardado', 'non salvato', 'не сохранено', 'не збережено', 'no guardado'),
+    # GCV-45 siblings (BBS / APRS settings): a save the core refused or that was not sent - said in a dialog, no praise
+    'cfg_save_not_saved': (
+        '{win}: NICHT gespeichert - {why}',
+        '{win}: NOT saved - {why}',
+        '{win}: NIET opgeslagen - {why}',
+        '{win} : PAS enregistré - {why}',
+        '{win}: NEULOŽENO - {why}',
+        '{win}: NIE zapisano - {why}',
+        '{win}: NÃO guardado - {why}',
+        '{win}: NON salvato - {why}',
+        '{win}: НЕ сохранено - {why}',
+        '{win}: НЕ збережено - {why}',
+        '{win}: NO guardado - {why}'),
     'pe_unsaved': ('geändert, noch nicht gespeichert', 'changed, not saved yet', 'gewijzigd, nog niet opgeslagen',
                    'modifié, pas encore enregistré', 'změněno, zatím neuloženo', 'zmieniono, jeszcze nie zapisano',
                    'alterado, ainda não guardado', 'modificato, non ancora salvato', 'изменено, ещё не сохранено',
@@ -559,6 +572,30 @@ _FULL_R83_CHECK_REMOTE = {
         'Настройки: {pages} не сохранено - состояние ядра при открытии не загружено',
         'Налаштування: {pages} не збережено - стан ядра під час відкриття не завантажено',
         'Ajustes: {pages} no guardado - estado del núcleo no cargado al abrir'),
+    # GCV-45: the dialog of a save with input on such a page - nothing of it was saved, no praise
+    'cfg_page_unread_lost': (
+        'Deine Eingaben auf {pages} wurden NICHT gespeichert: Der Stand des Kerns war beim Öffnen nicht geladen. '
+        'Fenster schließen und neu öffnen, dann erneut eingeben.',
+        'Your input on {pages} was NOT saved: the core\'s values were not loaded when the page opened. '
+        'Close and reopen the window, then enter it again.',
+        'Je invoer op {pages} is NIET opgeslagen: de stand van de kern was bij het openen niet geladen. '
+        'Sluit het venster, open het opnieuw en voer het nogmaals in.',
+        'Votre saisie sur {pages} n\'a PAS été enregistrée : l\'état du noyau n\'était pas chargé à l\'ouverture. '
+        'Fermez et rouvrez la fenêtre, puis saisissez à nouveau.',
+        'Vaše zadání na {pages} NEBYLO uloženo: stav jádra nebyl při otevření načten. '
+        'Zavřete a znovu otevřete okno a zadejte znovu.',
+        'Dane na {pages} NIE zostały zapisane: stan rdzenia nie był wczytany przy otwarciu. '
+        'Zamknij i otwórz okno ponownie, potem wprowadź jeszcze raz.',
+        'Os seus dados em {pages} NÃO foram guardados: o estado do núcleo não estava carregado ao abrir. '
+        'Feche e reabra a janela e introduza de novo.',
+        'I dati su {pages} NON sono stati salvati: lo stato del nucleo non era caricato all\'apertura. '
+        'Chiudere e riaprire la finestra, poi inserire di nuovo.',
+        'Ваш ввод на {pages} НЕ сохранён: состояние ядра при открытии не было загружено. '
+        'Закройте и снова откройте окно, затем введите ещё раз.',
+        'Ваше введення на {pages} НЕ збережено: стан ядра під час відкриття не було завантажено. '
+        'Закрийте й знову відкрийте вікно, потім введіть ще раз.',
+        'Sus datos en {pages} NO se guardaron: el estado del núcleo no estaba cargado al abrir. '
+        'Cierre y vuelva a abrir la ventana, luego introdúzcalos de nuevo.'),
 }
 
 
