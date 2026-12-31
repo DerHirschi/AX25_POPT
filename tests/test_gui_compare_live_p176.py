@@ -588,7 +588,7 @@ class PeerLiveCase(LiveCase):
         elif trigger == 'peer_nodes_off':
             data = cls.peer.cmd('nodes', n=0)
         elif trigger == 'peer_mail':
-            data = cls.peer.cmd('mail', pn=n, bl=n)
+            data = cls.peer.cmd('mail', budget=120.0, pn=n, bl=n)
         else:
             data = {'error': f'unknown peer step {trigger}'}
         if cls.peer is not None and trigger != 'peer_down':

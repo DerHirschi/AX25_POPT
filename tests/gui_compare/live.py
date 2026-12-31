@@ -392,6 +392,7 @@ def _peer_report(core):
         bbs = core.get_bbs()
         snap = dict(bbs.get_status_snapshot() or {}) if bbs is not None else {}
         out['bbs'] = {k: snap.get(k) for k in ('new', 'hold', 'queue', 'active')}
+        out['bbs']['pn_new_station'] = bbs.get_new_pn_count_by_call(STATION) if bbs is not None else None
         out['bbs']['partners'] = [{k: p.get(k) for k in ('call', 'state', 'q_pn', 'q_bl', 'last_ok')}
                                   for p in snap.get('partners') or []]
     except Exception as ex:      # noqa: BLE001

@@ -106,6 +106,11 @@ def _state(core) -> dict:
         out['conns'] = [f'{c.my_call_str}>{c.to_call_str}' for c in core.get_all_connections().values()]
     except Exception as ex:          # noqa: BLE001
         out['conns'] = repr(ex)[:200]
+    try:
+        bbs = core.get_bbs()
+        out['bbs_to_a'] = _partner(bbs) if bbs is not None else None
+    except Exception as ex:          # noqa: BLE001
+        out['bbs_to_a'] = repr(ex)[:200]
     return out
 
 
@@ -124,7 +129,23 @@ def _mail(core, pn: int, bl: int) -> dict:
             mid = bbs.new_own_msg(msg, 'user', 'UTF-8')
             mids.append(mid)
             routed.append(bool(bbs.add_local_msg_to_fwd_by_id(mid=mid)))
-    return {'mids': mids, 'routed': routed, 'fwd': list(bbs.fwd_start(A_BOX))}
+    fwd = list(bbs.fwd_start(A_BOX))
+    # the forward runs: the answer (its 'at') once P's queue to A is empty again (the mails are at A), at most 90 s
+    end, part = time.time() + 90, {}
+    while time.time() < end:
+        time.sleep(0.5)
+        part = _partner(bbs)
+        if part.get('state') == 'idle' and not part.get('q_pn') and not part.get('q_bl') and part.get('last_ok'):
+            break
+    return {'mids': mids, 'routed': routed, 'fwd': fwd, 'partner': part, 'at': time.time()}
+
+
+def _partner(bbs) -> dict:
+    snap = dict(bbs.get_status_snapshot() or {})
+    for p in snap.get('partners') or []:
+        if p.get('call') == A_BOX:
+            return {k: p.get(k) for k in ('state', 'q_pn', 'q_bl', 'last_ok')}
+    return {}
 
 
 def run():
@@ -162,7 +183,7 @@ def run():
                     core.get_routing_engine().reload_config()
                     reply({'at': at, 'local': local_calls(int(cmd.get('n', 0)))})
                 elif op == 'mail':
-                    reply(dict(_mail(core, cmd.get('pn', 1), cmd.get('bl', 0)), at=at))
+                    reply(dict({'asked': at}, **_mail(core, cmd.get('pn', 1), cmd.get('bl', 0))))
                 elif op == 'fwd':
                     reply({'at': at, 'fwd': list(core.get_bbs().fwd_start(A_BOX))})
                 elif op == 'quit':
