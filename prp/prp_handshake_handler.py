@@ -4,7 +4,7 @@ import time
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
-from cfg.constant import CLI_TYP_SYSOP
+from cfg.constant import CLI_TYP_SYSOP, CLI_TYP_NO_CLI, VER
 from cli.cliStationIdent import get_station_id_obj
 from prp.prp_const import PRP_OPT_20, PRP_NACK
 
@@ -248,11 +248,17 @@ class PRPHandshakeHandler:
     # Helper
     # ===================================================================
     def get_own_stat_identy(self):
-        """ Holt eigens Stat Identy Obj von CLI """
+        """ Holt eigens Stat Identy Obj von CLI. GCV-77: a station without CLI (NO-CLI, the operator's terminal) has
+        no identity of its own, so 'Handshake' did nothing there and an incoming handshake got a NACK. Handbook
+        (PRP-Handshake senden): such stations never send on their own, but incoming handshakes are always answered
+        and 'Handshake starten' always works - they speak as a PoPT terminal ({PoPT-<VER>-4}, UTF-8) """
         if not hasattr(self._prp_root.cli, 'get_own_stat_identy'):
             logger.error("PRP: CLI has no get_own_stat_identy")
             return None
-        return self._prp_root.cli.get_own_stat_identy()
+        own = self._prp_root.cli.get_own_stat_identy()
+        if own is None and self._cli_name() == CLI_TYP_NO_CLI:
+            own = get_station_id_obj('{' + f'PoPT-{VER}-4' + '}')
+        return own
 
     # ===================================================================
     # CLI-Integration
