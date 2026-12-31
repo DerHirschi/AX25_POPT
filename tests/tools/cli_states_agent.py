@@ -203,10 +203,39 @@ def run(patches: dict):
                 cmd = json.loads(line)
                 op = cmd.get('op')
                 if op == 'connect':
-                    res = cm.new_outgoing_connection(dest_call=cmd['dest'], own_call=cmd['own'], via_calls=[],
-                                                     port_id=0, axip_add=('127.0.0.1', int(cmd['axip_udp'])),
-                                                     exclusive=True)
-                    conn, msg = res if isinstance(res, tuple) else (res, '')
+                    # a link of the same pair that is still ending (or a late frame of the old one) would give the
+                    # new link another SSID: wait until the pair is free, retry once it got a wrong own call
+                    own_, dest_ = cmd['own'].upper(), cmd['dest'].upper()
+
+                    def pair_busy():
+                        for c in cm.get_all_connections().values():
+                            calls = {str(c.my_call_str).upper().split('-')[0], str(c.to_call_str).upper().split('-')[0]}
+                            if calls == {own_, dest_}:
+                                return True
+                        return False
+                    conn, msg = None, 'pair busy'
+                    stop = time.time() + 20
+                    free_since = None
+                    while time.time() < stop:
+                        if pair_busy():
+                            free_since = None
+                            time.sleep(0.05)
+                            continue
+                        if free_since is None:
+                            free_since = time.time()
+                        if links and time.time() - free_since < 0.5:      # free for 0.5 s (late frames)
+                            time.sleep(0.05)
+                            continue
+                        res = cm.new_outgoing_connection(dest_call=cmd['dest'], own_call=cmd['own'], via_calls=[],
+                                                         port_id=0, axip_add=('127.0.0.1', int(cmd['axip_udp'])),
+                                                         exclusive=True)
+                        conn, msg = res if isinstance(res, tuple) else (res, '')
+                        if conn and str(conn.my_call_str).upper() != own_:
+                            conn.conn_disco()
+                            conn, msg = None, 'own call %s' % conn
+                            time.sleep(0.3)
+                            continue
+                        break
                     if not conn:
                         reply({'err': str(msg)})
                         continue
