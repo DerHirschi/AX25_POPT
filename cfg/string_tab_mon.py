@@ -4539,8 +4539,7 @@ _TR_MON = {
         'Así no arranca: una dirección fuera de 127.0.0.1 necesita "Desde la red" (red doméstica o también públicas).',
     ),
     'web_sys_net_plain': (
-        'WAARSCHUWING: zonder TLS gaan sysop-wachtwoord en inhoud in klare tekst over het netwerk. De pagina toont '
-        'nooit geheimen.',
+        'WAARSCHUWING: zonder TLS gaan sysop-wachtwoord en inhoud onversleuteld over het netwerk; nooit geheimen.',
         'AVERTISSEMENT : sans TLS, mot de passe sysop et contenu traversent le réseau en clair. La page ne montre '
         'jamais de secrets.',
         'VAROVÁNÍ: bez TLS jdou heslo sysopa a obsah sítí nešifrovaně. Stránka nikdy neukáže tajemství.',
