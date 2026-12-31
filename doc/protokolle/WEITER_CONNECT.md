@@ -268,6 +268,18 @@ When an answer is taken (3.1 step 2 or 3.3):
   except a progress line (`Link setup`, `Interlink setup`, `Downlink setup`, `Trying`, `Connecting`, `wait`) and
   TNN's loop warning (`WARNING: Loop detected`, `*** LOOP DETECTED`), also behind a node prefix (A2E-2, R83).
 - An expectation (3.1) goes first: an answer that does not fit it is ignored and never falls back to the window.
+- GCV-110 (KOORDINATION>CORE-305, user 31.12.): alias command of a node without C (`ALIAS BOX = C MD2BBS`, the
+  user types only `BOX`). On a hop that is no node the sysop set (else the rule above), a line of ours of exactly
+  one word (`_ONE_WORD`, 1-9 characters; no read command, 3.7.2) opens a **weak expectation** for the window: the
+  word is the target, the node's command list is unknown, so any word counts.
+  - Only answers with `***` or node prefix (2.1); a bare `Connected to` (3.7.1) never.
+  - The word has a known assignment on this node (3.2: routing table or a pair learnt on this link per node): an
+    answer with that call is taken at once, another is ignored.
+  - Unknown: the answer is a candidate as in 3.2 (prompt of the call, its learnt prompt or a line starting with the
+    call confirms it; else `nicht eindeutig`). Confirmed: taken, unproven, and the pair word -> call is learnt for
+    this node: the next `BOX` there fits at once. A word that is the call itself (`BOX` is a station) also waits
+    for its prompt and learns nothing.
+  - An error answer of the node (`Invalid command`, `?`, any other non-progress line) uses the window up, as above.
 
 ### 3.7 Bare answers, read window, end lines, route confirmation, prompts (R83, user decision 31.12.)
 

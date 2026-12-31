@@ -139,6 +139,7 @@ PROMPTS_PER_HOP = 4
 PROMPT_HOPS = 8
 ALIASES_PER_LINK = 16           # GCV-107: learnt ALIAS -> CALL pairs per link
 _LINE_CALL = re.compile(r'\s*[\[(]?([A-Z0-9]{1,6}(?:-\d{1,2})?)(?=[\s:\])>}]|$)')     # GCV-107
+_ONE_WORD = re.compile(rb'\s*([A-Za-z0-9#_\-]{1,9})\s*')       # GCV-110: a line of one word ('BOX')
 _PROMPT_CANDIDATES = 8
 _PROMPT_END = frozenset('>}]:#$?')
 # GCV-101: the side stop of a box (PoPT op_prompt_0/1 in all languages: ' # (A)=Cancel, ... (Return)=continue -->')
@@ -506,6 +507,7 @@ class FwdConnect:
         self.answer_cand = None     # GCV-107/110: an answer waiting for the prompt of its call (answer_check)
         self.confirmed = None       # GCV-110: the candidate the prompt confirmed, taken by the next _onward_line
         self.aliases = {}           # GCV-107/110: (node, word) -> call learnt on this link
+        self.typed_word = None      # GCV-110: the one word of our last line (alias command of the node, 'BOX')
         self.prompts = PromptBook()  # 7e
         self.route = None           # 7d: RouteCheck of the last call change
         self.route_result = None    # 7d: 'confirmed' / 'uncertain' of the last finished check (tests, log)
@@ -531,10 +533,14 @@ class FwdConnect:
                 if not self.read_until:
                     self.drop_read_back()
             self.side_stop = False
+            self.typed_word = None
             if target:
                 self.expect_target(target, now)
             elif line.strip():
                 self.typed_until = now + FWD_TYPED_WINDOW_S
+                word = _ONE_WORD.fullmatch(line)
+                if word is not None and not is_read_command(line):
+                    self.typed_word = word.group(1).decode('ASCII').upper()      # GCV-110: weak expectation
 
     def note_tx_gap(self):
         """ text of our CLI went out (from_cli): it may mirror the remote side ('ECHO C BOX'), so it sets nothing, and
@@ -600,6 +606,11 @@ class FwdConnect:
 
     def typed_used(self):
         self.typed_until = 0.0
+        self.typed_word = None
+
+    def weak_word(self, now: float):
+        """ GCV-110: the word of a weak expectation (a one-word line of ours, the short command window) """
+        return self.typed_word if self.typed(now) else None
 
     def reading(self, now: float) -> bool:
         """ 7b: a read command of ours went out and no prompt came since """

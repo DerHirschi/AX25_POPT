@@ -411,7 +411,20 @@ def _onward_line(conn, fwd, line: bytes, now: float) -> bool:
         if expect is None:
             # fwd_connect 6.: after a line of ours without connect command ('m' of a node), only on a node
             # the sysop set, always unproven (Security SECURITY>CORE-32/33)
-            if bare or not fwd.typed(now) or not hop_is_node(conn):
+            weak = None if bare or (fwd.typed(now) and hop_is_node(conn)) else fwd.weak_word(now)
+            confirmed = fwd.take_confirmed(call) if not bare else None
+            if confirmed is None and weak is not None:
+                # GCV-110: our line was one word (an alias command of the node, 'BOX' = 'C MD2BBS'): a known
+                # assignment fits at once, an unknown one waits for the prompt of the call
+                known = known_alias_call(conn, fwd, weak)
+                if known != norm_call(call):
+                    if known is None:
+                        fwd.answer_wait(line, call, weak, conn.to_call_str, safe_text(tmp_line), now, weak=True)
+                        logger.debug(f"Conn {uid}: '{safe_text(tmp_line)}' after '{weak}' waits for the prompt "
+                                     f"of {call}")
+                    fwd.typed_used()
+                    return False
+            elif confirmed is None and (bare or not fwd.typed(now) or not hop_is_node(conn)):
                 logger.debug(f"Conn {uid}: '{safe_text(tmp_line)}' ignored, no connect command of ours "
                              f"before it")
                 return False
