@@ -502,10 +502,9 @@ LIVE_DEADLINE.update({'side:1.routing': 10.0, 'rpage:operation.nodes': 15.0, 'rp
 # Late steps of these keys are noted (GCLK) and the case skipped; after the fix they must follow within the deadline
 # (acceptance of GCV-26: remove them here)
 KNOWN_LIVE = {'side:1.bbs': 'GCV-26 (GCV-32) bbs.state', 'window:pms_fwq_q': 'GCV-26 (GCV-32) bbs.state',
-              'side:1.tracer': 'GCV-26 (GCV-32) aprs.traces',
-              # GCV-35 (31.12.): the compression hint mark (comp_mark, peer_can) of the channel button never shows
-              # remotely after a connect to a PoPT peer (> 70 s) - '<key>@<step>': that step only
-              'main:ch_buttons@live_peer_connect': 'GCV-35 channel button compression mark'}
+              'side:1.tracer': 'GCV-26 (GCV-32) aprs.traces'}
+# an entry '<key>@<step>' is known for that step only (GCV-35, the channel button's compression mark after the PRP
+# connect: fixed with CORE-501 on c0180717f, taken out)
 
 
 def _known_hit(entry: str, msg: str) -> bool:
