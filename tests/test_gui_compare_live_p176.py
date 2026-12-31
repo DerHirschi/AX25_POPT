@@ -948,6 +948,10 @@ def _view_cls(name, role, base, attrs):
 class OneWireView(ViewCase):
     ENV_EXTRA = {'GC_ONEWIRE_FAKE': '1', 'GC_ONEWIRE_CFG': 'fake', 'GC_TEMP_RAW': '1'}
 
+    def _detail(self, key, paths, now, src_i) -> str:
+        return f'; local {_w1_values([_rows(now[0], key).get(p) for p in paths])}, remote ' \
+               f'{_w1_values([_rows(now[1], key).get(p) for p in paths])}'
+
 
 @unittest.skipUnless(__import__('shutil').which('pinctrl'), 'GPIO view: a Raspberry Pi with pinctrl (SUITE_PI=pi2)')
 class GpioView(ViewCase, TestLiveGpio):
