@@ -90,6 +90,8 @@ class StationMonitorWin(PoPTToplevel):
 
         self._status = ttk.Label(self, anchor='w')
         self._status.pack(side='bottom', fill='x', padx=6, pady=(0, 4))
+        if getattr(self._root_win, 'mon_locked', False):
+            self.show_monitor_locked(True)          # A12: opened while this login has no monitor
 
         pane = ttk.PanedWindow(self, orient='horizontal')
         pane.pack(side='top', fill='both', expand=True, padx=4, pady=2)
@@ -140,6 +142,14 @@ class StationMonitorWin(PoPTToplevel):
         if hasattr(mon_frame, 'mon_conf'):
             return mon_frame.mon_conf()
         return mon_conf_from()
+
+    def show_monitor_locked(self, locked: bool):
+        """ A12 (GUI-2-178): this remote login has no monitor (operator / viewer) - the status line says why; the
+            frames of the station come only with the monitor """
+        try:
+            self._status.configure(text=self._tr('mon_admin_only') if locked else '')
+        except tk.TclError:
+            pass                        # the window is closing
 
     def feed(self, frames) -> int:
         """ monitor tick: the raw frames of all ports; this station's frames go into the ring and the text """

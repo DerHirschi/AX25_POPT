@@ -7055,6 +7055,9 @@ STR_TABLE.update(STR_TABLE_GUI_R83)
 # DEV-GUI-2 R83 P149 User-DB window for a call without entry, see cfg/string_tab_userdb_known.py
 from cfg.string_tab_userdb_known import STR_TABLE_USERDB_KNOWN  # noqa: E402
 STR_TABLE.update(STR_TABLE_USERDB_KNOWN)
+# DEV-GUI-2 R83 A12 remote monitor (admin only, ring losses), see cfg/string_tab_mon_remote.py
+from cfg.string_tab_mon_remote import STR_TABLE_MON_REMOTE  # noqa: E402
+STR_TABLE.update(STR_TABLE_MON_REMOTE)
 # DEV-GUI-2 R83 GCV-4 remote menu entry 'Release ports (start block)', see cfg/string_tab_port_release.py
 from cfg.string_tab_port_release import STR_TABLE_PORT_RELEASE  # noqa: E402
 STR_TABLE.update(STR_TABLE_PORT_RELEASE)

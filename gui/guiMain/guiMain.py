@@ -245,6 +245,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.mon_dec_hex_var        = tk.BooleanVar(self.main_win)
         self.mon_prp_dec_var        = tk.StringVar(self.main_win)
         self.mon_port_on_vars       = {}
+        self.mon_locked             = False     # A12: this remote login has no monitor (monitor_locked)
         self._mon_ports_off         = set()     # GCV-21: the stored 'monitor off', also of ports not known yet
         self.mon_history            = MonHistory()      # PRIO 111: raw frames + system lines, text and table
         self._mon_redraw_after      = None
@@ -1217,6 +1218,24 @@ class PoPT_GUI_Main(GuiAlarmMixin):
             if table:
                 self.monitor_tree_update(table)
         self._GuiTasker.add_tasker_q(self.monFrame.monitor_resume_task, mark, False)
+
+    def monitor_locked(self, locked: bool):
+        """ A12 (GUI-2-178, the GUI tasker when it changes): this remote login has no monitor (operator / viewer) -
+            one monitor line, the side tab's filter line, every station monitor's status line; open again: they go """
+        self.mon_locked = bool(locked)
+        lang = POPT_CFG.get_guiCFG_language()
+        if locked:
+            self.sysMsg_to_monitor(get_strTab('mon_admin_only', lang))
+        self._update_mon_filter_views()
+        tm = getattr(self, 'toplevel_manager', None)
+        for win in list(getattr(tm, 'station_monitors', {}).values()):
+            fnc = getattr(win, 'show_monitor_locked', None)
+            if callable(fnc):
+                fnc(self.mon_locked)
+
+    def monitor_lost(self, count: int):
+        """ A12: entries the core's monitor ring dropped (it was full) - one line, no error """
+        self.sysMsg_to_monitor(get_strTab('mon_ring_lost', POPT_CFG.get_guiCFG_language()).format(int(count)))
 
     def sysMsg_to_monitor(self, var: str):
         self.splash_line(var)                   # GUI-71: shown while the exit splash is open

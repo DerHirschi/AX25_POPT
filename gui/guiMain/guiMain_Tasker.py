@@ -491,10 +491,28 @@ class GuiTasker:
         self._check_port_blocking_task()
 
     ######################################################################
+    def _monitor_state(self, reader):
+        """ A12 (GUI-2-178): a monitor locked for this login (remote operator / viewer) or open again - the window
+            says it once (monitor line, side tab, station monitors); entries the core's ring dropped: one line """
+        locked = str(getattr(reader, 'mon_locked', '') or '')
+        if locked != getattr(self, '_mon_locked_shown', ''):
+            self._mon_locked_shown = locked
+            fnc = getattr(self._gui_root, 'monitor_locked', None)
+            if callable(fnc):
+                self._guarded('monitor_locked', fnc, bool(locked))
+        lost = int(getattr(reader, 'mon_lost', 0) or 0)
+        if lost > 0:
+            reader.mon_lost = 0
+            fnc = getattr(self._gui_root, 'monitor_lost', None)
+            if callable(fnc):
+                self._guarded('monitor_lost', fnc, lost)
+
     def _monitor_task(self):
         # S2: the monitor stream of the UI client (ui_streams_tk), read when the core said mon_new
         reader = getattr(self._gui_root, 'ui_streams', None)
         mon_buff = reader.monitor_confs() if reader is not None else []
+        if reader is not None:
+            GuiTasker._monitor_state(self, reader)
         if not mon_buff:
             return False
         # PRIO 65 D4: station monitor windows get the raw frames (before port switches and main filter)

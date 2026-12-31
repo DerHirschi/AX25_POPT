@@ -96,9 +96,11 @@ class TestMonitorStream(unittest.TestCase):
     def test_more_pages_and_dropped(self):
         pages = [{'seq': 2, 'entries': [{'raw': ''}], 'dropped': 0, 'more': True},
                  {'seq': 3, 'entries': [{'raw': ''}], 'dropped': 5, 'more': False}]
-        with mock.patch.object(self.client, 'query', side_effect=pages), self.assertLogs('PoPT', 'WARNING'):
+        # A12 (GUI-2-178): the monitor's ring losses are a monitor line (mon_lost), logged as info, no warning
+        with mock.patch.object(self.client, 'query', side_effect=pages), self.assertLogs('PoPT', 'INFO'):
             self.assertEqual(self.reader.monitor_confs(), [])          # not decodable: left out
         self.assertEqual(self.reader.mon_seq, 3)
+        self.assertEqual(self.reader.mon_lost, 5)
 
     def test_tasker_reads_the_stream(self):
         from gui.guiMain.guiMain_Tasker import GuiTasker

@@ -36,13 +36,18 @@ KOORDINATION (user decision, A12): the GUI starts empty and takes the QSO of eve
 connected to, local or remote - the remote GUI shows what the local one would. When the index came, the reader
 empties every channel's QSO once (gui.qso_from_core(), before the first entries) and from_core is True: the GUI
 keeps no copy of its own (gui_channel_vars output_win, saved before and shown again at the next start).
+A12 remote monitor (KOORDINATION>GUI-2-178, the user's decision; core 2281a4adb): over the net the query 'monitor'
+and mon_new are the admin's. A remote login without it (operator, viewer: not in its query list, or a lasting
+'needs role' refusal) locks the monitor here - nothing asked (before: one refusal per round), mon_locked says why
+(the window shows it once); a new login with the query opens it again. Entries the core's ring dropped (full) are
+counted in mon_lost (the window shows a line, no error).
 Tk-free logic, Python >= 3.8.
 """
 import logging
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
-from gui.guiMain.ui_access import busy_channels, core_query_async, core_query_why, mirror_of
+from gui.guiMain.ui_access import busy_channels, core_query_async, core_query_why, login_offers, mirror_of
 
 MAX_PAGES = 20
 START_PER_ROUND = 3     # channels whose read starts in one round (async); the others the next round
@@ -52,6 +57,7 @@ HIST = 'qso.history_index'
 # entries in the colours of the live ones); the core puts them into each entry and into history_index (CORE>GUI)
 F_MY_CALL, F_ENC = 'my_call', 'enc'
 H_NONE, H_ASKING, H_DONE = '', 'asking', 'done'
+MON_ADMIN_ONLY = 'admin only'   # mon_locked: the login has no monitor (remote operator / viewer)
 
 
 class StreamReader:
@@ -74,6 +80,9 @@ class StreamReader:
         self._hist_want = set()         # history channels not started yet
         self.hist_total = 0
         self.from_core = False          # the core gives the QSO history: the GUI keeps no own copy of it
+        self.mon_locked = ''            # A12: why this login has no monitor ('' = open)
+        self._mon_lock_key = None       # the login the lock belongs to (its query list object)
+        self.mon_lost = 0               # A12: entries the core's ring dropped, not shown yet (the window takes it)
 
     def _collector(self):
         return getattr(self._gui, 'ui_collector', None)
@@ -87,9 +96,7 @@ class StreamReader:
             if not isinstance(res, dict):
                 self.refused = why
                 return (entries or None), since
-            if res.get('dropped'):
-                log_throttled(logger, logging.WARNING, ('ui_stream_dropped', key),
-                              f"GUI: {name} stream {key}: {res['dropped']} entries lost (ring full)")
+            self._dropped(name, key, res)
             entries.extend(res.get('entries') or ())
             since = int(res.get('seq', since))
             if not res.get('more'):
@@ -115,9 +122,7 @@ class StreamReader:
             self._flight.pop(key, None)
             self._failed[key] = why or 'no answer'
             return
-        if res.get('dropped'):
-            log_throttled(logger, logging.WARNING, ('ui_stream_dropped', key),
-                          f"GUI: {name} stream {key}: {res['dropped']} entries lost (ring full)")
+        self._dropped(name, key, res)
         self._ready.setdefault(key, []).extend(res.get('entries') or ())
         since = int(res.get('seq', self._seq_of(key)))
         self._set_seq(key, since)
@@ -129,6 +134,19 @@ class StreamReader:
                 return
         self._flight.pop(key, None)
 
+    def _dropped(self, name, key, res):
+        """ entries the ring dropped (full): the monitor counts them for its line (A12: shown, no error) """
+        try:
+            lost = int(res.get('dropped') or 0)
+        except (TypeError, ValueError):
+            lost = 0
+        if lost <= 0:
+            return
+        if key == MON:
+            self.mon_lost += lost       # shown in the monitor (A12): no warning
+        log_throttled(logger, logging.INFO if key == MON else logging.WARNING, ('ui_stream_dropped', key),
+                      f"GUI: {name} stream {key}: {lost} entries lost (ring full)")
+
     def _seq_of(self, key) -> int:
         return self.mon_seq if key == MON else self.qso_seq.get(key, 0)
 
@@ -139,13 +157,39 @@ class StreamReader:
             self.qso_seq[key] = seq
 
     # ------------------------------------------------------------------ monitor
+    def _login_key(self):
+        """ the remote login's query list (a new login: a new object), None locally """
+        from gui.guiMain import ui_access
+        client = ui_access._MAIN_CLIENT[0] if ui_access._MAIN_CLIENT else None
+        names = getattr(client, 'query_names', None)
+        return names if isinstance(names, (frozenset, set)) else None
+
+    def _mon_lock(self) -> bool:
+        """ A12: True while this login has no monitor (nothing is asked); a new login decides again """
+        key = self._login_key()
+        if self.mon_locked and key is not self._mon_lock_key:
+            self.mon_locked, self._mon_lock_key = '', None      # another login: asked again from the start
+            self._mon_started, self.mon_seq = False, 0
+        if not self.mon_locked and login_offers('monitor') is False:
+            self.mon_locked, self._mon_lock_key = MON_ADMIN_ONLY, key
+        return bool(self.mon_locked)
+
     def monitor_confs(self) -> list:
         col = self._collector()
+        if self._mon_lock():
+            self._ready.pop(MON, None)
+            self._failed.pop(MON, None)
+            if col is not None:
+                col.mon_pending = False
+            return []
         entries = self._ready.pop(MON, None)
         if entries is not None:
             self._mon_started = True
         if MON in self._failed:
-            self._failed.pop(MON)
+            why = self._failed.pop(MON)
+            if _closes(why):                        # A12: the role - locked until another login
+                self.mon_locked, self._mon_lock_key = MON_ADMIN_ONLY, self._login_key()
+                return self._confs(entries or [])
             if col is not None:
                 col.mon_pending = True              # try again next round
         want = not self._mon_started or col is None or col.mon_pending or col.streams_lost
@@ -154,7 +198,9 @@ class StreamReader:
                 col.mon_pending = False
             if not self._start('monitor', MON, self.mon_seq):
                 got, self.mon_seq = self._read('monitor', MON, self.mon_seq)
-                if got is None:
+                if got is None and _closes(self.refused):
+                    self.mon_locked, self._mon_lock_key = MON_ADMIN_ONLY, self._login_key()
+                elif got is None:
                     if col is not None:
                         col.mon_pending = True      # try again next round
                 else:

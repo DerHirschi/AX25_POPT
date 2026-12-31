@@ -553,6 +553,11 @@ class SideTabbedFrame:
             return
         self._mon_filter_on_var.set(bool(mon_filter.cfg['enabled']))
         text = describe(mon_filter, self._getTabStr)
+        if getattr(self._root_class, 'mon_locked', False):
+            # A12 (GUI-2-178): this remote login has no monitor - the line says so, the tooltip why
+            self._mon_filter_info_var.set(self._getTabStr('mon_locked_short'))
+            self._mon_filter_tip.set_text(self._getTabStr('mon_admin_only'))
+            return
         self._mon_filter_info_var.set(text if len(text) <= 24 else text[:23] + '\u2026')
         self._mon_filter_tip.set_text(text)
 
