@@ -45,8 +45,8 @@ a mail, a foreign station's text): the link took a call it never connected to. N
       command's window (6.) nor on a running link.
    b) back lines and end lines count at a line start of the joined stream (4.), never quoted ('> ...': no match)
       and never in a read window: after a line of ours that reads (READ_WORDS: R 12, RN, L, LM ...) until the next
-      prompt of the remote side (a frame ends with a prompt-shaped tail, or with the learnt prompt), our next
-      other line, or READ_WINDOW_S.
+      prompt of the remote side, our next other line, or READ_WINDOW_S. GCV-100: in the window that prompt names
+      the current call or is learnt for a hop of the link; a bare prompt-shaped frame end ('see https:') is text.
    c) end: 'Link to X lost', 'Disconnected fm X', '*** X disconnected' with X the CURRENT call (and a hop below
       it): the hop goes, the link is back on the hop below, unproven as after a reconnect. During an expectation
       such a line stays the end answer of 1.
@@ -584,8 +584,16 @@ class FwdConnect:
             if self.route is not None and now > self.route.until:
                 return self.route_done('uncertain')
             return None
-        self.prompts.note(_norm(current), text)
-        self.read_until = 0.0
+        hop = _norm(current)
+        if self.reading(now):
+            # GCV-100: in the read window only a prompt naming the current call or a learnt prompt of a hop of the
+            # link (this one or one below) ends it, never a frame end in the middle of the text ('see https:',
+            # 'Subject:', 'what do you think?' cut by paclen)
+            if not (names_call(text, hop) or any(self.prompts.matches(_norm(h), text)
+                                                 for h in [hop] + [h[0] for h in self.hops])):
+                return None
+            self.read_until = 0.0
+        self.prompts.note(hop, text)
         return self.route_line(text, now, prompt=True)
 
     def back_to(self, call: str, alias: str):
