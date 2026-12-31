@@ -60,8 +60,11 @@ class TestAuto(unittest.TestCase):
             _from_call_var=_Var(), _msg_typ_var=_Var(), _to_call_var=_Var(), _subject_var=_Var(),
             _var_encoding=_Var('CP437'),
             _text=SimpleNamespace(insert=lambda _i, text: inserted.append(text), focus_set=lambda: None),
-            lift=lambda: None, _preset_sender=lambda _call: None)
+            lift=lambda: None, _preset_sender=lambda _call: None,
+            _draft_charset=BBS_newMSG._draft_charset, _var_enc_show=_Var(), _enc_menu=None)
+        win._enc_refresh = lambda: BBS_newMSG._enc_refresh(win)          # PRIO 211: Auto of the window
         BBS_newMSG._data_for_draft_msg(win)
+        win._enc_refresh()                                                 # as the window build after the fill
         self.assertEqual(inserted, [TEXT])
         self.assertEqual(win._var_encoding.get(), 'UTF-8')                 # written in UTF-8, not 'Auto'
 
@@ -71,7 +74,8 @@ class TestCoreSide(unittest.TestCase):
 
     def test_gui_re_exports_the_core_module(self):
         import bbs.bbs_msg_charset as core
-        for name in ('ENC_AUTO', 'OUT_DEFAULT', 'enc_choices', 'decode_body', 'out_encoding'):
+        for name in ('ENC_AUTO', 'OUT_DEFAULT', 'enc_choices', 'decode_body', 'out_encoding', 'mail_charset',
+                     'auto_label', 'is_auto', 'writable', 'out_charset'):
             self.assertIs(getattr(mc, name), getattr(core, name), name)
 
     def test_maildrop_imports_no_gui(self):

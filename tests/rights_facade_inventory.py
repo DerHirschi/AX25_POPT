@@ -71,6 +71,7 @@ INVENTORY = {
     'automation.rules_switch_on': 'C:admin:rule',
     'automation.rules_update': 'C:admin:rule',
     'bbs.action': 'C:admin:admin',
+    'bbs.addressee_charset': 'Q:operator:local',
     'bbs.attach_files': 'Q:operator:local',
     'bbs.attach_folder': 'Q:operator:local',
     'bbs.attach_get': 'Q:operator:local',

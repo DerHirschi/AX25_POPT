@@ -192,6 +192,13 @@ class TestMessageCenterFit(_ab._Base):
             own = (win.winfo_width(), win.winfo_height())
             bad.extend(dict(r, win='compose', theme=theme, lang=lang)
                        for r in guiCL_fit.fit_report(win, sizes=self.sizes(win, own=_minsize(win) or own)))
+            # PRIO 211: the charset choice with its widest Auto entry
+            from bbs.bbs_msg_charset import auto_label
+            from cfg.constant import ENCODINGS
+            win._var_enc_show.set(max((auto_label(e) for e in ENCODINGS), key=len))
+            win.update()
+            bad.extend(dict(r, win='compose+auto', theme=theme, lang=lang)
+                       for r in guiCL_fit.fit_report(win, sizes=self.sizes(win, own=_minsize(win) or own)))
             # PRIO 88 stage 5 (GUI-200): with the attachment line, its longest texts (a bulletin the sysop has
             # off; too big for a bulletin)
             win._attach.paths = [f'/tmp/x/logbuch_station_dezember_{n}_lang.adi' for n in range(32)]

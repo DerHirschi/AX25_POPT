@@ -23,7 +23,7 @@ from cfg.schema.gui import MSGC_TEXT_SIZE_RANGE
 from cfg.popt_config import POPT_CFG
 from gui.bbs_gui.bbs_MSGcenter_gui.hold_view import HoldRunner, POLL_MS, reason_help, reason_text
 from gui.aprs.guiAPRS_SMS.route_schema import RouteSchema
-from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import decode_body
+from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import decode_body, is_auto, mail_charset, writable
 from gui.gui_classes.guiCL_popup import popup_menu
 from gui.gui_classes.guiCL_row_menu import RowMenu, mouse_buttons
 from gui.gui_classes.guiCL_tooltip import CellTip, Tooltip
@@ -185,6 +185,9 @@ def compose_msg(action: str, mail: dict, own_call: str = '', folder: str = '', o
     base = {'flag': 'E', 'typ': typ, 'from_call': '', 'to_call': '', 'to_bbs': '', 'subject': '',
             'enc': mail.get('enc', 'Auto')}
     if action == fm.A_REPLY:
+        # PRIO 211: what the mail answered was read in - the compose window's Auto follows it (rule 2 b)
+        enc = mail.get('enc', 'Auto')
+        base['answered_charset'] = writable(mail_charset(mail.get('msg', b'')) if is_auto(enc) else enc)
         quote = quote_cfg(owner)
         msg = {'from': mail.get('from_call', ''), 'body': body}
         to_call, to_bbs = (mail.get('to_call', ''), mail.get('to_bbs', '')) if typ == 'B' else \

@@ -9,3 +9,9 @@ OUT_DEFAULT = _mc.OUT_DEFAULT
 enc_choices = _mc.enc_choices
 decode_body = _mc.decode_body
 out_encoding = _mc.out_encoding
+# PRIO 211 (KOORDINATION>BBS-312): Auto of PR mails
+mail_charset = _mc.mail_charset
+auto_label = _mc.auto_label
+is_auto = _mc.is_auto
+writable = _mc.writable
+out_charset = _mc.out_charset

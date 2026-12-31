@@ -5,6 +5,12 @@ Neu:
   bleiben, wie sie sind; beim Weiterforwarden geht auch eine alte Mail mit CR hinaus (GCV-68).
 - Box: Eine Mail, die an der Eingabeaufforderung von einem Terminal mit CR LF (oder nur LF) geschrieben wird,
   speichert PoPT jetzt mit CR als Zeilenende, wie Packet-Radio es erwartet; vorher landete sie mit LF in der Box.
+- Nachrichten-Center, PR-Mails: „Auto“ liest eine Mail jetzt wie die Zeichensatz-Erkennung der Stationen (gültiges
+  UTF-8 ist UTF-8, Umlaute nur nach latin-1 sind latin-1, sonst CP437); Windows-Zeichen wie € als cp1252. Beim Antworten und bei
+  einer neuen PR-Mail setzt das Schreibfenster den Zeichensatz selbst (Handwert der Station in der UserDB, sonst
+  der der beantworteten Mail, sonst der erkannte der Station, sonst UTF-8) und zeigt ihn als „Auto (CP437)“. Eine
+  eigene Wahl gilt für diese Mail und bleibt, auch wenn der Empfänger wechselt; „Auto (…)“ schaltet zurück.
+  Bulletins wie bisher (PRIO 211).
 - Box: Endet der eigene C-Text ohne Zeilenende, beginnt das Sprachmenü beim ersten Besuch jetzt trotzdem auf einer
   eigenen Zeile (bisher „…GrußPlease choose a language.“, GCV-52).
 - Box-Mails (Mitlesen der Listen): Ein Zeilenende (CRLF) oder ein Umlaut (UTF-8), den eine Frame-Grenze teilt,
