@@ -28,6 +28,7 @@ Switches: POPT_FUNK_GC_FORM=klein|x1|x10 (data form), POPT_FUNK_GC_ONLY (cases b
 Runs only through AGENTS/tools/suite.sh (GUI, two PoPT processes per class; blocks <= 5 min).
 """
 import os
+import re
 import sys
 import time
 import unittest
@@ -74,7 +75,11 @@ CASES = {
                    (('live_block', 'local'), ('live_unblock', 'local')), ('admin', 'operator', 'viewer')),
     'guestbook': (('window:guestbook_entries',), (('live_guest', 'local'),), ('admin',)),
     'aprs_msg': (('side:1.aprs', 'window:aprs_msg'), (('live_aprs_msg', 'local'),), ('admin', 'operator', 'viewer')),
+    # GCV-31 decision (coordination + user, 31.12.): statistics and user DB are locked remotely for operator and
+    # viewer on purpose ('Q:operator:local') - a hint instead of an empty table; no live check for these roles
+    'role_hint': (('window:PortStat', 'menu:user_db', 'window:userDB_tree'), (), ('operator', 'viewer')),
 }
+ROLE_LOCKED = {'operator': frozenset(CASES['role_hint'][0]), 'viewer': frozenset(CASES['role_hint'][0])}
 NOT_YET = {      # case -> why it has no live check (yet); only shrinks
     'gpio_view': 'GPIO: no view refreshes a pin by itself, locally neither (side page / pane: Dire Wolf status, '
                  'GPIO page: read on its button, remote GPIO: "Refresh") - the switching itself runs (TestLiveGpio)',
@@ -171,6 +176,9 @@ class LiveCase(tv.ValuesCase):
             self.skipTest('not in POPT_FUNK_GC_ONLY')
         keys, steps, _roles = CASES[name]
         role, form = self._role(), tv.FORM
+        keys = tuple(k for k in keys if k not in ROLE_LOCKED.get(role, ()))     # GCV-31: locked, see role_hint
+        if not keys:
+            self.skipTest(f'{name}: every window locked for {role} (role_hint)')
         self._hold(keys)
         found = []
         try:
@@ -190,6 +198,32 @@ class LiveCase(tv.ValuesCase):
 
     def _after_trigger(self, trigger):
         pass
+
+    def check_role_hint(self):
+        """ GCV-31: a window locked for the role shows a hint remotely, not an empty table (green: a hint) """
+        keys, _steps, _roles = CASES['role_hint']
+        role, form = self._role(), tv.FORM
+        self._hold(keys)
+        red, known, fixed = [], [], []
+        try:
+            time.sleep(4.0)
+            for k in keys:
+                local, remote = self._ask(f'do:take:{k}')
+                hints, empty = role_hint(local, remote, k)
+                ok = bool(hints)
+                self._note(f'GCLR role_hint {k} {role} {form}: hint {hints[:3]}, empty tables remote {empty}')
+                if (k, role) in KNOWN_ROLE:
+                    (fixed if ok else known).append(k)
+                elif not ok:
+                    red.append(f'{k}: no hint, empty tables {empty}')
+        finally:
+            self._ask('do:release')
+        for k in fixed:
+            self._note(f'GCLK role_hint {k} {role}: a hint shows now - GCV-31 fixed? remove it from KNOWN_ROLE')
+        self.assertEqual([], red, f'role_hint ({role}, {form}): locked window without a hint')
+        if known:
+            self._note(f'GCLK role_hint {role}: known {KNOWN_ROLE[(known[0], role)]}: {known}')
+            self.skipTest(f'known GCV-31 ({role}): {known}')
 
     def _step(self, name, keys, trigger, side, quiet, role, form) -> list:
         base = self._takes(keys)
@@ -359,12 +393,26 @@ class LiveCase(tv.ValuesCase):
         self.check_live('alarm' if role in ('admin', 'operator') else 'alarm_ro')
 
 
-# (key, role) -> why a remote base difference is taken as the role's (to be confirmed); GCLB still prints it
-KNOWN_ROLE = {
-    ('menu:user_db', 'operator'): 'user DB empty remotely for operator (local 6 entries) - clarification open '
-                                  '(coordination, 31.12.)',
-    ('window:userDB_tree', 'operator'): 'as menu:user_db - clarification open (coordination, 31.12.)',
-}
+# (key, role) -> a known red role case until its fix; the case prints GCLK and is skipped, not failed
+KNOWN_ROLE = {(k, r): 'GCV-31: remote shows an empty table instead of a hint (locked for the role on purpose, '
+                      'DEV-GUI-2 builds the hint)'
+              for k in CASES['role_hint'][0] for r in CASES['role_hint'][2]}
+
+
+NO_HINT = re.compile(r'^\s*(no data|no entries|-|…|\.\.\.)\s*$', re.I)     # an empty view, not a hint
+
+
+def role_hint(local, remote, key):
+    """ the remote texts that say something the local window does not (a hint), and whether the remote tables
+        are all empty while the local ones are not """
+    lrows, rrows = _rows(local, key), _rows(remote, key)
+    lvals = {str(v) for v in lrows.values()}
+    hints = [f'{p}: {v[1]}' for p, v in rrows.items()
+             if isinstance(v, list) and v and v[0] in ('label', 'text') and str(v[1]).strip()
+             and str(v) not in lvals and not NO_HINT.search(str(v[1]))]
+    empty = [p for p, v in rrows.items() if isinstance(v, list) and v and v[0] == 'tree'
+             and not (v[1] or {}).get('rows') and ((lrows.get(p) or [None, {}])[1] or {}).get('rows')]
+    return hints, empty
 
 
 class TestLiveNotYet(unittest.TestCase):
@@ -380,6 +428,9 @@ def _cls(role, block, names, extra=()):
              'ROLE': '' if role == 'admin' else role, '__module__': __name__, 'CASES': names}
     cls = type(f'TestLive{role.capitalize()}{block}', (LiveCase,), attrs)
     for n in names:
+        if n == 'role_hint':
+            cls.test_live_role_hint = lambda self: self.check_role_hint()
+            continue
         setattr(cls, f'test_live_{n}', lambda self, c=n: self.check_live(c))
     return cls
 
@@ -387,7 +438,7 @@ def _cls(role, block, names, extra=()):
 # blocks <= 5 min on ws: one pair per class
 BLOCKS = {
     1: ('connect', 'alarm', 'alarm_ro', 'pre_txt'),
-    2: ('mh', 'userdb', 'port_block', 'guestbook'),
+    2: ('mh', 'userdb', 'port_block', 'guestbook', 'role_hint'),
     3: ('aprs_msg',),
 }
 for _role in ROLES:
