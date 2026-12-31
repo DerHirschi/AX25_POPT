@@ -212,6 +212,9 @@ class LiveCase(tv.ValuesCase):
     def _lag_text(self) -> str:
         return ''
 
+    def _detail(self, key, paths, now, src_i) -> str:
+        return ''
+
     def check_role_hint(self):
         """ GCV-31: a window locked for the role shows a hint remotely, not an empty table (green: a hint) """
         keys, _steps, _roles = CASES['role_hint']
@@ -291,7 +294,7 @@ class LiveCase(tv.ValuesCase):
             elif key in result and ok:
                 self._note(f'GCL {head}: followed in {result[key]} s (source {src_seen.get(key)} s), '
                            f'{len(ok)} paths' + (f', {len(masked)} base differences' if masked else '')
-                           + self._lag_text())
+                           + self._lag_text() + self._detail(key, ok, now, src_i))
             elif key in result:
                 b = [_rows(t, key) for t in base[key]]
                 n = [_rows(t, key) for t in now]
@@ -488,6 +491,7 @@ PEER_N = {'klein': 2, 'x1': 5, 'x10': 20}           # P's local stations announc
 LIVE_DEADLINE.update({'side:1.routing': 10.0, 'rpage:operation.nodes': 15.0, 'rpage:operation.links': 15.0,
                       'side:1.bbs': 10.0, 'window:pms_fwq_q': 15.0, 'window:pms_msg_center': 15.0,
                       'side:1.tracer': 10.0, 'side:1.prp': 10.0})
+PREP_STEPS = ('live_tracer_pos', 'live_tracer_send')     # nothing shows on the held pages: not watched
 PEER_STEPS = ('peer_up', 'peer_down', 'peer_nodes', 'peer_nodes_off', 'peer_mail')
 CASES.update({
     # P comes up (it calls A: N+ link), announces its local stations, takes them back, goes down (DISC)
@@ -595,6 +599,21 @@ class PeerLiveCase(LiveCase):
 
     def _lag_text(self) -> str:
         return f', {getattr(self, "_last_lag", 0.0)} s after the source'
+
+    def _detail(self, key, paths, now, src_i) -> str:
+        rows = _rows(now[src_i], key)
+        return '; now ' + '; '.join(f'{p[-50:]}={str(rows.get(p))[:160]}' for p in paths[:2])
+
+    def _step(self, name, keys, trigger, side, quiet, role, form) -> list:
+        if trigger in PREP_STEPS:           # a preparation: nothing to see on the held pages (not watched)
+            local, _remote = self._trigger(trigger, side)
+            self._note(f'GCLT {name} {trigger}@{side} {role} {form} (preparation, not watched): {local.get("data")}')
+            time.sleep(2.0)
+            return []
+        bad = super()._step(name, keys, trigger, side, quiet, role, form)
+        rep = self._ask('do:live_peer_report@local')[0].get('data', {})
+        self._note(f'GCLP {trigger} station after the watch: {str(rep)[:600]}')
+        return bad
 
     def check_peer(self, name):
         try:
