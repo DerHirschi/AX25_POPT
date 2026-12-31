@@ -332,7 +332,9 @@ CORE-FWDCONN-R83 (`fwd_connect.py` rules 7a-7e). Expectation table of the Testwa
 6. **Proposals decided by the coordinator 31.12., built as follows:**
    - TNN-22: `Node / User unknown! …` ends an open expectation as fail, without a change. `Link to X lost` does
      the same during an expectation (2.2).
-   - M-12: a back line (3.3) ends an open expectation. The command went to the hop that is gone.
+   - M-12: a back line (3.3) ends an open expectation. The command went to the hop that is gone. GCV-109 (A2-I,
+     Xnet): also a back line naming the hop the link is on now (no hop to take off: the node aborted our connect,
+     `*** reconnected to MD5XNT`) ends it, without a change.
    - V-18: only while an expectation is open, an answer may follow a progress text in the same line
      (`Link setup to X ...*** connected to X`, also with a node prefix). The normal destination check (3.2)
      applies. A back line behind a progress text never counts.

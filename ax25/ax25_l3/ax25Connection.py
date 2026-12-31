@@ -20,7 +20,7 @@ from ax25.ax25_l3.rnr_courtesy import (COURTESY_BOOL, COURTESY_INT, NO_COURTESY_
                                        Courtesy, courtesy_cfg)
 from ax25.ax25_l3.fwd_connect import (answer_by_alias, by_alias, fwd_state, is_end_answer, is_progress_line, norm_call,
                                       parse_answer, parse_bare_connect, parse_end_hop, answer_after_progress,
-                                      target_matches, alias_hop_is_own)
+                                      target_matches, alias_hop_is_own, is_call)
 from cfg.constant import TAG_QSO_PRP_STATUS_RX, TAG_QSO_PRP_STATUS_TX, CLI_TYP_PIPE, CLI_TYP_NO_CLI, CLI_TYP_TASK_FWD, \
     CLI_TYP_TNC, CLI_TYP_NODE, CLI_TYP_CONVERSE, CLI_TYP_MCAST
 from classes.CLbuffers import ByteArrayBuffer, ListBuffer
@@ -305,6 +305,15 @@ def onward_rx(conn, raw_data: bytes) -> bool:
     return changed
 
 
+def _names_current(conn, call: str, alias: str) -> bool:
+    """ GCV-109: a back line names the hop the link is on now (its call, SSID exact; or, with no call in the line,
+        its alias) """
+    if is_call(call):
+        return norm_call(call) == norm_call(conn.to_call_str)
+    own_alias = str(getattr(conn, '_to_call_alias', '') or '').upper()
+    return bool(own_alias) and (call or '').upper() == own_alias and not alias
+
+
 def _onward_line(conn, fwd, line: bytes, now: float) -> bool:
     """ one complete line of the remote side: True when it changed the link's call """
     if fwd.route is not None:
@@ -361,6 +370,12 @@ def _onward_line(conn, fwd, line: bytes, now: float) -> bool:
             again, call, alias = answer
             hop = fwd.back_to(call, alias)
             if hop is None:
+                if fwd.expect is not None and _names_current(conn, call, alias):
+                    # GCV-109 (A2-I, Xnet): the node aborted our connect and says we are back at it - no hop to
+                    # take off, but the expectation ends (M-12 without a hop)
+                    logger.debug(f"Conn {uid}: onward connect to {fwd.expect['target']} ends, back at the node")
+                    fwd.expect = None
+                    return False
                 logger.debug(f"Conn {uid}: '{tmp_line}' ignored, {call} was no hop below on this link")
                 return False
         call, alias = hop[0], hop[1]   # MUSS AX25-36, PP AX25-50: the stored hop and its alias

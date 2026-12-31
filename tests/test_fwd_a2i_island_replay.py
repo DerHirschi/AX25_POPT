@@ -10,8 +10,8 @@ proposed to the coordinator (expectedFailure until decided):
   moves there. LinBPQ ('Connected to TNN5:MD5TNN') works.
 - A2I-2 = GCV-108 (fixed): 'Downlink connect needs port number' (LinBPQ) and 'Port number required' (XRouter)
   end the expectation (fail).
-- A2I-3: Xnet's '*** reconnected to MD5XNT' after an aborted connect (no hop on the stack) leaves the expectation
-  open (M-12 ends it only when a hop is taken off).
+- A2I-3 = GCV-109 (fixed): Xnet's '*** reconnected to MD5XNT' after an aborted connect (no hop on the stack) ends
+  the expectation (M-12 without a hop).
 """
 import json
 import re
@@ -40,7 +40,7 @@ EXPECT = {
     'C_R5': ([], None),
     'C_R6': (['MD5TNN'], None),
     'C_R7': (['MD5LBQ'], 'MD4USR'),
-    'C_R8': ([], 'XRT5'),
+    'C_R8': ([], None),                     # GCV-109
 }
 # proposals (KOORDINATION): case -> (gap, trace, expectation at the end)
 KNOWN = {
@@ -48,7 +48,6 @@ KNOWN = {
     'C_R4': ('A2I-1', ['MD5LBQ', 'MD5XNT'], None),
     'C_R5': ('A2I-1', ['MD5TNN', 'MD5XNT'], None),
     'C_R7': ('A2I-1', ['MD5TNN', 'MD5LBQ'], 'MD4USR'),
-    'C_R8': ('A2I-3', [], None),
 }
 
 
