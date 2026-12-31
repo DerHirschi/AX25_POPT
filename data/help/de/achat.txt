@@ -9,3 +9,5 @@ Im Chat:
   //H            Hilfe           //EXIT oder //Q  Chat verlassen
   //WIDE <1..7>  max. Hops       //AMSGS [n]      Nachrichten
   //ACHAT <call> [port]          Ziel wechseln
+  //<Befehl>     jeder andere CLI-Befehl, z. B. //NA <Name> speichert den
+                 Namen in der User-DB; der Chat bleibt offen

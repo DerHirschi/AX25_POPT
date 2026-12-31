@@ -8,3 +8,5 @@ Inside the chat:
   //H            help            //EXIT or //Q  leave the chat
   //WIDE <1..7>  max. hops       //AMSGS [n]    messages
   //ACHAT <call> [port]          change the target
+  //<command>    any other CLI command, e.g. //NA <name> stores the name
+                 in the user DB; the chat stays open
