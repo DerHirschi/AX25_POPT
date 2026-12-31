@@ -1963,12 +1963,21 @@ class BBS:
         self._held_summary = summary
         self._held_notify(summary)
 
-    HELD_NOTIFY_EVERY_S = 3600      # B7: notify 'bbs_held' at most once an hour
+    HELD_NOTIFY_EVERY_S = 3600      # B7: the default gap between two 'bbs_held' notices (notify 'held_every_min')
+
+    def _held_every_s(self) -> float:
+        """ B7 (KOORDINATION): notify cfg 'held_every_min' (5-1440, default 60) in seconds; read at each notice """
+        try:
+            from cfg.notify_cfg import normalize_notify_cfg
+            return 60.0 * normalize_notify_cfg(POPT_CFG.get_notify_cfg())['held_every_min']
+        except Exception as ex:     # noqa: BLE001  the default gap then
+            BBS_LOG.debug(getattr(self, '_logTag', '') + f'held notify gap: {ex!r}')
+            return float(self.HELD_NOTIFY_EVERY_S)
 
     def _held_notify(self, summary: dict, now: float = None):
-        """ B7: notify 'bbs_held' when more mails are held than at the last notice, at most once an hour (the
-            count runs every 60 s: mails held within the hour come in the next notice). No held mail left: the
-            next one notifies again. Never raises """
+        """ B7: notify 'bbs_held' when more mails are held than at the last notice, at most once in
+            'held_every_min' minutes (the count runs every 60 s: mails held within that time come in the next
+            notice). No held mail left: the next one notifies again. Never raises """
         try:
             count = int((summary or {}).get('count', 0) or 0)
             now = time.time() if now is None else now
@@ -1978,7 +1987,7 @@ class BBS:
                 self._held_told = (count, told_at)
             if count <= 0:
                 return
-            if count <= told or (told_at is not None and now - told_at < self.HELD_NOTIFY_EVERY_S):
+            if count <= told or (told_at is not None and now - told_at < self._held_every_s()):
                 return
             self._held_told = (count, now)
             from core import notify

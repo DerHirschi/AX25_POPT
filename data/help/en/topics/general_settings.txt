@@ -45,6 +45,9 @@ Port, device (Settings > Ports, per port):
 Notifications:
  Group equal messages (60 s, 5-3600): equal messages within this time
    become one message with a count.
+ Held mails, remind every (60 min, 5-1440; tab Events under "Held
+   mails"): at most one notice in this time; new held mails meanwhile
+   come with the number in the next one.
  Chat IDs (Telegram): chats that get messages and may ask /status,
    separated by commas; groups are negative. A config import keeps the
    local ones.

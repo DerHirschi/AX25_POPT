@@ -148,6 +148,24 @@ class NotifySettings(SettingsTab):
                 var = tk.BooleanVar(self, value=self._form['targets'][name]['categories'][cat])
                 self._vars[(name, 'cat', cat)] = var
                 ttk.Checkbutton(frame, variable=var, command=self._changed).grid(row=row, column=base + col)
+            if cat == 'bbs_held':
+                self._build_held_every(frame, row + 1, base, width)
+
+    def _build_held_every(self, frame, row, base, width):
+        """ B7 (KOORDINATION): the gap between two held-mail notices, in the row under 'bbs_held' (the right
+        block has rows left: no extra height); over the whole block, so the event column keeps its width """
+        lang = self._lang
+        line = ttk.Frame(frame)
+        line.grid(row=row, column=base, columnspan=width, sticky='w', padx=(12, 0))
+        lbl = ttk.Label(line, text=nm.label('notify.held_every_min', lang) + ':')
+        lbl.pack(side='left')
+        self._vars['held_every_min'] = tk.StringVar(self, value=self._form['held_every_min'])
+        ent = ttk.Entry(line, textvariable=self._vars['held_every_min'], width=5)
+        ent.pack(side='left', padx=(6, 0))
+        ttk.Label(line, text='min').pack(side='left', padx=(4, 0))
+        for widget in (lbl, ent):
+            self._tip(widget, nm.help_text('notify.held_every_min', lang))
+        trace_owned(self, self._vars['held_every_min'], 'write', lambda *_a: self._changed())
 
     def _build_channels(self, parent):
         """ Telegram and PR mail side by side """
@@ -361,6 +379,7 @@ class NotifySettings(SettingsTab):
         return {
             'enabled': bool(self._vars['enabled'].get()),
             'window_s': self._vars['window_s'].get(),
+            'held_every_min': self._vars['held_every_min'].get(),
             'targets': targets,
             'telegram': {'chat_ids': self._vars['chat_ids'].get(), 'commands': bool(self._vars['commands'].get())},
             'pr_mail': {'call': self._vars['pr_call'].get()},
@@ -536,6 +555,7 @@ class NotifySettings(SettingsTab):
         self._form = nm.form_from_cfg(self._cfg)
         # show the stored spelling (MD2XYZ, '60', '1001, 1002'): else the tab keeps reporting a change
         self._vars['window_s'].set(self._form['window_s'])
+        self._vars['held_every_min'].set(self._form['held_every_min'])
         self._vars['chat_ids'].set(self._form['telegram']['chat_ids'])
         self._vars['pr_call'].set(self._form['pr_mail']['call'])
         self._vars['report_topic'].set(self._form['report']['topic'])

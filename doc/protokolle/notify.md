@@ -116,6 +116,8 @@ There is no radio or network protocol of its own. A notification is text.
 2. **Grouping.** The hub worker (thread `Notify`, tick 1 s) takes the events. The first event of
    (category, key) goes out at once. Equal events within the window (`window_s`, default 60 s,
    allowed 5–3600 s) are counted. At the end of the window one summary goes out.
+   - `bbs_held` has its own gap before the hub: the BBS publishes it at most once in `held_every_min`
+     (default 60, allowed 5–1440 min), only when more mails are held than at the last notice (B7).
 3. **Per target** that is enabled and wants the category:
    - privacy filter (section 6);
    - queue per target, at most 50 messages; on overflow the oldest is dropped.

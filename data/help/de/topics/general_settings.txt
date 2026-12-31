@@ -45,6 +45,9 @@ Port, Gerät (Einstellungen > Ports, je Port):
 Benachrichtigungen:
  Gleiche Meldungen zusammenfassen (60 s, 5-3600): gleiche Meldungen in
    dieser Zeit werden eine Meldung mit Zahl.
+ Gehaltene Mails, Erinnern alle (60 min, 5-1440; Reiter Ereignisse unter
+   "Gehaltene Mails"): höchstens eine Meldung in dieser Zeit; neue
+   gehaltene Mails dazwischen kommen mit der Zahl in der nächsten.
  Chat-IDs (Telegram): Chats, die Meldungen bekommen und /status fragen
    dürfen, mit Kommas getrennt; Gruppen sind negativ. Ein Import der
    Konfiguration behält die eigenen.
