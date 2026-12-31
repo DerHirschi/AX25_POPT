@@ -6,7 +6,6 @@ same form). Every bound lambda of the settings tree that does not use its event 
 """
 import os
 import re
-import subprocess
 import unittest
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
@@ -15,8 +14,11 @@ BARE = re.compile(r"\.bind(?:_all)?\([^\n]*?lambda (_e|_event|_ev|_)\s*:")
 
 
 def settings_sources():
-    out = subprocess.check_output(['git', 'ls-files', 'gui/settings'], cwd=ROOT, text=True).split()
-    return [p for p in out if p.endswith('.py')]
+    """ every .py below gui/settings (walked: test copies have no git) """
+    out = []
+    for folder, _dirs, files in os.walk(os.path.join(ROOT, 'gui', 'settings')):
+        out += [os.path.relpath(os.path.join(folder, f), ROOT) for f in files if f.endswith('.py')]
+    return sorted(out)
 
 
 class TestBoundLambdas(unittest.TestCase):
