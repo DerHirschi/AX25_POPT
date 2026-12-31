@@ -320,6 +320,7 @@ def _q_read(core, client, token, since):
         return {'state': 'gone', 'seq': since, 'data': '', 'more': False, 'dropped': 0, 'pending': [],
                 'closed': GONE, 'mode': '', 'channel': 0, 'channels': 0, 'returned': None}
     sess.alive()
+    closed_now = False
     with sess.lock:
         target = sess.target
         if target is not None and sess.tap is None and sess.state == 'open':
@@ -327,6 +328,13 @@ def _q_read(core, client, token, since):
             sess.ring.put(text, len(text))
             if target.closed:
                 sess.closed, sess.state = target.closed_message(), 'closed'
+                closed_now = not target.exclusive
+    if closed_now:
+        # DIREWOLF-74: the port side ended the client (port stopped or restarted, a TCP client came first): the
+        # port is free at once, with the real reason - before, it stayed held until the lease ended it 10 s later,
+        # and every new attach meanwhile was refused 'busy'. A lent serial port is given back by the window's detach
+        _end(sess, 'closed')
+    with sess.lock:
         chunks, seq, more = sess.ring.read(since)
         answer = {'state': sess.state, 'seq': seq, 'data': ''.join(chunks), 'more': more,
                   'dropped': sess.ring.dropped, 'pending': _plain_msg(target.pending()) if target else [],
@@ -353,6 +361,7 @@ def _q_tap_read(core, client, token, since):
         return {'state': 'gone', 'seq': since, 'chunks': [], 'more': False, 'dropped': 0, 'closed': GONE,
                 'mode': ''}
     sess.alive()
+    closed_now = False
     with sess.lock:
         tap, target = sess.tap, sess.target
         if tap is not None:
@@ -361,12 +370,16 @@ def _q_tap_read(core, client, token, since):
                 sess.ring.put([str(direction), text], len(text))
             if tap.stopped and sess.state == 'open':
                 sess.closed, sess.state = ('t2e_term_closed', (sess.port_id,)), 'closed'
+                closed_now = True
+    if closed_now:
+        _end(sess, 'closed')            # DIREWOLF-74: the port free at once (see _q_read)
+    with sess.lock:
         chunks, seq, more = sess.ring.read(since)
         dropped = sess.ring.dropped + int(getattr(tap, 'dropped', 0) or 0)
         answer = {'state': sess.state, 'seq': seq, 'chunks': chunks, 'more': more, 'dropped': dropped,
                   'closed': _plain_msg(sess.closed), 'mode': str(target.mode()) if target is not None else ''}
-    if sess.state in ('refused', 'ended'):
-        _forget(sess)
+    if sess.state in ('refused', 'ended') or (sess.ended and sess.state == 'closed'):
+        _forget(sess)        # told once
     return answer
 
 

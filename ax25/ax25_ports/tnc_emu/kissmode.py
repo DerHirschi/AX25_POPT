@@ -18,7 +18,8 @@ KISS_PARAMS = {1: 'T', 2: 'P', 3: 'W', 4: 'TAIL', 5: '@D'}
 def _codec(port_id: int) -> Kiss:
     return Kiss(dict(parm_kiss_is_on=True, parm_set_kiss_param=False, parm_kiss_send_init=False,
                      parm_kiss_send_close=False, parm_PortNr=port_id, parm_kiss_channel=0,
-                     parm_kiss_fcs_mode='off', parm_kiss_init_cmd=[], parm_kiss_end_cmd=[]))
+                     parm_kiss_fcs_mode='off', parm_kiss_init_cmd=[], parm_kiss_end_cmd=[],
+                     parm_kiss_log_init=False))     # DIREWOLF-74: nothing is sent, no 'KISS init' at INFO
 
 
 class KissHandler:
