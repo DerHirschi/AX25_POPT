@@ -61,6 +61,7 @@ NET_QUERIES = {'channels', 'ports', 'channel',
                'bbs.mailsrv_state',                        # KOORDINATION>BBS-226 (Security 770): admin, masked
                'rgui.status',                              # GUI-287 (SECURITY via DEV-GUI): calls only for admins
                'ext.gpio_state',                           # SECURITY>DIREWOLF-39 (P182 F6): viewer, no pins
+               'gpio.remote_sensors', 'gpio.live',         # KOORDINATION>AUTO-GCV29-FREIGABE: admin, read only
                'stat.qso_colors',                          # GUI-315: viewer, calls and colours only
                'ext.txlock',                               # KOORDINATION DW-150 (R83 N2): admin
                'newconn.lists',                            # R83 user bug (KOORDINATION, Security R84): operator
