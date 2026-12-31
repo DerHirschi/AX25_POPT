@@ -30,6 +30,11 @@ class FakeConn:
     def send_data(self, data, gui_echo=True, file_trans=False, use_prp=False):
         self.sent.append(data)
 
+    def fill_entry(self, entry):
+        """ stands in for the QSO window's ConnView (A12: an entry with its station wins) - the real one """
+        from gui.guiMain.frames.guiMain_QsoFrame import ConnView
+        ConnView.fill_entry(self, entry)
+
 
 class ConnClient(FakeUiClient):
     """ Fern-GUI S2: the view reaches the channel only through the UiClient - rows and the command chan.send are
