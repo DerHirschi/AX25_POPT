@@ -512,6 +512,8 @@ class FwdConnect:
         self.read_until = 0.0       # 7b: a read command of ours, its text is no node's line until the prompt
         self.read_back = None       # GCV-103: (line, call) a back / end line in the read window, waits for the prompt
         self.side_stop = False      # GCV-101: the last frame end was the side stop of a box
+        self.prompt_tail_n = 0      # GCV-113: length of the line in work when its frame end was a prompt shape
+        self.read_tail = None       # GCV-113/114: dict(n, back) a prompt of the read window waiting for its line end
         self.answer_cand = None     # GCV-107/110: an answer waiting for the prompt of its call (answer_check)
         self.confirmed = None       # GCV-110: the candidate the prompt confirmed, taken by the next _onward_line
         self.aliases = {}           # GCV-107/110: (node, word) -> call learnt on this link
@@ -531,6 +533,15 @@ class FwdConnect:
         if len(tail) > _TX_TAIL_MAX:
             tail, self.tx_broken = b'', True        # NIT 8: a cut tail must not look like a line start
         self.tx_tail = tail
+        if lines and self.read_tail is not None and len(self.rx_buf) == self.read_tail['n']:
+            # GCV-113/114: our line answers the prompt of the read window: it ends before our line counts (a read
+            # command opens a new one); a back / end line it confirmed is taken by onward_rx / onward_tx
+            back = self.read_tail['back']
+            self.read_until = 0.0
+            if back is None:
+                self.drop_read_back()
+            self.read_back = None
+            self.read_tail = dict(self.read_tail, ok=True) if back is not None else None
         for i, line in enumerate(lines):
             if i == 0 and first_broken:
                 continue
@@ -590,6 +601,7 @@ class FwdConnect:
         if parts:
             self.rx_broken = False
             self.rx_mon_carry = is_monitor_line(parts[-1])
+            self.prompt_tail_n = 0          # GCV-113: a new line in work
         if len(tail) > RX_LINE_MAX:
             tail, self.rx_broken = b'', True
         self.rx_buf = tail
@@ -696,7 +708,7 @@ class FwdConnect:
         cand = self.read_back
         if cand is None or not self.reading(now) or self.rx_broken:
             return None
-        text = prompt_shape(self.rx_buf)
+        text = self.frame_prompt()
         if text is None or is_side_stop(text):
             return None
         if not (names_call(text, cand[1]) or self.prompts.matches(_norm(cand[1]), text)):
@@ -736,10 +748,40 @@ class FwdConnect:
             return self.route_done('uncertain')
         return None
 
+    def frame_prompt(self):
+        """ the frame end (the line in work, no CR yet) as a prompt, else None. GCV-113: a line that already had a
+            prompt-shaped frame end and goes on in a later frame is no prompt ('(12) MD4USR BBS> From:'), and the
+            same line with only a space more is not looked at again """
+        if self.rx_broken or not self.rx_buf:
+            return None
+        if self.prompt_tail_n and len(self.rx_buf) > self.prompt_tail_n:
+            return None
+        text = prompt_shape(self.rx_buf)
+        if text is not None:
+            self.prompt_tail_n = len(self.rx_buf)
+        return text
+
+    def pend_check(self, data: bytes):
+        """ GCV-113/114: a prompt of the read window counts once its line ended with it (the next data starts a new
+            line) or our side answered it (note_tx): the window ends, dict(n, back) is returned (back: the back /
+            end line to take now, or None); data that goes on in the same line: it was text """
+        cand, self.read_tail = self.read_tail, None
+        if cand is None:
+            return None
+        if cand.get('ok'):
+            return cand                     # answered by our line (note_tx): the window ended there
+        if len(self.rx_buf) == cand['n'] and bytes(data[:1]) in (b'\r', b'\n'):
+            self.read_until = 0.0
+            if cand['back'] is None:
+                self.drop_read_back()       # the prompt of the current hop: a back line waiting stays text
+            self.read_back = None
+            return cand
+        return None
+
     def frame_end(self, current: str, now: float):
         """ 7b/7d/7e: the tail of the frame (no CR yet) is looked at as a prompt: it learns the prompt of the hop,
             ends a read window and decides an open route check. Returns the decided check or None """
-        text = prompt_shape(self.rx_buf) if not self.rx_broken else None
+        text = self.frame_prompt()
         if text is not None and is_side_stop(text):
             self.side_stop = True       # GCV-101: a page of the text we read, no prompt: never learnt
             text = None
@@ -755,9 +797,9 @@ class FwdConnect:
             if not (names_call(text, hop) or any(self.prompts.matches(_norm(h), text)
                                                  for h in [hop] + [h[0] for h in self.hops])):
                 return None
-            self.read_until = 0.0
-            self.drop_read_back()
-            return self.route_line(text, now, prompt=True)      # GCV-115: nothing is learnt in the read window
+            # GCV-113: only once its line ended with it (pend_check); GCV-115: nothing is learnt in the read window
+            self.read_tail = dict(n=len(self.rx_buf), back=None)
+            return None
         self.prompts.note(hop, text)
         return self.route_line(text, now, prompt=True)
 

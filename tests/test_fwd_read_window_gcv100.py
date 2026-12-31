@@ -42,10 +42,12 @@ class TextFrameEnds(Base):
                 self.assertEqual(self.link.stack(), [START])
 
     def test_prompt_naming_the_box_ends_the_window(self):
-        """ counter-check: the prompt of the box (its call) ends the window, a back line after it counts """
-        self.link.rx(b'end of the mail\r(12) MD4USR BBS> ')
-        self.assertFalse(self.reading())
+        """ counter-check: the call prompt of the box ends the window once its line ended (GCV-113), a back line
+            after it counts """
+        self.link.rx(b'end of the mail\rMD4USR> ')
+        self.assertTrue(self.reading())                         # its line may go on (mail text)
         self.link.rx(b'\r*** reconnected to NOA:MD2NOA\r')
+        self.assertFalse(self.reading())
         self.assertEqual(self.link.call(), START)
 
     def test_learnt_prompt_ends_the_window(self):
@@ -60,6 +62,8 @@ class TextFrameEnds(Base):
             link.rx(b'text with a colon:')
             self.assertTrue(link.fwd.reading(time.time()))
             link.rx(b'\rmore\rBOX> ')
+            self.assertTrue(link.fwd.reading(time.time()))     # GCV-113: only once its line ended
+            link.rx(b'\r')
             self.assertFalse(link.fwd.reading(time.time()))
 
     def test_mail_text_is_not_learnt_in_the_window(self):

@@ -336,6 +336,7 @@ class TestPrompts(_Link):
         self.link.rx(b'Hier MD4USR\r')
         self.link.send('R 1')
         self.link.rx(b'NOA:MD2NOA} ')       # the learnt prompt of another hop: no prompt of MD4USR, window ends
+        self.link.rx(b'\r')                 # GCV-113: once its line ended
         self.assertFalse(self.link.fwd.reading(time.time()))
 
     def test_pr02_variable_prompt_as_pattern(self):

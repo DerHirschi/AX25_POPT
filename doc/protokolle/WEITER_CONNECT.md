@@ -312,7 +312,11 @@ CORE-FWDCONN-R83 (`fwd_connect.py` rules 7a-7e). Expectation table of the Testwa
        by paclen) does not end the window and is not learnt. GCV-101 (J83-2): the side stop of a box
        (`(A)=Cancel, (O)=continue …, (Return)=continue -->`, a tail with `(A)=` or ending in `-->`) is no prompt:
        it keeps the window open and is never learnt; the answer to it (Return or one letter: A, O, R) is no
-       "other line" of ours;
+       "other line" of ours. GCV-113 (false hit test F1): a prompt counts only as the whole line - it ends the
+       window once its line ended with it (the next data starts a new line) or our next line answered it; a line
+       in work that had a prompt-shaped frame end and goes on in a later frame (the mail appended to the open box
+       prompt, `(12) MD4USR BBS> From:`) is no prompt, also outside the window (with only a space more it is the
+       same prompt, not counted again);
      - our next other line;
      - `READ_WINDOW_S` (600 s).
    - GCV-103 (Jagd R83 J83-3, coordinator decision after the user rule of 31.12. "Reconnect im Lesefenster mit

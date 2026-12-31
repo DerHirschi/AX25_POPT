@@ -70,8 +70,9 @@ class Confirmed(Base):
 class NotConfirmed(Base):
     def test_box_prompt_after_a_quoted_reconnect(self):
         link = self.reading_link()
+        link.rx(b'*** reconnected to NOA:MD2NOA\rbye\rMD4USR> ')
         with self.assertLogs('', 'INFO') as log:
-            link.rx(b'*** reconnected to NOA:MD2NOA\rbye\r(12) MD4USR BBS> ')
+            link.rx(b'\r')                                     # GCV-113: the prompt's line ended
         self.assertEqual((link.call(), link.stack()), (TARGET, [START]))
         self.assertTrue(any('nicht eindeutig' in r for r in log.output), log.output)
         self.assertFalse(link.fwd.reading(time.time()))

@@ -21,7 +21,7 @@ from ax25.ax25_l3.rnr_courtesy import (COURTESY_BOOL, COURTESY_INT, NO_COURTESY_
 from ax25.ax25_l3.fwd_connect import (answer_by_alias, by_alias, fwd_state, is_end_answer, is_progress_line, norm_call,
                                       parse_answer, parse_bare_connect, parse_end_hop, answer_after_progress,
                                       target_matches, alias_hop_is_own, is_call, target_candidate,
-                                      prompt_shape, is_side_stop, known_alias_call)
+                                      is_side_stop, known_alias_call)
 from cfg.constant import TAG_QSO_PRP_STATUS_RX, TAG_QSO_PRP_STATUS_TX, CLI_TYP_PIPE, CLI_TYP_NO_CLI, CLI_TYP_TASK_FWD, \
     CLI_TYP_TNC, CLI_TYP_NODE, CLI_TYP_CONVERSE, CLI_TYP_MCAST
 from classes.CLbuffers import ByteArrayBuffer, ListBuffer
@@ -284,8 +284,9 @@ def onward_rx(conn, raw_data: bytes) -> bool:
     # from a real line start, no monitor output or its payload (Security SOLL 2, 3)
     now = time.time()
     fwd = fwd_state(conn)
-    data = fwd.rx_lines(raw_data)
     changed = False
+    fwd.pend_check(raw_data)            # GCV-113: a prompt of the read window counts once its line ended
+    data = fwd.rx_lines(raw_data)
     for line in data:
         if changed:
             # one change per frame, as before: the rest is the new hop's text, it may confirm the route (7d)
@@ -297,7 +298,7 @@ def onward_rx(conn, raw_data: bytes) -> bool:
             changed = True
     if not changed and fwd.rx_buf and fwd.answer_cand is not None and not fwd.rx_broken:
         # GCV-107: the prompt naming the call of a candidate answer confirms it
-        text = prompt_shape(fwd.rx_buf)
+        text = fwd.frame_prompt()
         if text is not None and not is_side_stop(text):
             cand = fwd.answer_check(text, now, prompt=True)
             if cand is not None:
