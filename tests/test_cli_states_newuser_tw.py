@@ -8,7 +8,7 @@ import unittest
 
 from cli_states_harness import PairCase, form_classes, BOX_CALL, PROMPT
 
-MENU_END = r'ESP [ *]> 10\r>\r'
+MENU_END = r'ESP[ *]> 10\r>\r'
 
 
 def udb(core, call: str) -> dict:

@@ -188,6 +188,16 @@ class MockLink:
                 return
             self.t1_at = time.monotonic() + self.t1
 
+    def raw(self, ctl: int, command: bool = True, info: bytes = None):
+        """ one frame as given, whatever the state (tests of frames after the end: AX.25 wants DM, no link) """
+        with self.cv:
+            self._tx(ctl, command, info)
+
+    def wait_event(self, kind: str, after: float, t: float = 10.0) -> bool:
+        """ a frame of kind ('UA', 'DM', 'DISC', 'SABM', 'FRMR') came after the monotonic time after """
+        with self.cv:
+            return bool(self.cv.wait_for(lambda: any(k == kind and at >= after for k, at in self.events), t))
+
     # -- user side
     def connect(self, t: float = 20.0) -> bool:
         with self.cv:

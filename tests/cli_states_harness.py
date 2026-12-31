@@ -31,6 +31,8 @@ import unittest
 
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 AGENT = os.path.join(SRC, 'tests', 'tools', 'cli_states_agent.py')
+if os.path.join(SRC, 'tests', 'tools') not in sys.path:
+    sys.path.insert(0, os.path.join(SRC, 'tests', 'tools'))     # ax25_mock_peer
 NODE_CALL, BOX_CALL = 'MD2TND', 'MD2TBX'
 # time limit of one wait (a match returns at once); slow hosts (ws2, Pi) only take longer, never fail earlier
 T = float(os.environ.get('POPT_FUNK_T207_WAIT', '25') or 25)
@@ -287,7 +289,6 @@ class Pair:
         tim = TIMINGS[form]
         try:
             if form == 'mock':
-                sys.path.insert(0, os.path.join(SRC, 'tests', 'tools'))
                 from ax25_mock_peer import MockStack
                 self.mock = MockStack()
                 peer_udp = self.mock.port
