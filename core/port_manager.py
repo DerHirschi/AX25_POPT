@@ -1,3 +1,4 @@
+import copy
 import logging
 import threading
 import time
@@ -99,6 +100,38 @@ class RxEchoVars(object):
         self.rx_ports: {int: [str]} = {}
         self.tx_ports: {int: [str]} = {}
         self.tx_buff = []
+
+_REINIT_STATE_LOCK = threading.Lock()
+REINIT_JOIN_S = 2.0         # an ending reinit thread (its last lines after the port ran) is waited for this long
+
+
+def _reinit_state(pm):
+    """ CORE-274: (lock, ports with a running reinit, ports with a noted request) of a PortManager (made on first
+    use, also for test doubles without __init__) """
+    state = pm.__dict__.get('_reinit_state')
+    if state is None:
+        with _REINIT_STATE_LOCK:
+            state = pm.__dict__.setdefault('_reinit_state', (threading.Lock(), set(), set()))
+    return state
+
+
+def _port_cfg_now(port_id: int):
+    """ the port's config as the reinit reads it (a copy), None if unreadable: compared after a run """
+    try:
+        return copy.deepcopy(POPT_CFG.get_port_CFG_fm_id(port_id=port_id))
+    except Exception as ex:     # noqa: BLE001  unreadable: no repeat for it (None == None)
+        logger.debug(f'PortManager: Port {port_id}: config not read: {ex!r}')
+        return None
+
+
+def _join_ending(pm, thread_name: str):
+    """ the previous reinit thread of the port has left the running set but may still be in its last lines
+    (set_diesel): wait a moment for it, so the thread manager does not refuse the new one as still alive """
+    get = getattr(getattr(getattr(pm, '_thread_manager', None), '_thread_gc', None), 'get', None)
+    old = get(thread_name, None) if callable(get) else None
+    if isinstance(old, threading.Thread) and old.is_alive() and old is not threading.current_thread():
+        old.join(REINIT_JOIN_S)
+
 
 class PortManager:
     def __init__(self, popt_handler):
@@ -301,22 +334,55 @@ class PortManager:
             port.portname = new_cfg.get('parm_PortName', port.portname)
 
     def reinit_port(self, port_id: int):
+        """ a reinit of the port in its own thread. KOORDINATION>CORE-274 (live 31.12.: saving a new TNC2-EMU port
+        asked twice, the second one gave two ERRORs): while a reinit of the port runs, another request is noted
+        (one INFO line) - the running one repeats once at its end if the port's config changed since it started
+        (the new config is never lost), else the request is done by it """
+        lock, running, again = _reinit_state(self)
+        with lock:
+            if port_id in running:
+                again.add(port_id)
+                logger.info(f"PortManager: Reinit Port {port_id} already running: the new request is noted")
+                return
+            running.add(port_id)
         thread_name = f"reinit_port-{port_id}"
         reinit_th = threading.Thread(target=self._reinit_port_th,
                                      args=(port_id, ),
                                      name=thread_name)
         # init symbol (GUI-117): on before the thread runs (its end can not come first), off when it is done
         self._popt_handler.api.set_diesel()
+        _join_ending(self, thread_name)
         if not self._thread_manager.add_thread(reinit_th):
+            with lock:
+                running.discard(port_id)
+                again.discard(port_id)
             logger.error(
                 f"PortManager: Reinit Port {port_id}. Can't start Reinit Thread")
             self._popt_handler.api.set_diesel(False)
             return
 
     def _reinit_port_th(self, port_id: int):
+        lock, running, again = _reinit_state(self)
         try:
-            with self._reinit_lock:
-                self._reinit_port(port_id)
+            while True:
+                used = _port_cfg_now(port_id)
+                with self._reinit_lock:
+                    self._reinit_port(port_id)
+                with lock:
+                    if port_id not in again:
+                        running.discard(port_id)
+                        return
+                    again.discard(port_id)
+                    if _port_cfg_now(port_id) == used:
+                        running.discard(port_id)
+                        logger.info(f"PortManager: Reinit Port {port_id}: the noted request had no new config")
+                        return
+                logger.info(f"PortManager: Reinit Port {port_id} again: the config changed meanwhile")
+        except BaseException:
+            with lock:
+                running.discard(port_id)
+                again.discard(port_id)
+            raise
         finally:
             self._popt_handler.api.set_diesel(False)
 
