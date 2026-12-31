@@ -61,7 +61,8 @@ def _bbs_window_tab(area: str, key: str):
 def _wait_fwd_ports(win):
     """ KOORDINATION 31.12. (GCV-33 acceptance): the counters tab's port table comes from bbs.fwd_q_state - read
         locally before the BBS had set up its ports (empty), remotely after (port 0 'free'): no product fault. Both
-        sides wait the same way: busy while the snapshot has no ports (the driver waits at most SETTLE_MAX_S) """
+        sides wait the same way: busy while the snapshot has no ports or the table does not show them yet (the
+        window's own read of the snapshot is asked again); the driver waits at most SETTLE_MAX_S """
     from gui.guiMain import ui_access
     if getattr(win, '_gc_ports_wait', False):       # the same window again: wrapped once only
         return
@@ -75,7 +76,17 @@ def _wait_fwd_ports(win):
             state = ui_access.snapshot(win._root_win, 'bbs.fwd_q_state')
         except Exception:           # noqa: BLE001 - no answer: wait as without ports
             return True
-        return not (isinstance(state, dict) and state.get('ports'))
+        ports = state.get('ports') if isinstance(state, dict) else None
+        if not ports:
+            return True
+        try:                        # the table fills on the window's next refresh: read the same snapshot now
+            shown = len(win._port_table.tree.get_children(''))
+        except Exception:           # noqa: BLE001 - the tab is gone: nothing to wait for
+            return False
+        if shown != len(ports):
+            win._ask_counters()
+            return True
+        return False
     win.busy = busy
 
 
