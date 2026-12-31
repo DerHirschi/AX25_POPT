@@ -59,17 +59,21 @@ class TestNeeds(unittest.TestCase):
         for role in ('viewer', 'operator', 'admin'):
             self.login(role)
             man = manager()
+            # GCV-31/36 (KOORDINATION>GUI-2-185): the refused window opens as a small note window of its title
+            # (the shared note line) instead of a message box - nothing of the real window is built
             with mock.patch.object(tm, '_build_window') as build, \
-                    mock.patch('tkinter.messagebox.showinfo') as info:
+                    mock.patch('tkinter.messagebox.showinfo') as info, \
+                    mock.patch('gui.guiMain.unread_note.RoleNoteWin') as note:
                 man.open_window('pms_msg_center')
                 man.open_window('pms_fwq_q')
             if role == 'admin':
-                self.assertEqual((build.call_count, info.call_count), (2, 0), role)
+                self.assertEqual((build.call_count, info.call_count, note.call_count), (2, 0, 0), role)
             else:
-                self.assertEqual((build.call_count, info.call_count), (0, 2), role)
-                title, text = info.call_args[0][:2]
-                self.assertIn('admin', text)
-                self.assertTrue(title)
+                self.assertEqual((build.call_count, info.call_count, note.call_count), (0, 0, 2), role)
+                titles = [c[0][1] for c in note.call_args_list]
+                from cfg.popt_config import POPT_CFG
+                lang = POPT_CFG.get_guiCFG_language()
+                self.assertEqual(titles, [STR_TABLE['mc_title'][lang], STR_TABLE['fwd_list'][lang]])
 
     def test_local_without_login_list_unchanged(self):
         ui_access.note_main_client(SimpleNamespace())          # a local client: no query_names

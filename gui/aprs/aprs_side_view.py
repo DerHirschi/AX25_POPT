@@ -70,6 +70,7 @@ class APRSMsgSideView(ttk.Frame):
         Tooltip(self._btn_new, lambda: self._tr('aprs_side_new_tip'))
         tree.bind('<<TreeviewSelect>>', lambda _e: self._update_buttons())
 
+        self._locked = None             # GCV-30: the note over the empty list (role may not read the messages)
         self._state = ttk.Label(self, wraplength=WRAP, justify='left')
         self._state.grid(row=2, column=0, columnspan=2, sticky='we', pady=(4, 0))
         self._update_buttons()
@@ -129,11 +130,29 @@ class APRSMsgSideView(ttk.Frame):
         if sel is not None and tree.exists(sel):
             tree.selection_set(sel)
         self._new = new_count(rows)
-        if not rows:
+        # GCV-30: the remote login's role may not read the messages - said in the empty list (an overlay: the tab
+        # keeps its height), not an empty list without a word
+        locked = not rows and aprs_ui.not_offered(self, 'aprs.msg_pool')
+        self._show_locked(locked)
+        if locked:
+            self._state.configure(text='')
+        elif not rows:
             self._state.configure(text=self._tr('aprs_side_empty'))
         else:
             self._state.configure(text=self._tr('aprs_side_count').format(len(rows), self._new))
         self._update_buttons()
+
+    def _show_locked(self, locked: bool):
+        lbl = self._locked
+        if not locked:
+            if lbl is not None:
+                lbl.place_forget()
+            return
+        if lbl is None:
+            from gui.guiMain.unread_note import role_text
+            lbl = self._locked = ttk.Label(self._tree, text=role_text(self._tr('aprs_mw_title')), foreground='red',
+                                           wraplength=WRAP, justify='center', anchor='center')
+        lbl.place(relx=0.5, rely=0.55, anchor='center')
 
     def _update_buttons(self):
         self._btn_open.state(['!disabled'] if self._selected() else ['disabled'])

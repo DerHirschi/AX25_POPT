@@ -45,6 +45,12 @@ def int_from_var(var, old):
             pass
         return old
 
+def ui_access_local_only(error) -> bool:
+    """ GCV-31: the core's refusal of a local only query for this login """
+    from gui.guiMain.ui_access import LOCAL_ONLY
+    return LOCAL_ONLY in str(error)
+
+
 MAP_RETRY_MS = 1000         # USERDB-137: first new ask after a failed map_points, doubled up to
 MAP_RETRY_MAX_MS = 30000    # this
 
@@ -182,6 +188,7 @@ class UserDB(tk.Toplevel):
         main_f_button   = ttk.Frame(main_f)
         main_f_upper.pack( fill='both', expand=True)
         main_f_button.pack(fill='x',    expand=False, pady=10)
+        self._btn_bar = main_f_button
         ##########################
         # OK, Save, Cancel - as in the settings window (R43 N141: fixed widths cut 'Speichern'/'Abbrechen')
         main_f_button.pack_configure(padx=10)
@@ -448,6 +455,13 @@ class UserDB(tk.Toplevel):
         self._prp_tab.on_entry_selected()
         self._update_map()
         self._conn_history_tab.update_conn_his()
+        if self._role_locked():
+            # GCV-31: remote operator / viewer - the note of GCV-20's line instead of an empty window without a word
+            from gui.guiMain.unread_note import role_refused
+            if role_refused(self, self._getTabStr('user_db')):
+                # the note line costs its height: the button row gives it back (pady 10 -> 2/4) - the window fits
+                # 1280x720 in classic at +10 % as before (fit test GCV-31)
+                self._btn_bar.pack_configure(pady=(2, 4))
         root.toplevel_manager.userdb_win = self
 
     ######################################################
@@ -501,8 +515,8 @@ class UserDB(tk.Toplevel):
 
     def _ask_map_points(self):
         self._map_retry_cancel()
-        if self._quit:
-            return
+        if self._quit or self._role_locked():
+            return                      # GCV-31: refused for the role - not asked again and again
         limit = ovm.norm_map_max(POPT_CFG.get_guiPARM_main_param_by_key(ovm.MAP_MAX_KEY))
         self._map_ask += 1
         ask = self._map_ask
@@ -516,6 +530,9 @@ class UserDB(tk.Toplevel):
             if ask != self._map_ask or self._quit:
                 return
             self._map_fails += 1
+            if 'needs role' in str(error) or ui_access_local_only(error):
+                logger.info(f"User-DB window: map points refused ({error}) - not asked again")
+                return                  # GCV-31: a refusal that stays is no reason to ask every 30 s
             delay = min(MAP_RETRY_MAX_MS, MAP_RETRY_MS * 2 ** min(self._map_fails - 1, 5))
             logger.info(f"User-DB window: map points not loaded ({error}), again in {delay} ms")
             try:
@@ -652,6 +669,12 @@ class UserDB(tk.Toplevel):
         row = channel_snap(self._root_win, int(getattr(self._root_win, 'channel_index', 0) or 0))
         if row:
             self._select_entry_fm_key(row.get('to_call', ''))
+
+    def _role_locked(self) -> bool:
+        """ GCV-31: the remote login may not read userdb.* (userdb_access.role_locked); a facade without the
+        question (local, an older one) is not locked """
+        ask = getattr(self._user_db, 'role_locked', None)
+        return bool(ask()) if callable(ask) else False
 
     def _select_entry_fm_key(self, key: str):
         asked = str(key or '').strip().upper()

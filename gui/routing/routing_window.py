@@ -73,7 +73,13 @@ class RoutingWindow:
         self._health_ticket = 0
         self._health_again_at = 0.0     # NETMAP-LEER (R73): unknown (timeout, refusal, no connection) - asked again
         self._health_wait_s = HEALTH_RETRY_S[0]
-        self._ask_health()
+        # GCV-36 (KOORDINATION>GUI-2-185): a remote login that may not read routing.snapshot (operator / viewer,
+        # local_only) - the note line of GCV-20/31 under the tabs instead of empty tables (Nodes, Links ...); the
+        # window asks nothing of routing.* then (health here, the tasker), no refusal loop
+        from gui.guiMain.ui_access import login_offers
+        self._role_locked = login_offers('routing.snapshot') is False
+        if not self._role_locked:
+            self._ask_health()
         self.runner = AdminRunner()
         main_win = gui_root.main_win
         self._window = tk.Toplevel(main_win)
@@ -138,6 +144,9 @@ class RoutingWindow:
         self._add_area('config', s('rt_area_config'), [('config', None, ConfigTab)])
         self.monitor = self._tabs[('diag', 'monitor')]
         gui_root.toplevel_manager.routingTab_win = self
+        if self._role_locked:                # GCV-36, see above
+            from gui.guiMain.unread_note import role_refused
+            role_refused(self, s('rt_win_title'))
         if self._present is False:
             self.set_status(s('rt_no_engine'), 'down')
 
@@ -323,6 +332,8 @@ class RoutingWindow:
                     pass
             return False
         ret = self.runner.poll()
+        if getattr(self, '_role_locked', False):
+            return ret                              # GCV-36: refused remotely - the note stands, nothing asked
         now = time.monotonic()
         try:
             tab = self.visible_tab()

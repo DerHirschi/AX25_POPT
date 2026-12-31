@@ -185,6 +185,11 @@ class UserDbAccess:
             error, value) later, never cached here. The ticket, 0 if not sent (done not called then) """
         return ui_access.core_query_reveal(self._owner, 'userdb.access', done, call=str(call)) if call else 0
 
+    def role_locked(self) -> bool:
+        """ GCV-31: the remote login's role may not read the User-DB (userdb.* local for operator / viewer; the user
+        31.12.: only a note, no new rights) - the window says so and asks nothing that is refused for sure """
+        return ui_access.login_offers('userdb.calls_page') is False
+
     def save_blocked(self) -> bool:
         got = _query(self._owner, 'userdb.state') or {}
         return got.get('save_blocked') is True

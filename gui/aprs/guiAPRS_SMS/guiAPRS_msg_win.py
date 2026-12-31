@@ -456,6 +456,10 @@ class APRSMessageWindow(tk.Toplevel):
         self._fill_conversations(pool['message'])
         self._fill_thread(pool['message'])
         self._fill_bulletins(pool['bulletin'])
+        if aprs_ui.not_offered(self, 'aprs.msg_pool'):
+            # GCV-30: the role may not read them - the window's note line (GCV-20 pattern), not an empty window
+            from gui.guiMain.unread_note import role_refused
+            role_refused(self, _tr('aprs_mw_title'))
 
     def _fill_conversations(self, messages):
         self._read_until.refresh()

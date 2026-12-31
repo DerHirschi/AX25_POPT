@@ -120,6 +120,8 @@ def _forget_dead(manager, win):
 # GUI-297 (KOORDINATION, BBS>KOORDINATION-548; Testwache B32): a window that needs a query of the core this login does
 # not have (remote GUI as viewer/operator: bbs.* only for admin) opened with NoClient errors / 'no connection'. Now it
 # does not open and says why. Window key -> the query it needs; local (and for a remote admin) nothing changes
+WINDOW_TITLES = {'pms_msg_center': 'mc_title', 'pms_fwq_q': 'fwd_list', 'cmd_log': 'cl_win_title',
+                 'bbs_window': 'bw_title'}       # GCV-31/36: the title of the note window of a refused window
 WINDOW_NEEDS = {
     'pms_msg_center': 'bbs.msg_list',       # message center and its hold view
     'pms_fwq_q': 'bbs.events',              # PRIO 120: the old key opens the BBS window (OLD_KEYS)
@@ -469,7 +471,7 @@ class ToplevelManager:
         if not win_list:
             return
         if window_refused(win_key):
-            self._say_needs_admin()
+            self._open_role_note(win_key)
             return
         win = _forget_dead(self, win_list[0])
         if win:
@@ -484,6 +486,25 @@ class ToplevelManager:
             return
         if callable(win_list[1]):
             _build_window(self, win_key, lambda: win_list[1](self._gui_root))
+
+    def _open_role_note(self, win_key: str):
+        """ GCV-31/36 (KOORDINATION>GUI-2-182/185): a window this remote login may not read opens as a small window
+        of its title with the note line of GCV-20 ('Not released remotely for this role: <window>.') - nothing of the
+        real window is built, nothing asked; a second click lifts it. Without Tk (stand-ins): the message as before """
+        from gui.guiMain.unread_note import RoleNoteWin
+        attr = f'_role_note_{win_key}'
+        win = _forget_dead(self, getattr(self, attr, None))
+        if win is not None:
+            win.lift()
+            return
+        from fnc.str_fnc import get_strTab
+        from cfg.popt_config import POPT_CFG
+        title = get_strTab(WINDOW_TITLES.get(win_key, 'win_need_admin_title'), POPT_CFG.get_guiCFG_language())
+        try:
+            setattr(self, attr, RoleNoteWin(self._gui_root, title))
+        except (tk.TclError, AttributeError, TypeError) as ex:
+            logger.debug(f'Window refused: no note window ({type(ex).__name__})')
+            self._say_needs_admin()
 
     def _say_needs_admin(self):
         """ GUI-297: the window this login may not open - one message, no window """

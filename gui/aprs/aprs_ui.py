@@ -101,6 +101,12 @@ def kept(win, name: str, default=None, on_new=None, /, **args):
     return _kept_of(owner).get(name, default, on_new, **args)
 
 
+def not_offered(win, name: str) -> bool:
+    """ GCV-30: True when the remote login does not offer the query name (its role may not read it) - the element
+        says 'not released for this role' instead of staying empty; locally and with an unknown list False """
+    return ui_access.login_offers(name) is False
+
+
 def query_async(win, name: str, done, /, **args) -> int:
     """ done(ok, error, value) in a later collector round; the ticket, 0 if not sent (then ask with query) """
     owner = main_gui(win)

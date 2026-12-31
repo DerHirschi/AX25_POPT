@@ -93,7 +93,11 @@ class RouteAuditWindow(PoPTToplevel):
     def __init__(self, root_win, hub=None, manager_attr: str = ''):
         # R64 S2 (KOORDINATION): the statistics hub over the facade stats.* (FacadeHub), as the statistics window;
         # before: the core's live StatisticsHub over the main window's handler
-        self._hub = hub if hub is not None else get_facade_hub(root_win)
+        # GCV-34 (KOORDINATION>GUI-2-186): stats.* is local_only - a remote operator / viewer gets no hub (nothing
+        # asked that is refused for sure, no tiles of an older state) and the note line of GCV-31; admin as before
+        from gui.guiMain.ui_access import login_offers
+        self._role_locked = hub is None and login_offers('stats.providers') is False
+        self._hub = hub if hub is not None else (None if self._role_locked else get_facade_hub(root_win))
         super().__init__(root_win, size=(1100, 720), manager_attr=manager_attr)
         self.title(self._getTabStr('ra_win_title'))
         self._gen = 0
@@ -122,7 +126,11 @@ class RouteAuditWindow(PoPTToplevel):
         self.model = RouteAuditModel(self._hub) if self._hub is not None else None
         self._build()
         if self.model is None:
-            self._status.configure(text=self._getTabStr('ra_not_available'))
+            if self._role_locked:
+                from gui.guiMain.unread_note import role_refused
+                role_refused(self, self._getTabStr('ra_win_title'))
+            else:
+                self._status.configure(text=self._getTabStr('ra_not_available'))
             return
         self.model.subscribe(self._model_changed)
         self._fill_nav()
