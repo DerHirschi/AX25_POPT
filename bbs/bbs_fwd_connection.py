@@ -25,10 +25,10 @@ from cfg.logger_config import logger, BBS_LOG
 from cfg.popt_config import POPT_CFG
 
 
-_EOL_RE = re.compile(rb'\r\n|\r|\n')
+_EOL_RE = re.compile(rb'\r\n|\n\r|\r|\n')     # CR LF and LF CR one line end each (zeilenende.md)
 # End of a text mail (BBS_Specification: EOMA = ^Z EOL, EOMB = EOL "/EX" EOL). '/EX' only as a line of its own:
 # '... http://a/ex' + CR must not end the mail (review R22d S1, data loss). The earliest end counts.
-_EOM_RE = re.compile(rb'\x1a(?:\r\n|\r|\n)|(?:^|(?<=[\r\n]))/ex(?:\r\n|\r|\n)', re.IGNORECASE)
+_EOM_RE = re.compile(rb'\x1a(?:\r\n|\n\r|\r|\n)|(?:^|(?<=[\r\n]))/ex(?:\r\n|\n\r|\r|\n)', re.IGNORECASE)
 
 _OTHER_SEND_RE = re.compile(r'^S[A-Z]\s', re.IGNORECASE)
 

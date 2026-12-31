@@ -20,6 +20,14 @@ def to_cr(data: bytes) -> bytes:
     return _EOL.sub(CR, bytes(data or b''))
 
 
+_EOL_STR = re.compile(r'\r\n|\n\r|\r|\n')
+
+
+def to_cr_str(text: str) -> str:
+    """ to_cr for decoded text (GUI views) """
+    return _EOL_STR.sub('\r', str(text or ''))
+
+
 def split_lines(data: bytes) -> tuple:
     """ (complete lines without their line end, tail without line end) of one piece of text """
     parts = _EOL.split(bytes(data or b''))

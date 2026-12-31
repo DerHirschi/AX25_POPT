@@ -77,8 +77,8 @@ def split_cmd_line(data: bytes):
     for i, ch in enumerate(data):
         if ch in (13, 10):
             end = i + 1
-            if ch == 13 and data[end:end + 1] == b'\n':
-                end += 1
+            if data[end:end + 1] == (b'\n' if ch == 13 else b'\r'):
+                end += 1                # CR LF and LF CR: one line end (doc/protokolle/zeilenende.md)
             return data[:i], data[end:]
     return data, b''
 
@@ -92,8 +92,8 @@ def split_frame_lines(data: bytes) -> list:
         ch = data[i]
         if ch in (13, 10):
             end = i + 1
-            if ch == 13 and data[end:end + 1] == b'\n':
-                end += 1
+            if data[end:end + 1] == (b'\n' if ch == 13 else b'\r'):
+                end += 1                # CR LF and LF CR: one line end (doc/protokolle/zeilenende.md)
             if data[start:i].strip():
                 out.append((data[start:end], data[end:]))
             start = i = end

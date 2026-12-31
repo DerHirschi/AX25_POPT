@@ -5,6 +5,7 @@ incoming ones (the partner typed 'convers'). It only assembles lines and hands t
 converse; nothing is answered by a CLI. The bytes are not decoded here (0xFF 0x80 framing).
 """
 from cli.cli_frontends.cliNONE import NoneCLI
+from fnc.line_end import to_cr
 
 CLI_TYP_CONV_LINK = 'Task: CONV'
 LINK_MAX_LINE     = 2048        # TNN cnvinbuf
@@ -18,7 +19,7 @@ class LineAssembler:
         self._max = max_line
 
     def feed(self, data: bytes) -> list:
-        data = self._buf + bytes(data).replace(b'\r\n', b'\r').replace(b'\n', b'\r')
+        data = self._buf + to_cr(data)
         parts = data.split(b'\r')
         self._buf = parts.pop()
         if len(self._buf) > self._max:

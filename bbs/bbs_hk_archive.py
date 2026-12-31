@@ -18,6 +18,7 @@ import zipfile
 from datetime import datetime
 
 from core.security.store import make_private_dir
+from fnc.line_end import to_cr
 
 FILE_MODE = 0o600
 ARCHIVE_PREFIX = 'bbs_'
@@ -41,7 +42,7 @@ def _body(header, text) -> bytes:
     for part in (header, text):
         if isinstance(part, str):
             part = part.encode('UTF-8', 'ignore')
-        for line in (part or b'').replace(b'\r\n', b'\n').replace(b'\r', b'\n').split(b'\n'):
+        for line in to_cr(part).split(b'\r'):
             out.append(b'>' + line if line.strip().upper() == b'/EX' else line)
     while out and not out[-1].strip():
         out.pop()

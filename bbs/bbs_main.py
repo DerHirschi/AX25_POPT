@@ -74,6 +74,7 @@ from core.statistics.hourly import HourlyCounters
 from cli.StringVARS import replace_StringVARS
 from bbs.bbs_sysop_text import label, spn, wrap_lines
 from fnc.str_fnc import format_number, find_eol, get_strTab
+from fnc.line_end import to_cr
 
 
 _REFUSED_LOCK = threading.Lock()
@@ -5312,7 +5313,7 @@ class BBS:
 
     def _balance_msg(self, entry: dict) -> dict:
         """ routing input of a queued PN: address and the R: path from the queued text (loop check) """
-        text = (entry.get('text_msg') or b'').replace(CR + LF, CR).replace(LF, CR)
+        text = to_cr(entry.get('text_msg') or b'')
         stamps = split_fwd_message(text, CR)['stamps'] if text else []
         return dict(mid=entry.get('mid', 0), bid_mid=entry.get('bid', ''), message_type='P',
                     receiver=entry.get('to_call', ''), recipient_bbs=entry.get('to_bbs', ''),

@@ -33,6 +33,7 @@ except ImportError:                     # branch without the statistics part
 from cfg.ft_cfg import base_call, didadit_link_cfg
 from fnc.crc_fnc import get_crc
 from fnc.str_fnc import calculate_time_remaining, calculate_percentage, get_strTab
+from fnc.line_end import to_cr
 
 
 PAUSE_USER = 'user'             # pause of the operator (GUI button, CLI FT P)
@@ -1020,7 +1021,7 @@ class FileTransport(object):
         if self.dir != 'TX' or self.param_protocol not in (FT_MODES[1], FT_MODES[2]) or self.done:
             return False
         max_len = max(1, min(CHAT_MAX_LEN, int(self.param_PacLen or CHAT_MAX_LEN) - len(CHAT_PREFIX) - 1))
-        for line in bytes(data).replace(b'\r\n', b'\r').replace(b'\n', b'\r').split(b'\r'):
+        for line in to_cr(data).split(b'\r'):
             while line:
                 self.tx_chat.append(CHAT_PREFIX + line[:max_len] + b'\r')
                 line = line[max_len:]

@@ -44,6 +44,7 @@ Formats from the node manuals and own captures, no foreign source code. Protocol
 import re
 
 from cfg.logger_config import logger
+from fnc.line_end import to_cr
 
 FWD_CONNECT_WINDOW_S = 180.0
 FWD_TYPED_WINDOW_S = 30.0      # 6.: a node's short command is answered at once
@@ -251,7 +252,7 @@ class FwdConnect:
 
     def note_tx(self, data: bytes, now: float):
         """ text our side sends over the link: a connect command line sets the expectation """
-        text = self.tx_tail + bytes(data).replace(b'\r\n', b'\r').replace(b'\n', b'\r')
+        text = self.tx_tail + to_cr(data)
         lines = text.split(b'\r')
         tail = lines.pop()
         first_broken = self.tx_broken
@@ -291,7 +292,7 @@ class FwdConnect:
     def rx_lines(self, data: bytes) -> list:
         """ the complete lines this data ends, each only if it starts at a real line start and is no monitor
             output or monitor payload (Security SOLL 2, 3; NIT 7) """
-        text = self.rx_buf + bytes(data).replace(b'\r\n', b'\r').replace(b'\n', b'\r')
+        text = self.rx_buf + to_cr(data)
         parts = text.split(b'\r')
         tail = parts.pop()
         lines, skip = [], self.rx_mon_carry

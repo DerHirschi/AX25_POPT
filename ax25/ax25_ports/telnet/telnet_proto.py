@@ -13,8 +13,10 @@ Pure functions and small state machines, no sockets, no PoPT imports.
 * encode_output  – PoPT/AX.25 text (CR line ends) -> telnet (CR LF, IAC doubled); binary: IAC doubled only.
 """
 
+import re
 import time
 
+_EOL = re.compile(rb'\r\n|\n\r|\r|\n')     # as fnc/line_end (no PoPT imports here)
 IAC = 255
 DONT = 254
 DO = 253
@@ -264,7 +266,7 @@ def encode_output(data: bytes, binary: bool = False) -> bytes:
     data = bytes(data).replace(b'\xff', b'\xff\xff')
     if binary:
         return data
-    data = data.replace(b'\r\n', b'\r').replace(b'\n', b'\r')
+    data = _EOL.sub(b'\r', data)       # CR LF, LF CR, CR, LF: one line end each (doc/protokolle/zeilenende.md)
     return data.replace(b'\r', b'\r\n')
 
 

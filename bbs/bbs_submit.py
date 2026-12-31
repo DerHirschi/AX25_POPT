@@ -18,6 +18,7 @@ from bbs.bbs_constant import CNTRL_Z, CR, LF
 from bbs.bbs_service_mail import is_service_address
 from bbs.bbs_subject import CTRL as _CTRL     # one set for new and reply subjects (SECURITY>BBS-148)
 from fnc.ax25_fnc import validate_ax25Call
+from fnc.line_end import to_cr
 
 SUBJECT_MAX = 79
 ADDRESS_MAX = 40                # SECURITY>BBS-10 MUSS-2: the whole hierarchical address
@@ -205,10 +206,10 @@ def _bad_learned(to_bbs: str) -> dict:
 
 
 def _lines(body: bytes) -> list:
-    return body.replace(CR + LF, CR).replace(LF, CR).split(CR)
+    return to_cr(body).split(CR)
 
 
-_LINE_SPLIT = re.compile(rb'(\r\n|\r|\n)')
+_LINE_SPLIT = re.compile(rb'(\r\n|\n\r|\r|\n)')     # zeilenende.md: CR LF and LF CR one line end each
 
 
 def end_of_text(line: bytes) -> tuple:

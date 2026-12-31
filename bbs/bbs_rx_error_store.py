@@ -16,6 +16,7 @@ import time
 
 from bbs.bbs_private_files import open_new, private_dir
 from cfg.logger_config import BBS_LOG
+from fnc.line_end import to_cr
 
 RX_ERROR_DIR        = 'data/bbs/rx_error/'
 RX_ERROR_FILE_MAX   = 512 * 1024            # bytes of raw text per file, the rest is cut (noted in the file)
@@ -137,7 +138,7 @@ def read_rx_error(name: str, path=RX_ERROR_DIR, limit: int = READ_MAX):
             data = f.read(limit)
     except OSError:
         return None
-    text = data.replace(b'\r\n', b'\r').replace(b'\n', b'\r').decode('latin-1', 'replace').replace('\r', '\n')
+    text = to_cr(data).decode('latin-1', 'replace').replace('\r', '\n')
     return {'name': name, 'size': size, 'text': text, 'cut': size > limit}
 
 

@@ -30,6 +30,7 @@ from cli.cli_main.cliMain import DefaultCLI
 from cli.cliStationIdent import get_station_id_obj
 from core import qso_secret
 from fnc.str_fnc import zeilenumbruch, find_eol
+from fnc.line_end import to_cr
 
 # R44: the one answer to the BBS login challenge that goes to FWDNEG (bbs_fwdneg.md 2.2, PLAN-PROTOKOLL>BBS-2 SOLL 3)
 _FWDNEG_LINE_RE = re.compile(rb'FWDNEG [0-9]{1,5}')
@@ -2724,7 +2725,7 @@ class BoxCLI(DefaultCLI):
         # TESTWACHE>BBS-9 FL1: the line, not the frame - over node chains and Telnet it comes in pieces or with
         # further lines in one frame. The login buffers the piece without line end; look at buffer + input.
         held = str(getattr(self._user_login, '_buffer', '') or '').encode('latin-1', 'replace')
-        data = (held + bytes(self._raw_input or b'')).replace(b'\r\n', b'\r').replace(b'\n', b'\r')
+        data = to_cr(held + bytes(self._raw_input or b''))
         if b'\r' not in data:
             return False                        # no line end yet: the login keeps buffering it
         line, rest = data.split(b'\r', 1)
@@ -2789,7 +2790,7 @@ class BoxCLI(DefaultCLI):
             self._fwdneg_buf = b''
             self._fwdneg_send(neg.feed('\x00', time.time()))      # far too much without line end: proto
             return ''
-        data = self._fwdneg_buf.replace(b'\r\n', b'\r').replace(b'\n', b'\r')
+        data = to_cr(self._fwdneg_buf)
         *lines, self._fwdneg_buf = data.split(b'\r')
         out = []
         for line in lines:

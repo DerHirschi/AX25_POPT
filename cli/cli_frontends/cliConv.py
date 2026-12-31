@@ -5,6 +5,7 @@ from cli import cli_cmd_log as cmd_log
 from cfg.constant import CLI_TYP_SYSOP, CLI_TYP_CONVERSE
 from cli.cli_main.cliMain import DefaultCLI, quit_connection
 from fnc.str_fnc import get_time_delta
+from fnc.line_end import to_cr
 
 # Longest input line; a longer line without CR is passed on in parts (TNN: 2000)
 CONV_MAX_LINE = 2000
@@ -326,7 +327,7 @@ class ConverseCLI(DefaultCLI):
     def _get_lines(self, data: bytes):
         """ Complete input lines (CR, LF or CRLF); keeps the rest until the next frame.
         Empty lines are dropped (Enter alone, CRLF split over two frames). """
-        data = self._line_buf + bytes(data).replace(b'\r\n', b'\r').replace(b'\n', b'\r')
+        data = self._line_buf + to_cr(data)
         parts = data.split(b'\r')
         self._line_buf = parts.pop()
         while len(self._line_buf) >= CONV_MAX_LINE:

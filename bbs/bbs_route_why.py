@@ -15,6 +15,7 @@ import logging
 
 from bbs.bbs_fnc import h_match, spilt_regio
 from cfg.logger_config import BBS_LOG
+from fnc.line_end import to_cr
 
 # ---- why it goes to this partner (route_why 'reason', sketch 2.3a)
 WHY_DIRECT, WHY_RULE, WHY_AUTO, WHY_BALANCE, WHY_MANUAL = 'direct', 'rule', 'auto_path', 'balance', 'manual'
@@ -157,7 +158,7 @@ def why_of(entry: dict) -> str:
 def stamps_of(header) -> list:
     """ the R: lines of a stored out header (subject line first, then the stamps) """
     raw = bytes(header or b'') if not isinstance(header, str) else header.encode('latin-1', 'ignore')
-    lines = raw.replace(b'\r\n', b'\r').replace(b'\n', b'\r').split(b'\r')
+    lines = to_cr(raw).split(b'\r')
     return [line.decode('ASCII', 'ignore') for line in lines if line.startswith(b'R:')]
 
 

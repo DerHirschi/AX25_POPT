@@ -4,6 +4,7 @@ ASCII text of LH / RH. No CLI state, no DB: the BOX handlers (cliBOX) call the f
 functions. Width at most 79 characters, only cleaned fields from the facade.
 """
 import time
+from fnc.line_end import to_cr
 
 LINE_MAX   = 79
 PAGE_ROWS  = 20         # LH rows per page; 'LH <from>' shows the next page
@@ -91,7 +92,7 @@ def format_view(nr: int, mail: dict, texts: dict, encoding: str = 'latin-1') -> 
     """ RH: header lines, separator, cleaned body, footer. texts: 'view_head' ({reason}, {since}), 'view_addr'
         ({frm}, {to}, {bid}, {size}), 'view_subj' ({subject}), 'view_foot' ({nr}), reason texts. """
     sep = '-' * 78
-    body = bytes(mail.get('body') or b'').replace(b'\r\n', b'\r').replace(b'\n', b'\r')
+    body = to_cr(mail.get('body') or b'')
     body_text = body.decode(encoding, 'replace').rstrip('\r')
     lines = [texts['view_head'].format(reason=reason_text(mail, texts), since=fmt_time(mail.get('rx_ts'))),
              texts['view_addr'].format(frm=mail['frm'], to=mail['to'], bid=mail['bid'], size=mail['size']),

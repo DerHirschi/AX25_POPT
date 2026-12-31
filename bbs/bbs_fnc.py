@@ -16,6 +16,7 @@ from fnc.sql_fnc import convert_sql_list
 from fnc.str_fnc import find_eol
 from bbs.bbs_path import (parse_path_line, parse_path_timestamp, parse_path_host,   # noqa: F401 (old names)
                           parse_path_bid, parse_path_mid, is_stamp)
+from fnc.line_end import to_cr
 
 
 class FBB_LZHUF(LZHUF_Comp):
@@ -276,7 +277,7 @@ def display_body(header, msg, subject=None) -> bytes:
     msg = _as_bytes(msg)
     if msg.strip():
         return msg
-    header = _as_bytes(header).replace(CR + LF, CR).replace(LF, CR)
+    header = to_cr(_as_bytes(header))
     if not header.strip():
         return msg
     lines = header.split(CR)
@@ -299,7 +300,7 @@ def crlf_lines(content: bytes) -> bytes:
         with CR LF and turns a bare CR into CR LF itself; OpenBCM reads the unpacked mail with fgets, so a line
         ends only at LF: text lines with a bare CR (as typed in the box) ran into one long line, cut in fixed
         pieces, and only the rest after the last CR of each piece was stored (mail mangled, no error). """
-    return content.replace(CR + LF, CR).replace(LF, CR).replace(CR, CR + LF)
+    return to_cr(content).replace(CR, CR + LF)
 
 
 def join_fwd_header_text(header: bytes, text: bytes) -> bytes:
