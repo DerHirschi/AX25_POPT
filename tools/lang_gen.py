@@ -239,4 +239,9 @@ def main(argv=None) -> int:
 
 
 if __name__ == '__main__':
+    # GCV-93 (blackbox E17.30): 'python tools/lang_gen.py ...' as in sprachpaket_neu.md, without PYTHONPATH -
+    # the script's folder is tools/, cfg lives one up (as tools/popt_dbtool.py)
+    _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if _ROOT not in sys.path:
+        sys.path.insert(0, _ROOT)
     sys.exit(main())
