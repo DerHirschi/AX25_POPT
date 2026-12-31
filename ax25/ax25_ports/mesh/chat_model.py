@@ -15,7 +15,7 @@ import time
 from collections import deque
 
 from cfg.logger_config import logger
-from ax25.ax25_ports.mesh.config import BROADCAST_ID
+from ax25.ax25_ports.mesh.config import BROADCAST_ID, MESHCORE_PORT_TYPE, PORT_TYPE as MESHTASTIC_PORT_TYPE
 from ax25.ax25_ports.mesh.codec import split_utf8
 from ax25.ax25_ports.mesh.text_bridge import get_chat_log
 from ax25.ax25_ports.mesh.mesh_chat_const import (    # noqa: F401  R63: the old names stay
@@ -41,6 +41,29 @@ def mesh_ports(port_handler) -> dict:
         return {}
     return {port_id: port for port_id, port in sorted((ports or {}).items())
             if getattr(port, 'is_mesh_port', False)}
+
+
+def stopped_mesh_ports(port_handler, port_cfgs: dict) -> dict:
+    """ GCV-94 (blackbox E14.47): {port_id: (name, reason)} of the mesh ports in the port settings that do not run
+        (a failed port is not in the port handler, e.g. Meshtastic without its python package). Never raises. """
+    running = mesh_ports(port_handler)
+    out = {}
+    for port_id, cfg in sorted((port_cfgs or {}).items()):
+        typ = str((cfg or {}).get('parm_PortTyp', '') or '')
+        if typ not in (MESHTASTIC_PORT_TYPE, MESHCORE_PORT_TYPE) or port_id in running:
+            continue
+        reason = 'not started (see the port log)'
+        if typ == MESHTASTIC_PORT_TYPE:
+            try:
+                from ax25.ax25_ports.mesh.link import library_available
+                ok, why = library_available()
+            except Exception as ex:      # noqa: BLE001  the check itself must not break the list
+                ok, why = False, repr(ex)
+            if not ok:
+                reason = f'not started: {why}'
+        name = str(cfg.get('parm_PortName', '') or ('Meshtastic' if typ == MESHTASTIC_PORT_TYPE else 'MeshCore'))
+        out[port_id] = (name, reason)
+    return out
 
 
 def port_is_connected(port) -> bool:
@@ -127,6 +150,16 @@ class MeshChatModel:
 
     def port(self, port_id):
         return mesh_ports(self._port_handler).get(port_id)
+
+    def stopped_ports(self) -> dict:
+        """ {port_id: (name, reason)}: mesh ports of the settings that do not run (GCV-94) """
+        try:
+            from cfg.popt_config import POPT_CFG
+            cfgs = POPT_CFG.get_port_CFGs()
+        except Exception as ex:      # noqa: BLE001  no config (tests, early start): no stopped ports
+            logger.debug(f'Mesh chat: port settings not readable: {ex!r}')
+            cfgs = {}
+        return stopped_mesh_ports(self._port_handler, cfgs)
 
     def dest_calls(self, port_id) -> list:
         """ Calls the sysop may send a direct message to: the table bridge_nodes of the port. """

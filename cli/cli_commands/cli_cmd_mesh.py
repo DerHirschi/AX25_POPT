@@ -1,7 +1,8 @@
 """
 Mesh chat command of the PoPT node CLI (sysop only, see DefaultCLI.get_allowed_cmds / _mesh_console_ok):
 
-    MESH                         mesh ports (Meshtastic, MeshCore) with state
+    MESH                         mesh ports (Meshtastic, MeshCore) with state; a configured port that does not
+                                 run (e.g. its package missing) as 'not started' with the reason (GCV-94)
     MESH <port>                  last 20 lines of the mesh chat of that port
     MESH <port> S <text>         text to the mesh channel of the port
     MESH <port> D <call> <text>  direct message to a node of the port's table bridge_nodes
@@ -66,10 +67,13 @@ class CliCmdMesh(CliModulBase):
         words = self._args()
         model = self._model()
         ports = model.ports()
-        if not ports:
+        stopped = model.stopped_ports()     # GCV-94: configured, but not running (e.g. a package missing)
+        if not ports and not stopped:
             return '\r # No mesh port\r'
         if not words:
-            return self._port_list(ports)
+            return self._port_list(ports, stopped)
+        if words[0].isdigit() and int(words[0]) in stopped:
+            return f"\r # Mesh port {int(words[0])} {stopped[int(words[0])][1]}\r"
         if not words[0].isdigit() or int(words[0]) not in [row[0] for row in ports]:
             return '\r # Unknown mesh port. MESH lists them\r'
         port_id = int(words[0])
@@ -83,11 +87,15 @@ class CliCmdMesh(CliModulBase):
         return '\r # MESH [port [S text | D call text]]\r'
 
     @staticmethod
-    def _port_list(ports) -> str:
+    def _port_list(ports, stopped=None) -> str:
+        rows = [(port_id, name, 'connected' if connected else 'offline', 'on' if bridge else 'off', '')
+                for port_id, name, connected, bridge in ports]
+        rows += [(port_id, name, 'not started', '-', reason) for port_id, (name, reason) in (stopped or {}).items()]
         lines = ['', ' Port Name             Device         Bridge']
-        for port_id, name, connected, bridge in ports:
-            lines.append(f" {port_id:>4} {str(name)[:16]:<16} {'connected' if connected else 'offline':<14} "
-                         f"{'on' if bridge else 'off'}")
+        for port_id, name, device, bridge, reason in sorted(rows):
+            lines.append(f" {port_id:>4} {str(name)[:16]:<16} {device:<14} {bridge}")
+            if reason:
+                lines += textwrap.wrap(reason, LINE_MAX - 6, initial_indent='      ', subsequent_indent='      ')
         return '\r'.join(lines) + '\r'
 
     def _history(self, model, port_id) -> str:
