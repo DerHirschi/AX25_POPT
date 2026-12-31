@@ -257,8 +257,8 @@
    ".!frame.!notebook.!settingstab.!label": "notice"
   },
   "window:route_audit": {
-   ".!frame.!panedwindow.!frame2.!frame2.!kpitiles.!labelframe": "empty",
-   ".!frame.!panedwindow.!frame2.!frame2.!kpitiles.!labelframe.!label": "empty"
+   ".!frame.!panedwindow.!frame2.!frame2.!kpitiles.tile0": "empty",
+   ".!frame.!panedwindow.!frame2.!frame2.!kpitiles.tile0.!label": "empty"
   },
   "window:system_schema": {
    ".!systemschemaframe.!schemacanvas": "notice"
@@ -528,8 +528,8 @@
    ".!frame.!notebook.!settingstab.!label": "notice"
   },
   "window:route_audit": {
-   ".!frame.!panedwindow.!frame2.!frame2.!kpitiles.!labelframe": "empty",
-   ".!frame.!panedwindow.!frame2.!frame2.!kpitiles.!labelframe.!label": "empty"
+   ".!frame.!panedwindow.!frame2.!frame2.!kpitiles.tile0": "empty",
+   ".!frame.!panedwindow.!frame2.!frame2.!kpitiles.tile0.!label": "empty"
   },
   "window:system_schema": {
    ".!systemschemaframe.!schemacanvas": "notice"
