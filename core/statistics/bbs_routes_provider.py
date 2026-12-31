@@ -69,15 +69,27 @@ def flow_text(path) -> str:
     return ' > '.join(reversed([str(c) for c in path]))
 
 
+def squeeze(calls) -> list:
+    """ KOORDINATION>BBS-295 (user): a box that stamps two R: lines one under the other when it makes the mail (BCM /
+        obcm: '... $:<BID>' and '... obcm') is in the path once - only the same call with other boxes between is
+        a loop. Learning does it since R79 (db _fwd_hops, R7); this is for paths learned before and any source """
+    out = []
+    for c in calls:
+        if not out or out[-1] != c:
+            out.append(c)
+    return out
+
+
 def is_loop(path, own: str = '') -> bool:
-    """ a call twice in the same path, or the own call in it (own given) """
-    calls = [clean(c) for c in path]
+    """ a call twice in the same path (not twice in a row: squeeze), or the own call in it (own given) """
+    calls = squeeze([clean(c) for c in path])
     return len(set(calls)) != len(calls) or bool(own and clean(own) in calls)
 
 
 def twice(path) -> list:
-    """ the calls that are more than once in the path, in mail flow (the origin first) """
-    calls = [clean(c) for c in reversed(list(path))]
+    """ the calls that are more than once in the path, in mail flow (the origin first); the same call twice in a
+        row is one (squeeze) """
+    calls = squeeze([clean(c) for c in reversed(list(path))])
     return [c for i, c in enumerate(calls) if calls.count(c) > 1 and c not in calls[:i]]
 
 
@@ -100,11 +112,12 @@ def norm_paths(source) -> list:
     for item in (source or {}).get('paths') or []:
         if not isinstance(item, dict):
             continue
-        path = [clean(c) for c in (item.get('path') or []) if clean(c)]
+        raw = [clean(c) for c in (item.get('path') or []) if clean(c)]
+        path = squeeze(raw)         # BBS-295: twice in a row is once
         if not path:
             continue
         dest = clean(item.get('dest')) or path[-1]
-        hops = _num(item.get('hops')) or len(path)
+        hops = max(1, (_num(item.get('hops')) or len(raw)) - (len(raw) - len(path)))     # the stamp twice: one hop
         out.append({'path': path, 'dest': dest, 'via': path[0], 'hops': hops, 'loop': item.get('loop') is True,
                     'region': str(item.get('region') or ''), 'seen': epoch(item.get('seen'))})
     return out

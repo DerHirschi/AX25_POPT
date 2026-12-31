@@ -1206,6 +1206,17 @@ lines with one parser, `bbs_fnc.r_hops` on `bbs_net_data.parse_r_line`:
   (`ra_d_bbs_own_old`). It is not deleted (the sysop decides on real data). B3 is a foreign box twice in a path
   seen within `window_days`, one suggestion per destination (the newest path, the count, the boxes), risk low.
   The table is never pruned (no age limit): open retention question, PRIO 164.
+- route audit B3, twice in a row (KOORDINATION>BBS-295, user): a box that writes two R: lines one under the other
+  when it makes a mail (BCM / obcm: `... $:<BID>` and `... obcm ...`) is in the path once. Only the same call with
+  other boxes between is a loop. Learning squeezes since R79 (above); rows learned before keep `A>A` and are read
+  squeezed (`fwd_route_data._paths`, `bbs_routes.norm_paths` / `squeeze`, one hop less), nothing migrated. The same
+  holds for B3, the pair state `loop` and with it bbs_netx_auto, `twice` and `is_loop`.
+- copies of the CC list (`CP <call>: `, `BBS._cc_msg`, KOORDINATION>BBS-297): a copy is a new mail of this box with
+  its own BID, so its R: block starts with its own stamp only (FBB: a new mail begins with its own creation line).
+  Before, the copy kept the original's R: line with the original's BID under its own (the own box twice in a row,
+  two BIDs); the text keeps `Original to <call>@<box>`. Live (anonymised) the three forms of one box twice in a row
+  were: stamp + software line (same BID, same time), sent again (same BID, 13 min later) and such a copy - all
+  three count as one hop (`squeeze`).
 
 - the receive parser (`split_fwd_message`, `parse_path_line`, the stamp check of the forward) reads `R:` in any
   case too (`bbs_path.is_stamp`, KOORDINATION>BBS-285 K3): an `r:` line is no title extra line, its hop is in the

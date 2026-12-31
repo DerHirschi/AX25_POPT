@@ -1,6 +1,11 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Routen-Audit: Eine Box, die beim Erzeugen einer Mail zwei R:-Zeilen direkt untereinander schreibt (BCM/obcm),
+  gilt nicht mehr als Forward-Schleife (B3). Nur dieselbe Box mit anderen Boxen dazwischen ist eine Schleife.
+  Gilt auch für schon gelernte Pfade, ohne Umbau der Datenbank.
+- BBS-Kopien (CC-Liste, Betreff „CP <Call>:“) beginnen mit ihrer eigenen R:-Zeile. Bisher trugen sie zusätzlich
+  die R:-Zeile des Originals mit dessen BID.
 - Eigene exe/bin bauen: Die Konfiguration für auto-py-to-exe und die Anleitung liegen jetzt zusammen in
   doc/exe/ (popt_auto_py_to_exe.json, exe_bau.md, vorher tools/exe/ bzw. doc/exe_bau.md). Die Anleitung beginnt
   mit einer Kurzfassung in fünf Schritten für Windows, Linux und macOS.

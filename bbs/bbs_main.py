@@ -6139,6 +6139,11 @@ class BBS:
         new_msg['msg']                  = new_text
         new_msg['message_type']         = 'P'
         new_msg['flag']                 = '$'
+        # KOORDINATION>BBS-297: the copy is a new mail of this box with its own BID - its R: block starts with its own
+        # stamp (FBB), never the original's lines with the original's BID (other boxes' audits saw the own box twice)
+        new_msg['path']                 = []
+        new_msg['fwd_path']             = []
+        new_msg['header']               = b''
         #
         #########################
         # SQL

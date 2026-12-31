@@ -93,7 +93,10 @@ def _paths(db, own: str) -> list:
         row = tuple(row)
         if len(row) < 11:
             continue
-        path = [_base(hop) for hop in _text(row[0]).split('>') if _base(hop)]
+        path = []
+        for hop in (_base(hop) for hop in _text(row[0]).split('>')):
+            if hop and (not path or path[-1] != hop):      # KOORDINATION>BBS-295: learned before R79, twice in a row
+                path.append(hop)
         if not path:
             continue
         region = '.'.join(_text(reg).strip() for reg in row[4:10] if _text(reg).strip())
