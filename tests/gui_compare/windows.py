@@ -59,6 +59,13 @@ def _bbs_netx(gui):
     return tab._netx_win
 
 
+def _port_release(gui):
+    """ R83 GCV-4: the warning dialog of the remote menu entry, built in both windows (the local window has no
+    entry; the dialog sends nothing until 'Release') """
+    from gui.remote_connect.port_release import PortReleaseDialog
+    return PortReleaseDialog(gui, gui._getTabStr)
+
+
 def _fwd_q_dialog(method: str):
     """ KOORDINATION>GUI-281 (R80, BBS T4/T6): a dialog over a button of the forward queue window (the window stays,
         the driver closes only the dialog; the next open lifts it) """
@@ -191,6 +198,8 @@ MENU = {
     'menu:station_monitor': lambda gui: _tm(gui).open_station_monitor('MD2AAA'),
     'menu:msg_center': lambda gui: _tm(gui).open_msg_center(),
     'menu:sysop_msg': lambda gui: gui.open_sysop_msg(),       # PRIO 184 (a): Connections > Message to all
+    # R83 GCV-4: remote window only (Connections > Release ports (start block)) - the dialog itself, both sides
+    'menu:port_release': lambda gui: _port_release(gui),
 }
 WINDOWS.update({key: (fnc, None) for key, fnc in MENU.items()})
 # dialogs over a button of a window (no menu id, no window key of their own) - GUI-281
@@ -302,6 +311,7 @@ MENU_KEY = {
     'bbs_window': 'window:bbs_window', 'bbs_settings': 'sett:pms_all_sett',
     'right_level_editor': 'window:right_level_editor', 'security': 'menu:security',
     'sysop_msg_all': 'menu:sysop_msg',          # PRIO 184 (a)
+    'remote_port_release': 'menu:port_release',  # R83 GCV-4
     'cmd_log': 'window:cmd_log',                # PRIO 184 (rest c): window 'Command log'
     'plot_export': 'window:plot_export',        # PRIO 184 (rest e): window 'Plot export'
 }

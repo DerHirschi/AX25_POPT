@@ -216,6 +216,10 @@ class GuiUtilities:
                     elif action == mb.REMOTE_BACK:
                         index = menu.index('end')
                         self._chain_postcommand(menu, lambda m=menu, i=index: self._back_entry_label(m, i))
+                    elif action == mb.REMOTE_RELEASE:
+                        index = menu.index('end')
+                        self._release_entry_state(menu, index)
+                        self._chain_postcommand(menu, lambda m=menu, i=index: self._release_entry_state(m, i))
                     elif action in mb.ADMIN_ONLY:
                         admin_idx.setdefault(menu, []).append(menu.index('end'))
             if menu in admin_idx:
@@ -376,6 +380,18 @@ class GuiUtilities:
         except tk.TclError:
             pass                        # menu gone (window closing)
 
+    def _release_entry_state(self, menu, index):
+        """ R83 GCV-4: active for an admin with gui.remote_system; else grey, the reason in the label (no tooltip on
+        a disabled menu entry on every system) - checked when the menu opens """
+        from gui.remote_connect.port_release import allowed, entry_key
+        admin, system = allowed(self._root_cl)
+        key = entry_key(admin, system)
+        try:
+            menu.entryconfigure(index, label=self._getTabStr(key),
+                                state='normal' if key == 'port_release_menu' else 'disabled')
+        except tk.TclError:
+            pass                        # menu gone (window closing)
+
     def _remote_back_local(self):
         """ remote window: log out and close (nothing to lose, no question); without a local station PoPT then
         starts this station (remote_start.back_local -> RESTART_RC -> --start-local) """
@@ -419,6 +435,7 @@ class GuiUtilities:
             'remote_connect':        self._open_remote_gui,                     # R71 GUI-437: PoPT --remote
             mb.REMOTE_SWITCH:        self._remote_switch,                       # N200
             mb.REMOTE_BACK:          self._remote_back_local,                   # N200
+            mb.REMOTE_RELEASE:       self._root_cl.open_port_release,           # R83 GCV-4
             mb.START_SHOW:           self._start_show_toggled,                  # N200
             mb.QSO_WRAP:             lambda: self._wrap_toggled(mb.QSO_WRAP),   # PRIO 184 (rest a)
             mb.MON_WRAP:             lambda: self._wrap_toggled(mb.MON_WRAP),

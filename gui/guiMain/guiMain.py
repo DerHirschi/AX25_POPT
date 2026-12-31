@@ -1457,6 +1457,25 @@ class PoPT_GUI_Main(GuiAlarmMixin):
     def sysop_msg_closed(self):
         self._sysop_msg_win = None
 
+    def open_port_release(self):
+        """ R83 GCV-4: the warning dialog 'Release ports (start block)' of a remote window (one window;
+        gui/remote_connect/port_release) - nothing for a role without the release (the entry is grey then) """
+        from gui.remote_connect.port_release import PortReleaseDialog, allowed
+        win = getattr(self, '_port_release_win', None)
+        if win is not None:
+            try:
+                win.lift()
+                return win
+            except tk.TclError:
+                pass                    # gone with its parent
+        if allowed(self) != (True, True):
+            return None
+        self._port_release_win = PortReleaseDialog(self, self._getTabStr)
+        return self._port_release_win
+
+    def port_release_closed(self):
+        self._port_release_win = None
+
     # DISCO ENDE
     def kaffee(self):
         self.monFrame.sysMsg_to_monitor_task('Hinweis: Hier gibt es nur Muckefuck !')

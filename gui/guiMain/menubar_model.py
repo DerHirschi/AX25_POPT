@@ -23,8 +23,11 @@ START_SHOW = 'remote_start_show'
 # R81 (PLAN-HEADLESS>GUI-18): 'close GUI only' - the window goes, the core runs on (console: GUI again / end); only in
 # the window of this station; greyed with the reason when PoPT has no console to come back from
 GUI_ONLY = 'gui_only_close'
+# R83 GCV-4: release the ports of --start-blocked from a remote GUI (gui/remote_connect/port_release.py) - only in a
+# remote window, greyed with the reason for operator / viewer and without gui.remote_system
+REMOTE_RELEASE = 'remote_port_release'
 LOCAL_WINDOW_ONLY = (REMOTE_SWITCH, GUI_ONLY)
-REMOTE_WINDOW_ONLY = (REMOTE_BACK,)
+REMOTE_WINDOW_ONLY = (REMOTE_BACK, REMOTE_RELEASE)
 # PRIO 184 (rest a): the line wrap of QSO and monitor (gui/guiMain/frames/text_wrap), checkbuttons in View
 QSO_WRAP = 'qso_wrap'
 MON_WRAP = 'mon_wrap'
@@ -52,6 +55,7 @@ MENUBAR = (
         ('port_unblock_all', 'port_unblock_all'),
         ('port_block_ignore_all', 'port_block_ignore_all'),
         ('port_block_reject_all', 'port_block_reject_all'),
+        ('port_release_menu', REMOTE_RELEASE),     # R83 GCV-4: remote window only, a warning dialog first
         SEP,
         ('rcon_menu', 'remote_connect'),  # R71 (GUI-437): a second process 'PoPT --remote', the local PoPT runs on
         ('rcon_switch', REMOTE_SWITCH),     # N200: end this station, PoPT starts again with the remote login

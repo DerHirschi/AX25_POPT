@@ -7052,6 +7052,9 @@ STR_TABLE.update(STR_TABLE_GUI_R82)
 # DEV-GUI R83 texts outside the config area (PRIO 184 rest), see cfg/string_tab_gui_r83.py
 from cfg.string_tab_gui_r83 import STR_TABLE_GUI_R83  # noqa: E402
 STR_TABLE.update(STR_TABLE_GUI_R83)
+# DEV-GUI-2 R83 GCV-4 remote menu entry 'Release ports (start block)', see cfg/string_tab_port_release.py
+from cfg.string_tab_port_release import STR_TABLE_PORT_RELEASE  # noqa: E402
+STR_TABLE.update(STR_TABLE_PORT_RELEASE)
 # DEV-BBS PRIO 120 BBS window, see cfg/string_tab_bbs_window.py
 from cfg.string_tab_bbs_window import STR_TABLE_BBS_WINDOW  # noqa: E402
 STR_TABLE.update(STR_TABLE_BBS_WINDOW)

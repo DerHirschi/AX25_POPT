@@ -20,6 +20,7 @@ NEW_ACTIONS = {'show_monitor', 'font_bigger', 'font_smaller',    # new in menu '
                'planner',                                          # menu 'Network': planner (PRIO 69 S4)
                'restart',                                          # menu 'Connections': restart PoPT (R43)
                'gui_only_close',                                   # menu 'Connections': close GUI only (R81)
+               'remote_port_release',                              # 'Connections': release ports, remote (R83)
                'qso_wrap', 'mon_wrap',                             # menu 'View': line wrap (PRIO 184 rest a)
                'cmd_log',                                          # menu 'Settings': command log (P184 rest c)
                'plot_export',                                      # menu 'Network': plot export (P184 rest e)
