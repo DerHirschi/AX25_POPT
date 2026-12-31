@@ -32,8 +32,28 @@ class PRPSettings(ttk.Frame):
         self._run_cmd_var = tk.BooleanVar(self)
         self._run_cmd_whitelist_var = tk.StringVar(self)
 
+        self.masked = []                # GCV-7 (R83): own fields the station sent masked - the page is locked
         self._create_widgets()
         self._load_cfg()
+        self._lock_masked()
+
+    # GCV-7 (R83): the fields this page reads and writes itself (the pair keys and the console have their own way)
+    OWN_KEYS = ('handshake_always', 'cli_esc_always', 'handshake_timeout', 'admin_run_cmd', 'admin_run_cmd_whitelist')
+
+    def _lock_masked(self):
+        """ a value of OWN_KEYS the core sent masked ('***'): shown as the factory value before, saved as it -
+        now every input of the page disabled, the hint says which, save_config writes nothing """
+        from gui.settings.cfg_write import masked_fields
+        from gui.settings.settings_base import _disable_inputs
+        from gui.settings.port_settings.common import show_state
+        self.masked = masked_fields(self, 'prp_cfg', self.OWN_KEYS)
+        if not self.masked:
+            return
+        _disable_inputs(self)
+        self._masked_lbl = self._timeout_hint       # the hint line of the options (no extra row: 1280x720)
+        self._masked_lbl.configure(wraplength=1000, justify='left')
+        show_state(self._masked_lbl, 'down', get_strTab('sett_masked_locked', POPT_CFG.get_guiCFG_language()).format(
+            fields=', '.join(self.masked)))
 
     def _create_widgets(self):
         # sub tabs: the page must fit the settings window at 1280x720 without scrolling (GUI rule)
@@ -97,10 +117,11 @@ class PRPSettings(ttk.Frame):
             textvariable=self._handshake_timeout_var,
         ).grid(row=3, column=1, sticky="w", padx=15, pady=8)
 
-        ttk.Label(
+        self._timeout_hint = ttk.Label(
             main_frame,
             text=self._getTabStr('prp_handshake_timeout_hint'),
-        ).grid(row=4, column=0, columnspan=2, sticky="w", padx=15, pady=(0, 12))
+        )
+        self._timeout_hint.grid(row=4, column=0, columnspan=2, sticky="w", padx=15, pady=(0, 12))
 
         # == PRP-Admin RUN_COMMAND (S1) - Standard aus
         ttk.Separator(main_frame, orient='horizontal').grid(
@@ -244,6 +265,8 @@ class PRPSettings(ttk.Frame):
         self.ui_section.load(cfg)
 
     def save_config(self):
+        if self.masked:
+            return False                # GCV-7: locked - never the factory value over the station's
         try:
             timeout = int(self._handshake_timeout_var.get())
         except (TypeError, ValueError, tk.TclError):

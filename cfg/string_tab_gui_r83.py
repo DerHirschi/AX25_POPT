@@ -456,7 +456,24 @@ _FULL_A12_HISTORY = {
 }
 
 
+# GCV-6/7 (R83): a settings page with values the station sent masked ('***') stays locked
+_FULL_R83_MASKED = {
+    'sett_masked_locked': (
+        'Die Station hat {fields} nicht gesendet - diese Seite bleibt gesperrt und speichert nichts.',
+        'The station did not send {fields} - this page stays locked and saves nothing.',
+        'Het station heeft {fields} niet verstuurd - deze pagina blijft vergrendeld en slaat niets op.',
+        "La station n'a pas envoyé {fields} - cette page reste verrouillée et n'enregistre rien.",
+        'Stanice neposlala {fields} - tato stránka zůstává zamčená a nic neukládá.',
+        'Stacja nie wysłała {fields} - ta strona pozostaje zablokowana i niczego nie zapisuje.',
+        'A estação não enviou {fields} - esta página fica bloqueada e não guarda nada.',
+        'La stazione non ha inviato {fields} - questa pagina resta bloccata e non salva nulla.',
+        'Станция не прислала {fields} - эта страница заблокирована и ничего не сохраняет.',
+        'Станція не надіслала {fields} - ця сторінка заблокована й нічого не зберігає.',
+        'La estación no envió {fields} - esta página queda bloqueada y no guarda nada.'),
+}
+
+
 STR_TABLE_GUI_R83 = {}
 for _part in (_FULL_P184_WRAP, _FULL_P184_DATE, _FULL_P184_CMDLOG, _FULL_P184_VARIANT, _FULL_P184_PLOT_WIN,
-              _FULL_R83_MEASURED, _FULL_R83_CHECK_REMOTE, _FULL_A12_HISTORY):
+              _FULL_R83_MEASURED, _FULL_R83_CHECK_REMOTE, _FULL_A12_HISTORY, _FULL_R83_MASKED):
     STR_TABLE_GUI_R83.update(_part)

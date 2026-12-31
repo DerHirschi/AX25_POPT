@@ -44,6 +44,8 @@ class FTSettings(SettingsTab):
         error_label.pack(anchor='w')
         self.set_error_label(error_label)
         self._update_hint()
+        # GCV-6/7 (R83): a value the station sent masked: shown nowhere, saved never (the page is locked)
+        self.lock_masked('ft_cfg', fm.shown_keys(), {k: self._get(fm.label_key(k)) for k in fm.shown_keys()})
 
     # ------------------------------------------------------------------ build
     def _build_group(self, parent, group, group_fields):
@@ -177,9 +179,13 @@ class FTSettings(SettingsTab):
 
     # ------------------------------------------------------------------ SettingsTab
     def has_changes(self) -> bool:
+        if self.masked:
+            return False                # locked: nothing to save
         return fm.has_changes(self._form_now(), self.cfg_view().get_ft_cfg(), self.cfg_view().get_logging_cfg(), self._form)
 
     def save_config(self) -> bool:
+        if self.masked:
+            return False                # GCV-6/7: locked - never the factory value over the station's
         form = self._form_now()
         changed = False
         with FT_CFG_LOCK:           # the accept bar may remember a call at the same time (ft_ask.remember_call)
