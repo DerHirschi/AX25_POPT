@@ -73,24 +73,27 @@ WIRE_TAGS = (WIRE_BYTES, WIRE_TUPLE, WIRE_DICT, WIRE_DATETIME, WIRE_DATE, WIRE_T
 
 
 def to_wire(value):
-    """ the config value as plain data for the facade (new objects; see the module text) """
-    kind = type(value)
-    if kind is dict:
+    """ the config value as plain data for the facade (new objects; see the module text).
+    GCV-80 (live: cfg.get 'not plain data: datetime.datetime'): core/ui_port/plain walks every dict, list and tuple
+    (isinstance), so this walks them alike - an OrderedDict / defaultdict, a list subclass or a namedtuple of the
+    config with a datetime in it comes as a plain dict / list / tagged tuple, its datetime tagged; a datetime
+    subclass as a datetime """
+    if isinstance(value, (dict, types.MappingProxyType)):
         out = {key: to_wire(item) for key, item in value.items()}
         if len(out) == 1 and next(iter(out)) in WIRE_TAGS:
             return {WIRE_DICT: out}
         return out
-    if kind is list:
+    if isinstance(value, list):
         return [to_wire(item) for item in value]
-    if kind is tuple:
+    if isinstance(value, tuple):
         return {WIRE_TUPLE: [to_wire(item) for item in value]}
-    if kind in (bytes, bytearray):
+    if isinstance(value, (bytes, bytearray)):
         return {WIRE_BYTES: bytes(value).hex()}
-    if kind is datetime.datetime:
+    if isinstance(value, datetime.datetime):         # before date: a datetime is a date
         return {WIRE_DATETIME: value.isoformat()}
-    if kind is datetime.date:
+    if isinstance(value, datetime.date):
         return {WIRE_DATE: value.isoformat()}
-    if kind is datetime.timedelta:
+    if isinstance(value, datetime.timedelta):
         return {WIRE_TIMEDELTA: [value.days, value.seconds, value.microseconds]}
     return value
 
