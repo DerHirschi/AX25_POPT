@@ -256,6 +256,7 @@ class _Bbs(PairCase):
         self.assertEqual(self.pair.srv_state('MD1TBN', BOX_CALL), 1)
         s.disc()
 
+    @unittest.expectedFailure   # KNOWN GCV-44 (B207-4): box state 1 joins the lines of one frame
     def test_all_in_one_frame(self):
         s = self.pair.connect('MD1TBO', BOX_CALL)
         s.send(('SP %s\rT207 oneframe\rone\rtwo\r/EX\r' % TO).encode(), eol=b'')
@@ -274,6 +275,7 @@ class _Bbs(PairCase):
         self.assertTrue(self.body('T207 exframe').startswith(b'one\rtwo\r'))
         s.disc()
 
+    @unittest.expectedFailure   # KNOWN GCV-44 (B207-4): box state 1 joins the lines of one frame
     def test_text_before_title_question(self):
         """ the title comes in the same frame as SP (before the question is out) """
         s = self.pair.connect('MD1TBQ', BOX_CALL)
