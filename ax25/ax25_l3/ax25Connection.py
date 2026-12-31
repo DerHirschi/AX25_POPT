@@ -20,7 +20,8 @@ from ax25.ax25_l3.rnr_courtesy import (COURTESY_BOOL, COURTESY_INT, NO_COURTESY_
                                        Courtesy, courtesy_cfg)
 from ax25.ax25_l3.fwd_connect import (answer_by_alias, by_alias, fwd_state, is_end_answer, is_progress_line, norm_call,
                                       parse_answer, parse_bare_connect, parse_end_hop, answer_after_progress,
-                                      target_matches, alias_hop_is_own, is_call)
+                                      target_matches, alias_hop_is_own, is_call, target_candidate,
+                                      prompt_shape, is_side_stop, known_alias_call)
 from cfg.constant import TAG_QSO_PRP_STATUS_RX, TAG_QSO_PRP_STATUS_TX, CLI_TYP_PIPE, CLI_TYP_NO_CLI, CLI_TYP_TASK_FWD, \
     CLI_TYP_TNC, CLI_TYP_NODE, CLI_TYP_CONVERSE, CLI_TYP_MCAST
 from classes.CLbuffers import ByteArrayBuffer, ListBuffer
@@ -294,6 +295,14 @@ def onward_rx(conn, raw_data: bytes) -> bool:
             continue
         if _onward_line(conn, fwd, line, now):
             changed = True
+    if not changed and fwd.rx_buf and fwd.answer_cand is not None and not fwd.rx_broken:
+        # GCV-107: the prompt naming the call of a candidate answer confirms it
+        text = prompt_shape(fwd.rx_buf)
+        if text is not None and not is_side_stop(text):
+            cand = fwd.answer_check(text, now, prompt=True)
+            if cand is not None:
+                changed = _onward_line(conn, fwd, cand, now)
+                fwd.confirmed = None
     if not changed and fwd.rx_buf:
         # GCV-103: the prompt of the hop confirms a back / end line of the read window
         line = fwd.read_back_confirmed(norm_call(conn.to_call_str), now)
@@ -316,6 +325,15 @@ def _names_current(conn, call: str, alias: str) -> bool:
 
 def _onward_line(conn, fwd, line: bytes, now: float) -> bool:
     """ one complete line of the remote side: True when it changed the link's call """
+    if fwd.answer_cand is not None:
+        # GCV-107: a line naming the call of a candidate answer confirms it: the answer is taken now
+        text = line.decode('ASCII', 'ignore')
+        cand = fwd.answer_check(text, now)
+        taken = cand is not None and _onward_line(conn, fwd, cand, now)
+        fwd.confirmed = None
+        if taken:
+            _route_decided(conn, fwd.route_line(text, now))
+            return True
     if fwd.route is not None:
         # CORE-FWDCONN-R83 7d: the lines after a call change confirm its route (or not)
         _route_decided(conn, fwd.route_line(line.decode('ASCII', 'ignore'), now))
@@ -399,7 +417,13 @@ def _onward_line(conn, fwd, line: bytes, now: float) -> bool:
                 return False
             typed = True
             fwd.typed_used()
-        elif not target_matches(expect['target'], call, alias):
+        elif not target_matches(expect['target'], call, alias, known_alias_call(conn, fwd, expect['target'])):
+            if target_candidate(expect['target'], call, alias, known_alias_call(conn, fwd, expect['target'])):
+                # GCV-107: an alias whose call we do not know: the next line or prompt must name the call
+                fwd.answer_wait(line, call, expect['target'], conn.to_call_str, safe_text(tmp_line), now)
+                logger.debug(f"Conn {uid}: '{safe_text(tmp_line)}' to {expect['target']} waits for a line or "
+                             f"prompt of {call}")
+                return False
             # never another destination than typed (Security SOLL S1): foreign text in the window
             logger.debug(f"Conn {uid}: '{tmp_line}' ignored, not the destination {expect['target']}")
             return False
@@ -409,6 +433,8 @@ def _onward_line(conn, fwd, line: bytes, now: float) -> bool:
                         f"call")
             return False
         unproven = True if typed else answer_by_alias(expect['target'], call)    # GCV-73
+        if not typed:
+            fwd.learn_alias(conn.to_call_str, alias, call)      # GCV-107: 'Connected to TNN5:MD5TNN' on this node
         reconnect = False
         fwd.hops.append((norm_call(conn.to_call_str), str(getattr(conn, '_to_call_alias', '') or ''),
                          getattr(conn, 'call_by_alias', False) is True))

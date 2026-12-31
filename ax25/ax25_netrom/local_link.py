@@ -17,7 +17,7 @@ import time
 from classes.CLbuffers import ByteArrayBuffer
 from ax25.ax25_l3.fwd_connect import (alias_hop_is_own, answer_by_alias, fwd_state, is_end_answer, norm_call,
                                       parse_answer,
-                                      target_matches)
+                                      target_matches, known_alias_call)
 from ax25.ax25_netrom.l4_session import NetRomL4Session, _DummyPRP
 from cfg.logger_config import logger
 
@@ -77,7 +77,8 @@ class LocalLinkSession(NetRomL4Session):
                     fwd.expect = None
                 continue
             again, call, alias = answer
-            if again or expect is None or not target_matches(expect['target'], call, alias):
+            if again or expect is None or not target_matches(expect['target'], call, alias,
+                                                             known_alias_call(self, fwd, expect['target'])):
                 continue
             if alias_hop_is_own(expect['target'], call):
                 # BBS-243 a): an alias target resolved to one of our own calls - never our own next hop

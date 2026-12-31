@@ -162,7 +162,7 @@ class TestAliasCall(unittest.TestCase):
                  ('MD3ZZZ', 'MD3ZZZ', 'ZZZ3', True),
                  ('MD3ZZZ-1', 'MD3ZZZ', 'ZZZ3', False),     # SSID exact
                  ('BOX', 'MD5BOX', 'BOX', True),
-                 ('BOX', 'MD5BOX', '', True),               # no alias in the answer: the node resolved it
+                 ('BOX', 'MD5BOX', '', False),              # GCV-107: no alias, assignment unknown: candidate
                  ('BOX', 'MD5BOX', 'OTHER', False),         # an alias that is neither: not clear
                  ('ABCDE', 'ABCDE', '', True),              # CB call without a digit
                  ('1234', '1234', '', True),                # pure number as call

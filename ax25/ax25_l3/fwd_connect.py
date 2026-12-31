@@ -137,6 +137,8 @@ ROUTE_CHECK_S = 60.0
 PROMPT_LEN = 80
 PROMPTS_PER_HOP = 4
 PROMPT_HOPS = 8
+ALIASES_PER_LINK = 16           # GCV-107: learnt ALIAS -> CALL pairs per link
+_LINE_CALL = re.compile(r'\s*[\[(]?([A-Z0-9]{1,6}(?:-\d{1,2})?)(?=[\s:\])>}]|$)')     # GCV-107
 _PROMPT_CANDIDATES = 8
 _PROMPT_END = frozenset('>}]:#$?')
 # GCV-101: the side stop of a box (PoPT op_prompt_0/1 in all languages: ' # (A)=Cancel, ... (Return)=continue -->')
@@ -397,12 +399,14 @@ def norm_call(call: str) -> str:
     return _norm(str(call or ''))
 
 
-def target_matches(target: str, call: str, alias: str) -> bool:
+def target_matches(target: str, call: str, alias: str, known: str = None) -> bool:
     """ the answer fits the typed destination (GCV-73, KOORDINATION>CORE-291): the answer's ALIAS:CALL is taken
         apart, the destination is reached when it is the call or the alias, SSID exact (-0 = none) - a digit says
         nothing (CB net: calls without one, pure numbers; aliases with one, 'ZZZ3'). An answer with an alias that is
-        neither: not clear, not taken. An answer without alias: a typed alias (no digit, no number) any call (the
-        node resolved it), a typed call only itself """
+        neither: not clear, not taken. GCV-107 (KOORDINATION>CORE-303/304, user 31.12.): an answer without alias to
+        another word than typed fits only the KNOWN assignment of the typed word (known: its call from the NODES
+        table, the neighbours or a pair learnt on this link) - never by the look of the word (BOX, BBS, TNN5 can be
+        aliases or calls); unknown: target_candidate """
     typed = _norm((target or '').upper().rpartition(':')[2])
     if not typed:
         return False
@@ -411,7 +415,45 @@ def target_matches(target: str, call: str, alias: str) -> bool:
     if alias:
         logger.info(f'fwd_connect: answer {str(alias)[:9]}:{str(call)[:9]} to {typed[:9]} not clear, not taken')
         return False
-    return not is_call(typed) and not _NUMBER_CALL.fullmatch(typed)
+    return bool(known) and _norm(known) == _norm(call)
+
+
+def _first_word_call(text: str):
+    """ GCV-107: the call a line starts with ('MD5LBQ LinBPQ ...', '[MD5ABC] ...', 'MD5XRT:XRT5} ...'), else None """
+    m = _LINE_CALL.match(str(text or '').upper())
+    return norm_call(m.group(1)) if m is not None and is_call(m.group(1)) else None
+
+
+def known_alias_call(conn, fwd, typed: str):
+    """ GCV-107/110: the call PoPT knows for the typed word on the current node: a pair learnt on this link
+        (ALIAS:CALL answers, confirmed candidates), else the routing table (NODES, the neighbours:
+        routing_db.find_alias); None: unknown """
+    word = str(typed or '').upper().rpartition(':')[2]
+    if not word:
+        return None
+    learnt = fwd.known_call(getattr(conn, 'to_call_str', ''), word)
+    if learnt:
+        return learnt
+    get_engine = getattr(getattr(conn, '_popt_handler', None), 'get_routing_engine', None)
+    try:
+        engine = get_engine() if callable(get_engine) else None
+        node = engine.db.find_alias(word) if engine is not None and getattr(engine, 'db', None) is not None \
+            else None
+    except Exception as ex:
+        logger.debug(f"fwd_connect: alias {word[:9]} not looked up in the routing table: {ex!r}")
+        return None
+    call = getattr(node, 'call', None)
+    return norm_call(call) if call else None
+
+
+def target_candidate(target: str, call: str, alias: str, known: str = None) -> bool:
+    """ GCV-107: an answer without alias naming another call than the typed word whose assignment is unknown - a
+        candidate: the next line or prompt naming that call confirms it (as 7e), else 'nicht eindeutig'. A typed
+        number call (GCV-73) and a known assignment to another call: never """
+    typed = _norm((target or '').upper().rpartition(':')[2])
+    if not typed or alias or known or typed == _norm(call):
+        return False
+    return not _NUMBER_CALL.fullmatch(typed)
 
 
 def answer_by_alias(target: str, call: str) -> bool:
@@ -461,6 +503,9 @@ class FwdConnect:
         self.read_until = 0.0       # 7b: a read command of ours, its text is no node's line until the prompt
         self.read_back = None       # GCV-103: (line, call) a back / end line in the read window, waits for the prompt
         self.side_stop = False      # GCV-101: the last frame end was the side stop of a box
+        self.answer_cand = None     # GCV-107/110: an answer waiting for the prompt of its call (answer_check)
+        self.confirmed = None       # GCV-110: the candidate the prompt confirmed, taken by the next _onward_line
+        self.aliases = {}           # GCV-107/110: (node, word) -> call learnt on this link
         self.prompts = PromptBook()  # 7e
         self.route = None           # 7d: RouteCheck of the last call change
         self.route_result = None    # 7d: 'confirmed' / 'uncertain' of the last finished check (tests, log)
@@ -562,6 +607,52 @@ class FwdConnect:
             self.read_until = 0.0
             self.drop_read_back()
         return bool(self.read_until)
+
+    def learn_alias(self, node: str, alias: str, call: str):
+        """ GCV-107/110: on node, the word alias is call (a taken ALIAS:CALL answer, a confirmed candidate) """
+        alias = str(alias or '').strip().upper()
+        if not alias or _norm(alias) == _norm(call):
+            return
+        key = (_norm(node), alias)
+        self.aliases.pop(key, None)
+        self.aliases[key] = norm_call(call)
+        while len(self.aliases) > ALIASES_PER_LINK:
+            self.aliases.pop(next(iter(self.aliases)))
+
+    def known_call(self, node: str, typed: str):
+        return self.aliases.get((_norm(node), str(typed or '').upper().rpartition(':')[2]))
+
+    def answer_wait(self, line: bytes, call: str, typed: str, node: str, text: str, now: float, weak=False):
+        """ GCV-107/110: an answer to a word whose call we do not know waits for the prompt of that call """
+        self.answer_cand = dict(line=bytes(line), call=norm_call(call), typed=str(typed).upper(), node=str(node),
+                                text=text, until=now + ROUTE_CHECK_S, lines=0, weak=weak)
+        self.confirmed = None
+
+    def take_confirmed(self, call: str):
+        """ GCV-110: the confirmed weak candidate of call (once), else None """
+        cand, self.confirmed = self.confirmed, None
+        return cand if cand is not None and cand['call'] == norm_call(call) else None
+
+    def answer_check(self, text: str, now: float, prompt: bool = False):
+        """ GCV-107/110: a line (prompt=False) or a prompt-shaped frame end (prompt=True) after a candidate answer.
+            The prompt confirms (its call, or the learnt prompt of the call, 7e), or a line that starts with the call
+            (the greeting of a node without prompt, LinBPQ 'MD5LBQ LinBPQ ...'): its answer line (bytes), the
+            caller takes it; a prompt without it, ROUTE_CHECK_LINES lines or the time: 'nicht eindeutig' """
+        cand = self.answer_cand
+        if cand is None:
+            return None
+        if (names_call(text, cand['call']) or self.prompts.matches(cand['call'], text)) if prompt \
+                else _first_word_call(text) == cand['call']:
+            self.answer_cand = None
+            self.learn_alias(cand['node'], cand['typed'], cand['call'])
+            self.confirmed = cand if cand['weak'] else None      # for the next _onward_line only (the caller's)
+            return cand['line']
+        cand['lines'] += 1
+        if prompt or now > cand['until'] or cand['lines'] >= ROUTE_CHECK_LINES:
+            logger.info(f"FwdConnect: answer '{cand['text']}' to {cand['typed']} not confirmed by a line or prompt "
+                        f"of {cand['call']} (nicht eindeutig): not taken")
+            self.answer_cand = None
+        return None
 
     def drop_read_back(self):
         """ GCV-103: the read window ended without the prompt of the hop: the back / end line stays text """

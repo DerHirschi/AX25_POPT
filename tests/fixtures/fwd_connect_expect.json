@@ -1201,11 +1201,10 @@
     "id": "BL-05",
     "text": "Connected to MD4USR",
     "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination); Q-WC 3.2/3.4",
-    "erwartet": "answer",
+    "erwartet": "none",
     "kontext": "nach_C",
     "getippt": "C USR",
-    "ziel": "MD4USR",
-    "wirkung": "Alias getippt: Ruf genommen, unbestaetigt (call_by_alias)",
+    "wirkung": "GCV-107 (KOORDINATION>CORE-303/304, Nutzer 31.12.): Zuordnung USR unbekannt: nur Kandidat, erst der Prompt von MD4USR bestaetigt (tests/test_fwd_alias_known_gcv107.py)",
     "hinweis": "die Nutzerentscheidung schraenkt nicht auf getippte Rufzeichen ein (frueherer Testwache-Vorschlag UNK-01 tat das)",
     "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/fwd_connect.py:66 (_ANSWER verlangt *** oder Knotenpraefix), :97-116 (parse_answer: blanke Form nur als Rueckkehr); Bestandstest tests/test_ax25_fwd_returned_r68.py:45-48 erwartet heute none und muss mit; Code: none"
    },

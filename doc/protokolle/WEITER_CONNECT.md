@@ -177,7 +177,20 @@ NET/ROM L4). This is the user's input to our node, not the detection of 2.3.
 
 - Target typed as a call: the call of the answer must be the same, SSID exact (`-0` = none).
 - Target typed as `ALIAS:CALL`: the call part counts, as above.
-- Target typed as an alias: any call of the answer is taken; it is the node's resolution of the alias.
+- An answer naming the typed word (as call, or as alias in `ALIAS:CALL`) fits.
+- GCV-107 (KOORDINATION>CORE-303/304, user decision 31.12.): an answer **without alias** naming another call than
+  the typed word. Whether the typed word is an alias is never judged by its look: aliases can be plain words
+  (`BOX`, `BBS`) or look like calls (`TNN5`), and in the CB net calls without a digit are valid.
+  - The assignment alias -> call is **known**: the routing table (NODES and neighbours, `routing_db.find_alias`) or
+    a pair learnt on this link (a taken `connected to ALIAS:CALL` answer, a confirmed candidate; at most
+    `ALIASES_PER_LINK` 16, memory only). An answer with exactly that call fits at once, any other is foreign text.
+  - **Unknown:** the answer is a **candidate**, nothing changes yet. The prompt naming its call (or the prompt
+    learnt for it, 3.7.5) confirms it, also a line that starts with the call (the greeting of a node without prompt,
+    LinBPQ `MD5LBQ LinBPQ ...`; a line that only mentions the call does not): it is taken as the answer
+    (unproven, `call_by_alias`) and the pair is learnt for the current node.
+    A prompt without the call, `ROUTE_CHECK_LINES` lines or `ROUTE_CHECK_S` first:
+    `nicht eindeutig` (INFO), not taken.
+  - A typed number call (4-6 digits, GCV-73) fits only itself, never a candidate.
 
 ### 3.3 Reconnect
 
@@ -354,8 +367,8 @@ The hop stack lives as long as the link; it starts empty (the start call goes on
 - **Chat line that looks like a command:** only the strict form of 2.3 counts; `c u later`, `connect me` (no
   call-like word) set nothing.
 - **Foreign `connected to` in the window** (a mail read, a station's text) with another call than typed: ignored
-  (3.1 step 4). With a typed alias any call is taken: the risk is limited to the window after the user's own
-  alias connect.
+  (3.1 step 4). With a typed alias whose call is not known the answer waits for its call in the next line or
+  prompt (3.2, GCV-107): foreign text alone moves nothing.
 - **Text before the answer:** lines before it are no problem; only the first fitting answer changes the call.
 - **Connect aborted by the user:** TNN aborts a running connect on any input (manual, CONNECT). PoPT keeps the
   expectation until an answer, an end answer or 180 s (section 8, point 3).

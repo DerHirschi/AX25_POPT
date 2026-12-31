@@ -4,10 +4,10 @@ import cli  # noqa: F401
 Xnet, XRouter, TNN; test calls only, tests/fixtures/fwd_a2i_island.json). Each frame goes through
 ax25Connection.onward_rx at its capture time, each line of ours through note_tx. TRACE: the calls the link takes
 (in order), EXPECT_END: the open expectation at the end. KNOWN: the gaps the captures show, with the behaviour
-proposed to the coordinator (expectedFailure until decided):
-- A2I-1: XRouter and Xnet answer 'C <alias with digit>' with the call only ('MD5XRT:XRT5} Connected to MD5TNN',
-  '*** connected to MD5LBQ'); target_matches takes a typed word with a digit as a call (GCV-73), so the hop never
-  moves there. LinBPQ ('Connected to TNN5:MD5TNN') works.
+proposed to the coordinator (none left):
+- A2I-1 = GCV-107 (fixed): XRouter and Xnet answer 'C <alias>' with the call only ('MD5XRT:XRT5} Connected to
+  MD5TNN', '*** connected to MD5LBQ'). The assignment is unknown on the island: the answer is a candidate, the
+  prompt or C text naming the call confirms it.
 - A2I-2 = GCV-108 (fixed): 'Downlink connect needs port number' (LinBPQ) and 'Port number required' (XRouter)
   end the expectation (fail).
 - A2I-3 = GCV-109 (fixed): Xnet's '*** reconnected to MD5XNT' after an aborted connect (no hop on the stack) ends
@@ -35,20 +35,14 @@ EXPECT = {
     'B_LBQ5': (['MD5TNN'], 'XNT5'),
     'C_R1': ([], 'XNT5'),
     'C_R2': ([], None),
-    'C_R3': ([], None),
-    'C_R4': ([], None),
-    'C_R5': ([], None),
+    'C_R3': (['MD5TNN'], None),          # GCV-107
+    'C_R4': (['MD5LBQ', 'MD5XNT'], None),          # GCV-107
+    'C_R5': (['MD5TNN', 'MD5XNT'], None),          # GCV-107
     'C_R6': (['MD5TNN'], None),
-    'C_R7': (['MD5LBQ'], 'MD4USR'),
+    'C_R7': (['MD5TNN', 'MD5LBQ'], 'MD4USR'),          # GCV-107
     'C_R8': ([], None),                     # GCV-109
 }
-# proposals (KOORDINATION): case -> (gap, trace, expectation at the end)
-KNOWN = {
-    'C_R3': ('A2I-1', ['MD5TNN'], None),
-    'C_R4': ('A2I-1', ['MD5LBQ', 'MD5XNT'], None),
-    'C_R5': ('A2I-1', ['MD5TNN', 'MD5XNT'], None),
-    'C_R7': ('A2I-1', ['MD5TNN', 'MD5LBQ'], 'MD4USR'),
-}
+KNOWN = {}       # all decided and fixed: GCV-107, GCV-108, GCV-109 (KOORDINATION>CORE-303/304)
 
 
 def cases() -> dict:
