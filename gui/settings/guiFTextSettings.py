@@ -104,7 +104,8 @@ class FTextSettings(SettingsTab):
         for f_id in model.F_IDS:
             tab = FText_Tab(self._notebook, f_id, form[f_id], self._get)
             self._tablist[f_id] = tab
-            self._notebook.add(tab, text='F {}'.format(f_id))
+            # Mac fit (KOORDINATION, aqua +10 %: the tab row 'F 1' ... 'F 12' 10 px too wide): 'F1' as in the menu
+            self._notebook.add(tab, text='F{}'.format(f_id))
         error_label = ttk.Label(self, anchor='w', justify='left')
         error_label.grid(row=2, column=0, sticky='we', pady=(4, 0))
         self.set_error_label(error_label)
