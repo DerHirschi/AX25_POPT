@@ -232,13 +232,14 @@ class TestHandshakeRefusals(unittest.TestCase):
                 self.assertFalse(p.a.prp.is_handshake)
 
     def test_login_before_handshake_gets_f(self):
-        """ 3.2: no handshake -> F at once, no challenge """
+        """ 3.2: no handshake -> F at once, no challenge. The refusal comes as OPT 24 RESP "F" (spec 3.2 since R83,
+        CORE-345: as every PoPT up to v.101 sends and reads it; an F on OPT 23 would be taken as a nonce) """
         p = Pair()
         m = p.mark()
         p.inject('b', OPT_LOGIN_REQ, True, b'')
         p.pump()
-        self.assertEqual([(f['f1'], f['payload']) for f in p.frames('b', m) if f['opt'] == OPT_LOGIN_REQ],
-                         [(False, b'F')])
+        frames = [f for f in p.frames('b', m) if f['opt'] in (OPT_LOGIN_REQ, OPT_LOGIN_RESP)]
+        self.assertEqual([(f['opt'], f['f1'], f['payload']) for f in frames], [(OPT_LOGIN_RESP, False, b'F')])
 
 
 class TestNonceLength(unittest.TestCase):

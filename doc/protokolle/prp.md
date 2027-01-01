@@ -309,13 +309,16 @@ MD1ABC <- MD2XYZ   OPT 20 RESP "{PoPT-2.127.41-4D}" 00 <states>   ; or "F" = ref
 
 ```
 MD1ABC -> MD2XYZ   OPT 23 CMD  (empty)
-MD1ABC <- MD2XYZ   OPT 23 RESP nonce(16)                 ; or "F" without challenge
+MD1ABC <- MD2XYZ   OPT 23 RESP nonce(16)                 ; refused: OPT 24 RESP "F", no challenge
 MD1ABC -> MD2XYZ   OPT 24 CMD  SHA256(SHA256(pw) ‖ nonce)
 MD1ABC <- MD2XYZ   OPT 24 RESP "O" | "F"
 ```
 
 - The server sends **no** challenge but `F` at once if: no handshake, a login waiting time is running, the call
   is blocked, too many open challenges (limits in section 5). These refusals do not count as failed attempts.
+  The `F` goes out as **OPT 24 RESP** (`_send_login_ack`), not as OPT 23: every PoPT reads it there, an `F` on
+  OPT 23 would be taken for a nonce of the wrong length and the client would wait for its timeout (R83, CORE-345:
+  spec brought in line with the code, no format change).
 - A challenge is valid for exactly one answer; a new challenge replaces the open one of the connection.
 - A client never answers a challenge that its own PoPT instance issued as a server (mirror protection,
   `_NonceRegistry.is_ours`, 600 s); it reports this as `login_fail` to the security system. Client and server
