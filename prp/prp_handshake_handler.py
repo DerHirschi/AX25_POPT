@@ -129,12 +129,16 @@ class PRPHandshakeHandler:
             self._attempt_failed()
             return False
 
+        # CORE-345 (audit PRP 3, prp.md 3.1): an answer is never answered - neither the short form (before: our short
+        # answer went back) nor a broken one (before: F back). A broken answer ends our attempt as a NACK does
         if b'\x00' not in payload:
-            success = self._handle_short_format(payload)
+            success = self._handle_short_format(payload, is_response=True)
         else:
             success = self._handle_long_format(payload, is_response=True)
         if success:
             self._finish_handshake()
+        else:
+            self._attempt_failed()
         return success
 
     def _send_response(self, success: bool, short_format=False):
@@ -171,14 +175,16 @@ class PRPHandshakeHandler:
         except UnicodeDecodeError:
             log_throttled(logger, logging.WARNING, ('prp_hs_ascii', str(self._prp_root.uid)),
                           f"PRP Handshake: identity not ASCII ({self._prp_root.uid})")
-            self._send_response(False)
+            if not is_response:
+                self._send_response(False)
             return False
 
         remote_identy = get_station_id_obj(identy_str)
         if remote_identy is None:
             log_throttled(logger, logging.WARNING, ('prp_hs_identity', str(self._prp_root.uid)),
                           f"PRP Handshake: invalid identity received ({self._prp_root.uid})")
-            self._send_response(False)
+            if not is_response:
+                self._send_response(False)
             return False
 
         logger.info(f"PRP Handshake: {self._prp_root.uid} identity {remote_identy.software} {remote_identy.version}")
@@ -199,14 +205,16 @@ class PRPHandshakeHandler:
         except UnicodeDecodeError:
             log_throttled(logger, logging.WARNING, ('prp_hs_ascii', str(self._prp_root.uid)),
                           f"PRP Handshake: identity not ASCII ({self._prp_root.uid})")
-            self._send_response(False)
+            if not is_response:
+                self._send_response(False)
             return False
 
         remote_identy = get_station_id_obj(identy_str)
         if remote_identy is None:
             log_throttled(logger, logging.WARNING, ('prp_hs_identity', str(self._prp_root.uid)),
                           f"PRP Handshake: invalid identity received ({self._prp_root.uid})")
-            self._send_response(False)
+            if not is_response:
+                self._send_response(False)
             return False
 
         self._set_remote_identy(remote_identy)

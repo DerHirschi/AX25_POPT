@@ -300,6 +300,9 @@ MD1ABC <- MD2XYZ   OPT 20 RESP "{PoPT-2.127.41-4D}" 00 <states>   ; or "F" = ref
 - `cli_esc` is set on in the handshake if `cli_esc_always` is on (UserDB before `prp_cfg`, on by default).
 - **Client**: answer with identification → handshake done (`is_completed`), then `auto_login()` (only if the
   UserDB entry `prp_auto_login` is on for this station and a password is stored).
+- An answer is never answered (R83, CORE-345): a short-form answer completes the handshake without a frame back;
+  a broken answer (identification not ASCII or invalid) ends the attempt as `F` does, without an `F` back. Up to
+  R83 the client sent its own short answer to a short answer and `F` to a broken one.
 - Timeout: section 5.
 
 ### 3.2 Login
