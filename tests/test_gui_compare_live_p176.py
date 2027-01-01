@@ -78,8 +78,16 @@ CASES = {
     # GCV-31 decision (coordination + user, 31.12.): statistics and user DB are locked remotely for operator and
     # viewer on purpose ('Q:operator:local') - a hint instead of an empty table; no live check for these roles
     'role_hint': (('window:PortStat', 'menu:user_db', 'window:userDB_tree'), (), ('operator', 'viewer')),
+    # GCV-84: aprs.msg_pool is local_only (net: admin only) - operator/viewer see the role note, not 'No APRS messages'
+    'role_hint_aprs': (('side:1.aprs', 'window:aprs_msg'), (), ('operator', 'viewer')),
+    # GCV-27: the snapshot connections is local_only (core/ui_port/connections_port.py) - the side page shows the cover
+    'role_hint_conn': (('side:1.connects',), (), ('operator', 'viewer')),
 }
-ROLE_LOCKED = {'operator': frozenset(CASES['role_hint'][0]), 'viewer': frozenset(CASES['role_hint'][0])}
+# GCV-27/30/84: not released remotely for operator / viewer (local_only = net admin only, core/ui_port/REGISTRIEREN.md):
+# snapshot connections (core/ui_port/connections_port.py), aprs.msg_pool (ax25aprs/aprs_ui_port.py) - no rows are
+# followed there, the page shows the role cover instead (role_hint_conn / role_hint_aprs check it)
+_GCV27 = ('side:1.connects', 'side:2.kanal', 'side:1.aprs', 'window:aprs_msg')
+ROLE_LOCKED = {'operator': frozenset(CASES['role_hint'][0] + _GCV27), 'viewer': frozenset(CASES['role_hint'][0] + _GCV27)}
 NOT_YET = {      # case -> why it has no live check (yet); only shrinks
     # gpio_view / onewire_view: out since GCV-29 (head >= f4a3a1f0f: snapshot gpio.live) - TestLive*GpioView,
     # TestLive*OneWire, TestLiveOneWireReal below
@@ -458,8 +466,8 @@ def _cls(role, block, names, extra=()):
              'ROLE': '' if role == 'admin' else role, '__module__': __name__, 'CASES': names}
     cls = type(f'TestLive{role.capitalize()}{block}', (LiveCase,), attrs)
     for n in names:
-        if n == 'role_hint':
-            cls.test_live_role_hint = lambda self: self.check_role_hint()
+        if n.startswith('role_hint'):
+            setattr(cls, f'test_live_{n}', lambda self, c=n: self.check_role_hint(c))
             continue
         setattr(cls, f'test_live_{n}', lambda self, c=n: self.check_live(c))
     return cls
@@ -467,9 +475,9 @@ def _cls(role, block, names, extra=()):
 
 # blocks <= 5 min on ws: one pair per class
 BLOCKS = {
-    1: ('connect', 'alarm', 'alarm_ro', 'pre_txt'),
+    1: ('connect', 'alarm', 'alarm_ro', 'pre_txt', 'role_hint_conn'),
     2: ('mh', 'userdb', 'port_block', 'guestbook', 'role_hint'),
-    3: ('aprs_msg',),
+    3: ('aprs_msg', 'role_hint_aprs'),
 }
 for _role in ROLES:
     for _b, _names in BLOCKS.items():
@@ -559,10 +567,7 @@ CASES.update({
 })
 # GCV-36 (coordination 31.12., class B): no hint on these remote pages for operator / viewer while the station has
 # the peer's data - the PRP side bar even says 'No PRP station on this channel.' (wrong); skipped (GCLK) until the fix
-KNOWN_ROLE.update({(k, r): 'GCV-36: peer page empty or wrong remotely without a hint (admin only on purpose, '
-                           'DEV-GUI-2 builds the hint)'
-                   for n in ('peer_hint_routing', 'peer_hint_bbs', 'peer_hint_prp', 'peer_hint_tracer')
-                   for k in CASES[n][0] for r in CASES[n][2]})
+# GCV-36 fixed (DEV-GUI-2, GCV-90): routing, bbs, prp and tracer show the hint - no KNOWN_ROLE entries left
 PEER_HINT_SETUP = {'peer_hint_routing': ('peer_up', 'peer_nodes'), 'peer_hint_bbs': ('peer_up', 'peer_mail'),
                    'peer_hint_prp': ('peer_up', 'live_peer_connect', 'live_prp_handshake'),
                    'peer_hint_tracer': ('live_tracer_pos', 'live_tracer_send', 'live_tracer_echo')}
