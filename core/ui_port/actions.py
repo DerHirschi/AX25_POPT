@@ -25,6 +25,7 @@ from core.ui_port.commands import (RETRY_MARK, SEND_LIMIT_DENIED, WRITE_DENIED, 
                                    check_writable, client_is_admin, command, net_live_conn, owner_key, write_refusal)
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
+from fnc.conn_charset import ATTR as CHARSET_MANUAL, conn_encoding
 
 UI_CHUNK = 256          # bytes per UI frame (as the window sent them)
 MAX_TEXT = 64 * 1024    # characters per chan.send / ui.send
@@ -33,8 +34,7 @@ MAX_TEXT = 64 * 1024    # characters per chan.send / ui.send
 def _encoding(conn, encoding: str) -> str:
     if encoding:
         return encoding
-    ent = getattr(conn, 'user_db_ent', None)
-    return str(getattr(ent, 'Encoding', '') or 'UTF-8') if ent else 'UTF-8'
+    return conn_encoding(conn, 'UTF-8')         # R83-1 B6: the hand choice of the channel first
 
 
 NOT_ENCODABLE = 'characters the encoding does not hold'     # R78 F5: chan.send refuses, never drops them
@@ -246,6 +246,34 @@ def _chan_linkholder(core, client, ch_id, on, interval_min, text, uid='', gen=0)
     events = getattr(core, 'ui_events', None)
     if events is not None:
         events.publish('channel_changed', what='status')        # the window's status line (as before)
+
+
+@command('chan.set_encoding', role='operator', local_only=False,
+         args={'ch_id': int, 'encoding': str, 'uid': (str, ''), 'gen': (int, 0)}, with_client=True)
+def _chan_set_encoding(core, client, ch_id, encoding, uid='', gen=0):
+    """ R83-1 B6 (KOORDINATION>CORE-346): the text encoding of the running connection, chosen by hand in the
+        status bar - at once for the QSO window, sending, the link holder and the CLI, also without a UserDB
+        entry, before the automatic finding (GCV-55: it never changes it). A UserDB entry keeps it as before
+        (encoding_src 'manual'; not a volatile guest entry, not an only claimed call). Only a display / text
+        setting of that link: from the net as chan.linkholder (commands.check_writable); uid / gen: only that
+        connection """
+    from cfg.constant import ENCODINGS
+    if encoding not in ENCODINGS:
+        raise ValueError(f'unknown encoding {encoding!r}')
+    conn = net_live_conn(core, client, ch_id, uid, 'chan.set_encoding', gen)
+    check_writable(core, client, conn, ch_id, 'chan.set_encoding')
+    setattr(conn, CHARSET_MANUAL, encoding)
+    cli = getattr(conn, 'cli', None)
+    old = getattr(cli, '_encoding', None)
+    if isinstance(old, tuple) and len(old) == 2:
+        cli._encoding = encoding, old[1]
+    ent = getattr(conn, 'user_db_ent', None)
+    if ent is not None and not getattr(ent, 'volatile', False) and getattr(conn, 'call_unproven', False) is not True:
+        ent.Encoding = encoding
+        ent.encoding_src = 'manual'
+    events = getattr(core, 'ui_events', None)
+    if events is not None:
+        events.publish('channel_changed', what='status')
 
 
 @command('chan.cli_remote', role='operator', local_only=False,

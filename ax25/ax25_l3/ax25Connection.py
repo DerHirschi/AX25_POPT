@@ -39,6 +39,7 @@ from ax25.ax25_l3.eax_config import (normalize_eax_cfg, eax_peer, eax_peer_set, 
                                      xid_setup_keep, xid_setup_take, xid_answer_due)
 from ax25.ax25_l2.ax25_xid import encode_xid_info, decode_xid_info
 from cfg.default_config import getNew_pipe_cfg, getNew_station_cfg
+from fnc.conn_charset import conn_encoding
 from cfg.logger_config import logger, LOG_BOOK
 from cfg.log_helpers import fmt_logbook, log_throttled, safe_text
 from cfg.popt_config import POPT_CFG
@@ -2847,10 +2848,7 @@ class AX25Conn:
         if self.link_holder_on:
             if self.link_holder_timer < time.time():
                 self.link_holder_timer = time.time() + (self.link_holder_interval * 60)
-                if hasattr(self.user_db_ent, 'Encoding'):
-                    encoding = self.user_db_ent.Encoding
-                else:
-                    encoding = 'UTF-8'
+                encoding = conn_encoding(self, 'UTF-8')     # R83-1 B6: the hand choice of the channel first
                 self.tx_buf_rawData.buffer_write(self.link_holder_text.encode(encoding, 'ignore'))
 
     ###############################
