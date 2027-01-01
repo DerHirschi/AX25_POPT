@@ -72,10 +72,12 @@ def _font_parts(w):
         return None
 
 
-def fit_size(bar, size: int, pad: int) -> tuple:
+def fit_size(bar, size: int, pad: int, width_of=None) -> tuple:
     """ KOORDINATION 22.12.: the size the main frame can take - the bar must not be wider than the room it has
     (at 1280x720 the upper bar is full at the default size already). Applies the largest size <= size that fits
-    (never below STAT_BAR_SIZE) and returns (applied size, largest size that fits now). """
+    (never below STAT_BAR_SIZE) and returns (applied size, largest size that fits now). width_of(bar): the width
+    measured (default its requested width; GUI-2-200: the connection bar measures one line without packing it) """
+    width_of = width_of or (lambda b: b.winfo_reqwidth())
     try:
         room = bar.winfo_width()
     except tk.TclError:
@@ -87,7 +89,7 @@ def fit_size(bar, size: int, pad: int) -> tuple:
     def fits(s):
         apply_size(bar, s, pad)
         bar.update_idletasks()
-        return bar.winfo_reqwidth() <= room
+        return width_of(bar) <= room
 
     limit = STAT_BAR_SIZE
     for s in range(STAT_BAR_SIZE_RANGE[1], STAT_BAR_SIZE, -1):

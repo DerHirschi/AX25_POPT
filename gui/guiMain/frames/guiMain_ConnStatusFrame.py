@@ -14,6 +14,7 @@ from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.guiMain.frames.guiMain_ChBtnFrame import UNPROVEN_MARK, fit_text, unproven_tip
 from gui.guiMain.frames.qso_state import qso_state_text
 from gui.guiMain.ui_access import channel_snap, core_call, core_query, core_query_async, mirror_of, snapshot
+from gui.gui_classes.guiCL_wrap import allow_switch
 
 
 INFO_RETRY_MS = 2000        # channel_detail without answer: asked again after this
@@ -58,14 +59,24 @@ class ConnStatusBar(ttk.Frame):
         room allows (KOORDINATION 22.12.): self.size_limit = the largest size that fits now. """
         cfg_size, cfg_pad = bar_cfg('bottom')
         self._size_want = (cfg_size if size is None else size, cfg_pad if pad is None else pad)
-        self._set_wrap(False)
-        self.size_now, self.size_limit = fit_size(self, *self._size_want)
+        # GUI-2-200 (win/mac: the bar switched back and forth on one crossing): one line is measured without
+        # packing it (head + tail), the layout switches only when the result differs - no trial switch whose
+        # <Configure> came back later
+        self.size_now, self.size_limit = fit_size(self, *self._size_want, width_of=lambda _b: self._one_line())
         room = self.winfo_width()
-        if room > 1 and self.winfo_reqwidth() > room:
+        two = room > 1 and self._one_line() > room
+        if two != self.wrapped:
+            value = allow_switch(self, 'lines', two, self.wrapped, room)
+            if value is not None:
+                self._set_wrap(value)
+        if self.wrapped:
             # one line does not fit even at the smallest size: the tail on a second line, nothing is cut off
-            self._set_wrap(True)
             self.size_now, self.size_limit = fit_size(self, *self._size_want)
         self._size_room = room
+
+    def _one_line(self) -> int:
+        """ the width head and tail take side by side, whatever the layout is now """
+        return self._head.winfo_reqwidth() + self._tail.winfo_reqwidth()
 
     def _set_wrap(self, wrap: bool):
         """ R65 F3: one line (head and tail side by side) or two (the tail below, right-aligned); only on a change,
@@ -92,11 +103,15 @@ class ConnStatusBar(ttk.Frame):
                 return False
             # R65 F3: the second line follows the width at once, but only when it crosses the width of one line
             # (no flicker while the divider is dragged: one switch per crossing)
-            one_line = self._head.winfo_reqwidth() + self._tail.winfo_reqwidth()
+            one_line = self._one_line()
         except tk.TclError:
             return False                # the window is going
         if (room < one_line) != self.wrapped:
-            self._set_wrap(room < one_line)
+            # GUI-2-200: through the guard of guiCL_wrap - a switch back at a width of the last switches is a swing
+            value = allow_switch(self, 'lines', room < one_line, self.wrapped, room)
+            if value is None:
+                return False
+            self._set_wrap(value)
             return True
         return False
 
