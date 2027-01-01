@@ -7,6 +7,8 @@ our optional WIDE7-7):
 - after our repeat no copy asks for more hops than the limit; n' - N' equals the hops done (New-N);
 - our call (or the L2 digi's alias) explicitly as the next element: repeated with H, the rest unchanged, and
   exactly ONE frame goes out - APRS digi alone, L2 digi alone or both on (decision KOORDINATION>TESTWACHE-240);
+- WIDE1-1 (fill-in) only as the first hop: behind repeated entries it is not repeated and no later element is
+  taken instead (digipeater.md 5.2);
 - loop / echo: our own call repeated in the path: never repeated again (also with the dupe filter off);
 - the path never grows beyond 8 entries; the destination and the information field stay.
 Fakes only (tests/aprs_fakes.py), nothing is sent. Calls MD<n>xxx.
@@ -177,6 +179,23 @@ class TestPacket(_Digi):
             self.assertLessEqual(len(new), 8)
             self.assertEqual(new[:7], front)
             self.assertEqual(new[7], self.me + '*')
+
+
+class TestFillIn(_Digi):
+    """ 5.2 fill-in (APRS101 / New-N, aprs_digi_hops.md 'WIDE1-1 from a direct station'): WIDE1-1 is the first
+    hop only """
+
+    def test_direct(self):
+        me = self.me + '*'
+        self.assertEqual(self.path(['WIDE1-1']), [me])
+        self.assertEqual(self.path(['WIDE1-1', 'WIDE2-1']), [me, 'WIDE2-1'])
+        self.assertEqual(self.path(['WIDE1-1', 'WIDE2-2']), [me, 'WIDE2-2'])
+
+    def test_behind_repeated_entries_not_repeated(self):
+        for path in (['MD1AAA*', 'WIDE1-1'], ['MD1AAA*', 'MD2BBB*', 'WIDE1-1'], ['MD1AAA*', 'WIDE1-1', 'WIDE2-1'],
+                     ['MD1AAA*', 'WIDE1-1', 'WIDE2-2'], ['WIDE2*', 'WIDE1-1']):
+            with self.subTest(path=path):
+                self.assertIsNone(self.path(path))
 
 
 APRS_CALL = f'{DIGI}-1'         # the APRS digi call = the L2 digi call of DigiSim (SSID 1 = port 1)
