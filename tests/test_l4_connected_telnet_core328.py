@@ -108,8 +108,28 @@ class TestConnectedLineFirstOverL4(unittest.TestCase):
                 break
             self.assertLess(time.monotonic(), end, 'no L4 route to %s: %r' % (ALIAS_B, text[-400:]))
             time.sleep(3)
-        text = user.read_until(PROMPT % NODE_B, 60, start)
+        try:
+            text = user.read_until(PROMPT % NODE_B, 60, start)
+        except AssertionError as ex:
+            raise AssertionError('%s\n%s' % (ex, self.log_tails())) from None
         return text[text.index('Interlink setup'):]
+
+    def log_tails(self, lines=40) -> str:
+        """ KOORDINATION>CORE-339: the ends of both instances' logs, for a red run on a test host """
+        out = []
+        for name, where in (('A', self.a), ('B', self.b)):
+            for root, _dirs, files in os.walk(where):
+                for fname in sorted(files):
+                    if not (fname.startswith('run_') or fname.endswith('.log')):
+                        continue
+                    try:
+                        with open(os.path.join(root, fname), errors='replace') as f:
+                            tail = f.read().splitlines()[-lines:]
+                    except OSError:
+                        continue
+                    if tail:
+                        out.append('--- %s %s\n%s' % (name, fname, '\n'.join(tail)))
+        return '\n'.join(out)
 
     def cancelled_setup(self, user, proc_b):
         proc_b.send_signal(signal.SIGSTOP)
