@@ -8,7 +8,8 @@ said here in our own words:
   with P, S11; own station ready again -> RR, S6.
 - S15: RR/REJ of the peer -> S6; T1/T3 -> RR command with P, S12; own station not ready -> RNR, S16.
 - S16: RR/REJ of the peer -> S14; own station ready -> RR, S15; T1/T3 -> RNR command with P (we are still busy).
-  Only the new state after T1/T3 in S16 is unclear in the table (see test_proto_ax25_tw243_offen).
+  The new state after T1/T3 in S16 is S13 (A waits for the final, both busy; decided by the coordination,
+  CORE-341 - the printed A3 cell says S11).
 Station A is a real AX25Conn, the peer is scripted (tests/tw243_ax25_helpers.TapLink). The product code was only
 read to drive the harness (set_busy), not for the expectations. Calls MD<n>xxx.
 """
@@ -251,6 +252,15 @@ class TestS16(_Base):
                 poll = self.first_poll(link, m, link.t1 * 3)
                 self.assertEqual(poll['ctl_flag'], 'RNR', link.kinds(m))
                 self.assertTrue(link.a.is_RNR, link.desc)
+
+    def test_t1_goes_to_s13(self):
+        """ CORE-341 (coordination): S16 T1/T3 -> S13, as S10 T1 -> S13; red until CORE-341 is fixed """
+        for link in self.links():
+            with self.subTest(link.desc):
+                self.to_s16(link)
+                m = link.mark()
+                self.first_poll(link, m, link.t1 * 3)
+                self.assertEqual(link.a.l3_state_id, 13, link.desc)
 
     def test_round_trip_keeps_the_data(self):
         """ S6 -> S14 -> S16 -> S14 -> S6 -> S5: the peer's data arrives complete, in order, once """

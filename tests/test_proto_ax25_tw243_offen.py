@@ -7,8 +7,7 @@ coordination). Run them with POPT_FUNK_TW243_OFFEN=1 suite.sh -v tests.test_prot
 - DISC while we call (S2, 2.2 "awaiting connection"): DM with F = P and the call ends, audit 7.
 - TEST command: TEST response with the same information field, F = P (2.2 4.3.3.8), audit 6.
 - UI command with P: an answer with F = 1 (2.2 SDL: connected -> RR/RNR F=1, disconnected -> DM F=1), audit 8.
-- S16 T1/T3: the new state. The TNN table (A3) says S11; both stations are still busy and A waits for the final,
-  which is S13 (as S10 T1 -> S13). Question to the coordination: S11 (table as printed) or S13?
+(S16 T1 -> S13 was decided by the coordination, CORE-341; it is a hard test in test_proto_ax25_tw243_rej_busy.)
 Calls MD<n>xxx.
 """
 import os
@@ -17,7 +16,6 @@ import unittest
 import cli  # noqa: F401  (import order: circular imports in PoPT)
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from tests.test_ax25_l2_two_station_sim import Sim, SimConn
-from tests.test_proto_ax25_tw243_rej_busy import _Base as _RejBase
 from tests.tw243_ax25_helpers import TapLink, raw_frame, decode
 
 # POPT_FUNK_TW243_OFFEN: the same switch for runs on the test hosts (suite.sh passes only POPT_FUNK_* there)
@@ -107,17 +105,6 @@ class TestUiWithPoll(unittest.TestCase):
     def test_free_station_answers_dm_f1(self):
         out = _free_station_answer(raw_frame('UI', pf=True, cmd=True, payload=b'hello'), eax_mode='accept')
         self.assertEqual([(c['flag'], c['pf'], c['cmd']) for c in out], [('DM', True, False)])
-
-
-@OFFEN
-class TestS16TimerState(_RejBase):
-    def test_s16_t1_goes_to_s13(self):
-        for link in self.links():
-            with self.subTest(link.desc):
-                self.to_s16(link)
-                m = link.mark()
-                self.first_poll(link, m, link.t1 * 3)
-                self.assertEqual(link.a.l3_state_id, 13, link.desc)
 
 
 if __name__ == '__main__':
