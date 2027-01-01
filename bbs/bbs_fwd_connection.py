@@ -361,7 +361,45 @@ def parse_rx_mail(headers: dict, msg: bytes, log_tag: str):
         headers[bid]['time']          = ''
     headers[bid]['subject']       = subject
     headers[bid]['bid']           = bid
+    headers[bid]['other_bids']    = other_bids(bid, path_data)
     return bid, path_data, from_address, msg
+
+
+def other_bids(bid: str, path_data) -> list:
+    """ R83-1 C1 (user, live 31.12.): explicit '$:' BIDs of the R: lines other than the BID of the mail - a box
+        gave the mail a BID of its own on the way, the mail is known by both. The BID of the proposal (FA/FB) is
+        the one that counts; the others only mark the mail as known. A BID built from a hop's own number (line
+        without '$:', R63) is no such BID. Upper case, each once. """
+    own, ret = str(bid or '').strip().upper(), []
+    for entry in path_data or ():
+        flagged = str((entry or {}).get('flagged_bid', '') or '').strip().upper()
+        if flagged and flagged != own and flagged not in ret:
+            ret.append(flagged)
+    return ret
+
+
+def known_other_bid(bbs, msg: dict) -> str:
+    """ R83-1 C1: the first other BID of the mail (other_bids) the box knows already, '' if none: then the mail is
+        here by that BID (stored, forwarded, or own) - a second copy would be stored twice and offered again,
+        a forward circle """
+    for other in (msg or {}).get('other_bids', ()) or ():
+        try:
+            if bbs.is_bid_in_db(other) == FWD_RESP_N_OK:
+                return other
+        except Exception:       # noqa: BLE001 - no DB: the mail is stored as before
+            logger.exception(f'BID check {other}')
+            return ''
+    return ''
+
+
+def note_other_bids(bbs, msg: dict):
+    """ R83-1 C1: the other BIDs of a stored mail stay known (PRIO 58a table): an offer of the same mail by one
+        of them gets '-' """
+    note = getattr(bbs, 'note_rx_bid', None)
+    if not callable(note):
+        return
+    for other in (msg or {}).get('other_bids', ()) or ():
+        note(other)
 
 
 def proposal_bbs(head_bbs: str, prop_bbs: str, log_tag: str = '') -> str:
@@ -1897,6 +1935,16 @@ class BBSConnection:
             self._bbs.set_bbs_statistic(self._dest_bbs_call, 'mail_rx_rej', 1)
             del self._rx_msg_header[bid]
             return
+        # R83-1 C1: the same mail under another BID of its R: lines is here already - not stored twice, not offered
+        # on again (forward circle); its BID is known from now on, so the next offer by it gets '-'
+        known = known_other_bid(self._bbs, self._rx_msg_header[bid])
+        if known:
+            BBS_LOG.warning(logTag + f"BID {bid}: same mail as the known BID {known} (R: lines), "
+                                     f"the copy of {self._dest_bbs_call} is not stored")
+            self._bbs.set_bbs_statistic(self._dest_bbs_call, 'mail_rx_rej', 1)
+            note_other_bids(self._bbs, {'other_bids': [bid]})
+            del self._rx_msg_header[bid]
+            return
         #########################
         # NETX S1 (bbs_netx.md 3.9.1): a PN to NETX@ / WP@ the own box goes to the service intake, never into
         # the mail tables; its BID is known like any received mail (a second offer gets '-')
@@ -2080,6 +2128,7 @@ class BBSConnection:
         try:
             if hasattr(self._bbs, 'note_rx_bid'):
                 self._bbs.note_rx_bid(bid)      # PRIO 58a: the BID stays known after the mail is gone
+                note_other_bids(self._bbs, self._rx_msg_header.get(bid, {}))    # R83-1 C1
             if hasattr(self._bbs, 'note_rx_mail'):
                 self._bbs.note_rx_mail(self._rx_msg_header.get(bid, {}))    # PRIO 88: 7plus parts (only looks)
             if hasattr(self._bbs, 'note_rx_footer'):

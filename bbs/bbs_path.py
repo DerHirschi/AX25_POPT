@@ -72,6 +72,7 @@ def parse_path_line(path_line: bytes):
         mid             = mid,
         bbs_call        = bbs_call,
         bbs_address     = bbs_address,
+        flagged_bid     = flagged_bid,      # R83-1 C1: the explicit '$:' BID only ('' without one)
     )
 
 
