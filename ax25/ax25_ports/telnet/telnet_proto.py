@@ -63,7 +63,10 @@ def will_echo() -> bytes:
 
 
 def wont_echo() -> bytes:
-    return iac_cmd(WONT, OPT_ECHO)
+    """ The server echoes no more, and takes SUPPRESS-GO-AHEAD back too (CORE-323, live): with SGA still on the
+    client stayed in character mode, echoed itself and showed CR/DEL as ^M/^? after the login. Both off = the
+    client's line mode again (local editing, the backspace works). """
+    return iac_cmd(WONT, OPT_ECHO) + iac_cmd(WONT, OPT_SGA)
 
 
 class TelnetDecoder:

@@ -158,8 +158,14 @@ secret that could be guessed.
 Client <- Server   IAC WILL ECHO, IAC WILL SGA, "Password: "
 Client -> Server   IAC DO ECHO, IAC DO SGA          ; no answer, it was offered
 Client -> Server   "<password>" CR LF
-Client <- Server   IAC WONT ECHO, CR
+Client <- Server   IAC WONT ECHO, IAC WONT SGA, CR
+Client -> Server   IAC DONT ECHO, IAC DONT SGA      ; no answer, it was the server's own change
 ```
+
+Both options go back after the password (CORE-323, live): with SGA still on, the client stayed in character mode,
+echoed itself and showed CR/DEL as `^M`/`^?`. Without both it is in its line mode again. A client that keeps
+character mode anyway (or asks DO SGA again, which is not answered a second time) still works: the line editor of
+the Telnet input takes DEL (`0x7f`) and BS (`0x08`) as the backspace, outside TRANSMIT-BINARY only.
 
 This works only with real Telnet clients. `nc` and scripts still show the password.
 

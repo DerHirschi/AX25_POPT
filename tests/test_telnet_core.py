@@ -187,7 +187,7 @@ class TestLoginMachine(unittest.TestCase):
         self.assertTrue(out.startswith(bytes((IAC, WILL, OPT_ECHO, IAC, WILL, OPT_SGA))))
         self.assertEqual(dec.feed(bytes((IAC, DO, OPT_ECHO)))[1], b'')     # accepted, no answer
         out = m.on_line(b'pw', 0)
-        self.assertEqual(out, bytes((IAC, WONT, OPT_ECHO)) + b'\r\n')
+        self.assertEqual(out, bytes((IAC, WONT, OPT_ECHO, IAC, WONT, OPT_SGA)) + b'\r\n')     # CORE-323
         self.assertEqual(m.state, AUTH_WAIT)
 
     def test_empty_call_reprompts(self):

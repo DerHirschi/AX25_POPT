@@ -106,6 +106,7 @@ class LoginMachine:
         self._echo_hidden = False
         if self._decoder is not None:
             self._decoder.offer(OPT_ECHO, False)
+            self._decoder.offer(OPT_SGA, False)
         return wont_echo() + self._text('\r')
 
     def _close(self, reason: str, message: str) -> bytes:
