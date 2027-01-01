@@ -93,16 +93,27 @@ class BinaryBase(unittest.TestCase):
         lib.login(self.client, call, _password(call), NODE)
         self.cmd(self.charset_line)
         self.um_before = self.um()
-        # the station must be in the MH list of A (AXIP address)
-        for _ in range(3):
-            self.peer.beacon()
-            time.sleep(0.3)
+        self.wait_heard()
         p0 = len(self.client.data)
         self.client.type(b'C %s 0\r' % RAW.encode())
         self.client.read_until(b'Connected to ' + RAW.encode(), p0, wait_s=CONNECT_WAIT_S)
         self.client.pump(0.5)
         self.assertEqual(self.peer.peer, call)
         self.rx0 = len(self.peer.rx)
+
+    def wait_heard(self, wait_s=30):
+        """ the C goes to the AXIP address A learned from the station's frames (MH). Right after the start A may
+            not take the first beacons yet (TESTWACHE-241: "No AXIP Address" in the first test of the module):
+            beacon until the MH list of A shows the station """
+        end = time.monotonic() + wait_s
+        while True:
+            self.peer.beacon()
+            got = self.cmd(b'MH')
+            if RAW.encode() in got:
+                return
+            if time.monotonic() > end:
+                self.fail('%s not in the MH list of %s after %d s of beacons: %r' % (RAW, NODE, wait_s, got[-600:]))
+            time.sleep(0.5)
 
     def cmd(self, line) -> bytes:
         p0 = len(self.client.data)
