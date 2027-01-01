@@ -747,21 +747,40 @@ class BBSConnection:
             if asked:
                 BBS_LOG.warning(self._logTag + 'Partner asks for a forward password, but S&F password '
                                                'is off for it')
+                self._fwd_pw_gui_warn('bbs_sfpw_off', asked[0])
             return b''
         answer = bbs_fwd_pw.make_answer(pw_type, password, self._sid_rest)
         if answer is None:
             if password == bbs_fwd_pw.ERR_NO_PW:
                 why = 'no BBS password for the partner in the UserDB'
+                if asked:
+                    self._fwd_pw_gui_warn('bbs_sfpw_nopw', asked[0])
             elif not asked:
                 why = 'the partner asked for none'
             elif asked[0] != pw_type:
                 why = f'the partner asks {asked[0]}, set is {pw_type}'
+                self._fwd_pw_gui_warn('bbs_sfpw_type', asked[0], pw_type)
             else:
                 why = 'position outside the password'
             BBS_LOG.warning(self._logTag + f'No forward password answer ({why})')
             return b''
         BBS_LOG.info(self._logTag + f'Forward password answered ({pw_type})')
         return b' ' + answer.encode('ASCII', 'ignore')
+
+    def _fwd_pw_gui_warn(self, key: str, *args):
+        """ R83-1 C4 (KOORDINATION>CORE-346): the partner sent an S&F password challenge and we do not answer it
+            (S&F password off or another type, no BBS password) - a line in the monitor of the GUI (local and
+            remote: core_api.sysmsg_to_gui), in its language; the forward then ends with the partner's
+            '*** pw failure'. Only types and the call, never a password or an answer. A hint: never raises """
+        try:
+            api = getattr(getattr(self._bbs, '_port_handler', None), 'api', None)
+            say = getattr(api, 'sysmsg_to_gui', None)
+            if callable(say):
+                from fnc.str_fnc import get_strTab
+                say(get_strTab(key, POPT_CFG.get_guiCFG_language()).format(self._dest_bbs_call, *args))
+        except Exception as ex:     # noqa: BLE001 - the monitor line is a hint only, the log line is written
+            log_throttled(BBS_LOG, logging.WARNING, ('fwd_pw_gui_warn', type(ex).__name__),
+                          self._logTag + f'Forward password: monitor line not shown ({type(ex).__name__})')
 
     def _fwd_pw_ok(self) -> bool:
         """ Called side: the partner's answer behind its SID. Fail closed when the S&F password is set

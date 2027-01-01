@@ -711,6 +711,16 @@ _DE_EN = {
         'Ausgehandelte Entwürfe',
         'Negotiated drafts'),
     # PRIO 127 a F3: one monitor line per end of a negotiation (call, side A/B, result: done, NO <reason> ...)
+    # R83-1 C4 (KOORDINATION>CORE-346): the partner asks for an S&F password, we do not answer (monitor line)
+    'bbs_sfpw_off': (
+        '*** S&F {}: Partner verlangt ein Forward-Passwort ({}), S&F-Passwort ist für ihn aus - keine Antwort',
+        '*** S&F {}: partner asks for a forward password ({}), S&F password is off for it - no answer'),
+    'bbs_sfpw_type': (
+        '*** S&F {}: Partner verlangt {}, eingestellt ist {} - keine Antwort',
+        '*** S&F {}: partner asks {}, set is {} - no answer'),
+    'bbs_sfpw_nopw': (
+        '*** S&F {}: Partner verlangt {}, kein BBS-Passwort in der UserDB - keine Antwort',
+        '*** S&F {}: partner asks {}, no BBS password in the UserDB - no answer'),
     'bbs_fwdneg_mon': (
         '*** FWDNEG {} (Seite {}): {}',
         '*** FWDNEG {} (side {}): {}'),
@@ -6468,6 +6478,40 @@ _TR_BBS = {
         'через радіо.',
         'Código de un solo uso para {}: {}\nVálido 15 minutos, una vez, solo para este buzón. Dáselo al otro sysop, '
         'no por radio.'),
+    'bbs_sfpw_off': (
+        '*** S&F {}: partner vraagt een forward-wachtwoord ({}), S&F-wachtwoord staat voor hem uit - geen antwoord',
+        '*** S&F {} : le partenaire demande un mot de passe de forward ({}), mot de passe S&F désactivé pour lui - '
+        'pas de réponse',
+        '*** S&F {}: partner žádá heslo pro forward ({}), heslo S&F je pro něj vypnuté - bez odpovědi',
+        '*** S&F {}: partner żąda hasła forwardu ({}), hasło S&F jest dla niego wyłączone - brak odpowiedzi',
+        '*** S&F {}: o parceiro pede uma palavra-passe de forward ({}), a palavra-passe S&F está desligada para ele '
+        '- sem resposta',
+        '*** S&F {}: il partner chiede una password di forward ({}), password S&F disattivata per lui - nessuna '
+        'risposta',
+        '*** S&F {}: партнёр требует пароль форварда ({}), пароль S&F для него выключен - ответа нет',
+        '*** S&F {}: партнер вимагає пароль форварду ({}), пароль S&F для нього вимкнено - відповіді немає',
+        '*** S&F {}: el socio pide una contraseña de forward ({}), la contraseña S&F está desactivada para él - sin '
+        'respuesta'),
+    'bbs_sfpw_type': (
+        '*** S&F {}: partner vraagt {}, ingesteld is {} - geen antwoord',
+        '*** S&F {} : le partenaire demande {}, réglé : {} - pas de réponse',
+        '*** S&F {}: partner žádá {}, nastaveno je {} - bez odpovědi',
+        '*** S&F {}: partner żąda {}, ustawiono {} - brak odpowiedzi',
+        '*** S&F {}: o parceiro pede {}, definido é {} - sem resposta',
+        '*** S&F {}: il partner chiede {}, impostato è {} - nessuna risposta',
+        '*** S&F {}: партнёр требует {}, установлено {} - ответа нет',
+        '*** S&F {}: партнер вимагає {}, встановлено {} - відповіді немає',
+        '*** S&F {}: el socio pide {}, configurado es {} - sin respuesta'),
+    'bbs_sfpw_nopw': (
+        '*** S&F {}: partner vraagt {}, geen BBS-wachtwoord in de UserDB - geen antwoord',
+        '*** S&F {} : le partenaire demande {}, pas de mot de passe BBS dans la UserDB - pas de réponse',
+        '*** S&F {}: partner žádá {}, v UserDB není heslo BBS - bez odpovědi',
+        '*** S&F {}: partner żąda {}, brak hasła BBS w UserDB - brak odpowiedzi',
+        '*** S&F {}: o parceiro pede {}, sem palavra-passe BBS na UserDB - sem resposta',
+        '*** S&F {}: il partner chiede {}, nessuna password BBS nella UserDB - nessuna risposta',
+        '*** S&F {}: партнёр требует {}, в UserDB нет пароля BBS - ответа нет',
+        '*** S&F {}: партнер вимагає {}, в UserDB немає пароля BBS - відповіді немає',
+        '*** S&F {}: el socio pide {}, no hay contraseña BBS en la UserDB - sin respuesta'),
     'bbs_fwdneg_mon': (
         '*** FWDNEG {} (kant {}): {}',
         '*** FWDNEG {} (côté {}) : {}',

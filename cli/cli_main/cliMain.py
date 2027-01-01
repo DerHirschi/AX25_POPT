@@ -1192,14 +1192,12 @@ class DefaultCLI(object):
             return False
         if not self._user_db_ent:
             return False
-        if not hasattr(self._user_db_ent, 'sys_pw_autologin'):
-            return False
-        if not self._user_db_ent.sys_pw_autologin:
-            return False
         # Only on our own outgoing connections (review R17b M3): a station with a faked call must
         # never get an answer to a challenge it chose (relay login / MD5 oracle).
         if not self._auto_login_allowed():
             return False
+        if not getattr(self._user_db_ent, 'sys_pw_autologin', False):
+            return self._bbs_sf_auto_login()
         self._sys_login = BaycomLogin(
             sys_pw_parm=self._user_db_ent.sys_pw_parm,
             sys_pw=self._user_db_ent.sys_pw,
@@ -1228,6 +1226,42 @@ class DefaultCLI(object):
             logger.info(f'{self._logTag}Auto login: own login command sent (old PoPT prompt allowed)')
         self.change_cli_state(6)
         return True
+
+    def _bbs_sf_auto_login(self) -> bool:
+        """ R83-1 C5 (KOORDINATION>CORE-346, decision of the coordination): the login question of a BBS (BayCom
+            positions or MD5, OpenBCM) on our own outgoing terminal connection is answered by itself ONLY if the
+            station is a forward partner with an S&F password type set (sf_pw_type, no new setting) and its BBS
+            password is in the UserDB - with that type and password, once, as the SYS auto login (state 6, own
+            prompt line of the called call only). No sysop right comes of it. The answer is never logged.
+            Called after the checks of _baycom_auto_login (own outgoing link to the chosen call, gate). """
+        try:
+            from bbs import bbs_fwd_pw
+            from bbs.bbs_fwd_partner import partner_cfg
+            bbs = self._port_handler.get_bbs()
+            if bbs is None or getattr(self._connection, 'bbs_connection', None):
+                return False        # a running forward answers in its SID line (bbs_fwd_connection)
+            cfg = partner_cfg(bbs.get_pms_cfg().get('fwd_bbs_cfg', {}), self._to_call_str) or {}
+            if not cfg:
+                return False
+            pw_type, password = bbs_fwd_pw.sf_pw_cfg(cfg, self._user_db, self._to_call)
+        except Exception as ex:     # noqa: BLE001  fail closed: no password goes out on an error
+            logger.warning(f'{self._logTag}BBS auto login: {type(ex).__name__}, no auto login')
+            return False
+        if pw_type == lp.PW_TYPE_OFF or not password or password == bbs_fwd_pw.ERR_NO_PW:
+            return False
+        self._sys_login = BaycomLogin(sys_pw=password, sys_pw_parm=[1, 0], pw_type=pw_type,
+                                      expected_call=self._to_call_str, login_vals=self._profile_login_values)
+        self._sys_login.attempts = 1
+        self._legacy_auto_until = None
+        self._bbs_pw_login = True
+        logger.info(f'{self._logTag}BBS auto login armed ({pw_type}): S&F password of the forward partner')
+        self.change_cli_state(6)
+        return True
+
+    def _auto_login_done(self):
+        """ state 6 succeeded: the SYS login gives the sysop right, the BBS login (C5) none """
+        if self.__dict__.pop('_bbs_pw_login', False) is not True:
+            self.sysop_priv = True
 
     def _legacy_auto_login_ok(self) -> bool:
         """ U-2 (SECURITY>CLI-25/26): the old PoPT prompt only with the switch of this entry (SSID exact),
@@ -2550,7 +2584,7 @@ class DefaultCLI(object):
             del self._sys_login
             self._sys_login = None
             # print("END")
-            self.sysop_priv = True
+            self._auto_login_done()
             self._gui_channel_status_change()
 
             self.change_cli_state(1)
@@ -2578,7 +2612,7 @@ class DefaultCLI(object):
             del self._sys_login
             self._sys_login = None
             # print("END")
-            self.sysop_priv = True
+            self._auto_login_done()
             self._gui_channel_status_change()
 
             self.change_cli_state(1)
