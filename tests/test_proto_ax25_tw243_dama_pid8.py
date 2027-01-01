@@ -51,6 +51,7 @@ class DamaLink:
         self.port = port = _Port()
         port._dama._clock = clock.time
         port.connections = {'MD2BBB:MD1AAA': link.a}
+        link.a.own_port = port      # as a real AX25Port sets it: AX83-6 asks the port whether the DAMA master polls
         self.polls = []             # times the master's polls reach A
         self.master_rx = []         # times of every master frame at A
         sim = link.sim
