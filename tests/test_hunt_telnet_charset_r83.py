@@ -224,13 +224,20 @@ class TestCharsetOverTheNode(CharsetBase):
         self.back_to_a()
         self.assertEqual(self.um(), 'LATIN_1', 'A after the connect to B')
 
-    def test_other_set_on_b_does_not_change_a(self):
-        """ CP437 on A, UTF-8 typed on B: back on A still CP437 (the detection of A sees only its own lines) """
+    def test_utf8_of_b_to_the_cp437_user(self):
+        """ the set of the client counts (CORE-335): the user is CP437 on A; B is set to send UTF-8 (ENC 4); once
+        the bridge found B's UTF-8 it turns it into CP437 for the user and the CP437 input into UTF-8 for B.
+        Back on A: CP437 """
         self.roundtrip('cp437', why='on A')
         self.connect_b()
-        self.roundtrip('utf8', why='on B')
+        self.cmd(ENC['utf8'])
+        # B has sent only ASCII so far: the bridge has no finding yet and passes the input as it is, so the
+        # first NAME goes in UTF-8 (the test client sends the bytes); B's UTF-8 answer is the finding
+        self.cmd(b'NAME ' + JUERGEN['utf8'])
+        self.expect_in(b'NAME', JUERGEN['cp437'], 'UTF-8 of B to the CP437 user')
+        self.roundtrip('cp437', why='CP437 user to the UTF-8 of B')
         self.back_to_a()
-        self.assertEqual(self.um(), 'CP437', 'A after UTF-8 text on B')
+        self.assertEqual(self.um(), 'CP437', 'A after the UTF-8 of B')
         self.roundtrip('cp437', why='A again')
 
 

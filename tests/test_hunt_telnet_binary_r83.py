@@ -116,13 +116,27 @@ class BinaryBase(unittest.TestCase):
 
     def binary_on(self):
         """ TRANSMIT-BINARY both ways (RFC 856), after the login """
+        # the client profile must accept BINARY, or it answers the server's DO/WILL with WONT/DONT itself
+        prof = self.client.profile
+        prof.accept_his = tuple(prof.accept_his) + (BINARY,)
+        prof.accept_mine = tuple(prof.accept_mine) + (BINARY,)
+        prof.ack_wont = tuple(prof.ack_wont) + (BINARY,)
         self.client.his[BINARY] = self.client.mine[BINARY] = True
+        self.binary = True
         n0 = len(self.client.neg)
         self.client.sock.sendall(lib.iac(lib.WILL, BINARY) + lib.iac(lib.DO, BINARY))
         self.client.pump(1.0)
         words = self.client.neg_from(0)[n0:]
         self.assertIn(('DO', BINARY), words, 'BINARY client -> server refused: %r' % words)
         self.assertIn(('WILL', BINARY), words, 'BINARY server -> client refused: %r' % words)
+        self.assertNotIn(('WONT', BINARY), words, words)
+        self.assertNotIn(('DONT', BINARY), words, words)
+
+    def binary_off(self):
+        self.client.his[BINARY] = self.client.mine[BINARY] = False
+        self.client.sock.sendall(lib.iac(lib.WONT, BINARY) + lib.iac(lib.DONT, BINARY))
+        self.client.pump(1.0)
+        self.binary = False
 
     def from_station(self, data, nvt=True):
         """ station sends data; -> what the Telnet user got (text mode: CR LF back to CR) """
@@ -151,6 +165,8 @@ class BinaryBase(unittest.TestCase):
             self.peer.connected = False
         self.client.read_until(lib.PROMPT % NODE.encode(), p0, wait_s=CONNECT_WAIT_S)
         self.client.pump(0.5)
+        if getattr(self, 'binary', False):
+            self.binary_off()           # the UM check is a text mode dialog
         self.assertEqual(self.um(), self.um_before, 'the bytes passed on changed the set of the user on A')
 
 

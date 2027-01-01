@@ -280,7 +280,7 @@ class TestLoginAndOptionsAfter(TelnetClientsBase):
                          'DO, DONT, DO ECHO after the login')
 
     def test_do_dont_ping_pong_bounded_then_answered_again(self):
-        """ TN83-1: a fast DO/DONT ping-pong gets at most ~3 answers per option in 10 s (at least 1), the session
+        """ TN83-1: a fast DO/DONT ping-pong gets at most ~3 answers per option in 10 s (at least 1; 4 words with the DONT), the session
         goes on; after the window a DO is answered again """
         client = lib.Client(self.tcp, lib.SgaKeep())
         self.addCleanup(client.close)
@@ -293,7 +293,8 @@ class TestLoginAndOptionsAfter(TelnetClientsBase):
         client.pump(1.0)
         answers = self.echo_answers(client, n0)
         self.assertGreaterEqual(len(answers), 1, 'no answer at all to the ping-pong')
-        self.assertLessEqual(len(answers), 3, 'ping-pong not bounded: %d answers %r' % (len(answers), answers))
+        # bound of Core (CORE-335): 12 bytes = 3 WONT + 1 DONT per option - bounded, no answer per flip
+        self.assertLessEqual(len(answers), 4, 'ping-pong not bounded: %d answers %r' % (len(answers), answers))
         p0 = len(client.data)
         client.line(b'QZPP')
         client.read_until(lib.PROMPT % NODE.encode(), p0)

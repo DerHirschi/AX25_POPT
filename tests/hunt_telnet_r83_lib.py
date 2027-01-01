@@ -101,6 +101,27 @@ class Instance:
             return
         raise AssertionError('no TELNET port file')
 
+    def add_box(self, call, regio):
+        """ box station (--cli BOX) with its region. Older PoPT (v.101) knows no --regio: then the BBS call and the
+        region go straight into bbs_main of data/popt_cfg.popt (pickle), while PoPT is not running """
+        try:
+            self.tool('--add-station', call, '--cli', 'BOX', '--regio', regio, '--port', '0')
+            return
+        except AssertionError as ex:
+            if '--regio' not in str(ex):
+                raise
+        self.tool('--add-station', call, '--cli', 'BOX', '--port', '0')
+        name = os.path.join(self.dir, 'data', 'popt_cfg.popt')
+        with open(name, 'rb') as inp:
+            cfg = pickle.load(inp)
+        bbs = dict(cfg.get('bbs_main') or {})
+        if str(bbs.get('user', '') or '').strip().upper() in ('', 'NOCALL'):
+            bbs['user'] = call
+        bbs['regio'] = regio
+        cfg['bbs_main'] = bbs
+        with open(name, 'wb') as out:
+            pickle.dump(cfg, out)
+
     def set_password(self, call, password):
         self.tool('--set-password', call, '--for', 'telnet', '--password-stdin', stdin=password + '\n')
 

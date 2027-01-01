@@ -45,7 +45,7 @@ def setUpModule():
             a.set_password(call, _password(call))
         b.setup_node(axip_b, alias='ELB')
         b.link(NODE_A, axip_a)
-        b.tool('--add-station', BOX, '--cli', 'BOX', '--regio', '#TST.DEU.EU', '--port', '0')
+        b.add_box(BOX, '#TST.DEU.EU')
         a.start()
         b.start()
         lib.wait_port(tcp, [a, b])
