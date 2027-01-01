@@ -39,6 +39,7 @@ from gui.bbs_gui.bbs_settings.guiBBS_Mail_Settings import BBSMailSrvSettings
 from gui.bbs_gui.bbs_settings.guiBBS_Attach_Settings import BBSAttachSettings
 from gui.bbs_gui.bbs_settings.guiBBS_Housekeeping_Settings import BBSHousekeepingSettings
 from gui.bbs_gui.bbs_settings.guiBBS_MailAccess_Settings import BBSMailAccessSettings
+from gui.gui_classes.guiCL_wrap import follow_wrap
 
 
 
@@ -123,7 +124,7 @@ class BBSSettingsMain(tk.Toplevel):
         # error / note line (symbol + text, never colour only)
         self._msg_label = ttk.Label(main_f, justify='left', wraplength=1100)
         # wrap with the window width, never cut off (review GUI>MULTICAST-8 NIT 1)
-        main_f.bind('<Configure>', lambda e: self._msg_label.configure(wraplength=max(200, e.width - 24)), add='+')
+        follow_wrap(main_f, (self._msg_label,), lambda w: max(200, w - 24))
         btn_frame = ttk.Frame(main_f, height=50)
         # bottom first (before= the notebook): a long error line never pushes the buttons out of the window
         btn_frame.pack(side=tk.BOTTOM, expand=False, fill=tk.X, padx=10, pady=(4, 10), before=self._tabControl)

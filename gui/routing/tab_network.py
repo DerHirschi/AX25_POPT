@@ -30,6 +30,7 @@ from gui.routing.topology import build_network, layout_ring, NetFilter, node_lab
     measured_note
 from gui.routing import locks_model
 from gui.routing import stab_model
+from gui.gui_classes.guiCL_wrap import follow_wrap
 
 LIST_COLUMNS = [('call', 'rt_col_alias_call', 150), ('kind', 'rt_col_kind', 70, tk.CENTER),
                 ('state', 'rt_col_state', 80, tk.CENTER), ('via', 'rt_col_via_link', 90, tk.CENTER),
@@ -101,8 +102,7 @@ class NetworkTab(ttk.Frame):
         vbar = self._vbar = ttk.Frame(self)
         vbar.pack(fill=tk.X, padx=4, pady=(0, 4))
         self._measured_lbl = ttk.Label(self, text='', anchor='w')     # user find R83, see _show_measured_note
-        self._measured_lbl.bind('<Configure>', lambda e: self._measured_lbl.configure(
-            wraplength=max(100, e.width - 4)))
+        follow_wrap(self._measured_lbl, (self._measured_lbl,), lambda w: max(100, w - 4), add=None)
         # text filter and counter sit in this second row: the filter row is full at 1280x720 (B-0400)
         self._count = ttk.Label(vbar, text='')
         self._count.pack(side=tk.RIGHT)

@@ -17,6 +17,7 @@ from gui.settings import ft_model as fm
 from gui.settings.port_settings.common import show_state
 from gui.settings.settings_base import SettingsTab
 from gui.settings import remote_fields
+from gui.gui_classes.guiCL_wrap import follow_wrap
 
 WRAP = 560
 ROW_PAD = 0         # px above/below a field row: 'Receive' has 15 fields and a hint; 1 px was 15 px too tall in the
@@ -58,7 +59,7 @@ class FTSettings(SettingsTab):
             self._hint.grid(row=row, column=0, columnspan=3, sticky='w', pady=(1, 0))
             # GUI-2-101: wraps at the page width, not at 560 px - fewer lines (awdark/awlight)
             hint = self._hint
-            page.bind('<Configure>', lambda e: hint.configure(wraplength=max(WRAP, e.width - 24)), add='+')
+            follow_wrap(page, (hint,), lambda w: max(WRAP, w - 24))
         return page
 
     def _build_field(self, frame, key, typ, extra, row) -> int:

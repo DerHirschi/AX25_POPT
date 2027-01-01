@@ -18,6 +18,7 @@ from gui.bbs_gui.guiBBS_fwd_start import StartWatch, partner_rows_soon, pick_cal
 from gui.gui_classes.guiCL_popup import popup_menu
 from gui.guiMain import ui_access
 from gui.gui_classes.guiCL_row_menu import bind_menu
+from gui.gui_classes.guiCL_wrap import follow_wrap
 import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 # R46 (PRIO 28): the connection history table keeps the newest rows only - it grew for as long as the window
@@ -166,7 +167,7 @@ class FwdQPanel(QueueMenu):
         """ R50 (BBS-83): status line under all tabs - why a forward did (not) start """
         self.fwd_info = ttk.Label(parent, text='', anchor='w', justify='left')
         self.fwd_info.pack(side='bottom', fill='x', pady=(4, 0))
-        self.fwd_info.bind('<Configure>', lambda e: self.fwd_info.configure(wraplength=max(200, e.width - 4)))
+        follow_wrap(self.fwd_info, (self.fwd_info,), lambda w: max(200, w - 4), add=None)
         return self.fwd_info
 
     def _init_panel(self, frames: dict):

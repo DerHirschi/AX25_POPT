@@ -31,6 +31,7 @@ from gui.netmap import model, styles
 from gui.netmap.canvas import LegendBox, NetCanvas
 from gui.netmap.chain_panel import Chain, ChainPanel, dial_of
 from gui.netmap.map_view import NetMap
+from gui.gui_classes.guiCL_wrap import follow_wrap
 import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 TICK_MS = 2000              # look for a new version
@@ -885,7 +886,7 @@ class NetromFrame(_NetFrame):
         # PRIO 143 (user 28.12.): the list was empty until a search - it shows every node now, the target orders it
         hint = ttk.Label(self, text=s('nm_nr_hint'), anchor=tk.W, justify=tk.LEFT, wraplength=500)
         hint.pack(fill=tk.X, padx=2)        # wrapped from the start: never asks the window for more width
-        self.bind('<Configure>', lambda e: hint.configure(wraplength=max(200, e.width - 8)), add='+')
+        follow_wrap(self, (hint,), lambda w: max(200, w - 8))
         self.status.pack(side=tk.BOTTOM, fill=tk.X, padx=2)
         pane = ttk.PanedWindow(self, orient=tk.HORIZONTAL)
         pane.pack(fill=tk.BOTH, expand=True)
@@ -1107,7 +1108,7 @@ class FwdFrame(_NetFrame):
         self._why_ticket = 0
         self.why = None                      # the last bbs.route_why_box answer
         self.why_lbl = ttk.Label(self, text='', anchor=tk.W, justify=tk.LEFT)
-        self.why_lbl.bind('<Configure>', lambda e: self.why_lbl.configure(wraplength=max(200, e.width - 8)))
+        follow_wrap(self.why_lbl, (self.why_lbl,), lambda w: max(200, w - 8), add=None)
         self.why_open = ttk.Button(self, text=s('nm_fwd_why_open'), command=self._why_partner)
         self.status.pack(side=tk.BOTTOM, fill=tk.X, padx=2)
         self.body = ttk.Frame(self)

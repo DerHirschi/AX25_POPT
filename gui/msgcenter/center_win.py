@@ -38,6 +38,7 @@ from gui.msgcenter import way_model as wy
 from gui.msgcenter import write_model as wm
 from gui.settings.port_settings.common import text_colors
 from gui import fonts
+from gui.gui_classes.guiCL_wrap import follow_wrap
 import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 WIN_SIZE = (1220, 660)          # fits 1280x720 with the window frame (user rule: no window scroll)
@@ -392,7 +393,7 @@ class MessageCenter(PoPTToplevel):
         # fonts of vps are wider); it takes the page's width and wraps a longer text
         self._status = ttk.Label(page, anchor='w', width=1)
         self._status.pack(side=tk.BOTTOM, fill=tk.X, pady=(4, 0))
-        self._status.bind('<Configure>', lambda e: self._status.configure(wraplength=max(e.width - 4, 50)), add='+')
+        follow_wrap(self._status, (self._status,), lambda w: max(w - 4, 50))
         split = self._split = ttk.PanedWindow(page, orient=tk.HORIZONTAL)
         split.pack(fill=tk.BOTH, expand=True)
         left = ttk.Frame(split, width=TREE_WIDTH)

@@ -15,6 +15,7 @@ from gui.settings import ftext_model as model
 from gui.settings.port_settings.common import show_state, state_color
 from gui.settings.settings_base import SettingsTab
 from gui import fonts
+from gui.gui_classes.guiCL_wrap import set_wrap
 
 
 class FText_Tab(ttk.Frame):
@@ -112,8 +113,8 @@ class FTextSettings(SettingsTab):
     def _wrap_hint(self, event=None):
         """ the hint wraps inside the page (its padding taken off) """
         width = (event.width if event is not None else self.winfo_width()) - 24
-        if width > 100 and int(self._hint.cget('wraplength')) != width:
-            self._hint.configure(wraplength=width)
+        if width > 100:
+            set_wrap(self._hint, width, width + 24)     # GUI-2-200: never swings
 
     def get_form(self) -> dict:
         return {f_id: tab.get_entry() for f_id, tab in self._tablist.items()}

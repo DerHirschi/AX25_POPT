@@ -15,6 +15,7 @@ from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.bbs_gui.bbs_settings.bbs_link import when_done
 from gui.guiMain.ask_again import AskAgain, after_again
+from gui.gui_classes.guiCL_wrap import follow_wrap
 
 USER_COLS = ('call', 'access', 'pw')
 
@@ -89,7 +90,7 @@ class BBSMailAccessSettings(ttk.Frame):
     @staticmethod
     def _follow_width(frame, label, pad: int):
         """ GUI-340 item 6: the label wraps at the width of its frame """
-        frame.bind('<Configure>', lambda e: label.configure(wraplength=max(120, e.width - pad)), add='+')
+        follow_wrap(frame, (label,), lambda w: max(120, w - pad))
 
     # ------------------------------------------------------------------ the window (nothing to save here)
     def has_changes(self) -> bool:

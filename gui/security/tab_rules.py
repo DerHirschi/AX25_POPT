@@ -19,6 +19,7 @@ from gui.security import row_menus as rmenu
 from gui.security import model
 from gui.security.model import tr
 from gui.security.widgets import danger_frame, apply_tags
+from gui.gui_classes.guiCL_wrap import set_wrap
 
 GENERAL = (     # key, type, label key
     ('ban_base_min', int), ('ban_factor', float), ('ban_max_min', int), ('ban_forget_days', int),
@@ -268,7 +269,7 @@ class RulesTab(ttk.Frame):
         except (ValueError, tk.TclError):
             now = 0
         if abs(now - width) > 2:
-            self._rule_help.configure(wraplength=width)
+            set_wrap(self._rule_help, width, event.width)       # GUI-2-200: never swings
 
     def show_sub(self, key: str):
         """ select a sub tab: 'rules', 'protect' or 'system' (own calls, protection on/off) """

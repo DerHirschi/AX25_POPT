@@ -16,6 +16,7 @@ from gui.settings.port_settings.common import show_state, state_color, text_colo
 from gui.tnc_term.remote import RemoteTargets
 from gui.tnc_term.tf_commands import esc_look
 from gui.tnc_term.term_model import TermModel, MAX_LINES
+from gui.gui_classes.guiCL_wrap import follow_wrap
 
 POLL_MS = 50
 POLL_IDLE_MS = 250          # not connected: only the port list may change (review GUI>TNC-2)
@@ -141,7 +142,7 @@ class TncTermWin(PoPTToplevel):
         ttk.Button(hint_row, text=tab('t2e_term_cmds_btn'), command=self.open_commands).pack(side='right')
         self._esc_hint = ttk.Label(hint_row, text=tab('t2e_term_esc_hint'))
         self._esc_hint.pack(side='left', fill='x', expand=True)
-        self._esc_hint.bind('<Configure>', lambda e: self._esc_hint.configure(wraplength=max(e.width, 100)))
+        follow_wrap(self._esc_hint, (self._esc_hint,), lambda w: max(w, 100), add=None)
         self._state_label = ttk.Label(self, text='')
         self._state_label.pack(fill='x', padx=6, pady=(0, 4))
         self._cmd_dialog = None

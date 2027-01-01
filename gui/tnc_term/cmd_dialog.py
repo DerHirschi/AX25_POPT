@@ -9,6 +9,7 @@ import tkinter.font as tkfont
 from tkinter import ttk
 
 from gui.tnc_term.tf_commands import rows
+from gui.gui_classes.guiCL_wrap import follow_wrap
 
 COLUMNS = ('cmd', 'range', 'effect')
 HEADS = {'cmd': 't2e_term_cmds_col_cmd', 'range': 't2e_term_cmds_col_range', 'effect': 't2e_term_cmds_col_effect'}
@@ -27,7 +28,7 @@ class TfCommandsDialog:
         body.pack(fill='both', expand=True)
         self._hint = ttk.Label(body, text=tab('t2e_term_cmds_hint'))
         self._hint.pack(fill='x', pady=(0, 4))
-        self._hint.bind('<Configure>', lambda e: self._hint.configure(wraplength=max(e.width, 100)))
+        follow_wrap(self._hint, (self._hint,), lambda w: max(w, 100), add=None)
         lists = ttk.Frame(body)
         lists.pack(fill='both', expand=True)
         data = rows(tab)

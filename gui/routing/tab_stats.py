@@ -17,6 +17,7 @@ from fnc.str_fnc import get_strTab
 from gui import FigureCanvasTkAgg
 from gui.plots.compact_toolbar import CompactToolbar
 from gui.routing.common import SortableTree, palette, theme_background, is_dark, fmt_bytes
+from gui.gui_classes.guiCL_wrap import follow_wrap
 import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 RANGES = (1, 7, 30, 90)
@@ -75,7 +76,7 @@ class StatsTab(ttk.Frame):
         self._info = ttk.Label(self, text=s('rt_stats_hint'), justify=tk.LEFT)
         self._info.pack(fill=tk.X, padx=6)
         # wrap at the tab width: long hints (FR, wider fonts) must not widen the window (GUI-2>NETROM-6)
-        self._info.bind('<Configure>', lambda e: self._info.configure(wraplength=max(200, e.width - 4)))
+        follow_wrap(self._info, (self._info,), lambda w: max(200, w - 4), add=None)
         pane = ttk.PanedWindow(self, orient=tk.VERTICAL)
         pane.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
         chart = ttk.Frame(pane)

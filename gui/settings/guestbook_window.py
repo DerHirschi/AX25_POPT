@@ -24,6 +24,7 @@ from tkinter import messagebox, ttk
 from gui.guiMain import ui_access
 from gui.settings import guestbook_model as gm
 from gui.settings.port_settings.common import show_state
+from gui.gui_classes.guiCL_wrap import follow_wrap
 
 COLS = (('pin', 'gbw_col_pin', 56, tk.CENTER), ('nr', 'gbw_col_nr', 56, tk.E), ('time', 'gbw_col_time', 128, tk.W),
         ('call', 'gbw_col_call', 96, tk.W), ('text', 'gbw_col_text', 380, tk.W))
@@ -154,8 +155,7 @@ class GuestbookWindow(tk.Toplevel):
         self.btn_refresh.grid(row=0, column=0, sticky='w')
         low.columnconfigure(1, weight=1)
         ttk.Button(low, text=self._tr('close'), command=self.close).grid(row=0, column=2, sticky='e')
-        page.bind('<Configure>', lambda e: [lbl.configure(wraplength=max(240, e.width - 24))
-                                            for lbl in (self._head, self._msg)])
+        follow_wrap(page, (self._head, self._msg), lambda w: max(240, w - 24), add=None)
         self._text_changed()
 
     # ------------------------------------------------------------------ state

@@ -26,6 +26,7 @@ from gui.settings import converse_model as model
 from gui.settings.port_settings.common import show_state, state_color
 from gui.settings.port_settings.radio_ports import radio_cfg_ids
 from gui.settings.settings_base import SettingsTab
+from gui.gui_classes.guiCL_wrap import follow_wrap, set_wrap
 
 _MODES = ('l2', 'l4', 'accept', 'tcp')
 _FALLBACKS = ('', 'l2', 'l4')
@@ -205,7 +206,7 @@ class ConverseSettings(SettingsTab):
         """ U7-8: the host link limits (host_limits), each with its built-in value beside it """
         hint = ttk.Label(parent, text=self._get('cv_limits_hint'), anchor='w', justify='left', wraplength=600)
         hint.grid(row=0, column=0, sticky='we')
-        hint.bind('<Configure>', lambda e: hint.configure(wraplength=max(200, e.width - 8)))
+        follow_wrap(hint, (hint,), lambda w: max(200, w - 8), add=None)
         grid = ttk.Frame(parent)
         grid.grid(row=1, column=0, sticky='w', pady=(6, 0))
         self._limit_vars = {}
@@ -273,8 +274,7 @@ class ConverseSettings(SettingsTab):
                 limit = max(120, widest[col] - (-(-excess * widest[col] // share)) - 4) if excess > 0 else 0
                 for name in lst:
                     wrap = limit if limit and own[name] > limit else 0
-                    if int(float(str(name.cget('wraplength') or 0))) != wrap:
-                        name.configure(wraplength=wrap)
+                    set_wrap(name, wrap, room)      # GUI-2-200: never swings (0 = no wrap, as before)
         except (tk.TclError, ValueError):
             pass
 

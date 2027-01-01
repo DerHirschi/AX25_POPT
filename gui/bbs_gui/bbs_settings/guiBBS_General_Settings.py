@@ -20,6 +20,7 @@ from gui.bbs_gui.bbs_settings.import_line import ImportLine
 from gui.gui_classes.guiCL_tooltip import attach_texts
 from gui.guiMain.ask_again import AskAgain, after_again
 from gui.settings.settings_base import SettingsTab
+from gui.gui_classes.guiCL_wrap import follow_wrap
 
 ENTRY_WIDTH = 14
 LIST_WIDTH = 40
@@ -89,7 +90,7 @@ class BBSGeneralSettings(SettingsTab):
         note = ttk.Label(web, text=self._get('bbs_web_bl_dist_empty'), wraplength=360, justify='left')
         note.grid(row=row, column=0, columnspan=2, sticky='w')
         # R65 L7: wrap with the group's width (one line less in ru/uk: room for the mail footer line)
-        web.bind('<Configure>', lambda e: note.configure(wraplength=max(200, e.width - 24)), add='+')
+        follow_wrap(web, (note,), lambda w: max(200, w - 24))
         # UDB GET: moved to the user DB sync window (PRIO 122 S1, udbsync.get_enabled_set)
         self._build_mid(mid)
         self._build_footer(cols[1], 4)        # under local, block, web, copy
@@ -209,8 +210,7 @@ class BBSGeneralSettings(SettingsTab):
             self._vars[key] = var
             self._tip(entry, key)
         # R65 L7: wrap with the half the group really has (ru: one line, room for the mail footer line)
-        frame.bind('<Configure>', lambda e: [lbl.configure(wraplength=max(PAIR_LABEL_WRAP, e.width // 2 - 16))
-                                             for lbl in labels], add='+')
+        follow_wrap(frame, labels, lambda w: max(PAIR_LABEL_WRAP, w // 2 - 16))
         return row + 2
 
     def _check(self, frame, key, value, row) -> int:
@@ -246,8 +246,7 @@ class BBSGeneralSettings(SettingsTab):
         var = tk.StringVar(self, value=value)
         entry = ttk.Entry(line, textvariable=var, width=5)
         entry.grid(row=0, column=1, sticky='e', padx=(6, 0))
-        line.bind('<Configure>', lambda e: label.configure(
-            wraplength=max(80, e.width - entry.winfo_reqwidth() - 12)), add='+')
+        follow_wrap(line, (label,), lambda w: max(80, w - entry.winfo_reqwidth() - 12))
         self._vars['fwd_balance_fail_h'] = var
         self._tip(entry, 'fwd_balance_fail_h')
 

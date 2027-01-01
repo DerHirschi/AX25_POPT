@@ -14,6 +14,7 @@ from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings import digi_model as model
 from gui.settings.port_settings.common import state_color
 from gui.settings.settings_base import SettingsTab
+from gui.gui_classes.guiCL_wrap import set_wrap
 
 
 HINT_WRAP_MIN = 240           # px, start width of the group hints
@@ -77,9 +78,8 @@ class DIGI_cfg_Tab(ttk.Frame):
 
     @staticmethod
     def _wrap_hint(hint, width):
-        width = max(HINT_WRAP_MIN, width - HINT_WRAP_PAD)
-        if int(hint.cget('wraplength')) != width:
-            hint.configure(wraplength=width)
+        # GUI-2-200 (Mac, NL 'Stroomregeling'): the new wrap resized the group and swung for minutes - set_wrap
+        set_wrap(hint, max(HINT_WRAP_MIN, width - HINT_WRAP_PAD), width)
 
     def _check(self, frame, row, key, text_key, managed=True):
         widget = ttk.Checkbutton(frame, text=self._get(text_key), variable=self._vars[key], command=self._set_states)

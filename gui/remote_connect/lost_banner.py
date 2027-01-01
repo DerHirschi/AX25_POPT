@@ -6,6 +6,7 @@ packed above everything else of the main window; it wraps instead of growing wid
 """
 import tkinter as tk
 from tkinter import ttk
+from gui.gui_classes.guiCL_wrap import set_wrap
 
 WRAP = 900
 
@@ -27,9 +28,10 @@ class LostBanner:
     def _wrap(self, _event=None):
         """ the sentence's line length: what the window leaves beside the button (never wider than WRAP) """
         try:
-            free = self.frame.winfo_width() - self.button.winfo_reqwidth() - 32
+            width = self.frame.winfo_width()
+            free = width - self.button.winfo_reqwidth() - 32
             if free > 100:
-                self.label.configure(wraplength=min(WRAP, free))
+                set_wrap(self.label, min(WRAP, free), width)      # GUI-2-200: never swings
         except tk.TclError:
             pass                        # the window is closing
 

@@ -38,6 +38,7 @@ from gui.routing import param_tips as pt
 from gui.routing import share_model as sm
 from gui.routing import reach_model, stab_model
 from gui.routing import ip_servers_model as ism
+from gui.gui_classes.guiCL_wrap import follow_wrap
 
 # (key, string key); TNN PARMS number in the text
 WRAP_PARAM = 285           # px: long parameter names wrap (FR/ES/PT/UK with wider fonts, all-language fit test);
@@ -811,8 +812,7 @@ class ConfigTab(ttk.Frame):
         Tooltip(nets, s('rt_tip_ip_allowed_nets'))
         self._srv_warn = ttk.Label(box, text=s('rt_ip_servers_warn'), foreground=palette(self)['down'],
                                    wraplength=WRAP_SERVERS, justify=tk.LEFT)
-        box.bind('<Configure>', lambda e: self._srv_warn.configure(wraplength=max(WRAP_SERVERS, e.width - 12)),
-                 add='+')
+        follow_wrap(box, (self._srv_warn,), lambda w: max(WRAP_SERVERS, w - 12))
         self._srv_warn.grid(row=row + 1, column=0, columnspan=span + 1, sticky='w', pady=(2, 0))
 
     def _collect_ip_servers(self) -> tuple:
@@ -840,7 +840,7 @@ class ConfigTab(ttk.Frame):
         param_tip(pt.auto_key('enabled'), main)
         hint = ttk.Label(frame, text=s('rt_hint_auto'), wraplength=760, justify=tk.LEFT)
         hint.pack(fill=tk.X, anchor='w', padx=8, pady=(2, 2))
-        hint.bind('<Configure>', lambda e: hint.configure(wraplength=max(400, e.width - 4)), add='+')
+        follow_wrap(hint, (hint,), lambda w: max(400, w - 4))
         row = ttk.Frame(frame)
         row.pack(fill=tk.X, anchor='nw', padx=4)
         ports = ttk.LabelFrame(row, text=s('rt_auto_ports'), padding=6)

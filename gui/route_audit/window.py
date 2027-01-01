@@ -41,6 +41,7 @@ from gui.netmap import model as model_netmap
 from gui.netmap.chain_panel import ChainPanel
 from gui.route_audit import chains as cc
 from gui.route_audit import take_over
+from gui.gui_classes.guiCL_wrap import follow_wrap
 
 POLL_MS = 100
 EXPORT = object()                   # inbox marker: result of a CSV export (not a hub generation)
@@ -239,8 +240,7 @@ class RouteAuditWindow(PoPTToplevel):
         self._overview_hint = ttk.Label(self._overview_box, text=s('ra_overview_hint'), anchor=tk.W, justify=tk.LEFT,
                                         wraplength=500)
         self._overview_hint.pack(fill=tk.X, pady=(8, 0))
-        self._overview_box.bind('<Configure>', lambda e: self._overview_hint.configure(
-            wraplength=max(200, e.width - 8)), add='+')
+        follow_wrap(self._overview_box, (self._overview_hint,), lambda w: max(200, w - 8))
         self._other_box = ttk.Frame(body)               # packed instead of _routes_box on another sub tab
         self._note = ttk.Label(self._other_box, text='', anchor=tk.W, justify=tk.LEFT)
         self._note.pack(fill=tk.X, pady=(4, 0))

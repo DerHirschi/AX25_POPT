@@ -24,6 +24,7 @@ from gui.gui_classes.guiCL_row_menu import RowMenu, station_monitor_entry, userd
 from gui.gui_classes.guiCL_flow import FlowColumns, side_by_side
 from gui.gui_classes.guiCL_tooltip import CellTip, Tooltip
 from gui.guiToplevelBase import PoPTToplevel
+from gui.gui_classes.guiCL_wrap import follow_wrap
 
 REFRESH_MS = 2000
 
@@ -412,8 +413,7 @@ class ConverseWin(PoPTToplevel):
         # the whole topic, wrapped to the width of the page (no window scroll; long topics take lines)
         self._chan_topic = ttk.Label(tab, anchor='w', justify='left')
         self._chan_topic.pack(fill='x', pady=(0, 4))
-        self._chan_topic.bind('<Configure>', lambda e: self._chan_topic.configure(wraplength=max(200, e.width - 8)),
-                              add='+')
+        follow_wrap(self._chan_topic, (self._chan_topic,), lambda w: max(200, w - 8))
         self._members = self._table(tab, MEMBER_COLS, height=5)       # R72: room for the command line (min size)
         self._members.pack(fill='both', expand=True)
         flow = self._flow(tab, gap=4)               # wraps at the minimum size (vps DejaVu)
@@ -469,8 +469,7 @@ class ConverseWin(PoPTToplevel):
             self._flag_vars[flag] = var
         self._par_hint = ttk.Label(under, anchor='w', justify='left')
         self._par_hint.pack(side='left', fill='x', expand=True, padx=(4, 0))
-        self._par_hint.bind('<Configure>', lambda e: self._par_hint.configure(wraplength=max(200, e.width - 8)),
-                            add='+')
+        follow_wrap(self._par_hint, (self._par_hint,), lambda w: max(200, w - 8))
         self._flag_chan = None              # the channel the ticks show (set again on a channel or command change)
         self._cmd_changed()
 
@@ -544,7 +543,7 @@ class ConverseWin(PoPTToplevel):
         tab = ttk.Frame(parent)
         hint = ttk.Label(tab, text=tr('cw_rights_hint'), anchor='w', wraplength=700, justify='left')
         hint.pack(fill='x')
-        hint.bind('<Configure>', lambda e: hint.configure(wraplength=max(200, min(700, e.width - 8))))
+        follow_wrap(hint, (hint,), lambda w: max(200, min(700, w - 8)), add=None)
         cols = ttk.Frame(tab)
         cols.pack(fill='both', expand=True, pady=(6, 0))
         left = ttk.Frame(cols)
@@ -701,7 +700,7 @@ class ConverseWin(PoPTToplevel):
         flow.start()
         hint = ttk.Label(tab, text=tr('cw_trace_hint_b'), anchor='w', justify='left')
         hint.pack(fill='x', pady=(4, 4))
-        hint.bind('<Configure>', lambda e: hint.configure(wraplength=max(200, e.width - 8)))
+        follow_wrap(hint, (hint,), lambda w: max(200, w - 8), add=None)
         box = ttk.Frame(tab)
         box.pack(fill='both', expand=True)
         self._trace_text = tk.Text(box, height=20, wrap='none', state='disabled')

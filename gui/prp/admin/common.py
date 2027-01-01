@@ -9,6 +9,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 
 from .theme import tr, theme_bg, fmt_duration, fmt_bytes, fmt_age
+from gui.gui_classes.guiCL_wrap import follow_wrap
 
 # Ab dieser geschätzten Dauer wird vor dem Senden nachgefragt
 ASK_ABOVE_SECONDS = 120
@@ -16,7 +17,7 @@ ASK_ABOVE_SECONDS = 120
 
 def wrap_to_width(label):
     """ ttk.Label bricht auf seine tatsächliche Breite um (statt fester wraplength) """
-    label.bind('<Configure>', lambda e: label.configure(wraplength=max(80, e.width)), add='+')
+    follow_wrap(label, (label,), lambda w: max(80, w))
 
 
 class TabBase(ttk.Frame):

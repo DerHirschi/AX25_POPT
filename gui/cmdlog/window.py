@@ -13,6 +13,7 @@ from cfg.logger_config import logger
 from gui.cmdlog import model
 from gui.guiMain.ui_access import core_query_then
 from gui.guiToplevelBase import PoPTToplevel
+from gui.gui_classes.guiCL_wrap import follow_wrap
 
 
 class CmdLogWindow(PoPTToplevel):
@@ -84,7 +85,7 @@ class CmdLogWindow(PoPTToplevel):
         self._status = ttk.Label(foot, text='', anchor=tk.W, justify=tk.LEFT)
         self._status.pack(side=tk.LEFT, fill=tk.X, expand=True)
         # rows, more, gap and error in one line are wider than the window in some languages: wrap at its width
-        self._status.bind('<Configure>', lambda e: e.widget.configure(wraplength=max(e.width - 4, 100)))
+        follow_wrap(self._status, (self._status,), lambda w: max(w - 4, 100), add=None)
 
     # ================================================================ filter
     def _filter(self) -> model.Filter:

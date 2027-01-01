@@ -17,6 +17,7 @@ from gui.bbs_gui.bbs_settings import partner_model as pm
 from gui.bbs_gui.bbs_settings.bbs_link import BBS_OFF
 from gui.guiMain.ask_again import AskAgain, after_again
 from gui.settings.port_settings.common import show_state
+from gui.gui_classes.guiCL_wrap import follow_wrap
 
 POLL_MS = 100
 DETAIL_WRAP = 640                  # start value; then the window's width
@@ -81,8 +82,7 @@ class BBSSuggestDialog(tk.Toplevel):
         self._msg.grid(row=3, column=0, columnspan=2, sticky='w', pady=(4, 0))
         ttk.Style(self).configure(BTN_STYLE, wraplength=BTN_WRAP, justify=tk.CENTER)
         # the texts wrap at the window's width, not at a fixed one (DEV-GUI NIT on BS2)
-        page.bind('<Configure>', lambda e: [lbl.configure(wraplength=max(200, e.width - 24))
-                                            for lbl in (hint, self._detail, self._msg)])
+        follow_wrap(page, (hint, self._detail, self._msg), lambda w: max(200, w - 24), add=None)
         btns = ttk.Frame(page)
         btns.grid(row=4, column=0, columnspan=2, sticky='we', pady=(8, 0))
         self._btn = {}

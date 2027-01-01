@@ -18,6 +18,7 @@ Tk thread; Python >= 3.8.
 import tkinter as tk
 from dataclasses import dataclass, field
 from tkinter import ttk
+from gui.gui_classes.guiCL_wrap import follow_wrap
 
 TREE_ROWS = 4
 LABEL_WRAP = 420
@@ -79,8 +80,7 @@ class ChainPanel(ttk.LabelFrame):
         # wrapped from the start: a long chain never asks the window for more width (fit tests)
         self.label = ttk.Label(row, text='', anchor=tk.W, justify=tk.LEFT, wraplength=LABEL_WRAP)
         self.label.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=4)
-        row.bind('<Configure>', lambda e: self.label.configure(wraplength=max(120, e.width - self._buttons_w())),
-                 add='+')
+        follow_wrap(row, (self.label,), lambda w: max(120, w - self._buttons_w()))
 
     def _buttons_w(self) -> int:
         return self.copy_btn.winfo_width() + self.connect_btn.winfo_width() + 16

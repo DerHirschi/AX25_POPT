@@ -15,6 +15,7 @@ import contextlib
 import logging
 import tkinter as tk
 from tkinter import ttk
+from gui.gui_classes.guiCL_wrap import follow_wrap
 
 logger = logging.getLogger('PoPT')
 
@@ -219,7 +220,7 @@ def _note(top, text: str):
         old.destroy()
     note = ttk.Label(top, text=text, foreground='red', justify=tk.LEFT, name=NOTE_NAME,
                      wraplength=max(NOTE_WRAP_MIN, top.winfo_width() - 16))
-    note.bind('<Configure>', lambda e: note.configure(wraplength=max(NOTE_WRAP_MIN, e.width - 8)), add='+')
+    follow_wrap(note, (note,), lambda w: max(NOTE_WRAP_MIN, w - 8))
     packed = [w for w in top.pack_slaves() if w is not note]
     if packed or not top.grid_slaves():
         if packed:

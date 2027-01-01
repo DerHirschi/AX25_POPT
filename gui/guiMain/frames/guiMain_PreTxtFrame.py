@@ -11,6 +11,7 @@ from gui.guiMain.frames import text_font
 from gui.guiMain.chan_mine import chan_free, net_operator
 from gui.guiMain.chan_refusal import chan_call, show_line, show_refusal
 from gui.guiMain.ui_access import channel_snap, channel_state, core_call, core_query, core_query_why, snapshot
+from gui.gui_classes.guiCL_wrap import follow_wrap
 
 
 CTRL_Z = '\x1a'          # GUI-307: end of a mail text (FBB, PoPT-BBS bbs_submit.end_of_text)
@@ -47,11 +48,11 @@ class PreTxtFrame(ttk.Frame):
         self._hint_lbl = ttk.Label(self._hint_f, textvariable=self._hint_var, anchor='w', justify='left', width=1)
         self._hint_lbl.pack(side='left', fill='x', expand=True, padx=(4, 4))
         # the text wraps to the room left of the button (the input pane can be narrow; no width of its own)
-        self._hint_lbl.bind('<Configure>', lambda e: self._hint_lbl.configure(wraplength=max(e.width - 4, 60)))
+        follow_wrap(self._hint_lbl, (self._hint_lbl,), lambda w: max(w - 4, 60), add=None)
         # GUI-605: a text longer than the core takes is not shared and not cut - one line says so
         self._note_var = tk.StringVar(self)
         self._note_lbl = ttk.Label(self, textvariable=self._note_var, anchor='w', justify='left', width=1)
-        self._note_lbl.bind('<Configure>', lambda e: self._note_lbl.configure(wraplength=max(e.width - 4, 60)))
+        follow_wrap(self._note_lbl, (self._note_lbl,), lambda w: max(w - 4, 60), add=None)
         self._inp_txt = tk.Text(text_frame,
                                background=DEF_QSO_SYSMSG_BG,
                                foreground=DEF_QSO_SYSMSG_FG,

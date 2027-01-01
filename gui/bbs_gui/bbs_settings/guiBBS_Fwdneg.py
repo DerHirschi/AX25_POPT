@@ -23,6 +23,7 @@ from gui.bbs_gui.bbs_settings.bbs_link import BBS_OFF
 from gui.bbs_gui.bbs_settings.guiBBS_Suggest import BTN_STYLE, BTN_WRAP, POLL_MS, info_text
 from gui.gui_classes.guiCL_tooltip import attach_texts
 from gui.settings.port_settings.common import show_state
+from gui.gui_classes.guiCL_wrap import follow_wrap
 
 KINDS = ('AUTH', 'CODE')
 WRAP = 560
@@ -128,8 +129,7 @@ class BBSFwdnegDialog(tk.Toplevel):
         ttk.Button(page, text=self._tr('close'), style=BTN_STYLE, command=self.close) \
             .grid(row=8, column=0, sticky='e', pady=(8, 0))
         self._tips = [attach_texts(self._btn['start'], self._tr('bbs_fwdneg_tip'))]
-        page.bind('<Configure>', lambda e: [lbl.configure(wraplength=max(200, e.width - 24))
-                                            for lbl in (hint, self._msg)])
+        follow_wrap(page, (hint, self._msg), lambda w: max(200, w - 24), add=None)
         self._kind_changed()
         self._update_buttons()
 

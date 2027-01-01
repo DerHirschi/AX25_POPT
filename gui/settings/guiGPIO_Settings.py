@@ -25,6 +25,7 @@ from gui.settings.gpio_remote_frame import RemoteGpioFrame
 from gui.settings.guiGPIO_PinSetup import GPIO_pinSetup
 from gui.settings.port_settings.common import state_color
 from gui.settings.settings_base import SettingsTab
+from gui.gui_classes.guiCL_wrap import set_wrap
 from poptGPIO.gpio_fnc import is_gpio_init, get_gpio_val, is_gpio_device
 from poptGPIO.pinctl_fnc import is_pinctrl_device, get_pinctrl_val
 
@@ -179,8 +180,7 @@ class GPIOSettings(SettingsTab):
             return
         wrap = max(200, min(HINT_WRAP, int(event.width) - 12))
         try:
-            if int(str(self._hint.cget('wraplength')) or 0) != wrap:
-                self._hint.configure(wraplength=wrap)
+            set_wrap(self._hint, wrap, event.width)     # GUI-2-200: never swings
         except (tk.TclError, ValueError):       # destroyed meanwhile / a screen distance: set it anew
             pass
 

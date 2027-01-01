@@ -22,6 +22,7 @@ from fnc.str_fnc import format_number, zeilenumbruch, zeilenumbruch_lines, get_s
 from gui.guiMsgBoxes import open_file_dialog, save_file_dialog, WarningMsg
 from gui.gui_classes.guiRightClick_Menu import ContextMenu
 from gui import fonts
+from gui.gui_classes.guiCL_wrap import follow_wrap
 
 
 SAVE_WAIT_S = 30           # no job_done after this long: the save counts as failed (core gone or stuck)
@@ -538,7 +539,7 @@ class BBS_newMSG(tk.Toplevel):
         ttk.Label(self._attach_frame, text=self._getTabStr('mc_att_label')).pack(side=tk.LEFT, expand=False)
         self._attach_lbl = ttk.Label(self._attach_frame, text='', anchor='w', justify='left', width=1)
         # wraps at its own width: a long reason never widens the window, it takes a second line from the text
-        self._attach_lbl.bind('<Configure>', lambda e: self._attach_lbl.configure(wraplength=max(80, e.width - 4)))
+        follow_wrap(self._attach_lbl, (self._attach_lbl,), lambda w: max(80, w - 4), add=None)
         self._attach_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(8, 8))
         self._attach_tip = self._add_tip(self._attach_lbl, '')
         ttk.Button(self._attach_frame, text=self._getTabStr('mc_att_remove'), command=self._btn_attach_remove
