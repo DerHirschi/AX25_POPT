@@ -71,7 +71,7 @@ STR_TABLE = {
          '-= Das ist Connect Nr. $connNr. =-\n'
          '-= $ver - Max-Frame: $parmMaxFrame - Pac-Len: $parmPacLen =-\n'
          '\n'
-         ' # Letzer Login am: $lastConnDate um: $lastConnTime\n'
+         ' # Letzter Login am: $lastConnDate um: $lastConnTime\n'
          '\n'),
         # ENG
         ('\n'
@@ -81,7 +81,7 @@ STR_TABLE = {
          "-= That's your connect No. $connNr. =-\n"
          '-= $ver - Max-Frame: $parmMaxFrame - Pac-Len: $parmPacLen =-\n'
          '\n'
-         ' # Last Login at: $lastConnDate um: $lastConnTime\n'
+         ' # Last login on: $lastConnDate at: $lastConnTime\n'
          '\n'),
         # NL
         ('\n'
@@ -91,7 +91,7 @@ STR_TABLE = {
          '-= Dit is Connect Nr. $connNr. =-\n'
          '-= $ver - Max-Frame: $parmMaxFrame - Pac-Len: $parmPacLen =-\n'
          '\n'
-         ' # Laatste Login op: $lastConnDate um: $lastConnTime\n'
+         ' # Laatste login op: $lastConnDate om: $lastConnTime\n'
          '\n'),
         # FR
         ('\n'
@@ -105,23 +105,23 @@ STR_TABLE = {
          '\n'),
         # CZ
         ('\n'
-         '-= Hallo $destName, =-\n'
-         '-= willkommen bei $ownCall ($distance km), =-\n'
-         '-= auf Terminal-Kanal $channel <> Port $portNr. =-\n'
-         '-= Das ist Connect Nr. $connNr. =-\n'
+         '-= Ahoj $destName, =-\n'
+         '-= vítej u $ownCall ($distance km), =-\n'
+         '-= na terminálovém kanálu $channel <> Port $portNr. =-\n'
+         '-= Toto je Connect č. $connNr. =-\n'
          '-= $ver - Max-Frame: $parmMaxFrame - Pac-Len: $parmPacLen =-\n'
          '\n'
-         ' # Letzer Login am: $lastConnDate um: $lastConnTime\n'
+         ' # Poslední login: $lastConnDate v: $lastConnTime\n'
          '\n'),
         # PL
         ('\n'
-         '-= Hallo $destName, =-\n'
-         '-= willkommen bei $ownCall ($distance km), =-\n'
-         '-= auf Terminal-Kanal $channel <> Port $portNr. =-\n'
-         '-= Das ist Connect Nr. $connNr. =-\n'
+         '-= Cześć $destName, =-\n'
+         '-= witaj w $ownCall ($distance km), =-\n'
+         '-= na kanale terminala $channel <> Port $portNr. =-\n'
+         '-= To jest Connect nr $connNr. =-\n'
          '-= $ver - Max-Frame: $parmMaxFrame - Pac-Len: $parmPacLen =-\n'
          '\n'
-         ' # Letzer Login am: $lastConnDate um: $lastConnTime\n'
+         ' # Ostatni login: $lastConnDate o: $lastConnTime\n'
          '\n'),
         # PT
         ('\n'
@@ -131,37 +131,37 @@ STR_TABLE = {
          '-= É a ligação Nr. $connNr. =-\n'
          '-= $ver - Max-Frame: $parmMaxFrame - Pac-Len: $parmPacLen =-\n'
          '\n'
-         ' # Última ligação em: $lastConnDate um: $lastConnTime\n'
+         ' # Última ligação em: $lastConnDate às: $lastConnTime\n'
          '\n'),
         # IT
         ('\n'
-         '-= Hallo $destName, =-\n'
-         '-= willkommen bei $ownCall ($distance km), =-\n'
-         '-= auf Terminal-Kanal $channel <> Port $portNr. =-\n'
-         '-= Das ist Connect Nr. $connNr. =-\n'
+         '-= Ciao $destName, =-\n'
+         '-= benvenuto su $ownCall ($distance km), =-\n'
+         '-= sul canale terminale $channel <> Port $portNr. =-\n'
+         '-= Questo è il Connect n. $connNr. =-\n'
          '-= $ver - Max-Frame: $parmMaxFrame - Pac-Len: $parmPacLen =-\n'
          '\n'
-         ' # Letzer Login am: $lastConnDate um: $lastConnTime\n'
-         'v'),
-        # ??????
-        ('\n'
-         '-= Hallo $destName, =-\n'
-         '-= willkommen bei $ownCall ($distance km), =-\n'
-         '-= auf Terminal-Kanal $channel <> Port $portNr. =-\n'
-         '-= Das ist Connect Nr. $connNr. =-\n'
-         '-= $ver - Max-Frame: $parmMaxFrame - Pac-Len: $parmPacLen =-\n'
-         '\n'
-         ' # Letzer Login am: $lastConnDate um: $lastConnTime\n'
+         ' # Ultimo login il: $lastConnDate alle: $lastConnTime\n'
          '\n'),
-        # ??????
+        # RU
         ('\n'
-         '-= Hallo $destName, =-\n'
-         '-= willkommen bei $ownCall ($distance km), =-\n'
-         '-= auf Terminal-Kanal $channel <> Port $portNr. =-\n'
-         '-= Das ist Connect Nr. $connNr. =-\n'
+         '-= Привет $destName, =-\n'
+         '-= добро пожаловать на $ownCall ($distance km), =-\n'
+         '-= на терминальном канале $channel <> Port $portNr. =-\n'
+         '-= Это Connect № $connNr. =-\n'
          '-= $ver - Max-Frame: $parmMaxFrame - Pac-Len: $parmPacLen =-\n'
          '\n'
-         ' # Letzer Login am: $lastConnDate um: $lastConnTime\n'
+         ' # Последний login: $lastConnDate в: $lastConnTime\n'
+         '\n'),
+        # UA
+        ('\n'
+         '-= Привіт $destName, =-\n'
+         '-= ласкаво просимо до $ownCall ($distance km), =-\n'
+         '-= на термінальному каналі $channel <> Port $portNr. =-\n'
+         '-= Це Connect № $connNr. =-\n'
+         '-= $ver - Max-Frame: $parmMaxFrame - Pac-Len: $parmPacLen =-\n'
+         '\n'
+         ' # Останній login: $lastConnDate о: $lastConnTime\n'
          '\n'),
     ),
 
