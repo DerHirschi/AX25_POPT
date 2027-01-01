@@ -16,6 +16,7 @@ Each client profile (tests/hunt_telnet_r83_lib.py) logs in once on a real Telnet
 
 Start:  suite.sh -v tests.test_hunt_telnet_client_r83
 """
+import time
 import unittest
 
 from tests import hunt_telnet_r83_lib as lib
@@ -32,7 +33,8 @@ def _pw(name) -> str:
     return PASSWORD % (sorted(CALLS).index(name) + 1)
 
 
-EXTRA = {'MD3TNY': 'Hunt-Tn83-Pw-Y1', 'MD3TNZ': 'Hunt-Tn83-Pw-Z1'}
+EXTRA = {'MD3TNY': 'Hunt-Tn83-Pw-Y1', 'MD3TNZ': 'Hunt-Tn83-Pw-Z1', 'MD3TNV': 'Hunt-Tn83-Pw-V1',
+         'MD3TNW': 'Hunt-Tn83-Pw-W1'}
 NODE_INST = {}
 
 
@@ -261,6 +263,48 @@ class TestLoginAndOptionsAfter(TelnetClientsBase):
         client.pump(0.5)
         self.assertEqual(client.out_problems(start), [])
         self.assertNotIn(b'QZDE', bytes(client.data[start:]))
+
+    def echo_answers(self, client, n0):
+        return [(lib.NAMES[c], o) for _p, c, o in client.neg[n0:] if o == lib.ECHO]
+
+    def test_do_dont_do_gets_wont_again(self):
+        """ TN83-1, decision of the coordination: a DO after a DONT is a new request and gets a WONT again """
+        client = lib.Client(self.tcp, lib.SgaKeep())
+        self.addCleanup(client.close)
+        lib.login(client, 'MD3TNV', EXTRA['MD3TNV'], NODE)
+        n0 = len(client.neg)
+        for word in (lib.DO, lib.DONT, lib.DO):
+            client.sock.sendall(lib.iac(word, lib.ECHO))
+            client.pump(0.8)
+        self.assertEqual(self.echo_answers(client, n0), [('WONT', lib.ECHO)] * 2,
+                         'DO, DONT, DO ECHO after the login')
+
+    def test_do_dont_ping_pong_bounded_then_answered_again(self):
+        """ TN83-1: a fast DO/DONT ping-pong gets at most ~3 answers per option in 10 s (at least 1), the session
+        goes on; after the window a DO is answered again """
+        client = lib.Client(self.tcp, lib.SgaKeep())
+        self.addCleanup(client.close)
+        start = lib.login(client, 'MD3TNW', EXTRA['MD3TNW'], NODE)
+        n0 = len(client.neg)
+        t0 = time.monotonic()
+        for _ in range(20):
+            client.sock.sendall(lib.iac(lib.DO, lib.ECHO) + lib.iac(lib.DONT, lib.ECHO))
+            client.pump(0.05)
+        client.pump(1.0)
+        answers = self.echo_answers(client, n0)
+        self.assertGreaterEqual(len(answers), 1, 'no answer at all to the ping-pong')
+        self.assertLessEqual(len(answers), 3, 'ping-pong not bounded: %d answers %r' % (len(answers), answers))
+        p0 = len(client.data)
+        client.line(b'QZPP')
+        client.read_until(lib.PROMPT % NODE.encode(), p0)
+        left = 10.5 - (time.monotonic() - t0)
+        if left > 0:
+            client.pump(left)
+        n1 = len(client.neg)
+        client.sock.sendall(lib.iac(lib.DO, lib.ECHO))
+        client.pump(2.0)
+        self.assertEqual(self.echo_answers(client, n1), [('WONT', lib.ECHO)], 'DO after the 10 s window')
+        self.assertEqual(client.out_problems(start), [])
 
     def test_sga_words_after_login_no_loop(self):
         """ DO SGA / DONT SGA / DO SGA crossing after the login: each change answered once, session alive """

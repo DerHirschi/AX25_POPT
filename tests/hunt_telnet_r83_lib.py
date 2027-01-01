@@ -414,7 +414,9 @@ class Client:
         """ bytes that must not come back after the login: control echo, CR without LF """
         data = bytes(self.data[start:])
         bad = sorted({'0x%02x' % b for b in data if b in BAD_OUT})
-        for m in re.finditer(rb'\r(?!\n)', data[:-1]):
+        for m in re.finditer(rb'\r(?!\n)', data):
+            if m.start() == len(data) - 1:
+                break               # the last byte: its LF may still come
             bad.append('CR without LF at %d: %r' % (m.start(), data[max(0, m.start() - 20):m.start() + 20]))
             break
         return bad
