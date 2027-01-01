@@ -177,7 +177,9 @@ An L3 payload longer than 256 bytes (for example a NODES or RIF frame; IP datagr
 on NET/ROM routes since R42, see `netrom_popt_deviations.md` 3.6) is sent as several I frames with PID 0x08 of at most 256 bytes. The first segment carries
 `0x80 | n` and the original PID, each following one `n`, where `n` is the number of segments still to come. The
 receiver collects the segments per link until `n` is 0. At most 127 following segments; a larger payload is not
-sent.
+sent. Each following segment must carry exactly the count after the one before (R83, AX83-5); a lost, doubled or
+swapped segment drops the packet, the rest of it is ignored until the next first segment (counter `errors`). Up
+to R83 every following segment was appended: a gap or a copy handed one wrong packet to L3.
 
 ## 9. Compatibility summary
 

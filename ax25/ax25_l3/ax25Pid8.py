@@ -46,12 +46,14 @@ class Pid8Reassembler:
     def __init__(self, max_len: int = MAX_INFO * (MAX_SEGMENTS + 1)):
         self._pid = None
         self._buf = bytearray()
+        self._next = None                   # AX83-5: the count the next segment must carry
         self.max_len = max_len
         self.errors = 0
 
     def reset(self):
         self._pid = None
         self._buf = bytearray()
+        self._next = None
 
     def rx(self, data: bytes):
         data = bytes(data)
@@ -72,12 +74,20 @@ class Pid8Reassembler:
             if self._pid is None:
                 self.errors += 1            # following segment without a first one
                 return None
+            if remaining != self._next:
+                # AX83-5 (KOORDINATION>CORE-343): a segment lost, doubled or out of order - the count says so.
+                # The packet is dropped (no wrong data to L3); the rest of it is ignored until the next first
+                # segment. Before: every following segment was appended, a gap or a copy gave one wrong packet
+                self.errors += 1
+                self.reset()
+                return None
             self._buf += data[1:]
         if len(self._buf) > self.max_len:
             self.errors += 1
             self.reset()
             return None
         if remaining:
+            self._next = remaining - 1
             return None
         result = (self._pid, bytes(self._buf))
         self.reset()
