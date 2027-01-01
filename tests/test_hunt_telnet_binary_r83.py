@@ -46,13 +46,14 @@ def _nvt(data: bytes) -> bytes:
     return data.replace(b'\r\n', b'\r')
 
 
-def setUpModule():
-    axip, peer_port, tcp = lib.free_ports(3, block=4)
+def start_node_and_station(state, calls, block):
+    """ A with AXIP + Telnet, the raw station on AXIP; fills state (also used by test_hunt_telnet_bridge_r83) """
+    axip, peer_port, tcp = lib.free_ports(3, block=block)
     a = lib.Instance(NODE)
     try:
         a.setup_node(axip)
         a.add_telnet(tcp, echo_off=True, guest_login=False)
-        for call in CALLS:
+        for call in calls:
             a.set_password(call, _password(call))
         a.start()
         lib.wait_port(tcp, [a])
@@ -60,26 +61,35 @@ def setUpModule():
     except Exception:
         a.cleanup()
         raise
-    STATE.update(a=a, peer=peer, tcp=tcp, calls=list(CALLS))
+    state.update(a=a, peer=peer, tcp=tcp, calls=list(calls))
+
+
+def stop_node_and_station(state):
+    if 'peer' in state:
+        state['peer'].close()
+    if 'a' in state:
+        state['a'].cleanup()
+
+
+def setUpModule():
+    start_node_and_station(STATE, CALLS, 4)
 
 
 def tearDownModule():
-    if 'peer' in STATE:
-        STATE['peer'].close()
-    if 'a' in STATE:
-        STATE['a'].cleanup()
+    stop_node_and_station(STATE)
 
 
 class BinaryBase(unittest.TestCase):
     charset_line = b'NAME J\x81rgen'            # CP437: PoPT takes the terminal for CP437
+    STATE = STATE
 
     def setUp(self):
-        if 'a' not in STATE:
+        if 'a' not in self.STATE:
             self.skipTest('no instance')
-        self.peer = STATE['peer']
-        self.client = lib.Client(STATE['tcp'], lib.LineClient())
+        self.peer = self.STATE['peer']
+        self.client = lib.Client(self.STATE['tcp'], lib.LineClient())
         self.addCleanup(self.client.close)
-        call = STATE['calls'].pop(0)
+        call = self.STATE['calls'].pop(0)
         lib.login(self.client, call, _password(call), NODE)
         self.cmd(self.charset_line)
         self.um_before = self.um()
