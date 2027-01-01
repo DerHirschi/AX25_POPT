@@ -98,6 +98,20 @@ class TestSession(SessionBase):
         self.assertEqual(answer, b'FS ++\r')
         self.assertEqual([m['bid'] for m in box.stored], [NEW])
 
+    def test_no_warning_for_the_handled_case(self):
+        """ KOORDINATION>CORE-358: PoPT handles it - the lines of this case are INFO, WARNING only for faults """
+        from unittest import mock
+        box = self.box(have={OLD})
+        old_lines = (b'R:261231/1202Z @:MD2BBB.#TS2.DEU.EU #:3 $:' + OLD.encode(), LINES[2])
+        with mock.patch('bbs.bbs_fwd_connection.BBS_LOG') as log:
+            self.session(box, b'FB B MD6USR EU ALL ' + NEW.encode() + b' 40',
+                         b'FB B MD6USR EU ALL 12_MD5BBB 40', mails=[text(), text(old_lines + LINES[:1])])
+        infos = ' '.join(str(c.args[0]) for c in log.info.call_args_list)
+        self.assertIn('same mail as the known BID', infos)
+        warnings = ' '.join(str(c.args[0]) for c in log.warning.call_args_list)
+        for part in ('Two BIDs', 'Unsure BID', 'BID parsing', 'same mail'):
+            self.assertNotIn(part, warnings)
+
 
 if __name__ == '__main__':
     unittest.main()

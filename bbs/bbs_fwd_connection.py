@@ -236,8 +236,9 @@ def parse_rx_mail(headers: dict, msg: bytes, log_tag: str):
         if bid != stamp_bid and bid and stamp_bid:
             BBS_LOG.debug(logTag + f"Stamp BID {stamp_bid!r} differs from the BID found {bid!r}")
             if bid in headers and stamp_bid in headers:
-                # R67 log levels (B3): the partner's header, not our fault - one WARNING
-                BBS_LOG.warning(logTag + f"Two BIDs found in MSG Header: bid: {bid} - stamp_bid: {stamp_bid}")
+                # R67 log levels (B3): the partner's header, not our fault; R83-1 C1 (KOORDINATION>CORE-358): INFO,
+                # PoPT handles it now (the proposal's BID counts, the other one marks the mail as known)
+                BBS_LOG.info(logTag + f"Two BIDs found in MSG Header: bid: {bid} - stamp_bid: {stamp_bid}")
                 BBS_LOG.debug(logTag + f"Path-Line: {path_line}")
                 BBS_LOG.debug(logTag + f"MSG: {msg}")
                 bid_found_e = True
@@ -278,8 +279,8 @@ def parse_rx_mail(headers: dict, msg: bytes, log_tag: str):
     ####################################
     # BID Checks
     if bid_found_e:
-        BBS_LOG.warning(logTag + "BID parsing Error")
-        BBS_LOG.warning(logTag + f"Unsure BID: {bid}")
+        BBS_LOG.info(logTag + "BID parsing Error")         # R83-1 C1: INFO, see 'Two BIDs found'
+        BBS_LOG.info(logTag + f"Unsure BID: {bid}")
         bid = list(headers.keys())[0]
         BBS_LOG.info(logTag + f"Fallback to next BID in FWD-Header: {bid} ")
 
@@ -1939,7 +1940,7 @@ class BBSConnection:
         # on again (forward circle); its BID is known from now on, so the next offer by it gets '-'
         known = known_other_bid(self._bbs, self._rx_msg_header[bid])
         if known:
-            BBS_LOG.warning(logTag + f"BID {bid}: same mail as the known BID {known} (R: lines), "
+            BBS_LOG.info(logTag + f"BID {bid}: same mail as the known BID {known} (R: lines), "
                                      f"the copy of {self._dest_bbs_call} is not stored")
             self._bbs.set_bbs_statistic(self._dest_bbs_call, 'mail_rx_rej', 1)
             note_other_bids(self._bbs, {'other_bids': [bid]})
