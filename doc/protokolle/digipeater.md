@@ -131,10 +131,15 @@ information field stay.
 
 5.2 The digi looks at the first path element without H bit. Elements in front must all have H set; their H bits
 are kept.
-- Our own call as that element (explicitly addressed): repeated with H, the rest of the path unchanged (5.7).
+- Our own call or the alias of our L2 digi as that element (explicitly addressed): repeated with H, the rest
+  of the path unchanged (5.7). With the L2 digi on for the same call the frame still goes out exactly once: APRS
+  digi alone, L2 digi alone or both (decision KOORDINATION>TESTWACHE-240).
 - `WIDEn-N` / `TRACEn-N` with 1 ≤ N ≤ n ≤ 7: repeated by the rule of `aprs_digi_hops.md` (New-N with our
   replacement: our call with H takes the place of the element, then `WIDE<n'>-<N'>` if hops are left).
-- `WIDE1-1` as fill-in: repeated as `MYCALL*`.
+- `WIDE1-1` is the fill-in hop (APRS101 / New-N, `aprs_digi_hops.md`: "from a direct station"): repeated as
+  `MYCALL*` only as the first element with nothing repeated in front (heard direct). Behind a repeated entry
+  (`MD1AAA*,WIDE1-1`, `WIDE2*,WIDE1-1`) it is not repeated, and the digi does not take a later element
+  instead (`MD1AAA*,WIDE1-1,WIDE2-1`: not repeated).
 - `WIDEn-0`, `WIDEn*` or N > n (not a valid New-N element): not repeated.
 - Any other call: not ours, not repeated.
 - Nothing behind that element counts: when it is not ours the packet is not repeated, even with a `WIDEn-N`
