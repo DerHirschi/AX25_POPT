@@ -1,5 +1,6 @@
 import datetime
 import logging
+import re
 
 from cfg.constant import VER
 from cfg.log_helpers import log_throttled
@@ -322,6 +323,22 @@ STRING_VARS = {
 }
 
 
+# R83-1 C11 (KOORDINATION>CORE-354): a Telnet link has no MaxFrame - the C-text / info said 'Max-Frame: -'. On a
+# Telnet port (or where no value is known) the label with its variable goes, with the ' - ' before it; AX.25 keeps it
+_MAXFRAME_LABEL = re.compile(r'[ \t]*-?[ \t]*Max-Frame[ \t]*:[ \t]*\$parmMaxFrame(?![A-Za-z0-9_])')
+NO_MAXFRAME_PORTS = ('TELNET',)
+
+
+def _no_maxframe(port, connection) -> bool:
+    if str(getattr(port, 'port_kind', '') or '').upper() in NO_MAXFRAME_PORTS:
+        return True
+    try:
+        return get_MaxFrame(port=port, connection=connection) == '-'
+    except Exception as ex:     # noqa: BLE001  a text variable never breaks the text: the label stays
+        log_throttled(logger, logging.WARNING, ('stringvars_maxframe',), f'StringVARS: MaxFrame: {ex!r}')
+        return False
+
+
 def replace_StringVARS(input_string: str,
                        port=None,
                        port_handler=None,
@@ -336,6 +353,8 @@ def replace_StringVARS(input_string: str,
         port_handler = port.popt_handler
     if port_handler and not user_db:
         user_db = port_handler.get_userDB()
+    if '$parmMaxFrame' in input_string and _no_maxframe(port, connection):
+        input_string = _MAXFRAME_LABEL.sub('', input_string)
 
     # ONE pass over the text (review R19 S-A2): whole variable names only, so '$gpio1' does not eat
     # '$gpio17', '$1wire-1' not '$1wire-10' and '$load' not '$loadavg'; a value is not scanned again.

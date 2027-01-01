@@ -4,7 +4,7 @@ import time
 from fnc.charset_detect import CharsetDetect, decide, sid_may_set, SRC_SID, norm as charset_norm, \
     may_change as charset_may_change
 from core.ui_port.actor import running
-from cli.cli_send import send_cli
+from cli.cli_send import send_cli, FRESH_LINE
 from cli.cli_commands.cli_cmd_tnn import TALK_MAX
 from collections import deque
 from datetime import datetime
@@ -2145,11 +2145,23 @@ class DefaultCLI(object):
         # the line ran at its CR, the LF starting the next frame is dropped (before: an empty line, e.g. one more
         # Return at the side stop, an empty title or line in a mail)
         data, self._rx_eol_open = eol_border(self.__dict__.get('_rx_eol_open'), inp)
+        self._telnet_line_mark(inp)
         if inp and not data:
             return
         self._charset_feed(data)
         self._feed_banner(data)
         self._exec_frame(data)
+
+    def _telnet_line_mark(self, inp):
+        """ R83-1 C10: on a Telnet port an input that ended with CR / LF - the client has moved to a new line
+            itself (cli_send.FRESH_LINE); AX.25 unchanged. Never raises """
+        try:
+            port = getattr(self._connection, 'own_port', None)
+            if str(getattr(port, 'port_kind', '') or '').upper() != 'TELNET' or not inp:
+                return
+            setattr(self._connection, FRESH_LINE, bytes(inp[-1:]) in (b'\r', b'\n'))
+        except (AttributeError, TypeError) as ex:     # a connection without the attributes: nothing changes
+            logger.debug(f'CLI: telnet line mark: {ex!r}')
 
     def _exec_frame(self, data: bytes):
         """ one frame (or the rest of one, GCV-78) to the CLI in its state now """
