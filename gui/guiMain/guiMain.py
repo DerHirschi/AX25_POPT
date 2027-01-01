@@ -1677,9 +1677,13 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         """ GCV-27 (ui_access, remote GUI): a snapshot fetched without waiting came with a new value - 'channels'
             draws the channel buttons and the status parts again (they read it at the status event, then the held
             old one). GCV-39 (CORE-502, x10): channel_states too - the button reads both; a late answer of it
-            (disconnect: channels v4, channel_states v6) was drawn at the next connection event only """
+            (disconnect: channels v4, channel_states v6) was drawn at the next connection event only. R83-1 B5
+            (KOORDINATION>CORE-346): the connect button too - it reads 'channels' and stayed one state behind
+            (Connect after a connect, Disconnect after the end) until the next event """
         if name in ('channels', 'channel_states'):
             self.ch_status_update()
+        if name == 'channels':
+            self.conn_btn_update()
 
     def ch_status_update(self):
         """ Triggerd when Connection Status has changed (Conn-accept, -end, -resset)"""

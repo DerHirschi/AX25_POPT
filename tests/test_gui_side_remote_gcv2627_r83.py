@@ -70,16 +70,16 @@ class TestMainWindowDraws(unittest.TestCase):
     def test_channels_came_draws_the_buttons(self):
         from gui.guiMain.guiMain import PoPT_GUI_Main
         calls = []
-        fake = NS(ch_status_update=lambda: calls.append('ch'))
+        fake = NS(ch_status_update=lambda: calls.append('ch'), conn_btn_update=lambda: calls.append('btn'))
         PoPT_GUI_Main.snapshot_came(fake, 'channels')
         PoPT_GUI_Main.snapshot_came(fake, 'mh_recent')
-        self.assertEqual(calls, ['ch'])
+        self.assertEqual(calls, ['ch', 'btn'])
 
     def test_channel_states_came_draws_the_buttons(self):
         """ GCV-39 (CORE-502, x10 disconnect): a late channel_states answer draws the buttons again """
         from gui.guiMain.guiMain import PoPT_GUI_Main
         calls = []
-        fake = NS(ch_status_update=lambda: calls.append('ch'))
+        fake = NS(ch_status_update=lambda: calls.append('ch'), conn_btn_update=lambda: calls.append('btn'))
         PoPT_GUI_Main.snapshot_came(fake, 'channel_states')
         self.assertEqual(calls, ['ch'])
 
