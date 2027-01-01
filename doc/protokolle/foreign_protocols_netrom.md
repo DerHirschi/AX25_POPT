@@ -52,8 +52,10 @@ locks on single routes with probation (local only).
 | Tested against | TNN 1.79cb53 (connect through the node, data, disconnect) |
 
 What PoPT supports: setup, data, acknowledgement, choke (busy), disconnect; window negotiation (the smaller
-value of both sides applies); buffering of frames out of order; retries fixed at 3 as in TNN, times derived from
-the measured round-trip time.
+value of both sides applies, 7 bits, in the CONREQ and in the CONACK; a CONREQ with window 0 is not taken, a CONACK
+with window 0 counts as 1 - before CORE-340 the CONACK byte was taken as it came: 20 or 200 open frames, 0 hung
+the circuit until the no-activity timeout); buffering of frames out of order; retries fixed at 3 as in TNN, times
+derived from the measured round-trip time.
 
 PoPT deviations: none in the wire format. Locally, hanging circuits are highlighted in the display.
 

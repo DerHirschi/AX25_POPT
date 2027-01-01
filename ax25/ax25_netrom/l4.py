@@ -417,7 +417,10 @@ class NetRomL4:
         if opcode == codec.OP_CONNECT_ACK:
             if cir.state == LINK_SETUP:
                 if not choke and data:
-                    cir.window = data[0]
+                    # CORE-340 (foreign_protocols_netrom.md 2): the smaller window of both sides, 7 bits as in the
+                    # CONREQ; 0 is no window (the circuit could neither send nor end, it hung until the no-activity
+                    # timeout): 1. Before: the byte as it came (20 or 200 open frames, 0 = hang)
+                    cir.window = max(1, min(data[0] & 0x7F, self.p['t_window']))
                     cir.part_id = b3
                     cir.part_idx = b2
                     sess, outgoing, l3node = cir.session, cir.outgoing, origin
