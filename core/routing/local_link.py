@@ -103,6 +103,25 @@ def call_unproven(conn) -> bool:
         return True
 
 
+def _back_to_origin(call: str, user: str, chain: tuple) -> bool:
+    """ R83-1 B4: 'C <own call>' in the own node - the user's connection ends in that station (chain of one) and
+        he has its call (base call, e.g. MD2AAA-2 at the node station MD2AAA): a new link to it, as an AX.25
+        connect MD2AAA-2 > MD2AAA would be. Before: refused as 'loop'. Any longer chain stays a loop (BBS back to
+        the node, a station twice), and another user's call too (own station of the node) """
+    return len(chain) == 1 and chain[0] == call and norm_call(user).split('-')[0] == call.split('-')[0]
+
+
+def _other_ssid(call: str, stations) -> str:
+    """ the call with the first SSID 1-15 that is not the call itself and no local station """
+    base = norm_call(call).split('-')[0]
+    taken = {str(st.get('call', '')) for st in (stations or [])} | {norm_call(call)}
+    for n in range(1, 16):
+        cand = f'{base}-{n}'
+        if cand not in taken:
+            return cand
+    return norm_call(call)
+
+
 def connect(engine, conn, dest: str):
     """CLI (user connection `conn`, any thread): link the user to the local station `dest`.
     Returns (uplink session, '') when linked, (None, text) when `dest` is a local station
@@ -121,7 +140,7 @@ def connect(engine, conn, dest: str):
         why = 'switched off'
     elif st['cli'] in NO_TARGET_CLI:
         why = f"no CLI ({st['cli'] or '-'})"
-    elif st['call'] in chain:
+    elif st['call'] in chain and not _back_to_origin(st['call'], user, chain):
         why = 'loop'
     elif len(chain) > MAX_HOPS:
         why = f'more than {MAX_HOPS} hops'
@@ -135,6 +154,10 @@ def connect(engine, conn, dest: str):
     popt = engine.popt
     port_id = int(getattr(conn, 'port_id', -1))
     unproven = call_unproven(conn)
+    if norm_call(user) == st['call']:
+        # R83-1 B4: the user calls his own station back - the sender as on an AX.25 onward connect (one address
+        # pair is never both ends): the user's call with the next free SSID
+        user = _other_ssid(user, stations)
     try:
         # L3: a guest stays a guest (fixed level set before the station CLI is built); C5: an unproven call stays
         # unproven, also over further local links (the target is the conn of the next hop)
