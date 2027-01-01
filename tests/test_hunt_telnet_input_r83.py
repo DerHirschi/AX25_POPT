@@ -31,7 +31,7 @@ def _password(call) -> str:
 
 
 def setUpModule():
-    axip, tcp = lib.free_ports(2)
+    axip, tcp = lib.free_ports(2, block=1)
     inst = lib.Instance(NODE)
     try:
         inst.setup_node(axip)

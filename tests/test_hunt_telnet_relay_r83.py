@@ -28,7 +28,7 @@ def _password(call) -> str:
 
 
 def setUpModule():
-    axip_a, axip_b, tcp = lib.free_ports(3)
+    axip_a, axip_b, tcp = lib.free_ports(3, block=2)
     a, b = lib.Instance(NODE_A), lib.Instance(NODE_B)
     try:
         a.setup_node(axip_a, alias='TNA')

@@ -37,7 +37,7 @@ NODE_INST = {}
 
 
 def setUpModule():
-    axip, tcp = lib.free_ports(2)
+    axip, tcp = lib.free_ports(2, block=0)
     inst = lib.Instance(NODE)
     try:
         inst.setup_node(axip)

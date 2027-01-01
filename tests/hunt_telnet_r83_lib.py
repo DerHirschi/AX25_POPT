@@ -9,7 +9,7 @@ Expectation (RFC 854/857/858, doc/protokolle/telnet_login.md, doc/protokolle/zei
     - BS/DEL (and IAC EC/EL) edit the line; no control character reaches a command; nothing comes back as echo;
     - every option change is answered once (no loop), unknown options are refused.
 
-Only loopback, ports from 10093+300, calls MD<n>xxx, passwords made up for the test.
+Only loopback, ports from 10093+300 (a block of 40 per module), calls MD<n>xxx, passwords made up for the test.
 """
 import glob
 import os
@@ -42,8 +42,10 @@ PROMPT = rb'%s \(\d\d:\d\d:\d\d\)>'
 CMD_RE = re.compile(r'>(\S+): (\S+) cmd=(\S*)')
 
 
-def free_ports(count):
-    return _free_ports(count, low=PORT_LOW)
+def free_ports(count, block=0):
+    """ loopback ports free for TCP+UDP. Each module has its own block of 40 from PORT_LOW, spread by pid:
+    the modules run side by side on one test host (suite.sh), and the free check comes ~20 s before PoPT binds """
+    return _free_ports(count, low=PORT_LOW + 40 * block + 5 * (os.getpid() % 8))
 
 
 def iac(*codes) -> bytes:
