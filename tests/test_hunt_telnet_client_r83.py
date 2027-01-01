@@ -12,7 +12,7 @@ Each client profile (tests/hunt_telnet_r83_lib.py) logs in once on a real Telnet
     hard:   login works, the password never comes back, ECHO is off after the login, the command arrives edited
             (command log), nothing comes back as echo (no ^M/^?/^H, CR only in CR LF), unknown options refused,
             no option loop, the session answers, no error in the log
-    KNOWN TELNET-SGA (expectedFailure): SGA is taken back after the login (unexpected success = the fix)
+    TELNET-SGA (fixed by CORE-323, 0296fa7ce): SGA is taken back after the login - a hard check
 
 Start:  suite.sh -v tests.test_hunt_telnet_client_r83
 """
@@ -155,9 +155,8 @@ class TestClientProfiles(TelnetClientsBase):
     def test_linux_char(self):
         self.check_session(lib.LinuxChar)
 
-    @unittest.expectedFailure
     def test_linux_char_sga_taken_back(self):
-        """ KNOWN TELNET-SGA """
+        """ TELNET-SGA (CORE-323) """
         self.check_sga(lib.LinuxChar)
 
     def test_linux_line(self):
@@ -179,17 +178,15 @@ class TestClientProfiles(TelnetClientsBase):
         res = self.session(lib.SgaKeep)
         self.assertLessEqual(res['neg_all'].count(('WONT', lib.SGA)), 1, 'WONT SGA repeated: %r' % res['neg_all'])
 
-    @unittest.expectedFailure
     def test_sga_keep_sga_taken_back(self):
-        """ KNOWN TELNET-SGA: the server says WONT SGA once, even if the client never acknowledges it """
+        """ TELNET-SGA (CORE-323): the server says WONT SGA once, even if the client never acknowledges it """
         self.check_sga(lib.SgaKeep)
 
     def test_cross(self):
         self.check_session(lib.Cross)
 
-    @unittest.expectedFailure
     def test_cross_sga_taken_back(self):
-        """ KNOWN TELNET-SGA """
+        """ TELNET-SGA (CORE-323) """
         self.check_sga(lib.Cross)
 
     def test_windows(self):
@@ -198,9 +195,8 @@ class TestClientProfiles(TelnetClientsBase):
         for opt in (lib.TTYPE, lib.NAWS):
             self.assertIn(('DONT', opt), res['neg_all'], 'option %d not refused' % opt)
 
-    @unittest.expectedFailure
     def test_windows_sga_taken_back(self):
-        """ KNOWN TELNET-SGA """
+        """ TELNET-SGA (CORE-323) """
         self.check_sga(lib.Windows)
 
     def test_putty(self):
@@ -209,9 +205,8 @@ class TestClientProfiles(TelnetClientsBase):
         for opt in (lib.NAWS, lib.TSPEED, lib.TTYPE, lib.NEW_ENVIRON):
             self.assertIn(('DONT', opt), res['neg_all'], 'option %d not refused' % opt)
 
-    @unittest.expectedFailure
     def test_putty_sga_taken_back(self):
-        """ KNOWN TELNET-SGA """
+        """ TELNET-SGA (CORE-323) """
         self.check_sga(lib.Putty)
 
 
