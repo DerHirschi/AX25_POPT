@@ -114,6 +114,10 @@ answering every repeated I frame with REJ.
   fresh N(R) there).
 - *T1 and T3 in the same tick.* When T1 has just polled and changed the state, the T3 check of that tick is left
   out: one poll, not two (up to round 40 also in S6 and S14–S16).
+- *T1 stopped is no timeout in the REJ states (R83, AX83-1).* S6, S14 and S15 restart a stopped T1 (nothing
+  outstanding) as the REJ recovery timer; S16 starts it as well (its busy poll). Up to R83 the cron took t1 = 0
+  in S14 / S15 as expired: a poll at once after the own busy change, S11 / S12 instead of S14 / S16, the REJ
+  state lost.
 - Code: `ax25Connection.py` `AX25Conn.set_T1`, `t1_min_s`; `ax25_L3_StateTab.py` `DefaultStat._t1_recovery`
   (S5, S8), `DefaultStat.cron`. Tests: `tests/test_ax25_fbb_live_2212.py` (replay of the
   capture).

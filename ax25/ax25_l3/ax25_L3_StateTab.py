@@ -1456,6 +1456,12 @@ class S14sendREJselfNotReady(DefaultStat):  # TODO  /  / Testing
         self._change_state(16)
 
     def _t1_fail(self):
+        if not self._ax25conn.t1:
+            # AX83-1 (KOORDINATION>CORE-343): T1 stopped (nothing outstanding) is no timeout - restart it as the
+            # REJ recovery timer, as S6 does. Before: the cron saw t1 = 0 as expired and polled at once, the REJ
+            # state went to S11 / S12
+            self._ax25conn.set_T1()
+            return
         self._ax25conn.send_RNR(pf_bit=True, cmd_bit=True)
         self._ax25conn.n2 += 1
         self._ax25conn.set_T1()
@@ -1508,6 +1514,12 @@ class S15sendREJdestNotReady(DefaultStat):  # TODO  /  / Testing
             self._ax25conn.send_RR(pf_bit=self._pf, cmd_bit=False)
 
     def _t1_fail(self):
+        if not self._ax25conn.t1:
+            # AX83-1 (KOORDINATION>CORE-343): T1 stopped (nothing outstanding) is no timeout - restart it as the
+            # REJ recovery timer, as S6 does. Before: the cron saw t1 = 0 as expired and polled at once, the REJ
+            # state went to S11 / S12
+            self._ax25conn.set_T1()
+            return
         self._ax25conn.send_RR(pf_bit=True, cmd_bit=True)
         self._ax25conn.n2 += 1
         self._ax25conn.set_T1()
