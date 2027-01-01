@@ -89,11 +89,8 @@ class Pair:
 
     def frames(self, who, since=0):
         """ PRP frames of one side since mark: [dict(opt, f1, f2, payload)] (payload unescaped, unpacked) """
-        out = []
-        for name, data in self.eng.sent[since:]:
-            if name == who:
-                out.extend(parse_frames(data))
-        return out
+        # one byte stream per side: the L4 session may split a PRP frame over two sends
+        return parse_frames(b''.join(data for name, data in self.eng.sent[since:] if name == who))
 
     def inject(self, to, opt, f1, payload, compress=False):
         """ a raw PRP frame to one side (as if the other side had sent it) """
