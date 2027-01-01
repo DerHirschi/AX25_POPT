@@ -852,10 +852,21 @@ class PortSetTab:
         # (0-600 s) and small gaps - with 4 and 4/6 px the page was 11 px too wide at 1200x660 (vps, de/nl/pt/ru/es)
         cell = self._carrier_cell = ttk.Frame(frame)
         cell.grid(row=2, column=4, columnspan=2, sticky='w', pady=pady)
-        self._proto_widget(cell, 'carrier_max', 0, 0, pady=0, right=0, entry_width=3)
-        ttk.Label(cell, text='s').grid(row=0, column=2, sticky='w', padx=(2, 0))
-        ttk.Button(cell, text=self._get('cg_btn'), style='Toolbutton', command=self.open_carrier).grid(
-            row=0, column=3, sticky='w', padx=(2, 0))
+        # R83 fit (KOORDINATION>GUI-2-195, vps/pi2 NL clam +10 %: 25 px too wide): side by side the cell widened
+        # columns 4/5 to 282 px - only then the entry, s and the button go under the label (one line higher; stacked
+        # always made the page 8 px too high on ws2, DE clam)
+        entry_w = self._proto_widget(cell, 'carrier_max', 0, 0, pady=0, right=0, entry_width=3)
+        unit = ttk.Label(cell, text='s')
+        button = ttk.Button(cell, text=self._get('cg_btn'), style='Toolbutton', command=self.open_carrier)
+        self._carrier_parts = (cell.grid_slaves(row=0, column=0), entry_w, unit, button)
+        self._carrier_stacked = None
+        self._carrier_layout(False)
+        self._carrier_frame = frame
+        widget = frame
+        while widget is not None and not isinstance(widget, (tk.Tk, tk.Toplevel)):
+            # the group is as wide as it asks for - the room shows in the frames around it (the page, the window)
+            widget.bind('<Configure>', lambda e, w=widget: e.widget is w and self._carrier_fit(), add='+')
+            widget = widget.master
         t1_field('t1_jitter', 3, 0)
         # gap audit R71: rule 7, T1 held on a foreign carrier (port switch, protocol form, tooltip: Dire Wolf DCD)
         hold = self._proto_widget(frame, 't1_hold_dcd', 3, 2, right=0)
@@ -894,6 +905,48 @@ class PortSetTab:
         if protocol_model.dcd_shows(groups):
             self._build_dcd(frame, 8)
         return frame
+
+    def _carrier_layout(self, stacked: bool):
+        """ the carrier cell side by side (label, entry, s, button in one row) or entry, s, button under the label """
+        if stacked == self._carrier_stacked:
+            return
+        self._carrier_stacked = stacked
+        labels, entry_w, unit, button = self._carrier_parts
+        for widget in labels:
+            widget.grid_configure(row=0, column=0, columnspan=3 if stacked else 1)
+        row, col = (1, 0) if stacked else (0, 1)
+        entry_w.grid_configure(row=row, column=col, padx=(0, 0) if stacked else (6, 0))
+        unit.grid(row=row, column=col + 1, sticky='w', padx=(2, 0))
+        button.grid(row=row, column=col + 2, sticky='w', padx=(2, 0))
+
+    def _carrier_fit(self):
+        """ stacked while a frame around the AX.25 group (page, window) is narrower than it asks for; back side by
+        side only when every one of them has the width stacking saved to spare. The choice depends on the widths
+        alone and switching back needs that margin - stacking cannot make it switch back (no <Configure> loop,
+        GUI-2-200) """
+        frame = getattr(self, '_carrier_frame', None)
+        if frame is None or not getattr(self, '_carrier_parts', None):
+            return
+        try:
+            chain, widget = [], frame
+            while widget is not None and not isinstance(widget, (tk.Tk, tk.Toplevel)):
+                chain.append(widget)
+                widget = widget.master
+            if widget is not None:
+                chain.append(widget)
+            if any(w.winfo_width() <= 1 for w in chain):
+                return                  # not laid out yet
+            spare = min(w.winfo_width() - w.winfo_reqwidth() for w in chain)
+            if not self._carrier_stacked:
+                if spare < -1:
+                    self._carrier_side_w = frame.winfo_reqwidth()
+                    self._carrier_layout(True)
+            else:
+                gain = getattr(self, '_carrier_side_w', 0) - frame.winfo_reqwidth()
+                if spare >= gain + 2:
+                    self._carrier_layout(False)
+        except tk.TclError:
+            return
 
     def open_carrier(self):
         """ R83 N3: the dialog with the carrier protection of every port (carrier_views) -> the dialog """
