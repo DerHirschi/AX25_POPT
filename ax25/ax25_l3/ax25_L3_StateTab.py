@@ -928,8 +928,13 @@ class S6sendREJ(DefaultStat):
         elif self._pf:
             # still not the rejected frame, but a poll: tell the peer V(R) (AX.25 2.2 REJ exception: I with P
             # -> RR F). Before: no answer, the peer polled again until its T1/N2 (TESTBBS N1)
-            self._ax25conn.REJ_is_set = False
-            self._ax25conn.send_RR(pf_bit=True, cmd_bit=False)
+            conn = self._ax25conn
+            if not any(f.ctl_byte.flag == 'REJ' for f in conn.__dict__.get('tx_buf_ctl') or ()):  # __dict__: doubles
+                conn.REJ_is_set = False
+            # AX83-4 (KOORDINATION>CORE-343): our REJ still waits for T2 (every I frame of the burst restarts it):
+            # send_RR turns it into REJ F. Before, REJ_is_set was cleared first and the RR F replaced the REJ - on
+            # a long modulo-128 burst the peer never heard of the gap, only RR F N(R) again and again
+            conn.send_RR(pf_bit=True, cmd_bit=False)
 
     def _rx_REJ(self):
 

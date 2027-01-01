@@ -393,7 +393,9 @@ extended-sequence-number note commonly used by TNN; Dire Wolf source (public, re
     acknowledges up to N(R)−1.
   - With modulo 8 SREJ is ignored.
   - PoPT **does not offer SREJ in its XID** and never sends SREJ. On its own gaps it sends REJ; thanks to
-    resequencing the peer still only repeats what was lost.
+    resequencing the peer still only repeats what was lost. A poll (I with P) that comes while that REJ still
+    waits for T2 is answered by the REJ itself with F (R83, AX83-4). Up to R83 an RR F replaced the waiting REJ:
+    on a long burst (T2 restarts with every I frame) the REJ never went out, the peer heard only RR F N(R).
 - **Digipeater.** An SABME is passed on like an SABM. Everything after the address field stays byte for byte
   unchanged, so foreign modulo-128 links pass through as well.
 - **Display.** Monitor and MH show SABME and EAX; the port statistics count EAX links.
