@@ -43,6 +43,7 @@ from gui.gui_classes.guiCL_wrap import follow_wrap
 # (key, string key); TNN PARMS number in the text
 WRAP_PARAM = 285           # px: long parameter names wrap (FR/ES/PT/UK with wider fonts, all-language fit test);
                            # GUI-2-139: 15 px less, the PoPT box beside it needs them (WRAP_POPT, vps EN/CZ)
+PARAM_CUT = 24             # px: the parameter names are that much narrower than their wrap (see _param_label)
 WRAP_AUTO = 460            # px: hints below the autorouting filter; 380 cost RU a line too many (PRIO 124 fit)
 WRAP_POPT = 250            # px: the PoPT box sits beside the TNN box; PL/RU with 10 % wider fonts were 19 px too wide
                            # on vps (DejaVu Sans) after the L4 parameters joined it (R41 NR-F1, R42 fit check);
@@ -117,6 +118,10 @@ def _port_no(pid):
     except (TypeError, ValueError):
         return None
 
+CHECK_ROOM_AUTO = WRAP_AUTO - 24  # px: text of a check box in the autorouting filter (box + gap beside it): as wide as
+                                  # the hints under it; longer (DE locks, wider fonts on pi2/vps: 10-27 px) gets …
+LIMIT_LABEL_ROOM = 260     # px: a limit label of the autorouting filter ('max. Entfernung (km, 0 = ohne Grenze)': RU
+                           # 359 px made the page 66 px too wide on vps); longer gets …, the tooltip has it whole
 AUTO_NOTE_WRAP = 320            # px: the note below the Autorouting ports (beside a port: 102 px too wide at 1280)
 MASK = '***'                    # leaks.REDACTED: the core's mark for a value it does not send (GCV-2)
 MASKABLE = {'ip': 'ip', 'axip_share': 'share'}          # routing sections the net may get masked -> their page
@@ -182,6 +187,26 @@ def lock_tree(widget, locked: bool):
         except tk.TclError:
             pass                        # a widget without that state
         lock_tree(child, locked)
+
+
+def capped_text(box, text: str, key: str, room: int = 0):
+    """ the text of a check box or label of the autorouting filter cut with … to room px (default
+    CHECK_ROOM_AUTO; a ttk check box cannot wrap, a wrapped label made the page too high); cut, its tooltip
+    starts with the whole text, then the parameter reference (param_tip) """
+    import tkinter.font as tkfont
+    font = tkfont.nametofont('TkDefaultFont')
+    room = room or CHECK_ROOM_AUTO
+    shown = text
+    if font.measure(text) > room:
+        while shown and font.measure(shown + '…') > room:
+            shown = shown[:-1]
+        shown = shown.rstrip() + '…'
+    box.configure(text=shown)
+    box.full_text = text
+    if shown == text:
+        param_tip(key, box)
+        return
+    Tooltip(box, lambda: '\n'.join(t for t in (text, pt.tip(key, POPT_CFG.get_guiCFG_language())) if t))
 
 
 class ConfigTab(ttk.Frame):
@@ -377,15 +402,30 @@ class ConfigTab(ttk.Frame):
         s = self._getTabStr
         for row, (key, text_key) in enumerate(params):
             low, high = PARAM_LIMITS[key]
-            label = ttk.Label(box, text=s(text_key), wraplength=wrap, justify=tk.LEFT)
+            label = ttk.Label(box, wraplength=wrap, justify=tk.LEFT)
             label.grid(row=row, column=0, sticky='w', padx=(2, 2))
             var = tk.StringVar(self)
             trace_owned(self, var, 'write', lambda *_a: self._mark())
             spin = ttk.Spinbox(box, from_=low, to=high, textvariable=var, width=7)
             spin.grid(row=row, column=1, padx=4)
             ttk.Label(box, text=f'{low}…{high}').grid(row=row, column=2, sticky='w')
-            param_tip(pt.param_key(key), label, spin)
+            self._param_label(label, s(text_key), pt.param_key(key), wrap)
+            param_tip(pt.param_key(key), spin)
             self._params[key] = var
+
+    @staticmethod
+    def _param_label(label, text: str, key: str, wrap: int):
+        """ R83 fit (KOORDINATION>GUI-2-195, vps/pi2 RU/FR +10 %: the parameter page 1-14 px too wide): a name of
+        one line is cut with … at wrap - PARAM_CUT px (its tooltip has it whole), a longer one wraps there as before
+        (a wrap for the one-line names cost RU height, which has none left) """
+        import tkinter.font as tkfont
+        room = wrap - PARAM_CUT
+        width = tkfont.nametofont('TkDefaultFont').measure(text)
+        if width <= room or width > wrap:
+            label.configure(text=text, wraplength=room if width > wrap else wrap)
+            param_tip(key, label)
+        else:
+            capped_text(label, text, key, room)
 
     def _build_audit(self, frame):
         """Route audit thresholds (NETROM-92): connect paths left, NET/ROM and APRS beacons right."""
@@ -898,25 +938,26 @@ class ConfigTab(ttk.Frame):
         self._auto_vals = {}
         for index, key in enumerate(('max_km', 'max_links', 'idle_min')):
             _default, low, high = AUTO_LIMITS[key]
-            label = ttk.Label(limits, text=s(f'rt_auto_{key}'))
+            label = ttk.Label(limits)
             label.grid(row=index, column=0, sticky='w')
             var = tk.StringVar(self)
             trace_owned(self, var, 'write', lambda *_a: self._mark())
             spin = ttk.Spinbox(limits, from_=low, to=high, textvariable=var, width=7)
             spin.grid(row=index, column=1, padx=4)
-            param_tip(pt.auto_key(key), label, spin)
+            capped_text(label, s(f'rt_auto_{key}'), pt.auto_key(key), LIMIT_LABEL_ROOM)
+            param_tip(pt.auto_key(key), spin)
             ttk.Label(limits, text=f'{low}…{high}').grid(row=index, column=2, sticky='w')
             self._auto_vals[key] = var
         self._auto_unknown = tk.BooleanVar(self)
-        unknown = ttk.Checkbutton(limits, text=s('rt_auto_unknown'), variable=self._auto_unknown, command=self._mark)
+        unknown = ttk.Checkbutton(limits, variable=self._auto_unknown, command=self._mark)
         unknown.grid(row=3, column=0, columnspan=3, sticky='w', pady=(2, 0))
-        param_tip(pt.auto_key('unknown'), unknown)
+        capped_text(unknown, s('rt_auto_unknown'), pt.auto_key('unknown'))
         self._auto_locks = {}           # lock_export / lock_transit -> BooleanVar
         for index, key in enumerate(('lock_export', 'lock_transit')):
             var = tk.BooleanVar(self)
-            lock = ttk.Checkbutton(limits, text=s(f'rt_auto_{key}'), variable=var, command=self._mark)
+            lock = ttk.Checkbutton(limits, variable=var, command=self._mark)
             lock.grid(row=4 + index, column=0, columnspan=3, sticky='w')
-            param_tip(pt.auto_key(key), lock)
+            capped_text(lock, s(f'rt_auto_{key}'), pt.auto_key(key))
             self._auto_locks[key] = var
         ttk.Label(limits, text=s('rt_auto_lock_hint'), wraplength=WRAP_AUTO,
                   justify=tk.LEFT).grid(row=6, column=0, columnspan=3, sticky='w', pady=(2, 0))

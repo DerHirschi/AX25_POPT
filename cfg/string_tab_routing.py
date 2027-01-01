@@ -8358,7 +8358,7 @@ STR_TABLE_ROUTING = {
         "vazio = {} s",
         "vuoto = {} s",
         "пусто = {} s",
-        "порожньо = {} s",
+        "пусто = {} s",         # R83 fit (GUI-2-195): 'порожньо' made the autorouting page 23 px too wide (vps)
         "vacío = {} s",
     ),
     'rt_auto_enabled': (
