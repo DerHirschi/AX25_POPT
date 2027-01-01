@@ -635,7 +635,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 # R28 (TESTBBS>AX25-4): the first SABM of a new link to one of our calls waits for the UA as
                 # well. Before, it waited parm_TXD (0.4 s) = the T1 of TNN: every connect came twice
                 return bool(ctl.flag in ('SABM', 'SABME')
-                            and ax25_frame.to_call.call_str in POPT_CFG.get_stationCalls_fm_port(self.port_id))
+                            and AX25Port._own_station_for(self, ax25_frame.to_call))     # R83-1 B1: SSIDs too
             if conn.l3_state_id < 5:
                 return False
             if ctl.flag == 'I' and self._rx_netrom_ip_for_node(ax25_frame):
@@ -940,6 +940,34 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         conn.set_T1(stop=True)
         conn.change_l3_state(0)
         return True
+
+    def _own_station_for(self, to_call) -> str:
+        """ R83-1 B1: the own station that takes a frame addressed to to_call on this port, '' = none. Exact first (a
+            station call with this SSID). A station without SSID takes every SSID of its base call, except an SSID
+            another own entity names explicitly: an own station on any port, the node call, a digi SSID or alias of
+            an enabled digi. Before: only the exact call - a SABM to MD2STA-1 at station MD2STA went unanswered. """
+        call_str = str(getattr(to_call, 'call_str', '') or '').upper()
+        base = str(getattr(to_call, 'call', '') or '').upper()
+        stations = [str(c).upper() for c in (POPT_CFG.get_stationCalls_fm_port(self.port_id) or [])]
+        if call_str in stations:
+            return call_str
+        if not base or call_str == base or base not in stations:
+            return ''
+        if call_str in [str(c).upper() for c in (POPT_CFG.get_all_stationCalls() or [])]:
+            return ''
+        get_engine = getattr(getattr(self, '_popt_handler', None), 'get_routing_engine', None)
+        engine = get_engine() if callable(get_engine) else None
+        if engine is not None and str(getattr(engine, 'node_call', '') or '').upper() == call_str:
+            return ''
+        try:
+            own_digi = AX25Port._courtesy_own_digi(self)
+            if own_digi is not None and own_digi(call_str):
+                return ''
+        except Exception as ex:                  # fail closed: no wildcard when the digi claim cannot be read
+            log_throttled(logger, logging.WARNING, ('port_ssid_claim', getattr(self, 'port_id', None)),
+                          f"Port {getattr(self, 'port_id', '?')}: digi claim of {call_str} not readable: {ex!r}")
+            return ''
+        return base
 
     def _routing_alias_target(self, ax25_frame) -> str:
         """ Node call if the frame is addressed to the routing alias (any SSID, TNN istome()).
@@ -1490,7 +1518,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         # New Incoming Connection
         alias_of = ''
         if ax25_frame.to_call.call_str not in POPT_CFG.get_stationCalls_fm_port(self.port_id):
-            alias_of = self._routing_alias_target(ax25_frame)
+            # routing alias first, then (R83-1 B1) the own station without SSID for another SSID of its call
+            alias_of = self._routing_alias_target(ax25_frame) or AX25Port._own_station_for(self, ax25_frame.to_call)
         if ax25_frame.to_call.call_str in POPT_CFG.get_stationCalls_fm_port(self.port_id) or alias_of:
             block_state, entry = AX25Port._block_match(self, ax25_frame)
             if block_state in (1, 2):
@@ -1706,7 +1735,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         if not target:
             return None
         stations = POPT_CFG.get_stationCalls_fm_port(self.port_id)
-        if target not in stations and not (hasattr(ax25_frame, 'to_call') and
+        own = AX25Port._own_station_for(self, ax25_frame.to_call) if hasattr(ax25_frame, 'to_call') else ''
+        if target not in stations and not own and not (hasattr(ax25_frame, 'to_call') and
                                            getattr(self, '_popt_handler', None) is not None and
                                            AX25Port._routing_alias_target(self, ax25_frame)):
             return None
