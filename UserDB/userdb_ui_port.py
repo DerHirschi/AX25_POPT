@@ -258,6 +258,17 @@ def _one_line(text: str) -> str:
     return ''.join(ch for ch in text if ch >= ' ' and not '\x7f' <= ch <= '\x9f')
 
 
+def _known_right_names() -> set:
+    """ the items the rights tab offers (UserDB.rights_manager.custom_rights_items), upper case; none on an error
+        (then only the narrow rule: fail closed) """
+    try:
+        from UserDB.rights_manager import custom_rights_items
+        return {str(item).upper() for item in custom_rights_items()}
+    except Exception as ex:     # noqa: BLE001  the narrow rule still holds
+        logger.warning(f'UserDB rights check: custom items unknown ({type(ex).__name__}), narrow rule only')
+        return set()
+
+
 def _checked_rights(value):
     """ SECURITY>KOORDINATION-255 M2: None (not set), a known level, or custom rights {no_login, with_login: [names],
         cli_rights: int} as the rights tab stores them (names of other modules' commands are kept: names only) """
@@ -271,13 +282,20 @@ def _checked_rights(value):
     if set(value) - {'no_login', 'with_login', 'cli_rights'}:
         raise ValueError('rights: unknown key')
     out = {}
+    known = _known_right_names()
     for key in ('no_login', 'with_login'):
         names = value.get(key, [])
         if not isinstance(names, list) or len(names) > _RIGHT_NAMES_MAX:
             raise ValueError(f'rights: {key} is no list of names')
         for name in names:
             if not isinstance(name, str) or not 0 < len(name) <= _RIGHT_NAME_MAX or not name.isascii() \
-                    or not all(ch.isalnum() or ch in '_-.' for ch in name):
+                    or not name.isprintable() or ' ' in name:
+                raise ValueError(f'rights: {key}: no function name')
+            # R83-1 B7 (KOORDINATION>CORE-352, user live): the CLI commands '?', 'C!', 'L<', 'L>', 'L@' of the
+            # rights tab (custom_rights_items) were refused - every custom choice with one could not be saved.
+            # A known name always passes (spelling as normalize_custom_items: case); an unknown one (a command of
+            # another module) keeps the narrow rule
+            if name.upper() not in known and not all(ch.isalnum() or ch in '_-.' for ch in name):
                 raise ValueError(f'rights: {key}: no function name')
         out[key] = list(names)
     if 'cli_rights' in value:
