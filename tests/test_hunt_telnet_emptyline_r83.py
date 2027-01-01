@@ -23,7 +23,7 @@ from tests import hunt_telnet_r83_lib as lib
 from tests.log_assert import assert_no_logs
 
 NODE_A, NODE_B, BOX = 'MD1NOD', 'MD2NOD', 'MD2BOX'
-CALLS = ['MD3EL%s' % chr(ord('A') + i) for i in range(20)]
+CALLS = ['MD3EL%s' % chr(ord('A') + i) for i in range(24)]
 STATE = {}
 WAIT_S = 30
 PROMPT_A, PROMPT_B = lib.PROMPT % NODE_A.encode(), lib.PROMPT % NODE_B.encode()
@@ -192,6 +192,29 @@ class TestPaste(EmptyLineBase):
     def test_onward_crlf(self):
         self.to_b()
         self.paste(b'MH\r\n\r\nMH\r\n', PROMPT_B, STATE['b'], 3)
+
+
+class TestPasteLong(EmptyLineBase):
+    """ hunt at the CORE-326 diff (read after the blind cases): since the empty lines of a frame count as inputs,
+    they also count against the limit of lines per frame (CLI_MAX_FRAME_LINES). A pasted block of 6 commands with
+    an empty line after each (12 lines, one segment) must still run all 6 commands - empty lines are data, not a
+    reason to drop commands """
+
+    def block(self, prompt, inst):
+        before = len(inst.cmds(self.call))
+        p0 = self.send(b'MH\r\r' * 6)
+        self.client.read_until(prompt, p0, count=6, wait_s=WAIT_S)
+        self.settle(2.0)
+        got = self.text(p0)
+        self.assertEqual(self.cmd_count(inst, before), ['MH'] * 6, 'commands of the paste dropped: %r' % got[-400:])
+        self.assertNotIn(b'lines per frame', got)
+
+    def test_local(self):
+        self.block(PROMPT_A, STATE['a'])
+
+    def test_onward(self):
+        self.to_b()
+        self.block(PROMPT_B, STATE['b'])
 
 
 class TestMailPaste(EmptyLineBase):
