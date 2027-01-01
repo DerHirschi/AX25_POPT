@@ -253,6 +253,8 @@ class DefaultStat(object):
             t1 = self._ax25conn.t1
             if time.time() > t1 and t1 and self._t1_held():
                 pass                                # TX confirmation rule 6: the T1 anchor is still at the TNC
+            elif time.time() > t1 and t1 and self._dama_rest():
+                pass                                # AX83-6: DAMA slave, the master polls - T1 rests
             elif time.time() > t1:
                 diag = self._ax25conn.__dict__.get('diag')
                 firing = self._ax25conn.__dict__
@@ -273,6 +275,15 @@ class DefaultStat(object):
         if self.stat_index == 0:
             self.cleanup()
         """
+
+    def _dama_rest(self) -> bool:
+        """ AX83-6 (KOORDINATION>CORE-343): a DAMA slave with an active master may not send unasked - a T1 expiry
+            while it waits for the poll is none (no poll of ours, no RC). Before: T1 ran out on an idle send
+            buffer (only held frames pushed T1 on), _t1_fail polled and counted N2 while the master was quiet. When
+            the master is lost (lost_s), T1 counts again at once. Looked up on the class: test doubles have none """
+        conn = self._ax25conn
+        slave_now = getattr(type(conn), '_dama_slave_now', None)
+        return bool(callable(slave_now) and slave_now(conn) is True)
 
     def _t1_held(self) -> bool:
         hold = getattr(self._ax25conn, 't1_hold', None)     # light test doubles have none

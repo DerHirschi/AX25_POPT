@@ -440,6 +440,9 @@ public source read). DAMA mark as used by TNN: a master clears bit 0x20 in the S
   - If nothing is heard from the master for `parm_dama_lost_s`, PoPT returns to CSMA or to the next master of the
     list. PoPT switches back to a preferred master only after `parm_dama_back_s` without interruption, so it does
     not flip back and forth.
+  - While the master is active T1 rests (R83, AX83-6): an expiry while the slave waits for the poll sends no poll
+    and uses up no N2. After `parm_dama_lost_s` T1 counts again (CSMA; poll, N2, give up). Up to R83 T1 ran out on
+    an idle send buffer, the slave polled into the silence and counted N2 while the master was quiet.
   - Rejected masters are listed with the reason ("heard, not taken: …").
 - **Master** (`parm_dama_master`), procedure as in TNN:
   - PoPT polls the users of the channel in turn, in order of arrival, one per step. If PoPT has data for a user,
