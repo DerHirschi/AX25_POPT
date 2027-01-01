@@ -17,7 +17,7 @@ from tkinter import ttk, messagebox
 from gui.UserDB.userdb_sync_model import (SyncModel, PAGE, COLUMNS, POLL_S, PartnerListModel, LIST_PAGE,
                                           LIST_COLUMNS, CAPS, key_state)
 from gui.guiToplevelBase import PoPTToplevel
-from gui.guiMain.ui_access import core_query, core_call_result
+from gui.guiMain.ui_access import core_query, core_call_result, core_call_reveal, remote
 
 MANAGER_ATTR = 'userdb_sync_win'
 SIZE = (920, 560)               # fits 1280x720 (tests/test_userdb_sync_window)
@@ -30,8 +30,12 @@ def facade_port(owner):
     """ the model's port (query, call) over the main window's facade access - a plain pass-through: the udbsync.*
         names are the model's """
     from types import SimpleNamespace
+    # R83-1 B8 (KOORDINATION>CORE-353 3): key_new from a remote GUI with reveal (admin fern = lokal, 31.12.) -
+    # locally core_call_reveal is the plain call; remote() for the window's warning
     return SimpleNamespace(query=lambda name, **args: core_query(owner, name, **args),
-                           call=lambda name, done, **args: core_call_result(owner, name, done, **args))
+                           call=lambda name, done, **args: core_call_result(owner, name, done, **args),
+                           call_reveal=lambda name, done, **args: core_call_reveal(owner, name, done, **args),
+                           remote=lambda: remote(owner))
 
 
 class UserDBSyncWindow(PoPTToplevel):
@@ -386,8 +390,17 @@ class UserDBSyncWindow(PoPTToplevel):
         return messagebox.askyesno(self._getTabStr('sync_win_key_new'), self._getTabStr('sync_win_key_replace_q'),
                                    parent=self)
 
+    def _remote_ok(self) -> bool:
+        """ R83-1 B8: a remote GUI - the new key comes over the network once; the user is warned first (the core
+            audits the reveal, without the key) """
+        is_remote = getattr(self._port, 'remote', None)
+        if not callable(is_remote) or not is_remote():
+            return True
+        return messagebox.askyesno(self._getTabStr('sync_win_key_new'), self._getTabStr('sync_win_key_remote_q'),
+                                   icon='warning', parent=self)
+
     def _key_new(self):
-        if self._replace_ok():
+        if self._replace_ok() and self._remote_ok():
             self._model.key_new(self._show_key)
 
     def _key_set(self):

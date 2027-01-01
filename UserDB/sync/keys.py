@@ -191,10 +191,25 @@ class SyncPartners:
             self._commit(new)
         return True
 
-    def get(self, call) -> dict:
-        """ {call, cap, enabled, key_set, key_expected} of a partner, {} if not registered - never the key """
+    def resolve(self, call) -> str:
+        """ R83-1 B8 (KOORDINATION>CORE-353, rule as B1): the registry key of the call on the link - the call itself
+            when it is registered (a partner set with its SSID comes first), else the partner without SSID for any
+            SSID of its call (key, rank, on/off and cursor of that entry), else the call as given (not a partner) """
         try:
             call = norm_call(call)
+        except KeyError_:
+            return str(call or '').strip().upper()
+        base = call.split('-', 1)[0]
+        with self._lock:
+            if call in self._partners or base == call or base not in self._partners:
+                return call
+        return base
+
+    def get(self, call) -> dict:
+        """ {call, cap, enabled, key_set, key_expected} of a partner, {} if not registered - never the key.
+            R83-1 B8: an SSID call finds the partner without SSID (resolve); 'call' is the registry key """
+        try:
+            call = self.resolve(norm_call(call))
         except KeyError_:
             return {}
         with self._lock:
@@ -246,7 +261,7 @@ class SyncPartners:
     def key_bytes(self, call):
         """ the key as bytes for uds1.sign / uds1.decode, None without one """
         try:
-            call = norm_call(call)
+            call = self.resolve(norm_call(call))          # R83-1 B8: the key of the partner without SSID too
         except KeyError_:
             return None
         with self._lock:

@@ -101,6 +101,13 @@ def _with_link(hub, p: dict) -> dict:
                 error=_text(link['error'])[:ERROR_MAX], next_full=int(link.get('next_full') or 0))
 
 
+def _own_at_link(hub, call) -> str:
+    """ the own call at the partner's link ('' without one), a call only """
+    own = str(hub.link_state(call).get('own') or '').upper()
+    from UserDB.sync import uds1
+    return own if uds1.valid_call(own) else ''
+
+
 def _soft_call(value) -> str:
     """ the normalized call, '' if it is none (queries answer empty instead of failing; SECURITY>USERDB-31) """
     from UserDB.sync.keys import KeyError_, norm_call
@@ -111,7 +118,7 @@ def _soft_call(value) -> str:
 
 
 NO_LINK = {'partner': '', 'enabled': False, 'cap': '', 'key_set': False, 'key_expected': False, 'link': False,
-           'state': 'idle', 'error': '', 'cursor': 0, 'next_full': 0, 'peer_full': 0}
+           'state': 'idle', 'error': '', 'own': '', 'cursor': 0, 'next_full': 0, 'peer_full': 0}
 
 
 @query('udbsync.link', role='admin', local_only=True, args={'call': str})
@@ -126,6 +133,7 @@ def _link(core, call):
     return {'partner': row['call'], 'enabled': bool(row['enabled']), 'cap': str(row['cap']),
             'key_set': bool(row['key_set']), 'key_expected': bool(row['key_expected']), 'link': bool(row['link']),
             'state': str(row['state']), 'error': row['error'], 'cursor': row['cursor'],
+            'own': _own_at_link(hub, call),      # R83-1 B8: the own call at the link, for the not-partner text
             'next_full': row['next_full'],       # unix time of the next full fetch, 0 = now (Nachtest B1)
             'peer_full': int(hub.link_state(call).get('peer_full') or 0)}   # the partner's, from NAK rate (R66 H1)
 

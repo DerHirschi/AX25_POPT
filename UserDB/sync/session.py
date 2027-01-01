@@ -145,10 +145,15 @@ class SyncHub:
                 link.last_served_full = float(served)
         return link
 
-    @staticmethod
-    def _norm(partner) -> str:
+    def _norm(self, partner) -> str:
+        """ the partner as the hub keeps it (link, cursor, reviews, audit): R83-1 B8 (KOORDINATION>CORE-353, rule as
+            B1) - a call on the link with SSID whose partner is registered without SSID is that partner (MD2AAA-2 to
+            the partner MD2AAA uses its key, rank, on/off and cursor); a partner set with its SSID comes first """
         text = str(partner or '').strip().upper()
-        return text if uds1.valid_call(text) else ''
+        if not uds1.valid_call(text):
+            return ''
+        resolve = getattr(self.partners, 'resolve', None)
+        return resolve(text) if callable(resolve) else text
 
     def _send(self, partner: str, link: _Link, data: bytes) -> bool:
         send = link.send
@@ -272,7 +277,8 @@ class SyncHub:
                 self._abort(link, 'link')
                 link.offer_collector.reset()
                 return
-            own = self._norm(own_call)
+            own = str(own_call or '').strip().upper()     # the own call as it is (not resolved as a partner, B8)
+            own = own if uds1.valid_call(own) else ''
             was_up = link.send is not None
             link.send, link.own_call = send, own
             if not was_up:
@@ -725,8 +731,9 @@ class SyncHub:
         with self._lock:
             link = self._links.get(partner)
             if link is None:
-                return {'state': IDLE, 'link': False, 'error': '', 'next_full': 0, 'peer_full': 0}
+                return {'state': IDLE, 'link': False, 'error': '', 'own': '', 'next_full': 0, 'peer_full': 0}
             wait = link.last_full + FULL_EVERY_S - self._clock()
             return {'state': link.state, 'link': bool(link.send and link.own_call), 'error': link.last_error,
+                    'own': link.own_call if link.send else '',     # R83-1 B8: the own call at the link (text)
                     'next_full': int(link.last_full + FULL_EVERY_S) if 0 < wait <= FULL_EVERY_S else 0,
                     'peer_full': int(link.peer_full) if link.peer_full > self._clock() else 0}

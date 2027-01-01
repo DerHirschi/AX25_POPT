@@ -1586,6 +1586,43 @@ STR_TABLE_USERDB = {
         'Для цього партнера ключ уже задано. Замінити? Партнерові знадобиться новий.',
         'Ya hay una clave para este socio. ¿Reemplazarla? El socio necesitará la nueva.',
     ),
+    'sync_win_key_remote_q': (               # R83-1 B8: key_new from a remote GUI
+        'Fern-GUI: der neue Schlüssel geht einmal über das Netz zu diesem Fenster (ohne TLS im Klartext). '
+        'Der Vorgang wird protokolliert (ohne Schlüssel). Weiter?',
+        'Remote GUI: the new key goes once over the network to this window (in clear without TLS). '
+        'It is audited (without the key). Go on?',
+        'Remote GUI: de nieuwe sleutel gaat één keer over het netwerk naar dit venster (zonder TLS leesbaar). '
+        'Dit wordt gelogd (zonder sleutel). Doorgaan?',
+        "GUI distante : la nouvelle clé passe une fois par le réseau vers cette fenêtre (en clair sans TLS). "
+        "C'est journalisé (sans la clé). Continuer ?",
+        'Vzdálené GUI: nový klíč jde jednou po síti do tohoto okna (bez TLS nešifrovaně). '
+        'Zaznamená se to (bez klíče). Pokračovat?',
+        'Zdalne GUI: nowy klucz przejdzie raz przez sieć do tego okna (bez TLS jawnym tekstem). '
+        'Zostanie to zapisane (bez klucza). Kontynuować?',
+        'GUI remota: a nova chave passa uma vez pela rede para esta janela (sem TLS em claro). '
+        'Fica registado (sem a chave). Continuar?',
+        "GUI remota: la nuova chiave passa una volta in rete verso questa finestra (senza TLS in chiaro). "
+        "Viene registrato (senza la chiave). Continuare?",
+        'Удалённый GUI: новый ключ один раз пройдёт по сети в это окно (без TLS открытым текстом). '
+        'Это записывается в журнал (без ключа). Продолжить?',
+        'Віддалений GUI: новий ключ один раз пройде мережею до цього вікна (без TLS відкритим текстом). '
+        'Це записується в журнал (без ключа). Продовжити?',
+        'GUI remota: la nueva clave pasa una vez por la red a esta ventana (sin TLS en claro). '
+        'Se registra (sin la clave). ¿Continuar?',
+    ),
+    'sync_win_key_no_tls': (                 # R83-1 B8: the listener refuses a reveal without TLS
+        'Schlüssel nicht erzeugt: der Fern-GUI-Zugang läuft ohne TLS, Geheimnisse im Klartext sind am Kern aus.',
+        'Key not made: the remote GUI access runs without TLS, secrets in clear are off at the core.',
+        'Sleutel niet gemaakt: de remote-GUI-toegang draait zonder TLS, geheimen in leesbare tekst staan uit.',
+        "Clé non créée : l'accès GUI distant fonctionne sans TLS, les secrets en clair sont désactivés.",
+        'Klíč nevytvořen: vzdálený přístup GUI běží bez TLS, tajemství v otevřeném textu jsou vypnuta.',
+        'Klucz nie utworzony: zdalny dostęp GUI działa bez TLS, sekrety jawnym tekstem są wyłączone.',
+        'Chave não criada: o acesso GUI remoto funciona sem TLS, segredos em claro estão desligados.',
+        "Chiave non creata: l'accesso GUI remoto è senza TLS, i segreti in chiaro sono disattivati.",
+        'Ключ не создан: удалённый доступ GUI без TLS, секреты открытым текстом отключены.',
+        'Ключ не створено: віддалений доступ GUI без TLS, секрети відкритим текстом вимкнено.',
+        'Clave no creada: el acceso GUI remoto funciona sin TLS, los secretos en claro están desactivados.',
+    ),
     'sync_win_key_show': (
         'Neuer Schlüssel – er wird nur jetzt angezeigt. Gib ihn dem Sysop des Partners außerhalb von Funk (Telefon, Mail) und schließe dann. Verloren? Einfach erneut „Neuer Schlüssel“.',
         'New key – it is shown only now. Give it to the partner\'s sysop outside the radio (phone, mail), then close. Lost? Just "New key" again.',
@@ -1832,6 +1869,19 @@ STR_TABLE_USERDB = {
         'другая сторона не знает нас как партнёра (или нет входа PRP с правом)',
         'інший бік не знає нас як партнера (або немає входу PRP із правом)',
         'el otro lado no nos conoce como socio (o falta el login PRP con el derecho)',
+    ),
+    'sync_win_err_not_partner_own': (        # R83-1 B8: with the own call at the link
+        'Gegenstation kennt dich nicht als Partner (dein Call am Link: {})',
+        'the other station does not know you as partner (your call at the link: {})',
+        'het tegenstation kent je niet als partner (je call op de link: {})',
+        "la station distante ne te connaît pas comme partenaire (ton indicatif sur le link : {})",
+        'protistanice tě nezná jako partnera (tvá značka na linku: {})',
+        'stacja po drugiej stronie nie zna cię jako partnera (twój znak na linku: {})',
+        'a estação remota não te conhece como parceiro (o teu indicativo no link: {})',
+        "la stazione remota non ti conosce come partner (il tuo nominativo sul link: {})",
+        'удалённая станция не знает тебя как партнёра (твой позывной на линке: {})',
+        'віддалена станція не знає тебе як партнера (твій позивний на лінку: {})',
+        'la estación remota no te conoce como socio (tu indicativo en el link: {})',
     ),
     'sync_win_err_stale': (
         'Uhrzeit weicht mehr als einen Tag ab – Uhren prüfen',

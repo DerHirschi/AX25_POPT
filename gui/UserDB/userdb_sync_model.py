@@ -20,6 +20,7 @@ BUSY_STATES = ('requested', 'receiving')
 APPLY_ACTIONS = ('new', 'replace', 'clear', 'tomb')  # = merge.APPLY_ACTIONS (tomb keeps a clearing); others greyed
 COLUMNS = ('call', 'field', 'value', 'old', 'src', 'action')
 ROW_TEXT_MAX = 40               # a cell as the table shows it
+NO_TLS_MARK = 'only over TLS'   # in the core's refusal of a reveal without TLS (core/ui_port/net/api.SECRET_NO_TLS)
 
 
 def _cell(text) -> str:
@@ -200,14 +201,24 @@ class SyncModel:
         return ' · '.join(parts)
 
     def error_text(self, code: str) -> str:
-        """ the hub's link error (timeout, signature, nak:<why>, ...) as a sentence; unknown ones as they are """
-        unsigned = code.endswith(':unsigned')       # a NAK without a signature (SECURITY>USERDB-37 KANN)
-        if unsigned:
-            code = code[:-len(':unsigned')]
-        key = 'sync_win_err_' + code.split(':', 1)[-1].replace('-', '_') if code.startswith('nak:') \
-            else 'sync_win_err_' + code
-        text = self._tr(key)
-        text = text if text != key else self._tr('sync_win_error').format(code)
+        """ the hub's link error (timeout, signature, nak:<why>, ...) as a sentence; unknown ones as they are.
+            R83-1 B8: the facade cuts the error to 20 characters (ERROR_MAX) - 'nak:not-partner:unsigned' comes
+            as 'nak:not-partner:unsi': any start of ':unsigned' counts; not-partner names the own call at the link """
+        parts = code.split(':')
+        unsigned = False
+        if code.startswith('nak:') and len(parts) >= 3:
+            unsigned = bool(parts[2]) and 'unsigned'.startswith(parts[2])   # a NAK without a signature (USERDB-37)
+            code = ':'.join(parts[:2])
+        elif code.endswith(':unsigned'):
+            unsigned, code = True, code[:-len(':unsigned')]
+        why = code.split(':', 1)[-1] if code.startswith('nak:') else code
+        key = 'sync_win_err_' + why.replace('-', '_')
+        own = str(self.link.get('own') or '') if isinstance(self.link, Mapping) else ''
+        if why == 'not-partner' and own:
+            text = self._tr('sync_win_err_not_partner_own').format(own)
+        else:
+            text = self._tr(key)
+            text = text if text != key else self._tr('sync_win_error').format(code)
         return f"{text} {self._tr('sync_win_unsigned')}" if unsigned else text
 
     def summary_text(self) -> str:
@@ -234,7 +245,7 @@ class SyncModel:
                 'discard': bool(self.review_id) and not self._jobs}
 
     # ------------------------------------------------------------------ commands
-    def _send(self, name: str, on_ok=None, **args) -> bool:
+    def _send(self, name: str, on_ok=None, _reveal: bool = False, **args) -> bool:
         def done(ok, error, result=None):
             self._jobs = max(0, self._jobs - 1)
             if ok:
@@ -246,7 +257,8 @@ class SyncModel:
             if self.on_change is not None:
                 self.on_change()
         self._jobs += 1                 # before the call: a port may answer at once (done inside call)
-        job = self._port.call(name, done, **args)
+        call = getattr(self._port, 'call_reveal', None) if _reveal else None     # R83-1 B8: key_new fern
+        job = (call if callable(call) else self._port.call)(name, done, **args)
         if not job:
             self._jobs = max(0, self._jobs - 1)
             self._say(self._tr('sync_win_not_sent'), ok=False)
@@ -256,6 +268,8 @@ class SyncModel:
     def _error_text(self, error) -> str:
         """ the text of a facade error key (uds_*); anything else (refused, no core) as a general failure """
         key = str(error or '')
+        if NO_TLS_MARK in key:          # R83-1 B8: the remote GUI listener runs without TLS (the core's text)
+            return self._tr('sync_win_key_no_tls')
         text = self._tr(key) if key.startswith('uds_') else key
         return text if key.startswith('uds_') and text != key else self._tr('sync_win_failed')
 
@@ -308,7 +322,7 @@ class SyncModel:
             if key:
                 on_key(str(key))
             self._say(self._tr('sync_win_key_made'))
-        self._send('udbsync.key_new', got, call=self.call)
+        self._send('udbsync.key_new', got, _reveal=True, call=self.call)
 
     def key_set(self, key: str):
         self._send('udbsync.key_set', lambda _r: self._say(self._tr('sync_win_key_stored')), call=self.call,
