@@ -1568,14 +1568,14 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                                           f"Call: {ax25_frame.from_call.call}")
                             self._refuse_new_conn(ax25_frame, digi_call)
                             return True
-                    if not AX25Port._conn_reserve(self, uid):
+                    if not AX25Port._conn_reserve(self, uid, both_ways=False):
                         # CORE-339: an outgoing link to this address was set up meanwhile (routing link, core
                         # thread) - never a second link object. It is in the table: the SABM is its answer (AX.25
                         # SABM collision); it is still being built: the SABM is dropped, the peer repeats it after
                         # T1 and then reaches it. Outside the table lock (KOORDINATION>CORE-340)
                         if app_binder is not None:
                             app_binder.attach_failed()
-                        other = self.connections.get(uid) or self.connections.get(reverse_uid(uid))
+                        other = self.connections.get(uid)      # R83-1 B3: never the reverse (self-connect)
                         if other is not None:
                             other.handle_rx(ax25_frame=ax25_frame)
                         else:
@@ -2876,12 +2876,17 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             lock = self.__dict__.setdefault('_conn_tab_lock', threading.Lock())
         return lock, self.__dict__.setdefault('_conn_building', set())
 
-    def _conn_reserve(self, uid) -> bool:
-        """ True: the address (either direction) has no link and none is being built - it is reserved now """
+    def _conn_reserve(self, uid, both_ways=True) -> bool:
+        """ True: the address has no link and none is being built - it is reserved now. both_ways: the reverse
+            address counts as well (an outgoing link; its SSID loop as before). An incoming SABM checks its own
+            address only (R83-1 B3): an outgoing link and the peer's incoming one of the same pair share the uid
+            (CORE-339 race); the reverse uid is the other end of a self-connect (MD2AAA-2 > MD2AAA in one port),
+            which is a link of its own on its own channel """
         lock, building = AX25Port._conn_tab(self)
-        back = reverse_uid(uid)
+        back = reverse_uid(uid) if both_ways else None
         with lock:
-            if uid in building or back in building or uid in self.connections or back in self.connections:
+            if uid in building or uid in self.connections or (
+                    back is not None and (back in building or back in self.connections)):
                 return False
             building.add(uid)
             return True
