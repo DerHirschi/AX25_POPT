@@ -24,6 +24,7 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.gui_classes.guiCL_popup import popup_menu
+from gui.gui_classes.guiCL_info import elide
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.guiMain import ui_access
 from gui.guiMain.ask_again import AskAgain
@@ -280,6 +281,8 @@ class LagebildFrame(_NetFrame):
         self.copy_btn.pack(side=tk.LEFT)
         self.route_lbl = ttk.Label(find, text='', anchor=tk.W)
         self.route_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=4)
+        self._route_text = ''               # the whole way line; the label may show it cut with … (set_route_text)
+        self.route_lbl.bind('<Configure>', self._fit_route_text, add='+')
         Tooltip(self.route_lbl, self._route_tip)
         self._station_ticket = 0
         self.station = None                  # the last net.station answer (dict) of the chosen station
@@ -705,11 +708,50 @@ class LagebildFrame(_NetFrame):
             text += ' · ' + self.s('nm_map_missing').format(n=self.netmap.missing)
         self.set_status(text)
 
+    def set_route_text(self, text: str):
+        """ the way line: cut with … to the label's room (long calls / digis in a wide language, NL clam 1280:
+        16 px too wide, fit R83), the whole line in the tooltip """
+        self._route_text = text or ''
+        self._fit_route_text()
+
+    def _fit_route_text(self, _event=None):
+        lbl = getattr(self, 'route_lbl', None)
+        if lbl is None:
+            return
+        self._elide_route(lbl)
+        if _event is None and str(lbl.cget('text')) != self._route_text:
+            # the room was taken with the old text: once more after Tk laid the label out again
+            lbl.after_idle(lambda: lbl.winfo_exists() and self._elide_route(lbl))
+
+    def _elide_route(self, lbl):
+        """ cut with …, the "  (+n)" at the end (more ways, R83 user) stays readable; the room is the label's width
+        less its own padding (theme), measured on the text it shows now """
+        import tkinter.font as tkfont
+        try:
+            font = tkfont.nametofont(str(lbl.cget('font') or 'TkDefaultFont'))
+        except Exception:       # noqa: BLE001 - a font given as a tuple, not a named font (as guiCL_info.elide)
+            font = tkfont.Font(root=lbl, font=lbl.cget('font') or 'TkDefaultFont')
+        text, width = self._route_text, lbl.winfo_width()
+        pad = max(0, lbl.winfo_reqwidth() - font.measure(str(lbl.cget('text'))))
+        room = width - pad
+        if width <= 1 or font.measure(text) <= room:
+            lbl.configure(text=text)
+            return
+        head, sep, more = text.rpartition('  (+')
+        if not sep or not more.endswith(')') or not more[:-1].isdigit():
+            elide(lbl, text, room)
+            return
+        tail = sep + more
+        shown = elide(lbl, head, room - font.measure(tail))
+        lbl.configure(text=shown + tail)
+
     def _route_tip(self) -> str:
         """ R83 (user): what "(+n)" of the way line means, and the ways a port filter leaves out; '' (no tooltip)
-        with one way or none """
+        with one way or none; a line cut with … first gets its whole text """
         paths = getattr(self._route, 'paths', None) or ()
         tip = [self.s('nm_path_more').format(n=len(paths) - 1)] if len(paths) > 1 else []
+        if self._route_text and str(self.route_lbl.cget('text')) != self._route_text:
+            tip.insert(0, self._route_text)
         other = len(getattr(self._route_all, 'paths', None) or ()) - len(paths)
         if other > 0:
             tip.append(self.s('nm_route_other_ports').format(n=other, port=self.port_id()))
@@ -761,12 +803,12 @@ class LagebildFrame(_NetFrame):
             if not self._alive:
                 return
             if not ok:
-                self.route_lbl.configure(text=self.s('nm_refused').format(error=error or '-'))
+                self.set_route_text(self.s('nm_refused').format(error=error or '-'))
                 return
             self.show_route(model.parse_route(value, dest))
         self._route_ticket = ui_access.core_query_async(self, 'net.route', done, dest=dest, mode='all',
                                                         since_h=int(self.span_var.get()), max_hops=12)
-        self.route_lbl.configure(text=self.s('nm_waiting') if self._route_ticket else self.s('nm_no_core'))
+        self.set_route_text(self.s('nm_waiting') if self._route_ticket else self.s('nm_no_core'))
 
     def show_route(self, result: model.RouteResult):
         self._route_all = result
@@ -789,7 +831,7 @@ class LagebildFrame(_NetFrame):
                 # R83 (user): "(+1)" - more ways the search found; the tooltip of the line says so (the line has no
                 # room for the words at 1280 px)
                 text += '  (+%d)' % (len(result.paths) - 1)
-        self.route_lbl.configure(text=text)
+        self.set_route_text(text)
         self._buttons()
         self.redraw()
 
@@ -819,7 +861,7 @@ class LagebildFrame(_NetFrame):
     def _selected(self, call):
         self.dest_var.set(call)
         if self.netmap is not None and self.mode_var.get() == 'map':
-            self.route_lbl.configure(text=self.origin_text(call))
+            self.set_route_text(self.origin_text(call))
         self._buttons()
         self.ask_station(call)
 

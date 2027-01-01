@@ -260,7 +260,7 @@ class TestNewTextsFit(unittest.TestCase):
         style = ttk.Style(root)
         theme0 = style.theme_use()
         sizes = {n: tkfont.nametofont(n).cget('size') for n in guiCL_fit.NAMED_FONTS}
-        cut, rests = [], []
+        cut, rests, lost, elided = [], [], [], []
         try:
             guiCL_fit.scale_fonts(root, 1.1)
             for theme in list(fit_themes.ready(style)):
@@ -276,7 +276,12 @@ class TestNewTextsFit(unittest.TestCase):
                                 win.update()
                             frame = _find(win, 'lagebildwinframe')
                             frame.show_route(route)
+                            # a way over 7 digis is wider than any window: cut with … on every host (the tooltip
+                            # has it whole, "(+2)" stays) - the NL/clam line of the fit run R83 was 16 px too wide
+                            long_way = frame.s('nm_path').format(n=8, u=1) + ':  C MD7USR via ' + \
+                                ' '.join('MD9DG%d-15' % i for i in range(7)) + '  (+2)'
                             texts = (('route_lbl', frame.route_lbl.cget('text')),
+                                     ('route_lbl', long_way),
                                      ('route_lbl', frame.s('nm_no_route_port').format(dest='MD9XYZ-15', port=255)),
                                      ('station_lbl', frame.s('nm_no_hit').format(call='MD9XYZ-15')),
                                      ('station_lbl', frame.s('nm_no_hit_port').format(call='MD9XYZ-15', port=255)))
@@ -284,13 +289,23 @@ class TestNewTextsFit(unittest.TestCase):
                                 win.geometry(f'{width}x{height}+0+0')
                                 for name, text in texts:
                                     lbl = getattr(frame, name)
-                                    lbl.configure(text=text)
+                                    if name == 'route_lbl':
+                                        frame.set_route_text(text)      # the window's way: cut with … to the room
+                                    else:
+                                        lbl.configure(text=text)
                                     for _ in range(3):
                                         win.update()
                                     rest = lbl.winfo_width() - lbl.winfo_reqwidth()
                                     rests.append((rest, theme, lang, width, text))
                                     if rest < 0:
                                         cut.append((theme, lang, width, text, rest))
+                                    shown = str(lbl.cget('text'))
+                                    if name == 'route_lbl' and shown != text:
+                                        elided.append((theme, lang, width))
+                                        # cut: the whole line in the tooltip, "(+n)" still on the line
+                                        if text not in frame._route_tip() or \
+                                                ('  (+' in text and not shown.endswith(text[text.rindex('  (+'):])):
+                                            lost.append((theme, lang, width, text, shown))
                         finally:
                             win.destroy_win()
         finally:
@@ -298,7 +313,10 @@ class TestNewTextsFit(unittest.TestCase):
             for name, size in sizes.items():
                 tkfont.nametofont(name).configure(size=size)
         print('\nFIT-REST Lagebild new texts: tightest %s' % (min(rests),), file=sys.stderr)
+        print('FIT-ELIDED Lagebild way line cut with …: %d %s' % (len(elided), elided[:6]), file=sys.stderr)
         self.assertEqual(cut, [])
+        self.assertEqual(lost, [])
+        self.assertTrue(elided, 'the long way line was never cut - the … path is not tested')
 
 
 if __name__ == '__main__':
