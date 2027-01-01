@@ -62,11 +62,13 @@ length limits stay with the caller.
    `bbs_fwdneg_link`, `cliBOX._fwdneg_at_login` and the FWDNEG buffer, `bbs_hold_cli`, `bbs_route_why`; also
    the regex `bbs_submit._LINE_SPLIT` (`\r\n|\r|\n`) and `cliMain.split_frame_lines` / `_split_first_line`.
    Effect: an LF CR line gets an empty line after it (mail text, header block - a header block ends at an
-   empty line, bbs_forward.md "Lines are compared after CR LF / LF -> CR"). Where empty lines are dropped
-   anyway (`split_frame_lines` in the command state) there is no effect.
+   empty line, bbs_forward.md "Lines are compared after CR LF / LF -> CR"). `split_frame_lines` pairs LF CR as
+   one end (checked 2027-01-01). Since TN83-4 (CORE-326) an empty line in a frame of the command state is an
+   input (the prompt) like one in a frame of its own; before it was dropped, so a relayed empty line got its
+   prompt or not depending on the frame border. The Telnet line editor takes LF CR as one end too (TN83-2).
 2. **CR | LF across the frame border:** the node/box line buffer (`cliMain._complete_lines`) splits each frame
-   on its own. In the command state the LF that starts the next frame makes an empty line that is dropped (no
-   effect); in a text state (mail body, state 8) it can become an empty line of the mail.
+   on its own. In the command state the LF that starts the next frame is dropped before (`eol_border`, GCV-67),
+   so it makes no empty line there; in a text state (mail body, state 8) it can become an empty line of the mail.
 3. **A mail typed with CR LF is stored with LF** (`b'one\ntwo\n'`, seen in the GCV-44/48 tests, box SP from a
    CR LF terminal, state 8). Rule 5 wants CR on the line; whether the store normalizes on the way out is for
    DEV-BBS to check.

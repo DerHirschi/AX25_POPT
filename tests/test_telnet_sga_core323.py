@@ -72,7 +72,7 @@ class TestSgaAfterLogin(unittest.TestCase):
 
     def test_client_keeps_sga_and_types_char_by_char(self):
         c, _data = self.login()
-        c.send(bytes((IAC, DO, OPT_SGA)))         # a client that does not take SGA back
+        c.send(bytes((IAC, DO, OPT_SGA)))         # a client that does not take SGA back (asks again)
         for byte in b'MX\x7fH\r\x00':              # character mode: DEL as the backspace, CR NUL
             c.send(bytes((byte,)))
         self.assertTrue(self.wait(lambda: self.port.inputs == [b'MH\r']), self.port.inputs)
@@ -82,8 +82,9 @@ class TestSgaAfterLogin(unittest.TestCase):
         c.send(b'BYE\r\n')
         rest = c.read_until(b'73\r\n')
         self.assertIsNotNone(rest)
-        # the WONT SGA is out already (the server's last word on SGA): the DO is not answered again, no loop
-        self.assertNotIn(bytes((IAC,)), rest, rest)
+        # TN83-1 (CORE-326): the DO is a request, refused once more with WONT SGA; no loop
+        self.assertEqual(rest.count(bytes((IAC,))), 1, rest)
+        self.assertIn(bytes((IAC, WONT, OPT_SGA)), rest)
 
     def test_client_without_telnet_answers(self):
         """ a client that answers no option at all (nc-like after the WILLs) logs in and edits the same """

@@ -81,7 +81,8 @@ class TestDecoderFuzz(unittest.TestCase):
 
     def test_line_end_variants_and_nul(self):
         ed = LineEditor()
-        self.assertEqual(ed.feed(b'a\r\x00b\r\nc\n\rd\x00e\r'), [b'a', b'b', b'c', b'', b'de'])
+        # LF CR is ONE line end (zeilenende.md rule 2; TN83-2, CORE-326: before an empty line more)
+        self.assertEqual(ed.feed(b'a\r\x00b\r\nc\n\rd\x00e\r'), [b'a', b'b', b'c', b'de'])
 
     def test_very_long_line_is_cut(self):
         # one line stays one line: cut to MAX_LINE_LEN, the rest dropped (R42 bug hunt, before: 4 lines)

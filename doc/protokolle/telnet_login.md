@@ -67,7 +67,10 @@ Code: `ax25/ax25_ports/telnet/telnet_proto.py` (`TelnetDecoder.feed`, `_negotiat
 | `0xFF 0xF6` (AYT) | answered with `\r\n[Yes]\r\n` (`AYT_ANSWER`), at most once per second (`AYT_MIN_GAP` 1 s; R42, 2d161fc4b) |
 | `0xFF` + other command (NOP, GA, IP, BRK, DM) | ignored |
 
-- **Options:** the server refuses everything: DO → WONT, WILL → DONT. Exceptions:
+- **Options:** the server refuses everything: DO → WONT, WILL → DONT. A DO is refused also when the server's own
+  last word on that option was WONT (after the login: DO ECHO → WONT ECHO, TN83-1). A refused DO is answered once
+  per option until the server changes that option itself again (the end of the hidden password): a client flipping
+  DO/DONT gets no answer per flip (hardening); a DONT to an option that is off gets none. Exceptions:
   - ECHO (`0x01`) and SGA (`0x03`) when the server offered them itself (only with `echo_off`, see 3.2);
   - TRANSMIT-BINARY (`0x00`, RFC 856) **after the login** (R42, test/r42-telnet-login-hunt 69af72cd): DO BINARY → WILL BINARY (server to client
     binary), WILL BINARY → DO BINARY (client to server binary). Each direction switches on its own; WONT/DONT
@@ -80,7 +83,7 @@ Code: `ax25/ax25_ports/telnet/telnet_proto.py` (`TelnetDecoder.feed`, `_negotiat
 
 Code: `LineEditor`.
 
-- Line ends: CR LF, CR NUL, CR or LF.
+- Line ends: CR LF, CR NUL, LF CR, CR or LF (LF CR one line end, zeilenende.md rule 2, TN83-2; also across reads).
 - BS (`0x08`) and DEL (`0x7F`) delete the last byte; Ctrl-U (`0x15`, `KILL_LINE`) drops the line typed so far.
 - At most 1024 bytes (`MAX_LINE_LEN`). A longer line stays **one** line: cut to 1024 bytes, the rest up to the
   line end is dropped (`LineEditor.feed`, `cut_lines`; R42 bug hunt: before, every 1024 bytes became a line of
@@ -194,7 +197,7 @@ Client -> Server   IAC DONT ECHO, IAC DONT SGA      ; no answer, it was the serv
 
 Both options go back after the password (CORE-323, live): with SGA still on, the client stayed in character mode,
 echoed itself and showed CR/DEL as `^M`/`^?`. Without both it is in its line mode again. A client that keeps
-character mode anyway (or asks DO SGA again, which is not answered a second time) still works: the line editor of
+character mode anyway (or asks DO SGA again: refused with WONT SGA, TN83-1) still works: the line editor of
 the Telnet input takes DEL (`0x7f`) and BS (`0x08`) as the backspace, outside TRANSMIT-BINARY only.
 
 This works only with real Telnet clients. `nc` and scripts still show the password.

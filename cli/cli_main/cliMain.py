@@ -83,8 +83,9 @@ def split_cmd_line(data: bytes):
     return data, b''
 
 
-def split_frame_lines(data: bytes) -> list:
-    """ Lines of one frame, in order, each with its end of line (CR, LF or CRLF); empty lines left out.
+def split_frame_lines(data: bytes, keep_empty: bool = False) -> list:
+    """ Lines of one frame, in order, each with its end of line (CR, LF or CRLF); empty lines left out unless
+        keep_empty (the command state: an empty line is an input, zeilenende.md rule 3, TN83-4).
         A last piece without end of line is a line too (as before). [(line, rest after it), ...] """
     data = bytes(data)
     out, start, i, n = [], 0, 0, len(data)
@@ -94,7 +95,7 @@ def split_frame_lines(data: bytes) -> list:
             end = i + 1
             if data[end:end + 1] == (b'\n' if ch == 13 else b'\r'):
                 end += 1                # CR LF and LF CR: one line end (doc/protokolle/zeilenende.md)
-            if data[start:i].strip():
+            if keep_empty or data[start:i].strip():
                 out.append((data[start:end], data[end:]))
             start = i = end
             continue
@@ -2130,11 +2131,14 @@ class DefaultCLI(object):
         data = self._complete_lines(data)
         if not data:
             return
-        lines = split_frame_lines(data)
+        # TN83-4 (Telnet hunt R83): an empty line in a frame is an input like an empty line in a frame of its own
+        # (the prompt; in state 4 the cancel of the connect) - before it was skipped, and whether a relayed empty
+        # line got its prompt depended on where the link cut the frames
+        lines = split_frame_lines(data, keep_empty=True)
         if not lines:
             self._exec_input(data)
             return
-        # PRIO 25 (TNN): several lines in one frame run line by line, in order, empty lines skipped
+        # PRIO 25 (TNN): several lines in one frame run line by line, in order
         for nr, (line, rest) in enumerate(lines):
             if nr >= self.max_frame_lines:
                 logger.debug(self._logTag + f"CLI: more than {self.max_frame_lines} lines in a frame, rest dropped")
@@ -2142,10 +2146,10 @@ class DefaultCLI(object):
                 return
             # CR, LF and CRLF alike: the command sees one CR (a CRLF client was 'unknown command')
             line = line.rstrip(b'\r\n') + b'\r' if line[-1:] in (b'\r', b'\n') else line
-            if self.state_index == 4:
+            if self.state_index == 4 and line.strip():
                 self._cancel_setup_and_run(line)
             else:
-                self._exec_input(line)
+                self._exec_input(line)      # an empty line in state 4: the plain cancel of _s4, as if alone
             new_cli = getattr(self._connection, 'cli', self)
             if self.state_index == 4 and self._crone_state_index != 100 and new_cli is self:
                 continue            # 'C ...' set up: the next line of the frame cancels it (TNN)

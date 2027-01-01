@@ -82,6 +82,8 @@ class TelnetDecoder:
         self._offered = set()
         # last answer per (direction, option) – answer each change only once (RFC 854 loop rule)
         self._answered = {}
+        # TN83-1: options whose DO was refused with a WONT of ours already; a server change (offer) clears it
+        self._refused = set()
         self.seen_iac = False           # client speaks telnet (not a raw TCP client)
         # RFC 856, each direction on its own; only after the login (allow_binary), never in the login dialog
         self.binary_allowed = False
@@ -102,6 +104,7 @@ class TelnetDecoder:
         else:
             self._offered.discard(opt)
             self._answered[('do', opt)] = WONT
+        self._refused.discard(opt)
 
     def feed(self, data: bytes):
         """ -> (clean data bytes, answer bytes for the client). Never raises. """
@@ -196,6 +199,16 @@ class TelnetDecoder:
         if cmd in (DO, DONT):
             key = ('do', opt)
             reply = WILL if (cmd == DO and opt in self._offered) else WONT
+            if cmd == DO and reply == WONT:
+                # TN83-1: a DO is a request, refused with WONT also when the server's own last word was WONT
+                # (after the login DO ECHO got no answer: the server had taken ECHO back itself). Once per option
+                # until the server changes it again (offer): a client flipping DO/DONT gets no answer per flip
+                # (hardening, test_option_ping_pong_bounded)
+                if opt in self._refused:
+                    return b''
+                self._refused.add(opt)
+                self._answered[key] = WONT
+                return iac_cmd(WONT, opt)
         else:
             key = ('will', opt)
             reply = DONT        # the server never wants the client to do an option
@@ -212,6 +225,7 @@ class LineEditor:
         self._buf = bytearray()
         self._max_len = int(max_len)
         self._after_cr = False
+        self._after_lf = False      # TN83-2: LF CR is ONE line end (zeilenende.md rule 2), like CR LF
         self._overflow = False      # the current line reached max_len: the rest up to its end is dropped
         self.cut_lines = 0          # lines cut since the last take_cut() (the server tells the user once)
 
@@ -226,6 +240,7 @@ class LineEditor:
     def clear(self):
         self._buf = bytearray()
         self._after_cr = False
+        self._after_lf = False
         self._overflow = False
 
     def feed(self, data: bytes) -> list:
@@ -238,10 +253,15 @@ class LineEditor:
                 self._after_cr = False
                 if byte in (0x0A, 0x00):        # CR LF / CR NUL: already ended
                     continue
+            if self._after_lf:
+                self._after_lf = False
+                if byte == 0x0D:                # LF CR: already ended (TN83-2: was an empty line more)
+                    continue
             if byte in (0x0D, 0x0A):
                 lines.append(bytes(self._buf))
                 self._buf = bytearray()
                 self._after_cr = byte == 0x0D
+                self._after_lf = byte == 0x0A
                 self._overflow = False
             elif byte == KILL_LINE:
                 self._buf = bytearray()
@@ -261,14 +281,32 @@ class LineEditor:
         return lines
 
 
-def encode_output(data: bytes, binary: bool = False) -> bytes:
+def encode_output(data: bytes, binary: bool = False, state=None) -> bytes:
     """ PoPT text (CR, LF or CR LF line ends) -> telnet stream (CR LF, IAC doubled).
-    binary (RFC 856, the client said DO BINARY): the bytes unchanged, only IAC doubled. """
+    binary (RFC 856, the client said DO BINARY): the bytes unchanged, only IAC doubled.
+    state: a dict per session (CORE-326): a single CR or LF at the end of one block and its partner LF / CR at the
+    start of the next are ONE line end (zeilenende.md rule 4) - before each block was read alone and the client got
+    an empty line more. Without state: every block on its own, as before. """
     if not data:
         return b''
-    data = bytes(data).replace(b'\xff', b'\xff\xff')
+    data = bytes(data)
     if binary:
-        return data
+        if state is not None:
+            state['eol'] = b''
+        return data.replace(b'\xff', b'\xff\xff')
+    if state is not None:
+        pending = state.get('eol') or b''
+        if pending and data[:1] == (b'\n' if pending == b'\r' else b'\r'):
+            data = data[1:]              # the rest of the line end of the last block
+        last = None
+        if data[-1:] in (b'\r', b'\n'):
+            for last in _EOL.finditer(data):
+                pass                    # the pairs go from the left (zeilenende.md): a CR LF CR ends single
+        single = last is not None and last.end() == len(data) and last.end() - last.start() == 1
+        state['eol'] = data[-1:] if single else b''
+        if not data:
+            return b''
+    data = data.replace(b'\xff', b'\xff\xff')
     data = _EOL.sub(b'\r', data)       # CR LF, LF CR, CR, LF: one line end each (doc/protokolle/zeilenende.md)
     return data.replace(b'\r', b'\r\n')
 

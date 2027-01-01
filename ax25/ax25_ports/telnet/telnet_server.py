@@ -125,6 +125,7 @@ class TelnetSession:
         self.rx_count = 0          # bytes since the last security count
         self.tx_count = 0
         self._out = bytearray()
+        self._eol_state = {}           # encode_output: a line end cut by the block border (CORE-326)
         self._lock = threading.Lock()
         self._end_requested = ''
         self._input_queued = 0     # bytes in the port's command queue (T3)
@@ -143,7 +144,7 @@ class TelnetSession:
     # ------------------------------------------------------------------ port thread
     def send(self, data: bytes):
         """ PoPT text -> client (CR -> CR LF, IAC doubled; in binary mode only IAC doubled). """
-        self.send_raw(encode_output(data, binary=self.decoder.tx_binary))
+        self.send_raw(encode_output(data, binary=self.decoder.tx_binary, state=self._eol_state))
 
     @property
     def binary(self) -> bool:
