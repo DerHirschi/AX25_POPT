@@ -87,7 +87,9 @@ answering every repeated I frame with REJ.
   RR without F was polled for ever.
 - *Peer busy (round 41b, AX-S2).* After RNR T1 runs; on expiry PoPT polls (RR P, or RNR P while busy itself,
   S12 / S13). A final RNR means: alive, still busy (RC 0, poll again after T1); a final RR ends the busy state.
-  Up to round 41 PoPT waited for T3 (180 s) when the peer's RR got lost.
+  Up to round 41 PoPT waited for T3 (180 s) when the peer's RR got lost. S16 (REJ sent, both busy) polls on T1
+  and T3 with RNR P and goes to S13 (R83, AX83-2); up to R83 it polled with RR P - as if we were ready again -
+  and went to S11, where the peer's busy state was forgotten.
 - *N2 polls without a final* end in a link reset (SABM) that keeps the data: open frames go out again as new
   ones from N(S) 0 after the UA, the user's send buffer stays, no new session (as the reset after FRMR). Up to
   round 41 the UA went through the connect path, which cleared the send buffer (AX-D3).

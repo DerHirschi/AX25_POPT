@@ -1559,16 +1559,15 @@ class S16sendREJbothNotReady(DefaultStat):  # TODO  / / Testing
             self._ax25conn.send_RNR(pf_bit=self._pf, cmd_bit=False)
 
     def _t1_fail(self):
-        self._ax25conn.send_RR(pf_bit=True, cmd_bit=True)
-        self._ax25conn.n2 += 1
-        self._ax25conn.set_T1()
-        self._change_state(11)  # S7 Warten auf Final
+        # AX83-2 (KOORDINATION>CORE-343, decided): we are busy and so is the peer - poll with RNR P (as S10), timer
+        # recovery both busy S13. Before: RR P (told the peer we were ready again) and S11 (peer busy forgotten)
+        self._busy_poll(13, rnr=True)
 
     def _t3_fail(self):
-        self._ax25conn.send_RR(pf_bit=True, cmd_bit=True)
+        self._ax25conn.send_RNR(pf_bit=True, cmd_bit=True)
         self._ax25conn.n2 += 1
         self._ax25conn.set_T1()
-        self._change_state(11)  # S7 Warten auf Final
+        self._change_state(13)  # both busy, waiting for the final (AX83-2, as S10)
 
     def _n2_fail(self):
         pass
