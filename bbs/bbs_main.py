@@ -269,13 +269,18 @@ class BBS:
             BBS_LOG.info(self._logTag + "ReInit: Init Vars")
             self._build_fwd_port_vars()
             self._build_fwd_BBSq_vars()
+            # R83-1 B9 (user live 02.01., NETX 'send now' never went out, both boxes): the forward queue in memory
+            # is new and empty, but the DB rows it had loaded stay '$' (and 'SW'); pms_get_active_fwd_q loads only
+            # 'F' / 'S=' - so those mails were never offered again until a restart (which released them). No
+            # session runs here (checked above): release them as the start does and build the queue again.
+            self._db.bbs_outMsg_release_all_wait()
+            self._build_new_fwd_Q()
             self._pms_cfg_hasChanged = False
             self._self_loop_done = False         # R48: check the new partner entries again
             if not self._pms_cfg.get('enable_fwd', True):
                 BBS_LOG.info(self._logTag + "ReInit: FWD is disabled. BBS is in PMS Mode")
             BBS_LOG.info(self._logTag + 'ReInit: Auto Mail Tasks')
             self._reinit_scheduled_tasks()
-            #self._db.bbs_outMsg_release_all_wait()
             BBS_LOG.info(self._logTag + "ReInit: Done !")
             return True
         return False
