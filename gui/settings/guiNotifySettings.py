@@ -18,7 +18,7 @@ from gui.settings import core_link
 from gui.settings.cfg_write import cfg_tx
 from gui.gui_classes.guiCL_ask import ask_string
 from gui.gui_classes.guiCL_bind import trace_owned
-from gui.gui_classes.guiCL_info import info_icon
+from gui.gui_classes.guiCL_info import elide, info_icon
 from gui.guiToplevelBase import set_popt_icon
 from gui.routing.common import Tooltip, theme_background, theme_foreground
 from gui.settings import notify_model as nm
@@ -33,6 +33,8 @@ NOTE_HEIGHT = 3
 # events page was up to 58 px too wide at 1280 with +10 % fonts (IT 7, UA 58, ESP 23) - 4 px keep the checkboxes
 # under their heads apart and give 80 px back
 HEAD_PADX = 4
+EVENT_CHARS = 23                # R83 fit (it/ru/ua/esp +10 %: 8-32 px too wide at 1280): an event name wider than this
+                                # many average characters is cut with …, the whole name heads its tooltip
 TABLE_SPLIT = 12                # B-0572: this many event rows or more: the table goes into two blocks side by side
 TARGET_TITLES = {'log': 'Log', 'telegram': 'Telegram'}
 TARGET_TITLE_KEYS = {'pr_mail': 'notify_target_pr_mail', 'popup': 'notify_target_popup'}
@@ -141,9 +143,12 @@ class NotifySettings(SettingsTab):
                 ttk.Label(frame, text=self._title(name)).grid(row=0, column=base + col, padx=HEAD_PADX)
         for n, cat in enumerate(cats):
             row, base = (4 + n, 0) if n < first else (1 + n - first, width + 1)
-            lbl = ttk.Label(frame, text=nm.category_label(cat, lang))
+            name = nm.category_label(cat, lang)
+            lbl = ttk.Label(frame, text=name)
             lbl.grid(row=row, column=base, sticky='w')
-            self._tip(lbl, nm.category_help(cat, lang))
+            shown = self._event_name(lbl, name)
+            help_txt = nm.category_help(cat, lang)
+            self._tip(lbl, name + ('\n' + help_txt if help_txt else '') if shown != name else help_txt)
             for col, name in enumerate(self._targets, start=1):
                 var = tk.BooleanVar(self, value=self._form['targets'][name]['categories'][cat])
                 self._vars[(name, 'cat', cat)] = var
@@ -358,6 +363,17 @@ class NotifySettings(SettingsTab):
             win.lift()
         except tk.TclError:                 # tab or window closed meanwhile
             pass
+
+    @staticmethod
+    def _event_name(lbl, name: str) -> str:
+        """ the event column keeps its width in every language (EVENT_CHARS average characters of the label's
+        font): a longer name is cut with … (the tooltip has it whole) """
+        import tkinter.font as tkfont
+        try:
+            font = tkfont.nametofont(str(lbl.cget('font') or 'TkDefaultFont'))
+        except Exception:       # noqa: BLE001 - a font given as a tuple, not a named font (as guiCL_info.elide)
+            font = tkfont.Font(root=lbl, font=lbl.cget('font') or 'TkDefaultFont')
+        return elide(lbl, name, font.measure('n' * EVENT_CHARS))
 
     def _title(self, name: str) -> str:
         key = TARGET_TITLE_KEYS.get(name)
