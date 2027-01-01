@@ -5,7 +5,8 @@ our optional WIDE7-7):
 - only the first element without H bit counts, elements in front must be repeated, their H bits stay;
 - WIDEn-N / TRACEn-N with 1 <= N <= n <= 7; WIDEn-0, WIDEn* and N > n are no valid elements: not repeated;
 - after our repeat no copy asks for more hops than the limit; n' - N' equals the hops done (New-N);
-- our call explicitly as the next element: repeated with H, the rest unchanged;
+- our call (or the L2 digi's alias) explicitly as the next element: repeated with H, the rest unchanged, and
+  exactly ONE frame goes out - APRS digi alone, L2 digi alone or both on (decision KOORDINATION>TESTWACHE-240);
 - loop / echo: our own call repeated in the path: never repeated again (also with the dupe filter off);
 - the path never grows beyond 8 entries; the destination and the information field stay.
 Fakes only (tests/aprs_fakes.py), nothing is sent. Calls MD<n>xxx.
@@ -15,10 +16,13 @@ import unittest
 from unittest import mock
 
 try:
-    from aprs_fakes import CfgStore, FakeHandler, aprs_cfg_patch, digi_cfg, igate_cfg, make_aprs_main
+    from aprs_fakes import CfgStore, FakeHandler, ais_cfg, aprs_cfg_patch, digi_cfg, igate_cfg, make_aprs_main
 except ImportError:
-    from tests.aprs_fakes import CfgStore, FakeHandler, aprs_cfg_patch, digi_cfg, igate_cfg, make_aprs_main
+    from tests.aprs_fakes import CfgStore, FakeHandler, ais_cfg, aprs_cfg_patch, digi_cfg, igate_cfg, make_aprs_main
 from ax25aprs.aprs_dec import parse_aprs_fm_aprsframe
+from digi_sim import DIGI, DigiSim
+from portgroup_sim import decode
+from tw_digi_helpers import ctl_u, path_str, raw_frame
 
 ELEM = re.compile(r'^(WIDE|TRACE)(\d)-(\d+)$')
 
@@ -139,12 +143,6 @@ class TestOrder(_Digi):
         # 'WIDE1*' (a fill-in digi without trace) in front: the next element counts, the '*' stays
         self.assertEqual(self.path(['WIDE1*', 'WIDE2-1']), ['WIDE1*', self.me + '*'])
 
-    def test_explicit_own_call(self):
-        me = self.me
-        self.assertEqual(self.path([me]), [me + '*'])
-        self.assertEqual(self.path([me, 'WIDE2-1']), [me + '*', 'WIDE2-1'])
-        self.assertEqual(self.path(['MD1AAA*', me, 'MD4XYZ']), ['MD1AAA*', me + '*', 'MD4XYZ'])
-
 
 class TestLoopAndEcho(_Digi):
     """ 5.5: our own call repeated in the path - our own copy heard back or a loop - never again """
@@ -179,6 +177,60 @@ class TestPacket(_Digi):
             self.assertLessEqual(len(new), 8)
             self.assertEqual(new[:7], front)
             self.assertEqual(new[7], self.me + '*')
+
+
+APRS_CALL = f'{DIGI}-1'         # the APRS digi call = the L2 digi call of DigiSim (SSID 1 = port 1)
+ALIAS = 'MD2ALI'
+
+
+class TestExplicitOwnCallOnce(unittest.TestCase):
+    """ KOORDINATION>TESTWACHE-240 (DG83-7 decided): our call or alias as the next element is repeated, and with
+    the APRS digi and the L2 digi both on the frame goes out exactly once. Real port receive path of D
+    (tests/digi_sim.py: UI handler -> APRSmain, then the L2 digi), APRS core with fakes """
+
+    def _out(self, vias, aprs_on, l2_on, managed=False, alias=''):
+        store = CfgStore(ais=ais_cfg(ais_call=APRS_CALL),
+                         digi=digi_cfg(digi_active=aprs_on, digi_ports=['1'], digi_dup_time=30),
+                         igate=igate_cfg(igate_ports=[]))
+        with aprs_cfg_patch(store), \
+                DigiSim(digi_cfg=dict(managed_digi=managed, digi_alias=alias), a_connects=False) as sim:
+            sim.cfg[DIGI]['digi_enabled'] = l2_on
+            main, handler = make_aprs_main(FakeHandler(ports=(1,), stat_calls={1: [DIGI]}))
+            port = sim.ports[1]
+            port._rx_UI_handler = lambda ax25_frame: main.aprs_ax25frame_rx(1, ax25_frame.get_frame_conf())
+            l2 = []
+            port.tx_out = lambda fr, ch=0: l2.append(bytes(fr.data_bytes))
+            raw = raw_frame('MD1AAA', 'APRS', vias, (), ctl_u('UI', pf=False), 0xF0, b'>explicit')
+            port.rx_handler(decode(raw))
+            sim.run_for(10)
+            out = [path_str(decode(r)).split(',') for r in l2]
+            for e in handler.ports[1].sent:
+                if e.get('digi'):
+                    out.append([c for c in ','.join(e['add_str'].upper().split(' ')[1:]).split(',') if c])
+            return out
+
+    def test_explicit_own_call(self):
+        me = APRS_CALL
+        for vias, want in (([me], [me + '*']), ([me, 'WIDE2-1'], [me + '*', 'WIDE2-1']),
+                           ([me, 'MD4XYZ'], [me + '*', 'MD4XYZ'])):
+            for aprs_on, l2_on, managed in ((True, False, False), (False, True, False), (False, True, True),
+                                            (True, True, False), (True, True, True)):
+                with self.subTest(vias=vias, aprs=aprs_on, l2=l2_on, managed=managed):
+                    out = self._out(vias, aprs_on, l2_on, managed)
+                    self.assertEqual(len(out), 1, out)
+                    self.assertEqual(out[0], want)
+
+    def test_alias(self):
+        # the alias of the L2 digi (digi_alias); the APRS digi has no alias setting of its own
+        for aprs_on in (False, True):
+            for managed in (False, True):
+                with self.subTest(aprs=aprs_on, managed=managed):
+                    out = self._out([ALIAS, 'WIDE2-1'], aprs_on, True, managed, alias=ALIAS)
+                    self.assertEqual(len(out), 1, out)
+                    self.assertEqual(out[0], [ALIAS + '*', 'WIDE2-1'])
+
+    def test_counter_check_nothing_on(self):
+        self.assertEqual(self._out([APRS_CALL], False, False), [])
 
 
 if __name__ == '__main__':
