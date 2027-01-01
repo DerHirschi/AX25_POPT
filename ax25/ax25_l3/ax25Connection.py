@@ -31,6 +31,7 @@ from cli import CLI_OPT, NoneCLI
 from ax25.ax25_util.pipe_endpoint import ConnPipeEndpoint
 from ax25.ax25_l2.ax25dec_enc import AX25Frame, describe_frmr, bl2str, mod8_i_frame_on_eax
 from ax25.ax25_l3 import peer_params
+from ax25.ax25_ports.telnet.telnet_charset import link_charset
 from core import auto_login_gate, qso_secret
 from cfg.port_kind import port_kind
 from ax25.ax25Error import AX25DecodingERROR
@@ -2856,8 +2857,22 @@ class AX25Conn:
     # LINKS Linked/DIGI Connections
     def _link_crone(self):
         if self.is_link and self.LINK_Connection is not None:
-            self.LINK_Connection.tx_buf_rawData.buffer_write(self.LINK_rx_buff.buffer_flush())
-            self.tx_buf_rawData.buffer_write(self.LINK_Connection.LINK_rx_buff.buffer_flush())
+            other = self.LINK_Connection
+            to_other = self.LINK_rx_buff.buffer_flush()
+            to_self = other.LINK_rx_buff.buffer_flush()
+            if to_other or to_self:
+                # CORE-325: the link of a Telnet user - the station's CP437 / Latin-1 to the UTF-8 client and back
+                bridge, self_is_telnet = link_charset(self, other)
+                if bridge is not None:
+                    # the station's way first: its umlauts of this round decide for the input of the same round
+                    if self_is_telnet:
+                        to_self = bridge.down(to_self)
+                        to_other = bridge.up(to_other)
+                    else:
+                        to_other = bridge.down(to_other)
+                        to_self = bridge.up(to_self)
+            other.tx_buf_rawData.buffer_write(to_other)
+            self.tx_buf_rawData.buffer_write(to_self)
             return True
         return False
 

@@ -23,6 +23,9 @@ VPN nutzen. Nach vielen Fehlversuchen je Rufzeichen oder IP muss der Client wart
 nicht geprüft. TCP-Keepalive erkennt verschwundene Clients nach etwa 4 Minuten (macOS: Leerlaufzeit über
 `TCP_KEEPALIVE`). Ein Client, der nie liest, wird nach 120 s ohne gesendetes Byte getrennt (R83). Neu (R39):
 Eine neue Anmeldung mit Passwort von derselben IP übernimmt die alte Sitzung desselben Rufzeichens.
+Neu (R83, CORE-325): Verbindet der Nutzer von der Node weiter, erkennt der Port den Zeichensatz der Gegenstation
+(UTF-8, CP437 oder Latin-1) an ihren Umlauten und wandelt ihren Text für den Client nach UTF-8, die Eingaben des
+Clients zurück (2.3a). Binärmodus, Dateiübertragung und Forward bleiben unverändert.
 
 ## 1. Purpose
 
@@ -90,6 +93,7 @@ Code: `LineEditor`.
 - After login, binary mode (client to server; R42, test/r42-telnet-login-hunt 69af72cd): no line editor. Only the IAC handling of 2.2 (`FF FF` →
   `FF`, commands and SB removed); every other byte, 0x00 included, goes unchanged into the link, cut by PacLen as
   on radio.
+- Charset of an onward link: 2.3a.
 - PRP on a Telnet session only with BINARY in both directions (prp.md, Layer). Without it PoPT sends no PRP
   handshake and no PRP frame; received bytes go to the CLI; one WARNING per session (`prp_remote.stream_ok`).
 
@@ -125,6 +129,32 @@ Code: `telnet_login.py`, `telnet_server.py`. Always with CR LF.
   (failed attempt), so every callsign that logs in can be sent on air (E12.65, R83: `MD3USR-` was taken before
   and the session hung).
 - The user DB is asked with the base callsign.
+
+### 2.3a Charset of an onward link (R83, CORE-325)
+
+Code: `telnet/telnet_charset.py` (`LinkCharset`, `link_charset`), called in `AX25Conn._link_crone`.
+
+The Telnet client is taken for a UTF-8 terminal (`CLIENT`, fixed in R83). When the user connects onward from the
+node (the link of the user's connection to a station on another port), the station's data were passed on as they
+came; a node or box sending CP437 or Latin-1 lost every umlaut at the client. Now, per link:
+
+- Station → client: the data are sorted by `fnc/charset_detect.CharsetDetect` (the same rule as GCV-55/64: UTF-8,
+  CP437 or Latin-1, only on a clear finding). Found CP437 or Latin-1: the text goes to the client in UTF-8, the
+  frame of the finding included. The finding stays for the rest of the link; later ASCII changes nothing.
+- Client → station: the input (UTF-8) goes to the station in its found charset; a character it does not have
+  becomes `?`. Input that is no UTF-8 goes as it is. A UTF-8 character cut by the chunk border waits for its rest.
+  Within one round the station's way is handled first, so its finding holds for the input of the same round.
+- Nothing found yet, UTF-8 found, or not clear (a mixture): both ways unchanged, as before.
+- Text only. Unchanged for the rest of the link once one of these is seen: TRANSMIT-BINARY of the session (2.2),
+  a file transfer (`ft_obj`), a pipe or a BBS forward on either connection, or a head in the data of either
+  direction: `#BIN#` (AutoBIN), `#DIDADIT#`, YAPP `ENQ SOH`, ` go_7+.` (7PLUS), `//COMP 1`, `//COMP ON`, `#HUF:`.
+  A head cut by the chunk border counts too. Better no change than a wrong one.
+- A new link gets a new detection. Both ends on a Telnet port, or none: no conversion.
+- The charset of the client itself is not set per port in R83 (proposal R84: an option of the Telnet port,
+  Auto/UTF-8/CP437/Latin-1). PoPT's own CLI texts go to the user in the charset of the user DB entry, as before
+  (new Telnet stations UTF-8, GCV-91).
+
+Tests: `tests/test_telnet_charset_core325.py` (unit, the link pair, wire over the real Telnet port).
 
 ## 3. Procedures
 
@@ -453,6 +483,7 @@ There is no version on the wire. Version "1" is the state since the merge into a
 | 1 | 2026-12-21 | guest rights as the fixed level `telnet_guest`; own callsigns reserved; hardening: SB overflow dropped, error isolation, accept pause, stop deadline; `telnet_login_mode` on the connection. The wire format is unchanged | 1 |
 | 1 | 2026-12-22 | brute-force brake per callsign and IP before the password check (two new texts), fail-closed with `LOCAL_BRAKE_SEC`; TCP keepalive; server loop survives errors and is restarted by the port; session takeover with `takeover_same_ip` (feature/telnet-r4, merged in R39). The wire format is unchanged | 1 |
 | 1 | 2026-12-22 (R42) | TRANSMIT-BINARY after the login, PRP only with BINARY both ways; `full` and S9 (no failed attempt, dialogue goes on); relogin waits for its callsign; virtual station: 10 lines per frame, new login waits for the old link | 1 |
+| 1 | 2027-01-01 (R83) | after the hidden password WONT SGA too (CORE-323); charset of an onward link: CP437 / Latin-1 of the station to UTF-8 and back (CORE-325, 2.3a). The option order and the text bytes change, the framing not | 1 |
 
 ## 8. Compatibility with FBB, TNN and BPQ
 
