@@ -1315,6 +1315,12 @@ class RoutingEngine:
                 undo(peer.call)             # the neighbour audit counts no attempt either (review DEV-AX25)
         elif kind == 'link_failed':
             _, peer, text = event
+            if peer.conn is not None and text:      # '' = switched off (link_manager._connect): down
+                # CORE-339: our connect lost against the neighbour's (the port found the address in use, the
+                # neighbour's link was taken up in between): that link stands, the failed try is no link down
+                get_debug_log('link').info('connect %s port %s: %s - the link of the neighbour stands', peer.call,
+                                           peer.port_id, text)
+                return
             peer.set_link_state('down')
             peer.demand_queue.clear()
             peer.last_error = text

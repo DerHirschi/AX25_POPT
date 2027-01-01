@@ -100,7 +100,8 @@ class Window(unittest.TestCase):
 
     def test_tab_and_values(self):
         from cfg.popt_config import POPT_CFG
-        from gui.bbs_gui.guiBBS_fwd_q import BBS_fwd_Q, NO_VALUE
+        from gui.bbs_gui.guiBBS_fwd_q import NO_VALUE
+        from tests.bbs_fwdq_window import FwdQWindow as BBS_fwd_Q
         state = {'ports': {1: {'block_timer': 0, 'block_byte_c': 0, 'block_tasks': 0}}, 'partners': {'MD2BBS': 1}}
         counters = {'port_id': 1, 'queue_n': 0, 'next_n': 0, 'statistic': {},       # TW-P147-3: bbs.fwd_q_partner
                     'info': {'bps': 120, 'runs': 4, 'aborts': 1, 'fail_since': None, 'last_good': 1.8e9,
@@ -112,7 +113,7 @@ class Window(unittest.TestCase):
             return {'rows': [], 'more': False}
         root_win = mock.MagicMock(main_win=self.root, style=None)
         with mock.patch.object(POPT_CFG, 'get_guiCFG_language', lambda: 0), \
-                mock.patch('gui.bbs_gui.guiBBS_fwd_q.BBS_fwd_Q.tasker', lambda _self: None), \
+                mock.patch('tests.bbs_fwdq_window.FwdQWindow.tasker', lambda _self: None), \
                 mock.patch('gui.bbs_gui.bbs_async_snap._async_ok', lambda _o: False), \
                 mock.patch('gui.bbs_gui.guiBBS_fwd_q.ui_access.snapshot', lambda _w, _k: state), \
                 mock.patch('gui.bbs_gui.bbs_async_snap.ui_access.core_query', query):

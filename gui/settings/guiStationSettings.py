@@ -13,6 +13,7 @@ from gui.gui_classes.guiCL_scroll_notebook import ScrollNotebook
 from gui.settings.pipe_fields import PipeFlowFields, PipeRxLimitField, PipeReinitField, PipeFolderLabel, \
     dialog_dir, keep_stored, stored_name
 from cfg.logger_config import logger
+from cfg.pipe_cfg import within_pipe_limits
 from cfg.popt_config import POPT_CFG
 from gui.settings import core_link
 from gui.settings.cfg_write import cfg_tx, mirror_of
@@ -44,6 +45,7 @@ class StatSetTab:
         self._new_station_setting = new_setting
         self._stat_call = self._new_station_setting.get('stat_parm_Call', 'NOCALL')
         # R58 (CONFIG-87 C3): the text files come from the core (stat.texts) and go back with stat.texts_save
+        self._was_stored = self._stat_call in mirror_of(self).get_stat_CFG_keys()      # GCV-14
         self._texts = self._read_texts()
         self._writes, self._deletes = {}, []
 
@@ -599,15 +601,21 @@ class StatSetTab:
         return self._texts.get(filename)
 
     def _save_to_file(self, filename: str, data: str):
-        """ collected; stat.texts_save writes them after the config of this save (a new station is stored then) """
-        self._writes[filename] = data
+        """ collected; stat.texts_save writes them after the config of this save (a new station is stored then).
+            GCV-14 (KOORDINATION>GUI-323): only a text that differs from the one read - an empty field of a file
+            the station does not have is no write """
         if filename in self._deletes:
             self._deletes.remove(filename)
+        if data == (self._texts.get(filename) or ''):
+            self._writes.pop(filename, None)
+            return ''
+        self._writes[filename] = data
         return ''
 
     def _delete_file(self, filename: str):
+        """ GCV-14: only a file the station has (read from the core) is deleted - never one that was not read """
         self._writes.pop(filename, None)
-        if filename not in self._deletes:
+        if filename in self._texts and filename not in self._deletes:
             self._deletes.append(filename)
 
     #=============================================
@@ -880,6 +888,7 @@ class StatSetTab:
             self._pipe_reinit.apply(new_pipe_cfg, backend)          # U7-4
             self._pipe_flow.apply(new_pipe_cfg)                     # U7-3 (ValueError: see input_errors)
             self._pipe_rx_limit.apply(new_pipe_cfg)
+            within_pipe_limits(new_pipe_cfg)                        # E13.102: else set_pipe_CFG refuses it
             #new_pipe_cfg['pipe_parm_txt_encoder']    = self._pipe_encoding_var.get()
 
             tx.del_pipe_CFG(f'{-1}-{old_call}')
@@ -936,7 +945,9 @@ class StatSetTab:
             # core's stat.delete does, CONFIG>KOORDINATION-140 no. 23, R56)
             tx.on_done(lambda failed: None if failed else core_link.call(self._root_win, 'stat.delete', call=old_call))
 
-        tx.set_digi_CFG_f_call(call, tx.get_digi_CFG_for_Call(call))
+        if old_call != call or not self._was_stored:
+            # a new or renamed station gets its digi entry; GCV-14: an OK on a stored one wrote the defaults
+            tx.set_digi_CFG_f_call(call, tx.get_digi_CFG_for_Call(call))
         self._send_texts(tx, call)
 
     def _send_texts(self, tx, call: str):

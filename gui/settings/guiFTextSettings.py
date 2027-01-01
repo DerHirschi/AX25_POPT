@@ -15,6 +15,7 @@ from gui.settings import ftext_model as model
 from gui.settings.port_settings.common import show_state, state_color
 from gui.settings.settings_base import SettingsTab
 from gui import fonts
+from gui.gui_classes.guiCL_wrap import set_wrap
 
 
 class FText_Tab(ttk.Frame):
@@ -44,7 +45,7 @@ class FText_Tab(ttk.Frame):
         self._enc_var = tk.StringVar(self, entry['enc'])
         box = ttk.Combobox(status, textvariable=self._enc_var, values=list(ENCODINGS), state='readonly', width=9)
         box.grid(row=0, column=1, sticky='w')
-        box.bind('<<ComboboxSelected>>', lambda _e: self.update_status())
+        box.bind('<<ComboboxSelected>>', lambda _e=None: self.update_status())
         self._status = ttk.Label(status, anchor='e', justify='right')
         self._status.grid(row=0, column=2, sticky='e')
         self.update_status()
@@ -103,7 +104,8 @@ class FTextSettings(SettingsTab):
         for f_id in model.F_IDS:
             tab = FText_Tab(self._notebook, f_id, form[f_id], self._get)
             self._tablist[f_id] = tab
-            self._notebook.add(tab, text='F {}'.format(f_id))
+            # Mac fit (KOORDINATION, aqua +10 %: the tab row 'F 1' ... 'F 12' 10 px too wide): 'F1' as in the menu
+            self._notebook.add(tab, text='F{}'.format(f_id))
         error_label = ttk.Label(self, anchor='w', justify='left')
         error_label.grid(row=2, column=0, sticky='we', pady=(4, 0))
         self.set_error_label(error_label)
@@ -112,8 +114,8 @@ class FTextSettings(SettingsTab):
     def _wrap_hint(self, event=None):
         """ the hint wraps inside the page (its padding taken off) """
         width = (event.width if event is not None else self.winfo_width()) - 24
-        if width > 100 and int(self._hint.cget('wraplength')) != width:
-            self._hint.configure(wraplength=width)
+        if width > 100:
+            set_wrap(self._hint, width, width + 24)     # GUI-2-200: never swings
 
     def get_form(self) -> dict:
         return {f_id: tab.get_entry() for f_id, tab in self._tablist.items()}

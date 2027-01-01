@@ -304,11 +304,11 @@ class Window(unittest.TestCase):
         root_win.guiIcon.get_conn_typ_icon_16.return_value = {}
         root_win.guiIcon.get_fwd_q_icon_16.return_value = {}
         for patch in (mock.patch.object(POPT_CFG, 'get_guiCFG_language', lambda: 0),
-                      mock.patch('gui.bbs_gui.guiBBS_fwd_q.BBS_fwd_Q.tasker', lambda _self: None),
+                      mock.patch('tests.bbs_fwdq_window.FwdQWindow.tasker', lambda _self: None),
                       mock.patch('gui.bbs_gui.bbs_async_snap._async_ok', lambda _o: False)):
             patch.start()
             self.addCleanup(patch.stop)
-        from gui.bbs_gui.guiBBS_fwd_q import BBS_fwd_Q
+        from tests.bbs_fwdq_window import FwdQWindow as BBS_fwd_Q
         self.win = BBS_fwd_Q(root_win)
         self.addCleanup(self.win.destroy)
         self.win._fwd_q_filter_var.set(' all')

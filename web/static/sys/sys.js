@@ -635,6 +635,7 @@
   let uiViews = [];               // GET /api/ui/views: [{name, title, group, queries}]
   let uiName = '';
   let uiOffset = {};              // query name -> first row of the page shown
+  let uiCursor = {};              // W2-5: query name -> the core's cursor of an archive view (older pages)
   let uiJobs = {};                // job id -> query name: a slow query, its rows come with job_done
   let uiSeq = 0;
   let uiVersions = {};
@@ -654,7 +655,7 @@
       b.type = 'button';
       b.appendChild(el('span', '▤', 'i'));
       b.appendChild(document.createTextNode(v.title));
-      b.addEventListener('click', function () { uiName = v.name; uiOffset = {}; show('ui'); });
+      b.addEventListener('click', function () { uiName = v.name; uiOffset = {}; uiCursor = {}; show('ui'); });
       nav.appendChild(b);
     });
     nav.hidden = !uiViews.length;
@@ -685,11 +686,17 @@
     const table = document.createElement('table');
     const head = document.createElement('tr');
     t.cols.forEach(function (c) { head.appendChild(el('th', c)); });
+    // W2-3: row actions - per row its key and fingerprint from the bridge; the bridge reads the row again
+    const acts = Array.isArray(t.acts) && Array.isArray(t.row_acts) && t.row_acts.length === t.rows.length ? t.acts : null;
+    if (acts) { head.appendChild(el('th', 'Aktion')); }
     const thead = document.createElement('thead');
     thead.appendChild(head);
     const tbody = document.createElement('tbody');
-    fill(tbody, t.rows.map(function (cells) { return row(cells.map(function (c) { return String(c); })); }),
-      t.cols.length, 'keine Einträge');
+    fill(tbody, t.rows.map(function (cells, i) {
+      const tr = row(cells.map(function (c) { return String(c); }));
+      if (acts) { tr.appendChild(rowActCell(name, t, acts, t.row_acts[i], cells)); }
+      return tr;
+    }), t.cols.length + (acts ? 1 : 0), 'keine Einträge');
     table.appendChild(thead); table.appendChild(tbody); wrap.appendChild(table); card.appendChild(wrap);
     const from = t.total ? t.offset + 1 : 0;
     const foot = el('p', from + '–' + (t.offset + t.rows.length) + ' von ' + t.total, 'mute small');
@@ -705,7 +712,65 @@
       next.addEventListener('click', function () { uiOffset[name] = t.offset + t.rows.length; loadUi(); });
       foot.appendChild(next);
     }
+    if (t.cursor && typeof t.cursor === 'object') {       // W2-5: older entries - the core's next page
+      const older = el('button', 'ältere', 'link');
+      older.type = 'button';
+      older.addEventListener('click', function () {
+        uiCursor[name] = { until: t.cursor.until, skip: t.cursor.skip }; uiOffset[name] = 0; loadUi();
+      });
+      foot.appendChild(older);
+    }
+    if (uiCursor[name]) {
+      const newest = el('button', 'neueste', 'link');
+      newest.type = 'button';
+      newest.addEventListener('click', function () { delete uiCursor[name]; uiOffset[name] = 0; loadUi(); });
+      foot.appendChild(newest);
+    }
     card.appendChild(foot);
+  }
+  function rowActCell(name, t, acts, ra, cells) {
+    const td = document.createElement('td');
+    if (!ra || !ra.key || !Array.isArray(ra.acts)) { return td; }
+    acts.forEach(function (a) {
+      if (ra.acts.indexOf(a.id) < 0) { return; }
+      const b = el('button', a.label, 'link');
+      b.type = 'button';
+      b.addEventListener('click', function () { rowSend(name, t, a, ra, cells); });
+      td.appendChild(b);
+    });
+    return td;
+  }
+  function rowSend(name, t, a, ra, cells) {
+    const what = Object.keys(ra.key).map(function (k) { return k + ' = ' + fieldText(ra.key[k]); }).join(', ');
+    if (!window.confirm(a.label + ' (' + a.command + ')?\n\n' + what + '\n' + cells.slice(0, 4).join(' · '))) { return; }
+    const send = function () {
+      $('ui-msg').textContent = a.label + ': wird gesendet …';
+      api('POST', '/api/ui/row', { query: name, act: a.id, key: ra.key, fp: ra.fp, offset: t.offset || 0 })
+        .then(function (r) { rowAnswer(a, r, send); }).catch(offline);
+    };
+    send();
+  }
+  function rowAnswer(a, r, again) {
+    const d = r.data || {};
+    if (r.status === 200 && d.job_id !== undefined && d.job_id !== null) {
+      uiCalls[String(d.job_id)] = 'row:' + a.label; $('ui-msg').textContent = a.label + ': gesendet, warte auf den Kern …';
+      return;
+    }
+    if (r.status === 401) { showLogin('Sitzung beendet – bitte neu anmelden.'); return; }
+    if (r.status === 403 && d.error === 'StepUpRequired') {
+      pending = again; pendingWay = '/api/ui/step_up';
+      $('sudo').hidden = false; $('sudo-pw').value = ''; $('sudo-pw').focus();
+      $('ui-msg').textContent = 'Bitte das Passwort noch einmal eingeben.'; return;
+    }
+    if (r.status === 403 && typeof d.error === 'number' && (!d.key || d.key === 'local')) {
+      showLogin('Sitzung beendet – bitte neu anmelden.'); return;
+    }
+    const why = { changed: 'Die Zeile hat sich inzwischen geändert – neu geladen, bitte noch einmal prüfen.',
+      target: 'Diese Zeile gibt es so nicht mehr – neu geladen.', rate: 'Zu viele Aktionen – bitte eine Minute warten.',
+      role: 'Nicht für deine Rolle.', call: 'Nicht verfügbar (Schalter System-Web-Aktionen in der GUI).',
+      body: 'Ungültige Eingabe.', row: 'Die Zeile ließ sich nicht neu lesen.' };
+    $('ui-msg').textContent = a.label + ': ' + (why[d.key] || ('abgelehnt' + (d.msg ? ': ' + d.msg : ' (' + r.status + ')') + '.'));
+    if (d.key === 'changed' || d.key === 'target') { loadUi(); }
   }
   // one answer of POST /api/ui/query: false when the session ended
   function uiAnswer(name, r) {
@@ -733,6 +798,7 @@
     const view = uiView();
     if (!view) { $('ui-title').textContent = 'Fassade'; $('ui-msg').textContent = NA; return; }
     if (view.form) { if (poll !== true) { loadForm(view); } return; }   // W2: a form only on open and after a save
+    if (view.cmds) { if (poll !== true) { loadCmds(view); } return; }   // W2-2: commands only on open, never in a beat
     if (uiBusy) { return; }
     uiBusy = true;
     $('ui-title').textContent = view.title;
@@ -741,7 +807,9 @@
       if (view.queries.indexOf(c.getAttribute('data-q')) < 0) { $('ui-tables').removeChild(c); }
     });
     Promise.all(view.queries.map(function (q) {
-      return api('POST', '/api/ui/query', { name: q, offset: uiOffset[q] || 0 }, poll === true);
+      const body = { name: q, offset: uiOffset[q] || 0 };
+      if (uiCursor[q]) { body.args = uiCursor[q]; }
+      return api('POST', '/api/ui/query', body, poll === true);
     })).then(function (res) {
       uiBusy = false;
       for (let i = 0; i < res.length; i += 1) { if (!uiAnswer(view.queries[i], res[i])) { return; } }
@@ -762,6 +830,12 @@
         if (e && e.kind === 'job_done' && f && f.call === true && uiCalls[String(f.id)] !== undefined) {
           const form = uiCalls[String(f.id)];
           delete uiCalls[String(f.id)];
+          if (form.indexOf('cmd:') === 0) { cmdDone(form.slice(4), f.ok === true, f.error, f.view); return; }
+          if (form.indexOf('row:') === 0) {         // W2-3: a row action ended - say so, show the rows anew
+            $('ui-msg').textContent = form.slice(4) + ': ' + (f.ok === true ? 'erledigt.' : 'fehlgeschlagen' + (f.error ? ': ' + f.error : '.'));
+            if (current === 'ui') { loadUi(); }
+            return;
+          }
           formDone(form, f.ok === true, f.error);
           return;
         }
@@ -793,6 +867,10 @@
       (Array.isArray(r.data.forms) ? r.data.forms : []).forEach(function (f) {    // W2: settings forms
         uiViews.push({ name: 'form:' + f.name, title: f.title, group: 'Einstellungen', queries: [], form: f.name });
       });
+      (Array.isArray(r.data.command_areas) ? r.data.command_areas : []).forEach(function (a) {   // W2-1/2: commands
+        if (!Array.isArray(a) || typeof a[0] !== 'string') { return; }
+        uiViews.push({ name: 'cmd:' + a[0], title: a[0] + ' (' + a[1] + ')', group: 'Befehle', queries: [], cmds: a[0] });
+      });
       uiNav();
       if (current === 'ui') { loadUi(); }
       uiEvents(gen);
@@ -802,7 +880,8 @@
 
   // ------------------------------------------------------------------ W2 (PRIO 100): settings forms
   // fields from the config schema (server), values of the facade; a save sends only the changed fields. rule:
-  // 'off' a switch only off, 'down' a number only smaller, 'fixed' shown only (the server checks it again)
+  // 'free' as the schema allows (W2-4: the core decides as for the remote GUI), 'fixed' shown only; the old
+  // 'off' (a switch only off) and 'down' (a number only smaller) are still understood (the server checks again)
   function loadForm(view) {
     $('ui-title').textContent = 'Einstellungen: ' + view.title;
     $('ui-msg').textContent = '';
@@ -835,12 +914,67 @@
       num.className = 'num';
       return num;
     }
+    if (f.rule === 'free' && freeShown(f)) { return freeInput(f); }
     return null;
+  }
+  // W2-4 review: a field missing from the stored area (null), a bool not stored as true/false or a number stored
+  // as text gets no input - an untouched input would else send a change (or refuse the whole form)
+  function freeShown(f) {
+    if (f.value === null || f.value === undefined) { return false; }
+    if (f.type === 'bool') { return typeof f.value === 'boolean'; }
+    if (f.type === 'int' || f.type === 'float') { return typeof f.value === 'number'; }
+    if (Array.isArray(f.choices) && f.choices.length) {
+      return f.choices.some(function (c) { return JSON.stringify(c[0]) === JSON.stringify(f.value); });
+    }
+    return true;
+  }
+  // W2-4: an input for every type of the schema; the value comes back by the field's type (fieldValue)
+  function freeInput(f) {
+    let input;
+    if (f.type === 'bool') {
+      input = document.createElement('input');
+      input.type = 'checkbox'; input.checked = f.value === true;
+      return input;
+    }
+    if (Array.isArray(f.choices) && f.choices.length) {
+      input = document.createElement('select');
+      f.choices.forEach(function (c) {
+        const o = el('option', String(c[1] !== undefined && c[1] !== '' ? c[1] : c[0])); o.value = JSON.stringify(c[0]);
+        input.appendChild(o);
+      });
+      input.value = JSON.stringify(f.value);
+      return input;
+    }
+    if (f.type === 'list' || (f.value !== null && typeof f.value === 'object')) {
+      input = document.createElement('textarea');
+      input.rows = 2; input.maxLength = 8000; input.placeholder = 'JSON';
+      input.value = f.value === null || f.value === undefined ? '' : JSON.stringify(f.value);
+      return input;
+    }
+    input = document.createElement('input');
+    if (f.type === 'int' || f.type === 'float') {
+      input.type = 'number'; input.className = 'num'; input.step = f.type === 'float' ? 'any' : '1';
+      if (Array.isArray(f.range)) { input.min = String(f.range[0]); input.max = String(f.range[1]); }
+    } else {
+      input.type = 'text'; input.maxLength = 2000;
+    }
+    input.value = f.value === null || f.value === undefined ? '' : String(f.value);
+    return input;
   }
   function fieldValue(f, input) {
     if (input.type === 'checkbox') { return input.checked; }
-    const n = Number(input.value);
-    return input.value === '' || isNaN(n) ? input.value : n;
+    if (input.tagName === 'SELECT') {
+      try { return JSON.parse(input.value); } catch (ex) { return f.value; }    // no choice: unchanged
+    }
+    if (input.tagName === 'TEXTAREA') {
+      if (input.value === '') { return f.value; }
+      try { return JSON.parse(input.value); } catch (ex) { return input.value; }   // the server refuses it (400)
+    }
+    if (f.type === 'int' || f.type === 'float') {
+      const n = Number(input.value);
+      return input.value === '' || isNaN(n) ? input.value : n;
+    }
+    return input.value;
   }
   function renderForm(d) {
     clear($('ui-tables'));
@@ -863,7 +997,10 @@
       const cell = document.createElement('td');
       const input = d.writable ? fieldInput(f) : null;
       if (input) { input.setAttribute('aria-label', f.label); cell.appendChild(input); inputs.push([f, input]); }
-      else { cell.appendChild(el('span', f.redacted ? '*** (geschwärzt)' : fieldText(f.value), 'mute')); }
+      else {
+        cell.appendChild(el('span', f.redacted ? '*** (geschwärzt)' : fieldText(f.value), 'mute'));
+        if (f.system && !f.redacted) { cell.appendChild(el('span', ' – nur mit „Shell, Rechner und Dateien fern erlauben“', 'mute')); }
+      }
       tr.appendChild(cell);
       table.appendChild(tr);
     });
@@ -874,7 +1011,9 @@
       card.appendChild(el('p', 'Nur lesen: Speichern geht nur für admin mit eingeschalteten System-Web-Aktionen.', 'mute'));
       return;
     }
-    card.appendChild(el('p', 'Von hier nur enger: Schalter nur aus, Grenzen nur kleiner. Alles andere am PoPT-Rechner.', 'mute'));
+    card.appendChild(el('p', 'Der Kern prüft jede Änderung wie bei der Fern-GUI: manche Felder gehen nur am PoPT-Rechner, ' +
+      'Programme und Dateien nur mit dem Schalter „Shell, Rechner und Dateien fern erlauben“, heikle Felder fragen das ' +
+      'Passwort noch einmal. Geheimnisse und geschwärzte Werte bleiben hier unverändert.', 'mute'));
     const save = el('button', 'Speichern');
     save.type = 'button';
     save.addEventListener('click', function () { formSave(d, inputs); });
@@ -886,7 +1025,7 @@
     let restart = false;
     inputs.forEach(function (p) {
       const v = fieldValue(p[0], p[1]);
-      if (v === p[0].value) { return; }
+      if (v === p[0].value || (typeof v === 'object' && JSON.stringify(v) === JSON.stringify(p[0].value))) { return; }
       changes[p[0].path] = v;
       lines.push(p[0].label + ': ' + fieldText(p[0].value) + ' → ' + fieldText(v));
       restart = restart || p[0].restart;
@@ -930,6 +1069,147 @@
     if (!v || v.form !== form || current !== 'ui') { return; }
     if (ok) { loadForm(v); $('ui-msg').textContent = 'Gespeichert.'; return; }
     $('ui-msg').textContent = 'Nicht gespeichert' + (error ? ': ' + error : '.');
+  }
+
+  // ------------------------------------------------------------------ W2-2 (PRIO 100): commands of an area
+  // the forms come from the facade's argument check (GET /api/ui/commands); a command goes only on a click, after
+  // the question; the step-up only when the core asks for it. A secret field is never shown in the question and
+  // is cleared after the send. The core decides (role, remote system switch, step-up) and writes its audit.
+  function loadCmds(view) {
+    $('ui-title').textContent = 'Befehle: ' + view.cmds;
+    $('ui-msg').textContent = '';
+    clear($('ui-tables'));
+    uiText('cmds', 'wird geladen …');
+    api('GET', '/api/ui/commands?area=' + encodeURIComponent(view.cmds)).then(function (r) {
+      const d = r.data || {};
+      if (r.status === 200 && Array.isArray(d.commands)) { renderCmds(d.commands); return; }
+      uiAnswer('cmds', r);
+    }).catch(offline);
+  }
+  function cmdInput(a) {
+    let input;
+    if (Array.isArray(a.choices) && a.choices.length) {
+      input = document.createElement('select');
+      if (!a.required) { const o = el('option', '–'); o.value = ''; input.appendChild(o); }
+      a.choices.forEach(function (c) {
+        const o = el('option', String(c)); o.value = JSON.stringify(c); input.appendChild(o);
+      });
+      if (a.default !== null && a.default !== undefined) { input.value = JSON.stringify(a.default); }
+      return input;
+    }
+    if (a.type === 'bool') {
+      input = document.createElement('input');
+      input.type = 'checkbox'; input.checked = a.default === true;
+      return input;
+    }
+    if (a.type === 'json') {
+      input = document.createElement('textarea');
+      input.rows = 2; input.maxLength = 8000; input.placeholder = 'JSON';
+      if (a.default !== null && a.default !== undefined) { input.value = JSON.stringify(a.default); }
+      return input;
+    }
+    input = document.createElement('input');
+    input.type = a.secret ? 'password' : (a.type === 'int' || a.type === 'float' ? 'number' : 'text');
+    if (a.secret) { input.autocomplete = 'off'; }
+    if (input.type === 'number') { input.step = a.type === 'float' ? 'any' : '1'; input.className = 'num'; }
+    input.maxLength = 2000;
+    if (!a.secret && a.default !== null && a.default !== undefined && a.default !== '') { input.value = String(a.default); }
+    return input;
+  }
+  // [ok, value]: an empty optional field is left out (the core takes its default)
+  function cmdValue(a, input) {
+    if (input.tagName === 'SELECT') {
+      if (input.value === '') { return [!a.required, undefined]; }
+      return [true, JSON.parse(input.value)];
+    }
+    if (input.type === 'checkbox') { return [true, input.checked]; }
+    if (input.value === '') { return [!a.required, undefined]; }
+    if (a.type === 'int' || a.type === 'float') {
+      const n = Number(input.value);
+      return [!isNaN(n) && (a.type === 'float' || Math.floor(n) === n), n];
+    }
+    if (a.type === 'json') {
+      try { return [true, JSON.parse(input.value)]; } catch (ex) { return [false, undefined]; }
+    }
+    return [true, input.value];
+  }
+  function renderCmds(list) {
+    clear($('ui-tables'));
+    if (!list.length) { uiText('cmds', 'Keine Befehle für deine Rolle (oder System-Web-Aktionen aus).'); return; }
+    list.forEach(function (c) {
+      const card = uiCard('cmd:' + c.name);
+      card.setAttribute('data-k', 'cmd');
+      card.appendChild(el('h3', c.name));
+      if (c.doc) { card.appendChild(el('p', c.doc, 'mute small')); }
+      if (c.remote_system) { card.appendChild(el('p', 'Braucht am PoPT-Rechner den Schalter „Shell, Rechner und Dateien fern erlauben“.', 'warn small')); }
+      const table = document.createElement('table');
+      table.className = 'form';
+      const inputs = [];
+      c.args.forEach(function (a) {
+        const tr = document.createElement('tr');
+        tr.appendChild(el('td', a.name + (a.required ? ' *' : '')));
+        const cell = document.createElement('td');
+        const input = cmdInput(a);
+        input.setAttribute('aria-label', c.name + ' ' + a.name);
+        cell.appendChild(input); tr.appendChild(cell); table.appendChild(tr);
+        inputs.push([a, input]);
+      });
+      if (inputs.length) { card.appendChild(table); }
+      const go = el('button', 'Ausführen');
+      go.type = 'button';
+      go.addEventListener('click', function () { cmdSend(c, inputs); });
+      card.appendChild(go);
+      card.appendChild(el('p', '', 'mute small cmd-res'));
+    });
+  }
+  function cmdSay(name, text) {
+    const card = document.querySelector('#ui-tables [data-q="cmd:' + name + '"]');
+    const p = card && card.querySelector('.cmd-res');
+    if (p) { p.textContent = text; }
+    $('ui-msg').textContent = name + ': ' + text;
+  }
+  function cmdSend(c, inputs) {
+    const args = {};
+    const lines = [];
+    for (let i = 0; i < inputs.length; i += 1) {
+      const a = inputs[i][0];
+      const got = cmdValue(a, inputs[i][1]);
+      if (!got[0]) { cmdSay(c.name, 'Ungültig oder fehlt: ' + a.name); return; }
+      if (got[1] === undefined) { continue; }
+      args[a.name] = got[1];
+      lines.push(a.name + ' = ' + (a.secret ? '***' : fieldText(got[1])));
+    }
+    const ask = 'Befehl ' + c.name + ' senden?' + (lines.length ? '\n\n' + lines.join('\n') : '');
+    if (!window.confirm(ask)) { return; }
+    inputs.forEach(function (p) { if (p[0].secret) { p[1].value = ''; } });
+    const send = function () {
+      cmdSay(c.name, 'Wird gesendet …');
+      api('POST', '/api/ui/call', { name: c.name, args: args }).then(function (r) { cmdAnswer(c, r, send); }).catch(offline);
+    };
+    send();
+  }
+  function cmdAnswer(c, r, again) {
+    const a = r.data || {};
+    if (r.status === 200 && a.job_id !== undefined && a.job_id !== null) {
+      uiCalls[String(a.job_id)] = 'cmd:' + c.name; cmdSay(c.name, 'Gesendet, warte auf den Kern …'); return;
+    }
+    if (r.status === 401) { showLogin('Sitzung beendet – bitte neu anmelden.'); return; }
+    if (r.status === 403 && a.error === 'StepUpRequired') {
+      pending = again; pendingWay = '/api/ui/step_up';
+      $('sudo').hidden = false; $('sudo-pw').value = ''; $('sudo-pw').focus();
+      cmdSay(c.name, 'Bitte das Passwort noch einmal eingeben.'); return;
+    }
+    if (r.status === 403 && typeof a.error === 'number' && (!a.key || a.key === 'local')) {
+      showLogin('Sitzung beendet – bitte neu anmelden.'); return;
+    }
+    const why = { rate: 'Zu viele Aktionen – bitte eine Minute warten.', role: 'Nicht für deine Rolle.',
+      act: 'Abgelehnt.', call: 'Nicht verfügbar (Schalter System-Web-Aktionen in der GUI).', body: 'Ungültige Eingabe.' };
+    cmdSay(c.name, why[a.key] || ('Abgelehnt' + (a.msg ? ': ' + a.msg : ' (' + r.status + ')') + '.'));
+  }
+  function cmdDone(name, ok, error, view) {
+    if (current !== 'ui' || !uiView() || uiView().cmds !== name.split('.')[0]) { return; }
+    cmdSay(name, ok ? 'Erledigt.' : 'Fehlgeschlagen' + (error ? ': ' + error : '.'));
+    if (ok && view) { uiTable('cmd-res:' + name, view); }
   }
 
   const RENDER = { overview: renderOverview, ports: renderPorts, conns: renderConns, mh: renderMh, bbs: renderBbs,
@@ -991,12 +1271,19 @@
     $('menu').hidden = !on; $('logout').hidden = !on; $('who').hidden = !on;
     if (!on) { $('health').hidden = true; }
   }
+  function plainNet() {
+    // PRIO 100 W3-2: plain http to an address outside loopback (web.sys.net home or public, no TLS)
+    var h = String(location.hostname || '').replace(/^\[|\]$/g, '').toLowerCase();
+    var loop = h === 'localhost' || h === '::1' || /^127\./.test(h);
+    return location.protocol === 'http:' && !loop;
+  }
   function showLogin(text) {
     if (timer) { clearTimeout(timer); timer = null; }
     uiStop();
     Object.keys(cache).forEach(function (k) { delete cache[k]; });
     shellOn(false);
     $('pw-short').hidden = true;
+    $('plain-warn').hidden = !plainNet();   // W3-2: the login warning outside loopback without TLS
     sudoOff();                     // the form sits outside the shell: hide it with the shell
     $('who').textContent = ''; $('role').textContent = '';
     status(text || '');

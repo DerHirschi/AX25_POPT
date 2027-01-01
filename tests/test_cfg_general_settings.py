@@ -45,7 +45,8 @@ class ModelTest(unittest.TestCase):
         self.assertEqual(result['gui']['gui_lang'], 0)
         self.assertEqual(result['gui']['gui_cfg_locator'], 'JO31')
         self.assertEqual(result['gui']['gui_cfg_txtWin_pos'], (2, 1, 0))
-        self.assertEqual(result['unit'], {'unit_system': 'imperial', 'wind_unit': 'kn'})
+        # PRIO 184 (rest d): the date format of the GUI is part of the units (German from the factory)
+        self.assertEqual(result['unit'], {'unit_system': 'imperial', 'wind_unit': 'kn', 'date_fmt': 'de'})
         self.assertEqual(result['log']['files'], 7)
         self.assertEqual(model.changed_parts(result, gui, unit, log), {'gui', 'unit', 'log'})
 
@@ -279,7 +280,7 @@ class TabTest(TmpDataDirMixin, unittest.TestCase):
         self.assertTrue(self.tab.has_changes())
         self.assertTrue(self.tab.save_config())
         self.assertEqual(self.tab.errors, [])
-        self.assertEqual(self.cfg.get_unit_cfg(), {'unit_system': 'imperial', 'wind_unit': 'm/s'})
+        self.assertEqual(self.cfg.get_unit_cfg(), {'unit_system': 'imperial', 'wind_unit': 'm/s', 'date_fmt': 'de'})
         self.assertEqual(self.cfg.get_logging_cfg()['retention_days'], 12)
         gui = self.cfg.load_guiPARM_main()
         self.assertEqual((gui['param_autosave'], gui['gui_cfg_vor_bg_col']), (15, '#102030'))

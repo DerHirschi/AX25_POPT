@@ -36,19 +36,38 @@ NET_COMMANDS = {'alarm.reset', 'chan.bell_ack', 'chan.set_rnr',
                 'chan.send', 'chan.disconnect', 'chan.disconnect_all', 'chan.linkholder', 'chan.cli_remote',
                 'chan.connect',     # PRIO 108 c: only the account's own call, with remote_system (net_chan)
                 'converse.user_store_set', 'converse.user_store_del',     # SECURITY>CORE-116: admin, audited
+                'ext.carrier_release',      # KOORDINATION R83 N3: admin, audited, Security reads R84
                 # SECURITY>CORE-118 (PRIO 112): admin, audited, no remote_system, no step-up
                 'linkprobe.request_accept', 'linkprobe.request_reject', 'linkprobe.request_block',
-                'linkprobe.unblock', 'linkprobe.known_add', 'linkprobe.known_del', 'linkprobe.status_set'}
+                'linkprobe.unblock', 'linkprobe.known_add', 'linkprobe.known_del', 'linkprobe.status_set',
+                # R83 user bug (KOORDINATION release, Security reads R84): the connect dialog's lists, operator
+                'newconn.favs_store', 'newconn.history_add', 'newconn.history_del', 'newconn.history_clear',
+                'ext.txlock_set',       # KOORDINATION DW-150 (R83 N2): admin, audited, Security reads R84
+                # PRIO 184 rest b1 (DEV-GUI, Security release asked over the coordination): operator, as TEXT VAR
+                'text.variant_set',
+                'pre.set',              # A12 (PRIO 169): operator, net_chan + own connection, own bucket
+                'text.sysop_active',    # PRIO 184 rest b2 (Security release asked): operator, idle reset only
+                # PRIO 120 / R83 A6 (KOORDINATION>BBS-588/590, Security reads R84): admin, audited
+                'bbs.rx_error_delete', 'bbs.route_auto_undo'}
 NET_QUERIES = {'channels', 'ports', 'channel',
                'onewire.available', 'onewire.sensors',     # SECURITY>CONFIG-36: read only, operator
                'qso', 'chan.mine',                         # PRIO 108, as above (chan.mine: G1)
+               'qso.history_index', 'pre.get',             # A12 (PRIO 169): admin only / net_chan
+               'monitor',                                  # A12 (CORE-271): admin, audited, addresses masked
                'converse.user_store',                      # SECURITY>CORE-116: admin
+               'ext.carrier',                              # KOORDINATION R83 N3: admin
                'linkprobe.requests', 'linkprobe.known', 'linkprobe.blocked', 'linkprobe.settings',  # SECURITY>CORE-118
                'netrep.list', 'netrep.get',                # SECURITY>BBS-105
                'bbs.mailsrv_state',                        # KOORDINATION>BBS-226 (Security 770): admin, masked
                'rgui.status',                              # GUI-287 (SECURITY via DEV-GUI): calls only for admins
                'ext.gpio_state',                           # SECURITY>DIREWOLF-39 (P182 F6): viewer, no pins
-               'stat.qso_colors'}                          # GUI-315: viewer, calls and colours only
+               'gpio.remote_sensors', 'gpio.live',         # KOORDINATION>AUTO-GCV29-FREIGABE: admin, read only
+               'stat.qso_colors',                          # GUI-315: viewer, calls and colours only
+               'ext.txlock',                               # KOORDINATION DW-150 (R83 N2): admin
+               'newconn.lists',                            # R83 user bug (KOORDINATION, Security R84): operator
+               'text.variants',                            # PRIO 184 rest b1 (Security release asked): operator
+               # PRIO 120 BBS window (KOORDINATION>BBS-588/590, Security reads R84): admin, read only
+               'bbs.hold_log', 'bbs.rx_errors', 'bbs.rx_error_read', 'bbs.fwdneg_log'}
 
 
 class Base(unittest.TestCase):
@@ -63,13 +82,16 @@ class TestM1EventsPerRole(Base):
         self.assertFalse(set(KIND_ROLE) & NOT_FOR_CLIENTS)
         self.assertFalse((set(KIND_ROLE) | NOT_FOR_CLIENTS) & LOCAL_KINDS)
 
-    def test_aprs_not_for_clients_before_u8d(self):
+    def test_aprs_to_clients_in_wire_form(self):
+        """ GCV-30 (before: NOT_FOR_CLIENTS until U8d): the packs in the APRS wire form, rx_time tagged """
         got = Rec()
         NetSession(self.core, 'admin').subscribe(got)
         import datetime
-        self.core.ui_events.publish('aprs_monitor', pack={'from': 'MD2ABC', 'rx_time': datetime.datetime.now()})
+        now = datetime.datetime.now()
+        self.core.ui_events.publish('aprs_monitor', pack={'from': 'MD2ABC', 'rx_time': now})
         self.core.ui_events.publish('aprs_msg', pack={'from': 'MD2ABC'})
-        self.assertEqual(got.got, [])
+        self.assertEqual([k for k, _f in got.got], ['aprs_monitor', 'aprs_msg'])
+        self.assertEqual(got.got[0][1]['pack']['rx_time'], {'__time__': now.timestamp()})
 
     def test_client_subscription_needs_a_role(self):
         with self.assertRaises(ValueError):
@@ -443,7 +465,7 @@ class TestS4Leaks(Base):
                 continue
             with self.subTest(name):
                 net = NetSession(self.core, q.role)
-                if name == 'qso':           # PRIO 108: a session without an own connection reads no channel at all
+                if name in ('qso', 'pre.get'):      # PRIO 108 / A12: no own connection, no channel at all
                     from core.ui_port.jobs import JobFailed
                     with self.assertRaisesRegex(JobFailed, 'channel not readable'):
                         net.query(name, **{a: SAMPLE_ARGS[a] for a in q.args})

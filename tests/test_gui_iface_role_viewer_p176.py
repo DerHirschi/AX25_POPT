@@ -23,7 +23,6 @@ class _TestRoleViewer(RoleCase):
         'meshchat.since': 'local_only, not offered to this role over the network',
         'mh_bandwidth': 'local_only, not offered to this role over the network',
         'mh_recent': 'local_only, not offered to this role over the network',
-        'monitor': 'local_only, not offered to this role over the network',
         'net.live_edges': 'local_only, not offered to this role over the network',
         'net.version': 'local_only, not offered to this role over the network',
         'netinv.running': 'local_only, not offered to this role over the network',

@@ -212,7 +212,7 @@ class ConfigTransferTab(ttk.Frame):
         tree_scroll = ttk.Scrollbar(body, orient='vertical', command=self._tree.yview)
         tree_scroll.grid(row=0, column=1, sticky='ns')
         self._tree.configure(yscrollcommand=tree_scroll.set)
-        self._tree.bind('<<TreeviewSelect>>', lambda _e: self._on_row_select())
+        self._tree.bind('<<TreeviewSelect>>', lambda _e=None: self._on_row_select())
         fg, bg, cursor = text_colors(self)
         self._details = tk.Text(body, height=5, width=40, wrap='none', state='disabled',
                                 foreground=fg, background=bg, insertbackground=cursor)
@@ -238,7 +238,7 @@ class ConfigTransferTab(ttk.Frame):
         # the modes hint behind an info icon at the mode choice (GUI-2>WEB-3, R72: the 21st export section mqtt
         # needs the room of the former hint line)
         info_icon(row_ctl, self._get('cfg_modes_hint')).grid(row=0, column=3, padx=(4, 0))
-        self._mode_box.bind('<<ComboboxSelected>>', lambda _e: self._on_mode_change())
+        self._mode_box.bind('<<ComboboxSelected>>', lambda _e=None: self._on_mode_change())
 
         self._import_btn = ttk.Button(row_ctl, text=self._get('cfg_import_btn'), command=self._import,
                                       state='disabled')

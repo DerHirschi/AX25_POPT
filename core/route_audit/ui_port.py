@@ -16,6 +16,9 @@ core/route_audit/sysop_report.py). For the button 'Report to sysop …' of the r
     command routeaudit.hide(id, days=HIDE_DAYS) / routeaudit.unhide(id)   admin  hide an open suggestion for days
             days (1..HIDE_DAYS_MAX) or show a hidden one again; stored (route_audit_cfg hidden), logged; the id
             must be one of the current suggestions.
+    command routeaudit.resolve(id) / routeaudit.unresolve(id)   admin  KOORDINATION>BBS-296: mark an open or hidden
+            suggestion resolved (no time limit: back only with an incident newer than the mark or a new basis,
+            engine.is_resolved) or take the mark back; stored (route_audit_cfg resolved), logged.
 
 Only the open suggestions (hidden ones are never reported). Everything local_only (S3: DEV-Security).
 Tk-free, Python >= 3.8.
@@ -144,15 +147,18 @@ def _engine(core):
     return get_engine(hub)
 
 
-def _suggestion(engine, sid, hidden: bool):
-    """ the current suggestion sid among the open (hidden False) or the hidden ones, else ValueError """
+def _suggestion(engine, sid, hidden=False, among=None):
+    """ the current suggestion sid among the open (hidden False), the hidden ones or the lists named in among,
+        else ValueError """
     if not isinstance(sid, str) or not 0 < len(sid) <= SCOPE_MAX:
         raise ValueError(f'id: a suggestion id of at most {SCOPE_MAX} characters')
-    found = engine.suggestions(with_hidden=True)
-    for sug in found.get('hidden' if hidden else 'open') or []:
-        if getattr(sug, 'id', None) == sid:
-            return sug
-    raise ValueError(f'id: not among the {"hidden" if hidden else "open"} suggestions')
+    among = tuple(among or ('hidden' if hidden else 'open',))
+    found = engine.suggestions(with_hidden=True, with_resolved=True)
+    for key in among:
+        for sug in found.get(key) or []:
+            if getattr(sug, 'id', None) == sid:
+                return sug
+    raise ValueError(f'id: not among the {" / ".join(among)} suggestions')
 
 
 @command('routeaudit.hide', role='admin', local_only=True, args={'id': str, 'days': (int, 30)}, key='id')
@@ -175,3 +181,24 @@ def _unhide(core, id):                # noqa: A002 (the facade argument name)
     if not engine.unhide(sug.id):
         raise JobFailed('not hidden')
     logger.info(f'Route audit: suggestion {sug.id} shown again (facade)')
+
+
+# ---- resolved suggestions (KOORDINATION>BBS-296, user) -----------------------------------------------------------
+@command('routeaudit.resolve', role='admin', local_only=True, args={'id': str}, key='id')
+def _resolve(core, id):               # noqa: A002 (the facade argument name)
+    """ mark an open or hidden suggestion resolved: away without a time limit, back with a newer incident """
+    engine = _engine(core)
+    sug = _suggestion(engine, id, among=('open', 'hidden'))
+    if not engine.resolve(sug):
+        raise JobFailed('not resolved')
+    logger.info(f'Route audit: suggestion {sug.id} marked resolved (facade)')
+
+
+@command('routeaudit.unresolve', role='admin', local_only=True, args={'id': str}, key='id')
+def _unresolve(core, id):             # noqa: A002 (the facade argument name)
+    """ take the mark resolved back """
+    engine = _engine(core)
+    sug = _suggestion(engine, id, among=('resolved',))
+    if not engine.unresolve(sug.id):
+        raise JobFailed('not resolved')
+    logger.info(f'Route audit: suggestion {sug.id} no longer resolved (facade)')

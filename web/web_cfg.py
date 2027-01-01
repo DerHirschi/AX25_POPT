@@ -46,7 +46,7 @@ import ipaddress
 
 # One source for the defaults and the normalization of the 'web' section: cfg/web_cfg.py (DEV-Config,
 # fields agreed with DEV-Web B-0155). The names are re-exported here for the web server and its tests.
-from cfg.web_cfg import (AREAS, GUI_AREA, LOOPBACK_HOST, clean_area_cfg, clean_web_cfg,  # noqa: F401
+from cfg.web_cfg import (AREAS, GUI_AREA, LOOPBACK_HOST, SYS_NETS, clean_area_cfg, clean_web_cfg,  # noqa: F401
                          getNew_web_area_cfg, getNew_web_cfg)
 
 # Ports browsers refuse to connect to (WHATWG Fetch Standard, "bad port"; Chrome and Firefox).
@@ -70,6 +70,23 @@ def is_loopback(host: str) -> bool:
 
 def uses_tls(area_cfg: dict) -> bool:
     return bool(area_cfg.get('tls_cert')) and bool(area_cfg.get('tls_key'))
+
+
+def sys_net(area_cfg) -> str:
+    """ PRIO 100 W3-2: the net stage of System-Web ('off' / 'home' / 'public'); anything else: 'off' (fail closed) """
+    try:
+        value = (area_cfg or {}).get('net')
+    except AttributeError:
+        return 'off'
+    return value if value in SYS_NETS else 'off'
+
+
+def sys_plain(area_cfg) -> bool:
+    """ System-Web outside loopback without TLS (W3-2: only with web.sys.net; password and contents in clear text).
+    W3-3: behind a reverse proxy TLS ends at the proxy - the listener takes no request the proxy did not get by
+    https (web/server.py proxy_https), so that is no clear text """
+    area_cfg = area_cfg or {}
+    return not is_loopback(area_cfg.get('host')) and not uses_tls(area_cfg) and not area_cfg.get('behind_proxy')
 
 
 def gui_plain(area_cfg: dict) -> bool:
@@ -100,10 +117,12 @@ def start_problem(area: str, area_cfg: dict, proxy_support: bool = False, securi
         # TLS - the listener then takes only private source addresses (web/gui_listener, SOLL B), the page warns
         # in red (SOLL A), no secret_read (SOLL D). gui_plain() tells the callers which case it is.
         return ''
+    if area == 'sys':
+        # PRIO 100 W3-2: outside loopback only with web.sys.net (home network or public) - then also without TLS,
+        # with the red warning (the page, the login) and never a secret (the bridge: clear_net)
+        return '' if sys_net(area_cfg) != 'off' else 'System-Web outside loopback needs web.sys.net (home or public)'
     if uses_tls(area_cfg) or area_cfg.get('allow_plain'):
         return ''
-    if area == 'sys':
-        return 'System-Web outside loopback needs TLS'
     if area_cfg.get('behind_proxy'):
         return ''
     return 'listener outside loopback needs TLS or behind_proxy'

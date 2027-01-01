@@ -60,10 +60,11 @@ class TestDigiSendLock(_Base):
         self.rx('MD1AAA', 'APDR16', ['WIDE7-7'], POS)
         self.assertEqual(self.sent()[0][1], 'APDR16 MD9DIG* WIDE2-1')
 
-    def test_skips_unused_explicit_digi(self):
-        # R3: unused explicit digi is jumped over (A2)
+    def test_unused_explicit_digi_not_jumped_over(self):
+        # digipeater.md 5.2 (CORE-337 DG83-4, replaces R3): only the first element without H counts - an
+        # unrepeated foreign digi in front is not jumped over (before: 'MD2BBB MD9DIG*', H behind an unrepeated call)
         self.rx('MD1AAA', 'APDR16', ['MD2BBB', 'WIDE2-1'], POS)
-        self.assertEqual(self.sent()[0][1], 'APDR16 MD2BBB MD9DIG*')
+        self.assertEqual(self.port.sent, [])
 
     def test_dupe_same_path_blocked_other_path_blocked(self):
         # R2 / A2 (Fehlerjagd r42, user decision): the dupe key is source, destination and info, path ignored
@@ -82,8 +83,14 @@ class TestDigiSendLock(_Base):
         self.assertEqual(self.port.sent, [])
 
     def test_mycall_in_path_not_digipeated(self):
-        self.rx('MD1AAA', 'APDR16', ['MD9DIG', 'WIDE2-1'], POS)
+        # our call repeated (H set): loop / own copy, never again (digipeater.md 5.5)
+        self.rx('MD1AAA', 'APDR16', ['MD9DIG*', 'WIDE2-1'], POS)
         self.assertEqual(self.port.sent, [])
+
+    def test_mycall_explicit_next_digipeated(self):
+        # digipeater.md 5.7 (CORE-337 DG83-7, decided): our call as the next element is repeated, the rest stays
+        self.rx('MD1AAA', 'APDR16', ['MD9DIG', 'WIDE2-1'], POS)
+        self.assertEqual(self.sent()[0][1], 'APDR16 MD9DIG* WIDE2-1')
 
 
 class TestDigiFillInOnly(_Base):

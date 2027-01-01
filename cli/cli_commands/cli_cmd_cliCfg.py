@@ -51,6 +51,7 @@ class CliCmdCliCFG(CliModulBase):
         self._cliMain.set_cli_encoding((res, self._cliMain.cli_encoding[1]))
         if self._user_db_ent and not self._cliMain.call_unproven():   # U3: guest: session only
             self._user_db_ent.Encoding = str(res)
+            self._user_db_ent.encoding_src = 'manual'      # GCV-55: a hand value stays
         return f"\r{self._getTabStr_CLI('cli_text_encoding_set')} {res}\r"
 
     # ==== Encoder Erkennung (ENCODER)
@@ -81,5 +82,6 @@ class CliCmdCliCFG(CliModulBase):
         self._cliMain.set_cli_encoding((encoder_val, self._cliMain.cli_encoding[1]))
         if self._user_db_ent and not self._cliMain.call_unproven():   # U3: guest: session only
             self._user_db_ent.Encoding = str(encoder_val)
+            self._user_db_ent.encoding_src = 'manual'      # GCV-55: a hand value stays
         return f"\r{self._getTabStr_CLI('cli_text_encoding_set')} {encoder_val}\r"
 

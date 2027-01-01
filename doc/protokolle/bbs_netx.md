@@ -38,7 +38,7 @@ Example calls: MD1BBS (own box), MD2BBS and MD3BBS (PoPT partners), MD4FBB (FBB 
 ## 1. Purpose
 
 1. **PRIO 127 (a): make FWDNEG usable end to end.** Today (R74) the button sits in a dialog of the partner tab; after "connecting" the sysop sees nothing until a draft appears; a failure is only in the BBS log; drafts are lost at a restart; after `NEG ACCEPT` side A does not learn the H address of B. Section 3.1 closes these gaps without a new protocol version.
-2. **PRIO 127 (b): regular exchange** of forward routes and links (and, if wanted, user DB data, PRIO 122) between PoPT BBS, weekly or monthly. Control and monitoring in the BBS window (PRIO 120 e).
+2. **PRIO 127 (b): regular exchange** of forward routes and links (and, if wanted, user DB data, PRIO 122) between PoPT BBS, weekly or monthly (daily since R83, KOORDINATION>BBS-302). Control and monitoring in the BBS window (PRIO 120 e).
 3. **PRIO 129: read the reports of other PoPT stations.** `core/notify/status_block.parse_block()` exists but is never called. Received POPTST reports and NETX blocks become one store of *reported* network data. From it come the network picture (section 3.5), better route suggestions (rule B11) and, as the last stage, an automatic mode with hard limits.
 4. **PRIO 122: user DB sync that spares AX.25.** `UDB GET` (the whole public user DB as a file, up to 64 KiB) is no longer offered on pure AX.25. By mail, FBB partners get standard WP lines; PoPT partners get a UDS1 delta.
 
@@ -236,9 +236,14 @@ build routes + links (+ udb delta)  -> PN NETX@MD2BBS.#AB.DEU.EU   ... forward .
 - **Sender built (R82, KOORDINATION>BBS-255):** `bbs/bbs_netx_send.py`, BBS cron step `netx_send` (every 5 min).
   - Partners: configured, `netx` and the kind on (K1 keys, 3.2.1 reader), last SID PoPT of at least
     a software of `NETX_SOFTWARE` (2.1.1; PoPT from 2.127.99, the first version with the reader). Kinds `routes` and
-    `links`; `udb` is not sent yet (`netx_udb` stays without effect, WP out unchanged).
-  - Slot: Monday (weekly) or the first Monday of the month (monthly) 03:30 local time plus 0–30 min per partner
-    (random once, kept). A kind switched on waits for its next slot; `BBS.netx_send_now(call)` sends whole runs
+    `links`; `udb` since R83 A6 (see the bullet **Kind udb** below).
+  - Slot: every day (daily, R83 KOORDINATION>BBS-302), Monday (weekly, factory) or the first Monday of the month
+    (monthly) 03:30 local time plus 0–30 min per partner (random once, kept; daily: the same offset every day).
+    **Daily has no change update:** the next interval run is always within 24 h, so the rule below ("a whole
+    interval run due within 24 h makes the change update wait") holds every change for it - on purpose.
+    Receiver side checked (BBS-596): at most 2 runs a UTC day per kind (interval + 'send now') against
+    `RUNS_A_DAY` = 3 of the SeqStore; the report store keeps 4 runs per kind, so with daily only 4 days of history,
+    and the route audit (B11 "last 2 runs") reacts within 2 days. More SQLite writes at the receiver (SD card). A kind switched on waits for its next slot; `BBS.netx_send_now(call)` sends whole runs
     at once, at most one a UTC day per kind.
   - Rows: `routes_rows` from `fwdPaths`; `links_rows` from the forward partners (F, age from the last forward
     session), the NET/ROM neighbours (N, state from the link, medium `I` for an AXIP/Telnet port only with
@@ -250,6 +255,18 @@ build routes + links (+ udb delta)  -> PN NETX@MD2BBS.#AB.DEU.EU   ... forward .
     into the queue of that partner only. A part not queued leaves the run due.
   - State per partner in `netx_send.json` (0600, atomic; a broken file: fresh state, the next runs are whole).
   - Box keys (K1): `netx_change_update` (on), `netx_change_quiet_min` (10–240, 30), `netx_tell_ip_links` (off).
+  - **Kind udb (R83 A6, 3.7).** Only to a partner with `netx` and `netx_udb` on whose SID names a software that reads
+    udb (`NETX_SOFTWARE` feature `udb`, PoPT from 2.127.102) and that is a registered, enabled sync partner of the
+    user DB. In the interval slot of the partner (a switch waits for its next slot, as the other kinds; no change
+    update, no WP part): the user DB gives its UDS1 parts since the cursor (`UserDB.sync.mail.build_parts`, at most
+    8, each ≤ 4 KiB raw, signed with the partner's key when there is one); each part is one NETX block of kind
+    `udb` without rows, the part Base64 in lines of 64 after `END` (the tail), parts `i/n` of one seq. Nothing new
+    (one empty part): no mail. The cursor (`netx_send.json` per partner `udb` = `{ts, rev, seq}`; not in
+    `UserDB_sync.json`: the BBS keeps what the BBS sends) moves to `rev_to` once every part is queued; a part not
+    queued leaves the run due. `mask_ips` checks the head of each part (the tail is Base64; the field `A` rule is
+    the user DB's, 2.5). "Send now" sends it too, once a UTC day.
+  - **WP and udb:** a partner with `netx_udb` on and a software that reads udb gets no WP lines (3.7, never both);
+    below that version, or without SID, WP out goes on as configured.
 
 #### 3.2.1 Change update [Nutzer 29.12.] (KOORDINATION>BBS-245)
 
@@ -306,7 +323,8 @@ or is applied by the step of the automatic mode, within the limits of 3.6, exact
   `bbs/bbs_netx_reader.py`, registered as the `NETX` reader of the service intake (3.9.1), so it runs in the BBS
   cron.
   - Partner switches (K1 keys of `bbs/bbs_cfg_compat.py`, kept and new partners off): `netx`, `netx_routes`,
-    `netx_links`, `netx_udb`, `netx_interval` (`weekly`/`monthly`). The sender must be a configured partner with
+    `netx_links`, `netx_udb`, `netx_interval` (`daily`/`weekly`/`monthly`; an older core reads `daily` as not
+    allowed and falls back to `weekly`). The sender must be a configured partner with
     `netx` and the kind on, else `off`: nothing stored, no seq, no rate.
   - Order: `parse`, the row types, origin and signature (`check`; the key from `SyncPartners`, a broken key store
     counts as key expected), `SeqStore.take`, the store.
@@ -501,27 +519,177 @@ the network; they never replace an own observation.
 
 ### 3.6 Automatic mode (PRIO 129 d)
 
-Stages, switch `route_auto` in the BBS window, default **0** **[N6]**. All three stages are part of the release (user, N6); switching to a higher stage asks first (stage 2 with the warning of the remote switches and step-up, 6.4):
+Stages, switch `route_auto` in the BBS window, default **0** **[N6]**. All three stages are part of the release (user, N6); switching to a higher stage asks first (stage 2 with a warning, no step-up, 3.6.2):
 
 | Stage | Does |
 |---|---|
 | 0 off | no suggestions from reports |
 | 1 suggest | B11/B12 in the window and a weekly sysop PN |
-| 2 apply with limits | applies only the suggestion kinds `direct` and `second` (and B11) to existing partners; everything else stays a suggestion |
+| 2 apply with limits | applies B11 to existing partners (v1: only B11, `direct` and `second` stay suggestions, 3.6.2); everything else stays a suggestion |
 
 Hard limits of stage 2 (not configurable in v1):
 
 - Only forward routes of **existing, enabled** partners; never a new partner, never deleting a partner, never passwords, ports, AXIP, never the FWDNEG switches.
-- At most 1 change a day and 3 a week; at least 7 days of own observation; never from a single unsigned report alone (one own observation or a signed report needed).
+- At most 1 change in 24 h and 3 in 7 days; at least 7 days seen at stage 2; only from signed runs that the partner itself delivered (3.6.2).
 - Each change: audit line, sysop PN, one-click undo in the window (`bbs.route_auto_undo`).
-- **Self check:** 7 days after a change the job compares delivery (median delay, errors) with before; worse by 50 % or more errors → automatic undo and the rule pauses 30 days for that target.
+- **Self check:** a mail to the target held over 24 h → undo at once; 7 days after a change the failed share of the partner's tried hours is compared with the 7 days before; worse by half and 5 points → automatic undo and the target pauses 30 days (3.6.2).
 - Stage 2 is never taken over by a config import (`IMPORT_NEVER_SWITCHED_ON`).
+
+#### 3.6.1 Stages 0 and 1 as built (R83 A6)
+
+- **Switch:** box key `route_auto` (K1, `bbs_cfg_compat.NEW_KEYS`), int, kept and new `0`. Values today `0` off and
+  `1` suggest (`2` comes with stage 2; a stored value the version does not know counts as `0`). `True` is no `1`.
+  In the BBS settings, dialog "Exchange / reroute ...", group NETX, as a list (off / suggest). The remote GUI sets
+  it over the same dialog (`bbs.cfg_apply`).
+- **Stage 0:** `fwd_route_data` gives `reported: []` and reads no report; no B11/B12, no PN.
+- **Stage 1:** `fwd_route_data.reported` = for every configured forward partner what it reported
+  (`bbs/bbs_netx_auto.reported`): its newest complete whole runs of kind `routes` (at most 2) and `links` (at most
+  1), each with `gen` (epoch) and `signed`, none older than 30 days. A run still in parts or a delta waiting for its
+  base ends the list there ("in a row" never jumps over it). The store gives the periods newest first
+  (`NetRepStore.periods`).
+- **B11** (route audit, kind `bbs`, risk medium; logic in `bbs_netx_auto.b11`): partner P is configured, not blocked
+  and had a good session; P names the BBS target T (`tkind B`; regions are not matched in v1) in both of its last 2
+  runs, never via the own box; `hops_P` is the larger of the two. The own way to T is the newest own pair as in
+  rule B2 (configured partner, no loop). B11 when that way goes via Q != P and `hops_Q > hops_P + 1`. More than one
+  such P: the fewest hops, then the call. One suggestion per T; its draft is the route rule "T via P" (the sysop
+  saves it himself). The reason names the reporter, the date of its newest run and "signed" or "unsigned (stated
+  by the station)".
+- **B12** (risk low, a hint without draft; `bbs_netx_auto.b12`): the own way to T goes via P; P's newest links run
+  has T with `state` `0`, and P's newest routes run has no row for T or one with `age_d` > 30.
+- **Weekly PN:** the BBS task `netx_auto` (hourly) sends at stage 1 once in 7 days a sysop PN "NETX suggestions"
+  with the open B11/B12 (at most 40 lines; "Nothing was changed"). Without a suggestion no PN; the week counts from
+  the check. The time is in `data/bbs/netx_auto.json` (0600).
+- Tests: `test_bbs_netx_auto_r83` (each point with its counter test: stage values, B11 and B12 and every condition,
+  the store runs in a row, stage 0 reads nothing, the PN once a week, the dialog model).
+
+#### 3.6.2 Stage 2 as built (R83 A6, user decision before the release, KOORDINATION>BBS-294/587)
+
+Stage 2 applies **only B11** in v1 (KOORDINATION>BBS-587 F1): the suggestion kinds `direct` (it would need a new
+partner) and `second` (it has no target of its own) stay suggestions, as everything else. Factory and kept value
+`route_auto` stay `0`; `2` is the third choice of the list ("apply with limits"). Choosing it asks first (a warning
+in the dialog, the remote GUI the same, the CLI prints it; no step-up, user 29.12.: no new step-up rules) and is
+audited as every box key. Code `bbs/bbs_netx_auto.py` (pure parts), `bbs/bbs_netx_auto_run.py` (the check and
+the undo with config, audit, log, PN; one lock per box), `BBS._netx_auto_task`, state in `data/bbs/netx_auto.json`. Reviewed before the build by an own reviewer (KOORDINATION>BBS-587 F4); Security reads
+it in R84.
+
+- **What a change is:** T into `pn_fwd_bbs_out` of P - and nothing else. v1 **only adds**: T must stand in no
+  `pn_fwd_bbs_out` of any partner before (a rule the sysop set is never taken away, and a target with a stored
+  automatic change is not changed again), so a change never moves T away from another partner and its undo only
+  takes T out of P's list again. Nothing else is ever written: no new or deleted partner, no password, port, AXIP,
+  window, block, no FWDNEG or NETX switch, no H rule, no call rule.
+- **Saved** under `BBS._APPLY_LOCK` on the config as it is at that moment (read, add, check, save in one step: no
+  lost update of a sysop save in between), over `apply_cfg(way='bbs.route_auto')` with every check of
+  `bbs_cfg_check`. Before it is saved, the route choice is asked for a PN `@T` on the new config
+  (`route_why`, `route_why_box` on a shallow copy of the box that reads the new config): only when it picks P is
+  the change saved - else (P has `pn_fwd_alter_path`, `pn_fwd` off, a block of P matches T, a rule of an earlier
+  pass wins) it stays a suggestion. A refused save (the route check, a config error, T meanwhile in a rule) is no
+  change, does not count for the limits, is logged at most once a day, and after 3 refusals in a row T pauses 30
+  days. `BBS.apply_cfg_change(change, way)` is the save path: `change(cfg)` runs under the lock.
+- **When (all must hold, checked hourly by the task `netx_auto`):**
+  - `route_auto == 2` (exactly the int; anything else is not stage 2);
+  - T looks like a box call (`bbs_cfg_check` call rule, with a digit; no distribution, region or `*`), is no own
+    call and no configured partner;
+  - **P's own reports, delivered by P:** both runs of the B11 basis are stored with `call == P` and `via == P` (the
+    forward partner of the session that brought them, not a header field) and are **signed** (UDS1, both runs);
+    an unsigned run, a run of P brought by another box, or a run of another box never counts. There is no "own
+    observation" alternative (an R: line can be forged by any box whose mail passes us);
+  - the two runs were **received** (our clock, not P's `gen`) at least **7 days apart** (`RUNS_APART_DAYS`), and
+    the newer within the last 30 days;
+  - the own way: `hops_Q` is the **smallest** hop count of the own paths to T over **any configured partner but
+    P** in the last 30 days (not the newest pair; one forged R: path cannot raise it), and B11's condition
+    `hops_Q > hops_P + 1` holds with it;
+  - the suggestion (T, P) was found in every check since stage 2 is on for at least **7 days** (`SEEN_DAYS`; first
+    seen time per (T, P) in the state file; the days never start on stage 0/1; dropped at the first check without
+    it or with its data unreadable; a gap of more than 2 h without a check - also a restart - starts them anew);
+  - P is configured, connects (`noConnect` off), is not blocked, had a good session (`partner_alive`);
+  - T is not paused (30 days after an undo of T, `PAUSE_DAYS`) and has no stored change in state active or kept;
+  - limits over **rolling** windows: at most **1 change in 24 h** and **3 in 7 days** (`MAX_DAY`, `MAX_WEEK`; all
+    changes made, undone ones too), at most **10 changes active + kept** (`MAX_ACTIVE`) and at most **3 per
+    partner P** (`MAX_PER_PARTNER`). One change per check; the B11 order picks: fewest reported hops, then the
+    target call, then the partner call. A reported hop count below 1 never counts.
+  - **Clock:** a stored time in the future (clock moved back) counts as now for the limits (fail closed) and
+    resets a first seen time; the 7 days are measured on the wall clock and a jump forward of more than 2 h counts
+    as a gap.
+- **Each change:** one audit line `bbs_route_auto_set` (change id, target, partner - calls only), one log line, one
+  sysop PN "NETX: route changed" (target, partner, the reason as in B11, the way to undo: BBS settings >
+  Housekeeping > Exchange / reroute > Automatic changes ...). Stored: `{id, ts, target, partner, state, base}`;
+  at most 50 stored, the oldest finished (undone / by_hand) ones go first.
+- **Still there:** every hour each active / kept change is checked against the config: T no longer in P's list,
+  or T now in the list of another partner -> `state 'by_hand'` (the sysop changed it; that change is never touched
+  again, and T pauses for 30 days like after an undo - it is not proposed and set again a week later).
+- **Self-check** (KOORDINATION>BBS-587 F2, constants, in the handbook):
+  - `base` at the change: the failed share of P's tried hours in the 7 days before (`bbs_fwd_reach`, every way;
+    a connect P makes to us counts as reached - the check sees whether P is reached, not what P does with a mail).
+  - **Undo at once** when a mail to T (open flag, PN or bulletin, `@T` of the queue entry, first part of the
+    hierarchy) waits in P's queue for more than **24 h** (`STUCK_H`), counted only while P's call window is open.
+  - **After 7 days** (`CHECK_DAYS`) the failed share of P's tried hours since the change is compared: at least 6
+    tried hours, and `after > base * 1.5 + 0.05` (`WORSE_FACTOR`, `WORSE_MIN`) -> undo; otherwise the change
+    is kept (`state 'kept'`; undoable by hand, taken back when stage 2 is switched off). Fewer than 6 tried
+    hours: the check waits up to 14 days, then keeps.
+  - An undo by the self-check pauses T for 30 days and sends one sysop PN with the reason. Mails to T already in
+    P's queue stay there; the PN names them and the way to reroute them (message center, 3.8).
+- **Undo** (`bbs.route_auto_undo(id)`, admin, open to a network admin, C:admin:net, KOORDINATION>BBS-587 F3): takes
+  T out of P's list again, under the same lock on the config as it is - only when the rule is still as the change
+  left it (T in P's list, in no other partner's list); else `state 'by_hand'`, the answer says so, nothing
+  written. Audit `bbs_route_auto_undo` (id, target, by: sysop / self_check / switch_off). The list of the changes
+  comes with `bbs.netx_state` (`auto_changes`, newest first: id, ts, target, partner, state active / kept / undone
+  / by_hand, reason (`b11`, `stuck`, `worse`, `switch_off`, `sysop`, `by_hand`), undo_ts, by). An undo pauses T
+  for 30 days (every way). Answer `{ok, state, error}`, error `unknown` / `not_open` / `by_hand` / `failed`.
+- **Switching off:** when `route_auto` leaves 2 (to 0 or 1, by the GUI, the remote GUI, the CLI or an import), the
+  next check (at once after a settings save, else within the hour) takes back every active and kept change,
+  newest first, as above (by `switch_off`), one sysop PN with the list. The stage is read from the saved config
+  (not the copy of the box, which follows at the next reinit), and the change itself checks again under the lock
+  that the saved value is 2: a switch-off between the check and the save sets nothing. An undo the config refuses
+  (the whole BBS config does not pass its check) is tried again every hour, with one sysop PN a day "NETX: routes
+  not taken back" naming them. A stored value the version does not know
+  (a downgrade reads 2 as 0) takes nothing back: the handbook says so.
+- **Restart:** the state file keeps the changes, the first seen times, the pauses and the counters. A missing file
+  while stage 2 is on, or a broken one (set aside as `.bad`), starts stage 2 empty and sends one sysop PN: the list
+  of automatic changes is lost, the rules of the partners show them (the audit lines `bbs_route_auto_set` name
+  them). Atomic write (a temp file of its own, fsync, replace; one writer at a time), 0600. The state is saved
+  before a change is made: a box that cannot write it changes no route (one sysop PN a day "NETX: state not
+  saved"); whatever fails after a config write, the state of that moment is still saved (no change unknown to the
+  list). Change ids start at 1 again after a lost file; the audit lines carry their time.
+- **Import:** an imported config never switches stage 2 on: a file with `route_auto 2` gives `1` unless the local
+  value is 2 already; values 0 and 1 of the file are taken (it may lower it). Own rule in `cfg/cfg_transfer.py`
+  for this int key (the bool rule of `IMPORT_NEVER_SWITCHED_ON` would turn 2 into `False`), with its warning.
+- **A run built from a delta** (3.2.1) counts as signed only when its base and the delta are signed and came
+  over the same partner; a signed delta on an unsigned base, or on a base of another way, is stored unsigned.
+- **What a peer can do:** only a configured, enabled forward partner P with a valid UDS1 signature can make the box
+  route T over P itself - never over a third box, never a new partner, never away from a rule the sysop set. It
+  needs two signed runs of its own, received 7 days apart, and 7 more days of the suggestion, and the box's own
+  smallest way to T must be 2 hops longer. Its worst case is to draw mail to a box nobody routes by rule over
+  itself - which the sysop allowed by making P a partner and turning stage 2 on; mail P takes and then drops is
+  not seen by the self-check (the reach store sees P reached), only mail held over 24 h is. The limits bound
+  it: 1 a day, 3 a week, 3 per partner, 10 in all.
+- **GUI:** BBS settings > Housekeeping > dialog "Exchange / reroute ...", group NETX: the list `route_auto` gets the
+  third value "apply (limits)" (asks when it is picked and the stored value is not 2 already; No goes back), and
+  a button "Automatic changes ..." opens a small window (`gui/bbs_gui/bbs_settings/guiBBS_AutoChanges.py`): a list
+  (time, target, partner, state), the button "Undo" (asks first; only active / kept), "Close"; 8 rows, only the
+  list scrolls. Texts `cfg/string_tab_netx_auto.py`. Full fit (in `test_bbs_gui_keys_fit_r82`), P176 register
+  `bbs:auto_changes`.
+- Tests: `test_bbs_netx_auto_s2_r83` - every condition with its counter test, and: forged R: lines (a pair via P,
+  inflated hops via Q), a run of P brought by another box (`via != P`), an unsigned run, runs received less than 7
+  days apart, `gen` old or in the future, the clock moved back, a jump forward, rolling 24 h, MAX_ACTIVE with kept,
+  per partner, alter_path / pn_fwd off / a block at P (route_why does not pick P), T in a hand rule, a sysop save
+  between (no lost update), changed by hand, the self-check both ways, undo and its audit, switching off (newest
+  first), restart, a missing and a broken state file, import 0/1/2 with the local value, a refused save in a row,
+  a forward session running (the save waits, `pending`).
 
 ### 3.7 User DB by mail and UDB GET (PRIO 122)
 
 - **`UDB GET` only on Telnet and AXIP** (user decision 28.12.): the CLI refuses it on every other port type with "UDB GET: only over Telnet or AXIP". Telnet that runs over IP over AX.25 arrives as a Telnet port and is allowed. A NET/ROM circuit counts as AX.25 even when its neighbour link is AXIP **[N9]**. An AXIP connection with via calls (a digi at the AXIP partner) is refused too: it may go on over radio (N9 strict, KOORDINATION>USERDB-98). A local link (user → node → box) counts by the port type of the first connection of the chain; unknown means refused (SECURITY KANN 2). The switch `udb_get_enabled` moves from the frame "Web" of the BBS settings to the user DB / sync part (PRIO 122 a).
 - **WP out to partners:** standard WP update lines (3.8), switch per partner `wp_out` **Off / On / Auto** (user 28.12., KOORDINATION>BBS-196, replaces the first N10): details and limits in 3.9.4.
 - **PoPT partners:** a NETX run of kind `udb` (2.2) instead of WP lines, never both to one partner.
+- **Reader (R83 A6):** a NETX block of kind `udb` passes the checks of 2.3 as `routes`/`links` (From user `NETX`,
+  origin, signature of the block, seq / rate of kind `udb`); it may carry no rows and must have a tail. Only then
+  the tail goes to the user DB (`UserDB.sync.mail.take_part(hub, call, tail, signed, seq, meta)`): the sync partner,
+  the UDS1 signature and its own replay check, the review. `signed` of the block only lowers the rank, never raises
+  it. Nothing of udb goes into the netrep store. Result: a review id → `stored`; `uds_signature` → `signature`,
+  `uds_mail_replay` → `replay`, any other error → `refused` (counted in the reader, `netx_state`).
+- Tests: `test_bbs_netx_udb_r83` (end to end with two user DBs: signed run to the review, cursor, nothing new,
+  not queued, replay, send now, the slot rule, no sync partner; reader error keys and the checks before the user
+  DB; the BBS switch needs a reader at the partner, `NEG NETX`).
 - Rank on receipt: a signed UDS1 part gets the partner's rank cap (`userdb_sync.md` 3.2a, `W` by default); unsigned gets `C` (as the file of case b). Preview and apply stay as in UDS1 case (a) offer: nothing is written without the sysop, unless the sysop set "apply mail data without preview" for that partner (default off) **[N11]**.
 
 ### 3.8 FBB WP lines out (2.6)
@@ -824,6 +992,15 @@ taken as WP updates (3.9); every other line is skipped without an error.
   button): once a `?` when a configured partner first connects with an FBB SID; later only the need list, at most
   once a week. PoPT SID: once `ask want=routes,links` (+ `udb` when the partner exchanges UDB), one exception to
   "ask only on the sysop's click", locked once per partner (stored).
+- **Switch `wp_ask`** (box key, R83 P120 F5, KOORDINATION>BBS-591): WP queries at all - the button (Start,
+  Restart) and the automatic query. Kept and new **off**; the core reads it fail closed (only `True` asks):
+  `bbs.wp_ask_start` / `bbs.wp_ask_restart` are refused (`WP queries are switched off (box key wp_ask)`), the cron
+  starts no automatic run and sends no request PN - running runs wait and go on when it is switched on again;
+  "End the run" stays allowed (it only stops). An answer that comes while it is off is read as before. An import
+  never switches it on (`cfg_transfer.IMPORT_NEVER_SWITCHED_ON`). GUI: a line in "Exchange / reroute ...";
+  while off, Start and Restart are grey with a hint (BBS window Coordination > WP, the dialog "WP query ..."), and
+  in the partner's NETX dialog the automatic query, "for all partners" and the gap are grey with the same hint.
+  `bbs.netx_state` `box.wp_ask` is the value as the core applies it.
 - **One open request per partner** at a time; at most **2 partners** with an open request at once (radio load).
   Outside a run in parts: at most 1 request mail a day per partner.
 - **Run in parts** (2.2a of the sketch): an answer of exactly 100 lines is cut. Then the patterns `A* ?` ... `Z* ?`,
@@ -882,8 +1059,8 @@ public as in the status report) and `NEG NETX <kinds>` (the NETX kinds this box 
   It goes into the partner config field `loc` with source "FWDNEG" and **never** over a value the sysop set (source
   not FWDNEG). A config import takes the field over; a partner sets nothing else with it.
 - `NETX` is information only: it never switches a NETX kind on here; this box sends no more than configured.
-- PoPT names only kinds it has a reader for (audit A6, R82): today `status`; `routes`, `links` and `udb` by
-  mail follow with the NETX exchange (PRIO 127b).
+- PoPT names only kinds it has a reader for (audit A6): `status` (R79), `routes` and `links` (R82, 3.2), `udb`
+  (R83 A6, 3.7): `NEG NETX status,routes,links,udb`.
 
 Tests (DEV-Testwache, sketch 4.2): parser `/U/G/I` and `... ?`, mixed mail, rank, 100 lines, the rates per sender
 and in all, the wildcard rule (1-character prefix at least), the run in parts (refine, gap, never parallel, restart
@@ -953,8 +1130,8 @@ Only calls, numbers and H addresses as in POPT-STATUS (§5 of its spec). Never: 
   - queries `bbs.fwdneg_status`, `bbs.netx_state`, `netrep.list`, `netrep.get`: also over the remote GUI (not `local_only`), when `A` and every address field fall under `leaks.ADDR_KEY` and the answers are paged below 256 KiB; each name is registered local only first and opened for the network after the release of the name by DEV-Security (`core/ui_port/REGISTRIEREN.md` 2); `netrep.*` released by SECURITY>BBS-105 with a value check: address-like values of other stations are `***` for a network client (`core/netrep/ui_port.py`);
   - commands `bbs.netx_set`, `bbs.netx_send_now`, `bbs.route_auto_set`, `bbs.route_auto_undo`: also remotely (N172), each with an audit line; `route_auto_set` to stage 2 like the remote switches with a warning, step-up when switching on.
   - Built in R82 (SECURITY>BBS-133, `bbs/bbs_ui_port_settings.py`), all `local_only` for now:
-    - `bbs.netx_state` is Q admin. It holds the box switches and, per partner, the NETX keys, PoPT/version, sendable, the last whole run per kind (seq, time) and the throttle. It also has the reader and sender counts (`ip_dropped`, `not_queued`, `no_seq` …). No address. The opening above is not in R82.
-    - `bbs.netx_set(call, name, value)` is C admin. It sets one key of K1 in its exact form: `1` is no `True`, and `netx_change_quiet_min` must be an int 10..240. A partner key needs a call; a box key needs call `''`. The value is saved over `apply_cfg`, the same value writes nothing, and each change is audited (`bbs_netx_set`). No step-up (user decision 29.12., KOORDINATION>BBS-263/266): `netx_udb` is refused while the kind udb is not built.
+    - `bbs.netx_state` is Q admin. It holds the box switches and, per partner, the NETX keys, PoPT/version, sendable, the last whole run per kind (seq, time) and the throttle. R83 P120 (f): per partner also `wp` = `{out: off|on|auto, interval: daily|weekly, last: time the last WP mail was queued (0 = never), rx: time a WP PN of it came (0), ask_auto: bool}` (never a cursor, a call of a user or an address), and `box.wp_ask` (3.11.2). It also has the reader and sender counts (`ip_dropped`, `not_queued`, `no_seq` …). No address. The opening above is not in R82.
+    - `bbs.netx_set(call, name, value)` is C admin. It sets one key of K1 in its exact form: `1` is no `True`, and `netx_change_quiet_min` must be an int 10..240. A partner key needs a call; a box key needs call `''`. The value is saved over `apply_cfg`, the same value writes nothing, and each change is audited (`bbs_netx_set`). No step-up (user decision 29.12., KOORDINATION>BBS-263/266). `netx_udb` is allowed since R83 A6 (before: refused, the kind was not built).
     - **Sharing switches, one list and one audit** (SECURITY>BBS-136): `bbs/bbs_share_audit.py` `SHARING` = `netx`,
       `netx_routes`, `netx_links`, `netx_udb` (per partner), `netx_tell_ip_links`, `wp_server` (box). Every change of
       one, on or off, writes one security audit line `bbs sharing_set` with `key`, `partner` (`''` for a box key),

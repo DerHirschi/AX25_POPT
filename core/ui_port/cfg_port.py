@@ -31,6 +31,8 @@ cfg.patch (WEB>CORE-21): changes {path: value}, a path 'key.key' (an int part in
 PATCH_MAX paths of at most PATH_PARTS parts; the parent of each path must exist (a dict may get a new key, a list
 only an existing index); a value never carries the mark '***'. The core sets them into its stored area and writes
 it like cfg.set (same checks, CORE_FIELDS, audit); net_admin rules on the real old and new area.
+GCV-13: cfg.patch(expect={path: value as read}) - a path whose value at the core is another one refuses the whole
+patch (Conflict: read the area again; audit 'cfg_conflict' with the paths). Without expect as before.
 cfg.set / cfg.set_many with origin net take that mark as "unchanged": the core's value at
 the same place (dict by key; in a list a dict by its identity - ID_KEYS -, anything else by position at the same
 length; SECURITY>CORE-68). A mark that has no place: refused
@@ -54,6 +56,7 @@ Tk-free, standard library only (Python >= 3.8).
 """
 import contextlib
 import copy
+import json
 import logging
 import threading
 
@@ -459,11 +462,89 @@ def apply_patch(current, changes):
     return out
 
 
-@command('cfg.patch', role='admin', args={'area': str, 'changes': dict, 'base_version': int, 'epoch': (str, None)},
+class Conflict(ValueError):
+    """ GCV-13: a value of cfg.patch's expect is not the core's value any more (or never was): nothing written """
+
+
+CONFLICT_TEXT = 'the station holds another value than this window read - read the area again'
+
+
+def _path_value(current, path):
+    """ the value at path in current (as apply_patch walks it), _MISSING if there is none """
+    node = current
+    for part in _parts(path):
+        if isinstance(node, dict):
+            key = _dict_key(node, part)
+            if key not in node:
+                return _MISSING
+            node = node[key]
+        elif isinstance(node, list) and _digits(part) and int(part) < len(node):
+            node = node[int(part)]
+        else:
+            return _MISSING
+    return node
+
+
+def check_expect(current, changes, expect):
+    """ GCV-13 (KOORDINATION>CORE-272): base_version and epoch prove that the client read the area, not that the
+    values it sends came from that read (a form that filled a field it never showed with its default). expect
+    {path: the value the client read there} - each path of changes in it must still hold that value at the core,
+    else Conflict. A path of changes not in expect is not checked (old clients send no expect); a value the client
+    got as '***' (masked) is not compared. PatchError for a malformed expect """
+    if expect is None:
+        return
+    if not isinstance(expect, dict) or len(expect) > PATCH_MAX or any(p not in changes for p in expect):
+        raise PatchError(f'expect: a dict of at most {PATCH_MAX} paths, each one of changes')
+    for path in sorted(expect, key=str):
+        want = expect[path]
+        if _has_mark(want):
+            continue                    # read masked: the client never saw it, nothing to compare
+        have = _path_value(current, path)
+        if have is _MISSING or _wire(have) != _wire(want):
+            raise Conflict(f'path {safe_text(path, 60)!r}: {CONFLICT_TEXT}')
+
+
+def _wire(value) -> str:
+    """ a value as the client got it over the wire (JSON: tuples are lists, dict keys text) - True, 1 and 1.0 stay
+    three values; something JSON cannot hold compares by its repr. The config's wire tags (cfg_mirror: bytes,
+    tuple, datetime ...) count as their value: the core's datetime and the client's {'__datetime__': iso} match """
+    from cfg.cfg_mirror import WIRE_TUPLE, from_wire, to_wire
+    try:
+        value = to_wire(from_wire(value))
+    except (ValueError, TypeError):
+        pass                            # a malformed tag: compared as it is (then no match)
+
+    def norm(v):
+        if isinstance(v, dict) and len(v) == 1 and isinstance(v.get(WIRE_TUPLE), list):
+            return [norm(x) for x in v[WIRE_TUPLE]]     # a tuple and a list are one value over JSON
+        if isinstance(v, dict):
+            return {str(k): norm(x) for k, x in v.items()}
+        if isinstance(v, (list, tuple)):
+            return [norm(x) for x in v]
+        return v
+    try:
+        return json.dumps(norm(value), sort_keys=True)
+    except (TypeError, ValueError):
+        return repr(value)
+
+
+def _audit_conflict(area: str, changes, client: str):
+    """ GCV-13: a refused patch (Conflict) in the security audit - the area and the paths, never a value """
+    try:
+        from core.security import get_security
+        get_security().audit('gui', 'cfg_conflict', area=safe_text(area, 40), client=safe_text(str(client), 20),
+                             paths=[safe_text(str(p), 80) for p in sorted(changes, key=str)[:AUDIT_KEYS_MAX]])
+    except Exception as ex:     # noqa: BLE001  the refusal stands without its line
+        logger.warning(f'UI cfg: conflict audit not written: {ex!r}')
+
+
+@command('cfg.patch', role='admin', args={'area': str, 'changes': dict, 'base_version': int, 'epoch': (str, None),
+                                          'expect': (dict, None)},
          with_client=True)
-def _cfg_patch(core, area, changes, base_version, epoch=None, client=''):
+def _cfg_patch(core, area, changes, base_version, epoch=None, client='', expect=None):
     """ WEB>CORE-21: only the paths of changes are set into the stored area (base_version still the current one),
-    then written as cfg.set writes it; saved soon """
+    then written as cfg.set writes it; saved soon. GCV-13: expect {path: value as read} - a path whose value at
+    the core is another one refuses the whole patch (Conflict), nothing written """
     from cfg.cfg_mirror import GUI_AREAS
     if area in GUI_AREAS:
         raise JobFailed(f"ValueError: config area {area!r} belongs to the user interface, not to the core")
@@ -473,6 +554,7 @@ def _cfg_patch(core, area, changes, base_version, epoch=None, client=''):
         _check_read(client, [area])
         with _lock(cfg):
             current = cfg.get_area(area)[1]     # an old base_version: set_area refuses it (StaleVersion)
+            check_expect(current, changes, expect)
             value = apply_patch(current, changes)
             before = _area_now(cfg, area)
             cfg.set_area(area, _with_core_fields(cfg, area, value), base_version)
@@ -480,6 +562,8 @@ def _cfg_patch(core, area, changes, base_version, epoch=None, client=''):
             if area == 'routing' and isinstance(value, dict):
                 _note_routing_writer(core, value)
     except ValueError as ex:            # PatchError, StaleVersion, a value the schema refuses: nothing written
+        if isinstance(ex, Conflict):
+            _audit_conflict(area, changes, client)
         raise JobFailed(f'{type(ex).__name__}: {ex}') from None
     _audit_area(area, before, after, paths=sorted(changes), way='cfg.patch')    # the paths, never their values
     cfg.request_save()

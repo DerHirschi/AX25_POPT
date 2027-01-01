@@ -51,13 +51,13 @@ class TestSet(unittest.TestCase):
         self.sec.audit.assert_not_called()
 
     def test_only_the_key_forms(self):
-        for call, key, value in (('MD2BBS', 'netx', 1), ('MD2BBS', 'netx', 'on'), ('MD2BBS', 'netx_interval', 'daily'),
+        for call, key, value in (('MD2BBS', 'netx', 1), ('MD2BBS', 'netx', 'on'), ('MD2BBS', 'netx_interval', 'hourly'),
                                  ('', 'netx_change_quiet_min', 9), ('', 'netx_change_quiet_min', 241),
                                  ('', 'netx_change_quiet_min', True), ('', 'netx_change_quiet_min', 30.0),
                                  ('MD2BBS', 'netx_tell_ip_links', True),    # a box key with a call
                                  ('', 'netx', True),                         # a partner key without one
                                  ('MD2BBS', 'pn_fwd', False),                # no NETX key
-                                 ('MD2BBS', 'netx_udb', True),               # not built
+                                 ('MD2BBS', 'netx_udb', 1),                  # R83 A6: built, 1 is no True
                                  ('MD9BBS', 'netx', True)):                  # no partner
             with self.subTest(call=call, key=key, value=value):
                 with self.assertRaises(ValueError):
@@ -68,6 +68,7 @@ class TestSet(unittest.TestCase):
         for value in (10, 240):
             self.assertTrue(self.b.netx_set('', 'netx_change_quiet_min', value)[0])
         self.assertTrue(self.b.netx_set('MD2BBS', 'netx_interval', 'monthly')[0])
+        self.assertTrue(self.b.netx_set('MD2BBS', 'netx_udb', True)[0])           # R83 A6: the kind is built
 
     def test_errors_pass_through_and_audit_never_breaks(self):
         self.b.apply_cfg.return_value = (False, [('x', 'bbs_err', 'y')], False)
@@ -86,10 +87,10 @@ class TestState(unittest.TestCase):
                         get=lambda c: {'software': 'POPTBOX', 'version': '2.128.1'} if c == 'MD3BBS' else {})
         b.get_partner_sid = lambda: sid
         b._netx_box_key = lambda k: {'netx_tell_ip_links': False, 'netx_change_update': True,
-                                     'netx_change_quiet_min': 30}[k]
+                                     'netx_change_quiet_min': 30, 'route_auto': 0}[k]
         st = b.netx_state()
         self.assertEqual(st['box'], {'netx_tell_ip_links': False, 'netx_change_update': True,
-                                     'netx_change_quiet_min': 30})
+                                     'netx_change_quiet_min': 30, 'wp_ask': False})     # R83 F5: off, fail closed
         self.assertEqual([p['call'] for p in st['partners']], ['MD2BBS', 'MD3BBS'])
         p2, p3 = st['partners']
         self.assertEqual((p2['popt'], p2['version'], p2['sendable']), (False, '', False))
@@ -99,6 +100,7 @@ class TestState(unittest.TestCase):
         self.assertEqual((st['reader'], st['sender']), ({}, {}))
         self.assertNotIn('_netx_sender', b.__dict__)                 # the view builds nothing
         self.assertNotIn('axip', repr(st))
+        self.assertEqual(p2['wp'], {'out': 'off', 'interval': 'daily', 'last': 0.0, 'rx': 0.0, 'ask_auto': False})
 
     def test_sender_counts_shown(self):
         """ SECURITY>BBS-133 KANN 1: ip_dropped, not_queued, no_seq visible """

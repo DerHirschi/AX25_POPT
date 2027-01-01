@@ -190,6 +190,9 @@ speed    = "  Speed " ( n " B/s (median of " m ")" / "-" ) ", aborts " a "/" r  
   - Only the sysop sees the number of held mails, the offers refused today (`rej`, R70: proposals this box
     refused, answers `R`/`E` (`mail_rx_rej`, not the `-` of a known BID) since local midnight, from the hourly ring in memory, so since the start when that was later; also
     `reject_today` of `bbs.state`), the error reasons and the last 5 events.
+  - Held mails notify (B7, R83): notify category `bbs_held` (factory off). When the 60-s count shows more held
+    mails than at the last notice, one notice "<n> held mail(s) wait for release (BOX LH)", at most once an hour
+    (`BBS._held_notify`); a release lowers the mark, so a mail held later notifies again.
   - A user sees states and numbers without reasons.
 - ASCII only, lines are cut at 79 characters. With many partners the last line is `+<n> more`.
 - Unknown callsign: `<CALL>: no forward partner`. Without a BBS: `BBS: not available`.
@@ -360,6 +363,50 @@ Code: `bbs/bbs_fwd_partner.py` (`why_not_partner`, `_same_host`). Values checked
 
 **Raw text on errors:** if a received mail cannot be stored, the raw text is kept in `data/bbs/rx_error/` and
 the sysop gets a private mail.
+
+#### 3.4.1 Limit for `=` and a missing FS answer (R83, user finding, KOORDINATION)
+
+- Finding (live, anonymised): a bulletin was offered to three FBB partners in every run (about every 6 min) for
+  days, 233 to 490 times each, and never sent. Each session: our proposal, the partner's `FS` gave `=` (or no
+  answer for it), PoPT marked it `SW` (`try` + 1), released it to `S=` at the end, and offered it again. There was
+  no limit; the `FS` answer was not in the INFO log.
+- Log: every `FS` answer is logged on INFO as `FS '<codes>' for <n> proposal(s)` - the answer codes only, no
+  BID text beyond the proposal line, no mail content.
+- Limit per forward entry (one mail at one partner, `FWDID`), `BBSConnection`:
+  - `FWD_LATER_MAX_H` = 24 hours since the first such answer of this run (counted from the 2nd answer on,
+    `FWD_LATER_MIN_TRY` = 2), or
+  - `FWD_LATER_MAX_TRY` = 120 such answers in all: the column `try` of `pms_fwd_q` is read at the first answer of
+    a run (`bbs_fwd_q_tries`), so the count survives a restart (the hours start again). 120 stays below 127, the
+    `TINYINT` of MySQL.
+  - Both `=` (`FWD_LATER`) and a missing answer (BBS-23) count; any other answer (`+`, `-`, `R`, `E`, `H`, sent)
+    ends the count (`ack_next_fwd_q` with a flag other than `SW`).
+- At the limit the entry is **given up**: flag `EL`, no `SW`, not released to `S=` at the session end, a WARNING
+  (throttled per partner) and a private mail to the sysop (`bbs_spn_later`: BID, FWDID, partner, count, hours).
+  The other mails of the block go on as answered. `EL` counts as a transmit error in the statistic, is acked like
+  `EO` (`ack_fwd_q`: `S+` of another partner still wins for the mail) and leaves the memory queue.
+- **Offer again** (`bbs.fwd_q_reoffer`, admin, local, slow; arguments `fwd_ids` 1..`FWD_IDS_MAX`): entries with
+  `EL`, `EO` or `EE` (`BBS.FWD_GIVEN_UP`) get `F`, `try` 0, `tx_time` NULL in one transaction (worker thread,
+  `bbs_fwd_q_reoffer`); then, in the core round, their counters end and a given-up memory entry goes, so the next
+  queue build loads the row. Other flags are never touched. Result: the rows changed.
+- GUI: forward queue (BBS window and the queue window), filter `given up` lists the `EL` / `EO` / `EE` rows; the
+  button "Offer again" in a bar under the list (the button column has no room at 1280x720; a row menu may not
+  send, GUI rule N5) sends the chosen rows of these flags only.
+- A short `=` (the partner receives that mail from another box right now) is over in minutes and never reaches
+  either limit.
+- PoPT as **receiver** (why a PoPT never answers `=` for good): `=` comes when the BID is in
+  `_incoming_fwd_bids` (being received in another session). The BID is taken in `_check_rx_proposal` and now goes
+  into the session's header at once, so it is freed in every end:
+  - mail received (or failed to store): `_parse_msg_safe`;
+  - session end, partner DISC, `**`/error line, dead-link timeout (`_prune_dead_fwd_conns`): `end_fwd_conn` frees
+    all header BIDs;
+  - a new `F>` block (FBB) or a new `SEND` (W0RLI) while mails of the last block never came: `_release_rx_bids`
+    (before, `_parse_header` emptied the header and those BIDs stayed taken until a restart - every later offer
+    of that mail from any partner got `=`).
+- Code: `bbs/bbs_fwd_connection.py` (`_later_given_up`, `_wait_f_accept_msg`, `_release_rx_bids`,
+  `_check_rx_proposal`), `bbs/bbs_main.py` (`note_fwd_later`, `fwd_reoffer_db`, `fwd_reoffer_memory`,
+  `ack_next_fwd_q`), `sql_db/db_main.py` (`bbs_fwd_q_tries`, `bbs_fwd_q_reoffer`), `bbs/bbs_ui_port.py`
+  (`bbs.fwd_q_reoffer`), `gui/bbs_gui/guiBBS_fwd_q.py` (`_reoffer`, `GIVEN_UP_FILTER`); tests
+  `tests/test_bbs_fwd_later_limit_r83.py`, `tests/test_bbs_fwd_later_replay_r83.py`.
 
 ### 3.5 Forward with S&F password
 
@@ -996,7 +1043,7 @@ stay as they are (own calls, fail closed, N5). Everything is local only.
 |---|---|---|---|---|
 | `bbs.folders` | read | operator | - | `[{folder, new, total}]` |
 | `bbs.msg_list` | read | operator | folder, before_id (0), limit (50, max 100), rubric (''), partner (''), query ({}) | `{items, next, total}` |
-| `bbs.msg_read` | read | operator | folder, key | one mail or None |
+| `bbs.msg_read` | read | operator | folder, key | one mail or None; an incoming mail has `text_incomplete` (B9, R83: the repair B0.17 marked its text as not complete, `pms_in_mark` `TEXT_INCOMPLETE`) |
 | `bbs.rubrics` | read | operator | - | the rubrics with counts |
 | `bbs.queue_partners` | read | operator | - | the partners with waiting mail |
 | `bbs.route_why` | read | operator | bid, partner ('') | `BBS.route_why`, `{}` when unknown |
@@ -1045,6 +1092,23 @@ Per partner, in `fwd_bbs_cfg[CALL]` (`bbs/bbs_fwd_window.py`, KOORDINATION>BBS-4
 - The schedule of the partner gets its call window (`with_conn_window`), so a scheduled run outside it is
   skipped. A start by the sysop with `force` ignores the window.
 - Mails waiting for a window more than 24 h (`OLD_WARN_H`): one warning in the BBS log.
+
+#### 3.14.1 Planned call only with mail in the queue (B38, user decision D5)
+
+- Partner switch `fwd_only_queue` (bool, `getNew_BBS_FWD_cfg`, kept and new `False`). Off: the schedule calls the
+  partner always, also to fetch mail (as before). On: a planned call - the scheduler's slot and its catch-up - is
+  skipped while no entry of the partner's queue has an open flag (`F`, `S=`, `SW`, `$`; PN and bulletins);
+  `H`/`S+`/`S-`/`DL` do not count. Only `True` switches it on.
+- The slot is used up (no retry within it); the planner history shows the reason `queue_empty`
+  ("no mail in the queue").
+- Never asked: the sysop's start (`fwd_now`, "start forward now", all partners), the weekly reachability probe
+  (3.24) and the start by a partner's MAIL beacon (`fwd_on_beacon`). The global switch "outgoing calls" and
+  `noConnect` stay above it (with `noConnect` the switch is greyed).
+- Where: `BBS.fwd_slot_wanted(call)`, asked by `schedule/popt_sched_tasker.py` after the backoff
+  (`_fwd_wanted`; a BBS without it, or an error: the call goes). GUI: BBS settings, tab Partner, group Forward,
+  one choice "Call: always / with mail / never" over `noConnect` and `fwd_only_queue` (never = `noConnect`,
+  the trigger is kept; a check box of its own did not fit the group at 1280x720 with +10 % fonts).
+- Tests: `test_bbs_fwd_only_queue_b38`.
 
 ### 3.15 R: lines of an imported mail into the forward header (KOORDINATION>BBS-151, PRIO 98)
 
@@ -1142,6 +1206,17 @@ lines with one parser, `bbs_fnc.r_hops` on `bbs_net_data.parse_r_line`:
   (`ra_d_bbs_own_old`). It is not deleted (the sysop decides on real data). B3 is a foreign box twice in a path
   seen within `window_days`, one suggestion per destination (the newest path, the count, the boxes), risk low.
   The table is never pruned (no age limit): open retention question, PRIO 164.
+- route audit B3, twice in a row (KOORDINATION>BBS-295, user): a box that writes two R: lines one under the other
+  when it makes a mail (BCM / obcm: `... $:<BID>` and `... obcm ...`) is in the path once. Only the same call with
+  other boxes between is a loop. Learning squeezes since R79 (above); rows learned before keep `A>A` and are read
+  squeezed (`fwd_route_data._paths`, `bbs_routes.norm_paths` / `squeeze`, one hop less), nothing migrated. The same
+  holds for B3, the pair state `loop` and with it bbs_netx_auto, `twice` and `is_loop`.
+- copies of the CC list (`CP <call>: `, `BBS._cc_msg`, KOORDINATION>BBS-297): a copy is a new mail of this box with
+  its own BID, so its R: block starts with its own stamp only (FBB: a new mail begins with its own creation line).
+  Before, the copy kept the original's R: line with the original's BID under its own (the own box twice in a row,
+  two BIDs); the text keeps `Original to <call>@<box>`. Live (anonymised) the three forms of one box twice in a row
+  were: stamp + software line (same BID, same time), sent again (same BID, 13 min later) and such a copy - all
+  three count as one hop (`squeeze`).
 
 - the receive parser (`split_fwd_message`, `parse_path_line`, the stamp check of the forward) reads `R:` in any
   case too (`bbs_path.is_stamp`, KOORDINATION>BBS-285 K3): an `r:` line is no title extra line, its hop is in the
@@ -1685,6 +1760,31 @@ before, a new partner gets `on` written; store bounds (3 per origin, 2000 origin
   after and the rule numbers added / changed / removed, at most 20 each) - **never the patterns or addresses**.
   A refused save writes none.
 
+### 3.29 Hold by hand (BBS-295 b, user, KOORDINATION>BBS-HOLD-FREIGABE / BBS-602, R83)
+
+The sysop holds a mail whose forward is still open: the message center's button **Hold** (All PN, All
+bulletins, forward queue) and the same item in its row menu, facade command `bbs.hold_by_hand(bids)` (admin,
+1..50 BIDs; a remote admin may, N172: warning and audit). Code: `bbs/bbs_hold_hand.py`, DB step
+`bbs_hold_by_hand` (`sql_db/db_bbs_hold.py`).
+
+- **Only with an open forward:** a row of `pms_fwd_q` with flag `F`, `S=` or `$` for the BID. It acts on ALL open
+  rows of the BID; rows sent already (`S+`, `S-`, ...) stay, so a partner that has the mail does not get it twice.
+- **An offer runs: refused as a whole** (`bbs_hbh_running`, "forward running - try again later"), no partial hold:
+  a row `SW`, the BID in the next queue of a partner or a session with one of its partners.
+- **One DB transaction:** the check for `SW`, the delete of the open rows, `pms_in_msg` `$` / `S+` -> `H` with the
+  reason `by_hand` (`pms_in_hold`), a `hold` log entry per copy and an `unqueue` log entry per deleted row (reason
+  `<partner>:<flag>`). A forward run that starts in between finds no open row any more, or this step finds its
+  `SW` and changes nothing.
+- **Why delete, not `DL`:** a release sets `H` -> `$` and the mail is routed again; `bbs_insert_msg_to_fwd` refuses
+  a FWDID that exists, so a `DL` row would keep that partner out for good.
+- **Memory:** the BID leaves the memory queues of its partners before the DB step (a session starting now does
+  not take it) and goes back when the DB step refuses - the same order as the reroute (3.8.1).
+- **Afterwards** a normal held mail: release (routed again; the ways may have changed meanwhile) or discard over
+  `bbs.msg_release` / `bbs.msg_delete` (hold), BOX `RE` / `KH`. The audit `bbs_hold_by_hand` names BID, sysop,
+  way and the removed rows.
+- Refusals (text keys, 11 languages): `bbs_hbh_no_open`, `bbs_hbh_running`, `bbs_hbh_not_in_box` (no incoming
+  copy), `bbs_hbh_held`, `bbs_hbh_state`, `bbs_hbh_failed`.
+
 ## 4. States
 
 Coarse view of a forward session (`bbs/bbs_fwd_connection.py`, `BBSConnection`). The internal state numbers are
@@ -1749,7 +1849,8 @@ not part of this specification; they change.
   - A mail counts as done only after the partner accepted it (`+` and sent completely). `-` means the partner
     already has it.
   - `=` (later), a missing `FS` answer, or `FS` with an offset without B1: the mail is held back for the next
-    session. When the BBS starts, all held-back mails are released again.
+    session. When the BBS starts, all held-back mails are released again. Limits: 3.4.1 (`=` / no answer) and
+    `FWD_OFFSET_MAX` (offset, `EO`).
   - Reject/error (`R`/`E`): private mail to the sysop, no new attempt.
   - A mail that was in transit when the connection dropped may be offered again in the next forward; the
     partner refuses duplicates by BID.

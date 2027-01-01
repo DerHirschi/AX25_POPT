@@ -426,8 +426,12 @@ class TestWindowTitles(TkCase):
         self.client = FakeClient()
         self.session = RemoteSession(self.client, dict(PROFILE), {'role': 'operator'})
         self.link = RemoteLink(self.root, _Bar(), tr, store=None).attach(self.session)
-        self.lost = f" – {tr('rcon_st_lost')}"
         self.front = f"{PROFILE['call']} · "            # GUI-294: the station in front of every window
+
+    @property
+    def lost(self) -> str:
+        """ GUI-2-176: 'no connection - as of hh:mm' (the time the login ended) instead of 'disconnected' """
+        return f" – {tr('rcon_stale_since').format(self.link.since_text())}"
 
     def test_open_windows_marked_while_lost(self):
         mh = tk.Toplevel(self.root)

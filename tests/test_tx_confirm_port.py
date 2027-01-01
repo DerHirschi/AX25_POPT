@@ -69,6 +69,7 @@ class TestTxConfirmPort(unittest.TestCase):
     def start(self, manager=None, **kw):
         kw.setdefault('parm_tx_confirm', 'ptt')
         kw.setdefault('parm_ext_instance', INSTANCE)
+        kw.setdefault('parm_carrier_max_s', 0)      # R83 N3: the carrier protection's own listener is not counted here
         cfg = port_cfg('KISSTCP', (HOST, self.tnc.port), **kw)
         mgr = self.manager if manager is None else manager
         handler = SimpleNamespace(is_running=True, get_MH=None, get_ext_process=lambda: mgr,
@@ -166,6 +167,22 @@ class TestTxConfirmPort(unittest.TestCase):
         self.assertEqual(self.manager.listeners, [])
         self.assertIsNone(port._txc)
 
+    def test_carrier_protection_listens_too(self):
+        """ R83 N3: a real KISS TCP port with the factory carrier protection hooks its own listener on the instance
+            (once, also after a device restart) and takes it off when the port closes """
+        from ax25.ax25_ports import carrier_guard
+        self.addCleanup(carrier_guard.GUARDS.clear)
+        with mock.patch('poptGPIO.edge_service.ptt_source', return_value='off'):
+            port = self.start(parm_carrier_max_s=60)
+            self.assertEqual(len(self.manager.listeners), 2)       # TX confirmation + carrier protection
+            self.assertEqual(port.carrier_state()['source'], 'dw')
+            port._device_reopen()
+            self.assertEqual(len(self.manager.listeners), 2)
+        self.assertIs(carrier_guard.guard_of(1), port._cg)
+        port.close_device()
+        self.assertEqual(self.manager.listeners, [])
+        self.assertIsNone(carrier_guard.guard_of(1))
+
     def test_other_channel_not_confirmed(self):
         """ a multi channel slave writes through its master on another KISS channel: no frame_id """
         port = self.start()
@@ -228,7 +245,8 @@ class TestTxConfirmPort(unittest.TestCase):
         self.assertIsNone(port._txc)
 
     def test_default_is_off(self):
-        cfg = port_cfg('KISSTCP', (HOST, self.tnc.port), parm_ext_instance=INSTANCE)
+        cfg = port_cfg('KISSTCP', (HOST, self.tnc.port), parm_ext_instance=INSTANCE,
+                       parm_carrier_max_s=0)        # R83 N3: the carrier protection's listener is counted elsewhere
         handler = SimpleNamespace(is_running=True, get_MH=None, get_ext_process=lambda: self.manager,
                                   port_manager=SimpleNamespace(rx_echo={}, rx_echo_on=False))
         with mock.patch.object(port_mod, 'POPT_CFG', SimpleNamespace(get_port_CFG_fm_id=lambda _pid: cfg)):

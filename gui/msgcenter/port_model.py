@@ -34,6 +34,7 @@ COMMANDS = {
     'delete': ('bbs.msg_delete', ('folder', 'keys')),
     'restore': ('bbs.msg_restore', ('keys',)),
     'release': ('bbs.msg_release', ('bids',)),
+    'hold': ('bbs.hold_by_hand', ('bids',)),        # BBS-295 (b)
     'dequeue': ('bbs.msg_dequeue', ('fwd_ids',)),
     'reroute': ('bbs.msg_reroute', ('fwd_id', 'partner')),
     'send_now': ('bbs.fwd_start', ('call',)),
@@ -314,7 +315,7 @@ def _call_of(cfg) -> str:
 
 class PortWriter:
     """ the write side over the facade. The step methods exist so write_model.can() sees what the facade does
-    (hold is not there: that button stays grey); the window runs a plan with run(), never the methods """
+    (hold: BBS-295 b, bbs.hold_by_hand); the window runs a plan with run(), never the methods """
 
     def __init__(self, owner, after):
         self._owner = owner
@@ -338,7 +339,7 @@ class PortWriter:
     def _step(self, *_args):
         raise RuntimeError('PortWriter: run(plan, on_done) only')
 
-    set_flag = set_new = delete = restore = release = dequeue = reroute = send_now = _step
+    set_flag = set_new = delete = restore = release = hold = dequeue = reroute = send_now = _step
 
     def run(self, plan, on_done):
         """ Tk thread: the steps one after the other; on_done((all ok, first error text), None) once, like

@@ -66,18 +66,22 @@ class TestCoreKeepsTheBlock(unittest.TestCase):
         self.assertEqual(len(self._calls(branch.orelse, 'unblock_all_ports')), 1)
 
     def test_the_releases_in_the_core(self):
-        # the start (without start_blocked) and, since R44, release_request_task (--release-ports) - nothing else
+        # the start (without start_blocked), since R44 release_request_task (--release-ports) and, since GCV-4
+        # (KOORDINATION>CORE-270), release_start_block_remote (remote admin with gui.remote_system and confirm) -
+        # nothing else
         tree = ast.parse(inspect.getsource(popt_core))
         users = sorted(fnc.name for fnc in ast.walk(tree) if isinstance(fnc, ast.FunctionDef)
                        and self._calls([fnc], 'unblock_all_ports'))
         self.assertEqual(len(self._calls([tree], 'unblock_all_ports')), len(users))      # one call each
-        self.assertEqual(users, ['_init_parts', 'release_request_task'][:len(users)])
-        if 'release_request_task' in users:
-            self._release_only_behind_the_start_block()
+        self.assertEqual(users, ['_init_parts', 'release_request_task', 'release_start_block_remote'][:len(users)])
+        for name in ('release_request_task', 'release_start_block_remote'):
+            if name in users:
+                with self.subTest(name):
+                    self._release_only_behind_the_start_block(name)
 
-    def _release_only_behind_the_start_block(self):
-        """ release_request_task: first 'if not self._start_block: return', the release after it """
-        fnc = ast.parse(textwrap.dedent(inspect.getsource(popt_core.PoPTCore.release_request_task))).body[0]
+    def _release_only_behind_the_start_block(self, name='release_request_task'):
+        """ first 'if not self._start_block: return', the release after it """
+        fnc = ast.parse(textwrap.dedent(inspect.getsource(getattr(popt_core.PoPTCore, name)))).body[0]
         guard = next(node for node in fnc.body if isinstance(node, ast.If))
         self.assertIsInstance(guard.test, ast.UnaryOp)
         self.assertIsInstance(guard.test.op, ast.Not)

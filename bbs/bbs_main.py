@@ -9,6 +9,7 @@ H  = Send (Message is accepted but will be held)
 R  = Reject (Message is rejected)
 EE = There is an error in the line
 EO = OFFSET Error not implemented yet TODO
+EL = Given up: the partner answered '=' / nothing too long (R83, bbs_forward.md 3.4.1); 'Offer again' by hand
 DL = Deleted MSG
 
 flags MSG IN TAB :
@@ -73,6 +74,7 @@ from core.statistics.hourly import HourlyCounters
 from cli.StringVARS import replace_StringVARS
 from bbs.bbs_sysop_text import label, spn, wrap_lines
 from fnc.str_fnc import format_number, find_eol, get_strTab
+from fnc.line_end import to_cr
 
 
 _REFUSED_LOCK = threading.Lock()
@@ -219,6 +221,9 @@ class BBS:
         self._var_task_5sec         = time.time()   + 5
         self._var_task_60sec        = time.time()   + 30
         self._var_task_fwdQ_timer   = time.time()   + 30
+        # GCV-33: the overview's counts (new / hold / refused today) at once, not 30 s after the start - three
+        # COUNTs, a step of the plain queue in the core tasker (never the Tk thread); the 60 s task keeps them
+        self._tasker_q.append('_status_counts')
         #####################
         BBS_LOG.info(self._logTag + 'Init Auto Mail Tasks')
         self._init_scheduled_tasks()
@@ -623,7 +628,7 @@ class BBS:
                 ('mail_beacon', self._mail_beacon_task), ('mail_beacon_rx', self._mail_beacon_rx_task),
                 ('passive_fwd', self._passive_fwd_task), ('service_mail', self._service_mail_task),
                 ('wp_out', self._wp_out_task), ('netx_send', self._netx_send_task),
-                ('fwd_reach', self._fwd_reach_task),
+                ('netx_auto', self._netx_auto_task), ('fwd_reach', self._fwd_reach_task),
                 ('themes', self._themes_task), ('net_data', self._net_task),
                 ('status_reader', self._status_reader_task),
                 ('user_msg', self._user_msg_task), ('self_loop', self._self_loop_task),
@@ -938,8 +943,40 @@ class BBS:
             from bbs.bbs_netx_reader import Reader
             from core.netrep.store import get_store
             reader = self._netx_reader = Reader(get_store(), self.get_netx_seq(), self._own_box_call(),
-                                                keys=self._netx_key, allowed=self._netx_allowed)
+                                                keys=self._netx_key, allowed=self._netx_allowed,
+                                                udb_take=self._netx_udb_take)
         return reader
+
+    @staticmethod
+    def _netx_udb_take(call: str, tail: str, signed: bool, seq, meta: dict):
+        """ 3.7 (R83 A6): the UDS1 part of a NETX run of kind udb -> the user DB (review id or an error key) """
+        from UserDB.sync import mail
+        from UserDB.sync.hub import get_hub
+        return mail.take_part(get_hub(), call, tail, signed=signed, seq=seq, meta=meta)
+
+    def _netx_udb_parts(self, call: str, since: int):
+        """ 3.7 (R83 A6, Sender.udb_parts): ([Base64 UDS1 part, ...], rev_to) of our user DB since the cursor for
+            this partner; None when it is no sync partner, its software reads no udb, or nothing changed """
+        if not self._netx_udb_on(call):
+            return None
+        from UserDB.sync.hub import get_hub
+        return self.udb_texts(get_hub(), call, since)
+
+    @staticmethod
+    def udb_texts(hub, call: str, since: int):
+        """ ([Base64 UDS1 part, ...], rev_to) for a sync partner of the hub; None: no partner or nothing new """
+        from UserDB.sync import mail, uds1
+        if not hub.partners.accepts(call):
+            return None
+        parts, rev_to = mail.build_parts(hub, call, since)
+        if len(parts) == 1:
+            try:
+                empty = not uds1.decode(parts[0], key=hub.partners.key_bytes(call), need_signature=False).records
+            except uds1.UDSError:
+                empty = False
+            if empty:
+                return None                 # nothing new: no mail
+        return [mail.to_text(p) for p in parts], rev_to
 
     def _netx_allowed(self, call: str, kind: str) -> bool:
         """ 3.2 / 6.4: a configured partner with netx and this kind on """
@@ -970,6 +1007,7 @@ class BBS:
             state = SendState(CFG_bbs_data_path, persist=bool(self.__dict__.get('_service_persist')))
             sender = self._netx_sender = Sender(state, self.get_netx_seq(), own)
             sender.wp_part = self._netx_wp_part
+            sender.udb_parts = self._netx_udb_parts
         return sender
 
     # 3.2.3 (variant A): WP and NETX in one mail to a partner that reads it
@@ -1022,7 +1060,7 @@ class BBS:
         from bbs.bbs_netx_software import partner_capable
         sid, out = self.get_partner_sid(), []
         for call, pcfg in dict(self._fwd_cfg or {}).items():
-            if not any(netx_on(pcfg, k) for k in ('routes', 'links')):
+            if not any(netx_on(pcfg, k) for k in ('routes', 'links', 'udb')):
                 continue
             if partner_capable(sid, call):
                 out.append((call, pcfg))
@@ -1106,6 +1144,92 @@ class BBS:
                                            change_on=bool(self._netx_box_key('netx_change_update')),
                                            quiet_min=self._netx_box_key('netx_change_quiet_min'), now=now)
 
+    # ------------------------------------------------------------ NETX automatic mode (bbs_netx.md 3.6, R83 A6)
+    NETX_AUTO_EVERY_S = 3600
+
+    def netx_auto_stage(self) -> int:
+        from bbs import bbs_netx_auto
+        return bbs_netx_auto.stage(self._netx_box_key('route_auto'))
+
+    def get_netx_reported(self, now=None) -> list:
+        """ what the configured partners reported over NETX (bbs_netx_auto.reported) - [] at stage 0 """
+        if self.netx_auto_stage() < 1:
+            return []
+        from bbs import bbs_netx_auto
+        from core.netrep.store import get_store
+        return bbs_netx_auto.reported(get_store(), list(self._fwd_cfg or {}), now)
+
+    def get_netx_auto_state(self):
+        state = self.__dict__.get('_netx_auto_state')
+        if state is None:
+            from bbs.bbs_netx_auto import AutoState
+            from cfg.constant import CFG_bbs_data_path
+            state = self._netx_auto_state = AutoState(CFG_bbs_data_path,
+                                                      persist=bool(self.__dict__.get('_service_persist')))
+        return state
+
+    def netx_auto_inputs(self, now=None) -> tuple:
+        """ (route data, its analysis) as the route audit has them; (src, None) without a section 'reported' """
+        from core.route_audit import rules
+        from core.statistics import bbs_routes_provider as br
+        now = time.time() if now is None else now
+        src = self.get_fwd_route_data(now)
+        if not src.get('reported'):
+            return src, None
+        return src, br.analyse(src, now, rules.settings())
+
+    def netx_auto_suggestions(self, now=None) -> tuple:
+        """ (B11 list, B12 list) of bbs_netx_auto from the route data, as the route audit has them """
+        from bbs import bbs_netx_auto
+        src, res = self.netx_auto_inputs(now)
+        if res is None:
+            return [], []
+        return (bbs_netx_auto.b11(res['pairs'], src['reported'], bbs_netx_auto.working(res['partners']), res['own']),
+                bbs_netx_auto.b12(res['pairs'], src['reported'], res['own']))
+
+    def _netx_auto_task(self, now=None) -> int:
+        """ hourly: the stage 2 check (3.6.2: also the switch-off after stage 2); at stage >= 1 the weekly sysop PN
+            with the open B11/B12 suggestions (none: no PN) """
+        from bbs import bbs_netx_auto, bbs_netx_auto_run
+        now = time.time() if now is None else now
+        if now < self.__dict__.get('_netx_auto_next', 0):
+            return 0
+        self._netx_auto_next = now + self.NETX_AUTO_EVERY_S
+        stage = bbs_netx_auto_run.saved_stage()      # review F1: the saved value, not the copy of the last reinit
+        done = 0
+        try:
+            done = bbs_netx_auto_run.check(self, stage, now)
+        except Exception as ex:      # noqa: BLE001 - the stage 2 check never stops the cron
+            log_throttled(BBS_LOG, logging.ERROR, ('netx_auto_s2', type(ex).__name__),
+                          self._logTag + f'NETX stage 2 check failed: {ex!r}')
+        if stage < 1:
+            return done
+        state = self.get_netx_auto_state()
+        with bbs_netx_auto_run.lock(self):         # review F4: not between the data() and update() of an undo
+            if not bbs_netx_auto.pn_due(state.get('pn_ts'), now):
+                return done
+            state.set('pn_ts', now)
+            state.save()
+        s11, s12 = self.netx_auto_suggestions(now)
+        text = bbs_netx_auto.pn_text(s11, s12, lambda ts: time.strftime('%Y-%m-%d', time.gmtime(ts)))
+        if not text:
+            return done
+        self.send_sysop_msg('NETX suggestions', text)
+        return done + 1
+
+    def route_auto_undo(self, cid: int) -> dict:
+        """ bbs.route_auto_undo (3.6.2): one automatic change of stage 2 undone by the sysop -> {ok, state, error} """
+        from bbs import bbs_netx_auto_run
+        return bbs_netx_auto_run.undo(self, cid)
+
+    def route_auto_changes(self) -> list:
+        """ the automatic changes of stage 2, newest first (bbs.netx_state 'auto_changes') """
+        from bbs import bbs_netx_auto
+        state = self.__dict__.get('_netx_auto_state')
+        if state is None and self.netx_auto_stage() < 1:
+            return []
+        return bbs_netx_auto.change_rows(self.get_netx_auto_state().data().get('changes'))
+
     def netx_send_now(self, call: str, way: str = 'bbs.netx_send_now') -> int:
         """ the sysop's 'send now' for one partner (3.2): whole runs, at most one a UTC day per kind. One audit
             line each time (KOORDINATION>GUI-308: by, way, partner, runs sent; also when nothing went) """
@@ -1128,11 +1252,15 @@ class BBS:
 
     def netx_state(self) -> dict:
         """ {box: {key: value}, partners: [{call, keys, popt, version, capable, sid_known, sendable,
-            kinds: {kind: {seq, ts}}, throttle}],
-            reader: counts, sender: counts} - numbers and calls only, no address """
+            kinds: {kind: {seq, ts}}, throttle, wp: {out, interval, last, rx, ask_auto}}],
+            reader: counts, sender: counts, auto_changes: [stage 2 changes, newest first]} - numbers and calls
+            only, no address. R83 P120: box wp_ask (the switch as the core applies it, F5) and per partner 'wp'
+            (WP out mode and interval, when the last WP mail was queued and a WP PN of it came, wp_ask_auto) """
+        from bbs import bbs_wp_link
         from bbs.bbs_cfg_compat import new_key
         from bbs.bbs_netx_software import partner_capable
         sid = self.get_partner_sid()
+        wp_out = self.get_wp_out()
         sendable = {c for c, _p in self._netx_partners()}
         sender = self.__dict__.get('_netx_sender')        # only what exists: the state view builds nothing
         partners = []
@@ -1140,16 +1268,33 @@ class BBS:
             ent = (sender.state(call) if sender is not None else None) or {}
             kinds = {k: {'seq': v.get('whole_seq'), 'ts': v.get('whole_ts', 0)}
                      for k, v in (ent.get('kinds') or {}).items()}
+            if isinstance(ent.get('udb'), dict):        # R83 A6: the last udb run (3.7)
+                kinds['udb'] = {'seq': ent['udb'].get('seq'), 'ts': ent['udb'].get('ts', 0)}
             ver = sid.popt_version(call) if sid.is_popt(call) else ()
             partners.append({'call': call, 'keys': {k: new_key(pcfg, k) for k in self.NETX_PARTNER_KEYS},
                              'popt': bool(sid.is_popt(call)), 'version': '.'.join(str(v) for v in ver or ()),
                              'capable': partner_capable(sid, call), 'sid_known': bool(sid.get(call)),
                              'sendable': call in sendable, 'kinds': kinds,
-                             'throttle': dict(ent.get('throttle') or {})})
+                             'throttle': dict(ent.get('throttle') or {}), 'wp': self._wp_view(wp_out, call, pcfg)})
         reader = self.__dict__.get('_netx_reader')
-        return {'box': {k: self._netx_box_key(k) for k in self.NETX_BOX_KEYS}, 'partners': partners,
+        box = {k: self._netx_box_key(k) for k in self.NETX_BOX_KEYS}
+        box['wp_ask'] = bbs_wp_link.ask_on(self)
+        return {'box': box, 'partners': partners,
                 'reader': dict(reader.counts) if reader is not None else {},
-                'sender': dict(sender.counts) if sender is not None else {}}
+                'sender': dict(sender.counts) if sender is not None else {},
+                'auto_changes': self.route_auto_changes()}
+
+    @staticmethod
+    def _wp_view(wp_out, call: str, pcfg) -> dict:
+        """ P120 (f): one partner's WP out and WP ask view - modes and time stamps, never a cursor or an address """
+        from bbs.bbs_cfg_compat import new_key
+        got = wp_out.get(call) if wp_out is not None else {}
+
+        def stamp(key):
+            value = got.get(key)
+            return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0.0
+        return {'out': str(new_key(pcfg or {}, 'wp_out')), 'interval': str(new_key(pcfg or {}, 'wp_out_interval')),
+                'last': stamp('last'), 'rx': stamp('rx'), 'ask_auto': new_key(pcfg or {}, 'wp_ask_auto') is True}
 
     def netx_set(self, call: str, key: str, value) -> tuple:
         """ one NETX switch -> (ok, errors): a partner key (call given) or a box key (call ''), saved over
@@ -1158,8 +1303,6 @@ class BBS:
         call = str(call or '').strip().upper()
         if key not in (self.NETX_PARTNER_KEYS if call else self.NETX_BOX_KEYS):
             raise ValueError(f'netx key: {key}')
-        if key == 'netx_udb':
-            raise ValueError('netx_udb: the kind udb is not built yet')     # bbs_netx.md 3.2: nothing would read it
         spec = NEW_KEYS[key]
         if type(value) is not type(spec['old']) or value not in spec['values']:
             raise ValueError(f'{key}: not allowed {value!r}')       # 1 is no True, 'on' no bool
@@ -1558,9 +1701,13 @@ class BBS:
             store.keep_only(list(self._fwd_cfg or {}))
             store.save()
 
-    def _netx_udb_on(self, _call: str) -> bool:
-        """ a PoPT partner with the NETX kind udb on gets no WP lines (3.7); the NETX switches come with S2 """
-        return False
+    def _netx_udb_on(self, call: str) -> bool:
+        """ 3.7 (R83 A6): a PoPT partner with the NETX kind udb on and a software that reads udb gets its user
+            data by NETX and no WP lines; below that version (or without SID) WP goes on as before """
+        from bbs.bbs_cfg_compat import netx_on
+        from bbs.bbs_netx_software import partner_capable
+        call = str(call or '').upper()
+        return netx_on((self._fwd_cfg or {}).get(call), 'udb') and partner_capable(self.get_partner_sid(), call, 'udb')
 
     def _wp_out_task(self, now=None):
         """ once an hour: a WP mail to every partner that is due (at most one a day each) """
@@ -1835,6 +1982,39 @@ class BBS:
             BBS_LOG.debug(self._logTag + f'held counts: {ex!r}')
             return
         self._held_summary = summary
+        self._held_notify(summary)
+
+    HELD_NOTIFY_EVERY_S = 3600      # B7: the default gap between two 'bbs_held' notices (notify 'held_every_min')
+
+    def _held_every_s(self) -> float:
+        """ B7 (KOORDINATION): notify cfg 'held_every_min' (5-1440, default 60) in seconds; read at each notice """
+        try:
+            from cfg.notify_cfg import normalize_notify_cfg
+            return 60.0 * normalize_notify_cfg(POPT_CFG.get_notify_cfg())['held_every_min']
+        except Exception as ex:     # noqa: BLE001  the default gap then
+            BBS_LOG.debug(getattr(self, '_logTag', '') + f'held notify gap: {ex!r}')
+            return float(self.HELD_NOTIFY_EVERY_S)
+
+    def _held_notify(self, summary: dict, now: float = None):
+        """ B7: notify 'bbs_held' when more mails are held than at the last notice, at most once in
+            'held_every_min' minutes (the count runs every 60 s: mails held within that time come in the next
+            notice). No held mail left: the next one notifies again. Never raises """
+        try:
+            count = int((summary or {}).get('count', 0) or 0)
+            now = time.time() if now is None else now
+            told, told_at = self.__dict__.get('_held_told', (0, None))
+            if count < told:                # released or discarded: a mail held later counts as new
+                told = count
+                self._held_told = (count, told_at)
+            if count <= 0:
+                return
+            if count <= told or (told_at is not None and now - told_at < self._held_every_s()):
+                return
+            self._held_told = (count, now)
+            from core import notify
+            notify.publish('bbs_held', notify.message('bbs_held', n=count), key='bbs_held')
+        except Exception as ex:     # the GUI tab and BOX LH still show them
+            log_throttled(BBS_LOG, logging.WARNING, 'held_notify', f'held mails: notify: {ex!r}')
 
     def held_summary(self) -> dict:
         """ R41 (agreement DEV-CLI CLI>BBS-31): dict(count, pn, bl, oldest_ts) of the held mails, from memory
@@ -2187,8 +2367,8 @@ class BBS:
         return []
 
     # T4 (bbs_netx.md 3.11.4): NEG NETX - information only, the kinds this box reads. Only kinds with a reader
-    # here (KOORDINATION>BBS-244, audit A6): routes/links/udb by mail come with the NETX exchange (127b).
-    NETX_READS = ('status',)
+    # here (KOORDINATION>BBS-244, audit A6): status (R79), routes and links (R82), udb (R83 A6).
+    NETX_READS = ('status', 'routes', 'links', 'udb')
 
     @staticmethod
     def _own_locator() -> str:
@@ -2336,6 +2516,51 @@ class BBS:
         shared = self._fwdneg_shared()
         with shared['lock']:
             shared.setdefault('running', {})[(call, side)] = neg
+        neg.on_log = lambda text, c=call, s=side: self._fwdneg_step(c, s, text)
+
+    FWDNEG_STEPS = 200          # P120 (bbs.fwdneg_log): step lines of the running and last runs, memory only
+
+    def _fwdneg_step(self, call: str, side: str, text):
+        """ one step line (log_lines of bbs_fwdneg: never the answer or a code) into the ring of bbs.fwdneg_log """
+        shared = self._fwdneg_shared()
+        with shared['lock']:
+            seq = shared['step_seq'] = shared.get('step_seq', 0) + 1
+            ring = shared.setdefault('steps', [])
+            ring.append({'seq': seq, 'ts': time.time(), 'call': call, 'side': side,
+                         'text': ''.join(ch if ' ' <= ch <= '~' else '?' for ch in str(text))[:200]})
+            del ring[:-self.FWDNEG_STEPS]
+
+    HOLD_LOG_PAGE = 100
+    HOLD_LOG_MAX = 1000         # the DB gives at most HOLD_LIST_MAX rows: pages past it stay empty
+
+    def get_hold_log(self, offset: int = 0, limit: int = HOLD_LOG_PAGE) -> dict:
+        """ P120: a page of pms_hold_log, newest first - {rows [{ts, bid, msgid, action, reason, reason_key,
+            reason_arg, reason_text, by_call, via}], offset, next (offset or None)} """
+        from bbs import bbs_hold
+        offset = max(0, min(int(offset), self.HOLD_LOG_MAX))
+        limit = max(1, min(int(limit), self.HOLD_LOG_PAGE))
+        db = self.get_db()
+        rows = list(db.bbs_hold_log_list(min(offset + limit + 1, self.HOLD_LOG_MAX)) or ()) if db else []
+        out = []
+        for ts, bid, msgid, action, reason, by_call, via in rows[offset:offset + limit]:
+            key, arg = bbs_hold.reason_parts(reason)
+            words = bbs_hold.reason_words(reason)
+            if str(action or '') == bbs_hold.ACT_UNQUEUE:
+                key, arg, words = '', str(reason or ''), str(reason or '')     # BBS-295 b: '<partner>:<flag>'
+            out.append({'ts': float(ts or 0), 'bid': str(bid or ''), 'msgid': msgid, 'action': str(action or ''),
+                        'reason': str(reason or ''), 'reason_key': key, 'reason_arg': arg,
+                        'reason_text': words, 'by_call': str(by_call or ''),
+                        'via': str(via or '')})
+        more = len(rows) > offset + limit
+        return {'rows': out, 'offset': offset, 'next': offset + limit if more else None}
+
+    def get_fwdneg_log(self, since_seq: int = 0) -> dict:
+        """ P120: {steps [{seq, ts, call, side, text}] oldest first after since_seq, last_seq} """
+        shared = self._fwdneg_shared()
+        with shared['lock']:
+            steps = [dict(s) for s in shared.get('steps', []) if s['seq'] > since_seq]
+            last = shared.get('step_seq', 0)
+        return {'steps': steps, 'last_seq': last}
 
     def fwdneg_end(self, neg, side: str, lost: bool = False) -> str:
         """ a negotiation ended (or its link went): the result kept (file, status), one BBS log line and one
@@ -3962,7 +4187,8 @@ class BBS:
             bin_mode     = False
             eol = find_eol(msg_header)
             msg_header   = msg_header.replace(subject_to_bytes(msg_sub) + eol, b'')
-            mail_content = join_fwd_header_text(msg_header, msg_raw)
+            # GCV-68: the text with CR line ends (BBS-311) - an old mail stored with LF goes out like a new one
+            mail_content = join_fwd_header_text(msg_header, to_cr(msg_raw))
             # ^Z on a line of its own (<CR>^Z<CR>, OpenBCM/MBL expect it; R22d N3)
             eom_sep      = b'' if mail_content.endswith((CR, LF)) else CR
             # F-R2: a text line '/EX...' or a ^Z would end the mail at the partner (binary is not affected)
@@ -4334,7 +4560,7 @@ class BBS:
             self.set_bbs_statistic(bbs_call, 'mail_tx_hold', 1)
         elif flag == 'R':
             self.set_bbs_statistic(bbs_call, 'mail_tx_rej', 1)
-        elif flag in ['EE', 'EO']:
+        elif flag in ['EE', 'EO', 'EL']:
             self.set_bbs_statistic(bbs_call, 'mail_tx_error', 1)
             #self._fwd_BBS_q[bbs_call]['bbs_fwd_error_c'] += 1
 
@@ -4436,6 +4662,8 @@ class BBS:
 
     def ack_next_fwd_q(self, fwd_id: str , flag: str):
         log_tag = self._logTag + f'ACK BBS-FWD-Next-Q({fwd_id})> '
+        if flag != 'SW':
+            self.__dict__.get('_fwd_later_c', {}).pop(fwd_id, None)    # R83: an answer other than later ends the count
         res     = self._db.bbs_ack_fwdQ_by_FWD_ID(fwd_id, flag)
         if not res:
             BBS_LOG.error(log_tag + f"No result fm DB for fwd_id: {fwd_id} - res: {res}")
@@ -4480,7 +4708,7 @@ class BBS:
         return
 
     def ack_fwd_q(self):
-        to_ack_flags = ['S+', 'S-', 'H', 'R', 'EE', 'EO']
+        to_ack_flags = ['S+', 'S-', 'H', 'R', 'EE', 'EO', 'EL']
         prio_flag    = 'S+'
         all_bid_s = {}
         for bbs_call, bbs_q_cfg in self._fwd_BBS_q.items():
@@ -4883,6 +5111,22 @@ class BBS:
             return None
         return self._port_handler.start_SchedTask_man(self._autoconn_cfg(fwd_bbs_cfg))
 
+    def fwd_slot_wanted(self, call) -> bool:
+        """ B38 (D5, bbs_forward.md 3.14.1): a planned call of this partner (the scheduler's slot and its catch-up)
+            goes on - always, unless the partner has fwd_only_queue and no PN / bulletin waits in its queue. The
+            sysop's start (fwd_now) never asks this. Unknown partner: True (the old way decides) """
+        from bbs.fwd_route_data import QUEUE_OPEN
+        base = str(call or '').upper().split('-')[0]
+        pcfg = self._fwd_cfg.get(base)
+        if not isinstance(pcfg, dict):
+            pcfg = next((c for c in self._fwd_cfg.values() if isinstance(c, dict)
+                         and str(c.get('dest_call') or '').upper().split('-')[0] == base), None)
+        if not isinstance(pcfg, dict) or pcfg.get('fwd_only_queue') is not True:
+            return True
+        q_vars = (self._fwd_BBS_q or {}).get(base) or {}
+        return any(isinstance(e, dict) and str(e.get('flag', 'F')) in QUEUE_OPEN
+                   for e in dict(q_vars.get('bbs_fwd_q') or {}).values())
+
     def start_man_autoFwd(self):
         """
         if not self._pms_cfg.get('auto_conn', True):
@@ -5073,7 +5317,7 @@ class BBS:
 
     def _balance_msg(self, entry: dict) -> dict:
         """ routing input of a queued PN: address and the R: path from the queued text (loop check) """
-        text = (entry.get('text_msg') or b'').replace(CR + LF, CR).replace(LF, CR)
+        text = to_cr(entry.get('text_msg') or b'')
         stamps = split_fwd_message(text, CR)['stamps'] if text else []
         return dict(mid=entry.get('mid', 0), bid_mid=entry.get('bid', ''), message_type='P',
                     receiver=entry.get('to_call', ''), recipient_bbs=entry.get('to_bbs', ''),
@@ -5920,6 +6164,11 @@ class BBS:
         new_msg['msg']                  = new_text
         new_msg['message_type']         = 'P'
         new_msg['flag']                 = '$'
+        # KOORDINATION>BBS-297: the copy is a new mail of this box with its own BID - its R: block starts with its own
+        # stamp (FBB), never the original's lines with the original's BID (other boxes' audits saw the own box twice)
+        new_msg['path']                 = []
+        new_msg['fwd_path']             = []
+        new_msg['header']               = b''
         #
         #########################
         # SQL
@@ -6291,6 +6540,47 @@ class BBS:
             counts[fwd_id] = count
         return count
 
+    def note_fwd_later(self, fwd_id: str) -> tuple:
+        """ R83 user finding (bbs_forward.md 3.4.1): one more '=' / missing FS answer for this forward entry.
+            -> (count, hours): count = the answers of this kind in all, from the column try at the first one of this
+            run (kept over a restart), hours since that first one. BBSConnection gives the mail up ('EL') at its
+            limits; any other answer (ack_next_fwd_q) ends the count. """
+        counts = self.__dict__.setdefault('_fwd_later_c', {})
+        now = time.time()
+        entry = counts.get(fwd_id)
+        if entry is None:
+            try:
+                before = int(self._db.bbs_fwd_q_tries(fwd_id) or 0)
+            except (AttributeError, TypeError, ValueError):
+                before = 0
+            entry = counts[fwd_id] = [max(0, before), now]
+        entry[0] += 1
+        return entry[0], max(0.0, now - entry[1]) / 3600
+
+    FWD_GIVEN_UP = ('EL', 'EO', 'EE')       # R83: the flags 'Offer again' takes back to 'F'
+
+    def fwd_reoffer_db(self, fwd_ids: list) -> list:
+        """ R83: the sysop's 'Offer again', DB part (worker thread): given-up forward entries (EL / EO / EE) get 'F'
+            and try 0. -> [(FWDID, BID, partner)] of the rows changed, for fwd_reoffer_memory in the core round """
+        fwd_ids = [str(f) for f in fwd_ids or () if f]
+        if not fwd_ids:
+            return []
+        return list(self._db.bbs_fwd_q_reoffer(fwd_ids, self.FWD_GIVEN_UP) or [])
+
+    def fwd_reoffer_memory(self, rows: list) -> int:
+        """ R83: 'Offer again', core round: the counters of those entries end and a given-up memory entry goes, so
+            the next build loads the row again ('F'). -> rows taken """
+        for fwd_id, bid, call in rows or ():
+            self.__dict__.get('_fwd_later_c', {}).pop(fwd_id, None)
+            self.__dict__.get('_fwd_offset_c', {}).pop(fwd_id, None)
+            queue = self._fwd_BBS_q.get(call, {}).get('bbs_fwd_q', {})
+            if (queue.get(bid) or {}).get('flag', '') in self.FWD_GIVEN_UP:
+                del queue[bid]
+            BBS_LOG.info(self._logTag + f"Offer again: {bid} to {call} (sysop)")
+        if rows:
+            self._check_msg2fwd()
+        return len(rows or ())
+
     # KOORDINATION>BBS-83: the reasons of fwd_start, string keys in cfg/string_tab_bbs
     FWD_START_OK, FWD_START_NO_CFG = 'bbs_fwd_start_ok', 'bbs_fwd_start_no_cfg'
     FWD_START_NO_CONNECT, FWD_START_CONNECTED = 'bbs_fwd_start_no_connect', 'bbs_fwd_start_connected'
@@ -6650,6 +6940,8 @@ class BBS:
             self._pms_cfg = POPT_CFG.get_BBS_cfg()
         return dict(self._pms_cfg)
 
+    # not reentrant on purpose: nothing called under it saves the config (apply_cfg_change -> change(); the NETX
+    # dry run route_why_box with a trace never writes - review F10). A save path inside it would deadlock.
     _APPLY_LOCK = threading.Lock()
 
     # B39 (bbs_forward.md 3.27): the fixed route of the message center = the call / BBS rule of one partner
@@ -6664,7 +6956,7 @@ class BBS:
         new, moved = bbs_man_route.set_route(old, kind, value, partner)
         if new == old:
             return True, [], []                 # SECURITY>BBS-131 KANN 1: already so - nothing written (P164)
-        ok, errors, _pending = self.apply_cfg(new, way='bbs.netx_set')
+        ok, errors, _pending = self.apply_cfg(new, way='bbs.man_route_set')
         if ok:
             BBS_LOG.info(self._logTag + f"Fixed route: {kind} {value} over {partner}"
                          + (f" (was {', '.join(moved)})" if moved else ''))
@@ -6677,7 +6969,7 @@ class BBS:
         new, removed = bbs_man_route.del_route(POPT_CFG.get_BBS_cfg(), kind, value)
         if not removed:
             return True, [], []
-        ok, errors, _pending = self.apply_cfg(new, way='bbs.netx_set')
+        ok, errors, _pending = self.apply_cfg(new, way='bbs.man_route_del')
         if ok:
             BBS_LOG.info(self._logTag + f"Fixed route removed: {kind} {value} (was {', '.join(removed)})")
             self._man_route_audit('bbs_man_route_del', kind, value, removed_from=removed)
@@ -6699,19 +6991,30 @@ class BBS:
             Errors (bbs/bbs_cfg_check.check_all): nothing set, nothing saved. Else the config is set and saved, and
             the BBS reinits; pending=True while a forward session runs (the reinit waits for its end). way: the
             command for the audit of the sharing switches (bbs_share_audit, one line per change). """
-        from bbs import bbs_share_audit
+        return self.apply_cfg_change(lambda _old: (cfg, ''), way)[:3]
+
+    def apply_cfg_change(self, change, way: str) -> tuple:
+        """ apply_cfg for a change made on the config as it is at that moment: change(cfg) -> (new cfg or None,
+            note) runs under _APPLY_LOCK, so no save of another path is lost in between (NETX stage 2, 3.6.2).
+            -> (ok, errors, pending, note); new None: nothing written, (False, [], False, note) """
+        from bbs import bbs_cfg_compat, bbs_share_audit
         with self._APPLY_LOCK:
+            before = POPT_CFG.get_BBS_cfg()
+            cfg, note = change(before)
+            if cfg is None:
+                return False, [], False, note
             ok, errors, _warnings, new = bbs_cfg_check.prepare(cfg, POPT_CFG)
             if not ok:
-                return False, errors, False
-            before = POPT_CFG.get_BBS_cfg()
+                return False, errors, False, note
             POPT_CFG.set_BBS_cfg(new)
             self.set_pms_cfg()
             POPT_CFG.request_save()
             pending = bool(self._fwd_connections)
         bbs_share_audit.audit(before, new, way)
         bbs_swap.audit(before, new, way)        # PRIO 185 / SECURITY>BBS-144 b: rule numbers, never a value
-        return True, [], pending
+        if bbs_cfg_compat.new_key(before or {}, 'route_auto') != bbs_cfg_compat.new_key(new or {}, 'route_auto'):
+            self._netx_auto_next = 0            # 3.6.2: the stage changed - the next cron step checks at once
+        return True, [], pending, note
 
     PARTNER_STATE = {ST_ERROR: 'error', ST_BLOCKED: 'blocked', ST_OFF: 'pms'}
 

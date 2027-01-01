@@ -75,7 +75,7 @@ class Tnc2EmuView:
         ttk.Label(parent, text=self._label(label_key)).grid(row=row, column=col, sticky='w', pady=3)
         box = ttk.Combobox(parent, textvariable=var, values=texts, state='readonly', width=24)
         box.grid(row=row, column=col + 1, sticky='w', padx=(6, 18), pady=3)
-        box.bind('<<ComboboxSelected>>', lambda _e: (self._changed(), command and command()))
+        box.bind('<<ComboboxSelected>>', lambda _e=None: (self._changed(), command and command()))
         return box
 
     def _value(self, name):
@@ -130,7 +130,7 @@ class Tnc2EmuView:
         ttk.Label(frame, text=self._label('t2e_radio_port')).grid(row=0, column=0, sticky='w', pady=3)
         box = ttk.Combobox(frame, textvariable=var, values=list(radio_choices), state='readonly', width=22)
         box.grid(row=0, column=1, sticky='w', padx=(6, 18), pady=3)
-        box.bind('<<ComboboxSelected>>', lambda _e: (self._changed(), self._show_radio_hint()))
+        box.bind('<<ComboboxSelected>>', lambda _e=None: (self._changed(), self._show_radio_hint()))
         self._entry(frame, 'channels', 0, 2, 4)
         self._radio_choices = list(radio_choices)
         self._radio_hint = ttk.Label(frame, wraplength=460, justify='left')

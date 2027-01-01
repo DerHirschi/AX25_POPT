@@ -731,7 +731,11 @@ class TestSysPage(unittest.TestCase):
         # PRIO 100 W1: POST /api/ui/query is a read through the facade (web/sys_bridge.py: no reveal, no command way)
         # PRIO 100 W2: POST /api/ui/form saves a settings form; the password once more goes to pendingWay
         # ('/api/sudo' of the actions or '/api/ui/step_up' of the facade)
-        self.assertEqual(posts, {'/api/login', '/api/logout', '/api/act/', '/api/ui/query', '/api/ui/form'})
+        # PRIO 100 W2-2: POST /api/ui/call sends a command of the catalog, on a click after the question (cmdSend)
+        # PRIO 100 W2-3: POST /api/ui/row a row action, on a click after the question (rowSend); the bridge reads
+        # the row again (fingerprint)
+        self.assertEqual(posts, {'/api/login', '/api/logout', '/api/act/', '/api/ui/query', '/api/ui/form',
+                                 '/api/ui/call', '/api/ui/row'})
         self.assertIn("api('POST', pendingWay,", js)
         self.assertEqual(set(re.findall(r"pendingWay = '([^']+)'", js)), {'/api/sudo', '/api/ui/step_up'})
         self.assertEqual(set(re.findall(r"\bact\('([a-z_]+)'", js)), {'bbs_hold_release', 'bbs_mail_trash', 'sec_unban', 'web_account_down', 'login_unlock'})
@@ -764,29 +768,31 @@ class TestSysNoProxy(unittest.TestCase):
         self.addCleanup(svc.stop)
         return svc, svc.start()['sys']
 
-    def test_old_proxy_values_ignored_and_cleared(self):
-        """ KOORDINATION>WEB-17: behind_proxy / allowed_hosts / TLS are greyed out in stage A; old values no
-        longer keep the System-Web from starting (no way out in the GUI) - they are ignored (the listener never
-        sees them, proxy headers stay refused) and cleared once in the config, with a WARNING line """
-        for old in ({'behind_proxy': True}, {'allowed_hosts': ['sys.example.org']},
-                    {'tls_cert': '/x/c.pem', 'tls_key': '/x/k.pem'}):
-            with self.subTest(old=old):
-                with self.assertLogs('PoPT', level='WARNING') as logs:
-                    svc, problem = self.start(**old)
-                self.assertEqual(problem, '')
-                listener = svc.listeners['sys']
-                self.assertTrue(listener.refuse_proxy_headers)
-                for key in old:
-                    self.assertFalse(listener.cfg.get(key), key)
-                self.assertTrue(any('ignored and cleared' in ln and sorted(old)[0] in ln for ln in logs.output))
-                self.assertEqual(self.notes, [('web_note_stage_a_cleared', (', '.join(sorted(old)),))])
-                self.assertEqual(len(self.cleared), 1)
-                area, values = self.cleared[0]
-                self.assertEqual((area, values['behind_proxy'], values['allowed_hosts'], values['tls_cert']),
-                                 ('sys', False, [], ''))
-                svc.apply()                                             # same config: no second note, no restart
-                self.assertIs(svc.listeners.get('sys'), listener)
-                svc.stop()
+    def test_old_proxy_values_ignored_while_net_off_but_kept(self):
+        """ KOORDINATION>WEB-17: an old behind_proxy never keeps the System-Web from starting. PRIO 100 W3-3: with
+        web.sys.net off it is ignored (the listener never sees it, proxy headers stay refused) but stays in the
+        config, like allowed_hosts (W3-2) - with the net on it is free (test_web_sys_proxy_w33) """
+        svc, problem = self.start(behind_proxy=True)
+        self.assertEqual(problem, '')
+        listener = svc.listeners['sys']
+        self.assertTrue(listener.refuse_proxy_headers)
+        self.assertFalse(listener.cfg.get('behind_proxy'))
+        self.assertNotIn('behind_proxy', repr(self.notes))     # (a note of an earlier test may still arrive)
+        self.assertEqual(self.cleared, [])
+        svc.apply()                                             # same config: no second note, no restart
+        self.assertIs(svc.listeners.get('sys'), listener)
+        svc.stop()
+
+    def test_allowed_hosts_ignored_while_net_off_but_kept(self):
+        svc, problem = self.start(allowed_hosts=['sys.example.org'])
+        self.assertEqual(problem, '')
+        listener = svc.listeners['sys']
+        self.assertEqual(listener.cfg.get('allowed_hosts'), [])
+        self.assertEqual(self.cleared, [])
+        self.assertNotIn('allowed_hosts', repr(self.notes))     # (a note of an earlier test may still arrive)
+        svc.apply()                                             # same config: no restart
+        self.assertIs(svc.listeners.get('sys'), listener)
+        svc.stop()
 
     def test_cleared_note_in_every_language(self):
         from fnc.str_fnc import get_strTab

@@ -40,8 +40,13 @@ WRITERS = {
     'sound.voice_set': 'gui_main_parm gui_cfg_sprech_voice/_variant/_rate (PRIO 193): no LOCAL_FIELDS area; names '
                        'only from the program\'s own list (sound_port._checked)',
     'rights.block_list_set': 'the rights block list: no LOCAL_FIELDS area; an opening asks step-up (rights_opening)',
+    'ext.txlock_set': 'txlock_cfg (R83 N2): port ids and times only, no LOCAL_FIELDS area; admin, also remote by '
+                      'decision (KOORDINATION DW-150), checked (tx_lock.check_rules) and audited - NET_WRITERS',
 }
 NO_LOCAL_AREAS = ('dx_mode_cfg', 'mh_cfg', 'gui_main_parm')
+# writers open to the net on purpose: the area they write has no field of this computer (NET_WRITER_AREAS)
+NET_WRITERS = {'ext.txlock_set'}
+NET_WRITER_AREAS = ('txlock_cfg',)
 
 CALL = re.compile(r'\b([A-Za-z_][A-Za-z_0-9]*)\s*\(')
 PKGS = ('core', 'cfg', 'schedule', 'ax25aprs', 'bbs', 'prp', 'UserDB', 'ax25', 'automation', 'gui')
@@ -87,10 +92,11 @@ class Ratchet(unittest.TestCase):
     def test_no_local_areas_really_have_no_local_fields(self):
         from cfg.schema import LOCAL_FIELDS
         self.assertEqual([a for a in NO_LOCAL_AREAS if a in LOCAL_FIELDS], [])
+        self.assertEqual([a for a in NET_WRITER_AREAS if a in LOCAL_FIELDS], [])
 
     def test_writers_are_local_only(self):
         """ refusal() returns '' at once for a name open to the net: a writer must be local_only """
-        self.assertEqual([n for n in WRITERS if not COMMANDS[n].local_only], [])
+        self.assertEqual([n for n in WRITERS if not COMMANDS[n].local_only and n not in NET_WRITERS], [])
 
 
 class Verdict:

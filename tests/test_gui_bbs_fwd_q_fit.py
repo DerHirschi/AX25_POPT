@@ -46,12 +46,12 @@ class TestFwdQueueFits(unittest.TestCase):
         self.root_win = mock.MagicMock(main_win=self.root, style=None)
         self.root_win.get_PH_mainGUI.return_value = ph
         for patch in (mock.patch.object(POPT_CFG, 'get_guiCFG_language', lambda: self.lang),
-                      mock.patch('gui.bbs_gui.guiBBS_fwd_q.BBS_fwd_Q.tasker', lambda _self: None)):
+                      mock.patch('tests.bbs_fwdq_window.FwdQWindow.tasker', lambda _self: None)):
             patch.start()
             self.addCleanup(patch.stop)
 
     def build(self, width, height):
-        from gui.bbs_gui.guiBBS_fwd_q import BBS_fwd_Q
+        from tests.bbs_fwdq_window import FwdQWindow as BBS_fwd_Q
         win = BBS_fwd_Q(self.root_win)
         win.geometry(f'{min(1430, width)}x420+0+0')
         for _ in range(3):

@@ -49,6 +49,16 @@ def port_full_text(port_id, cfg: dict, down: bool = False) -> str:
     return text + ' (!)' if down else text
 
 
+def _station_window(win) -> bool:
+    """ GCV-4 (KOORDINATION>CORE-270): only the station's own window releases the ports after a reinit - a remote
+    window sends nothing (the new ports take the station's incoming state in the core, port_manager) """
+    try:
+        owner = core_link.owner_of(win)
+    except Exception:       # noqa: BLE001  no main window: as before (local)
+        return True
+    return getattr(getattr(owner, 'core_boot', None), 'closes_station', True) is not False
+
+
 class PortSettingsWin(ttk.Frame):
     def __init__(self, tabctl, root_win):
         ttk.Frame.__init__(self, tabctl)
@@ -290,7 +300,7 @@ class PortSettingsWin(ttk.Frame):
             if queue:
                 logger.warning(f"Port settings: ports {queue} saved, not applied - no connection to the core")
             return False
-        if not queue and self._need_GUI_reinit:
+        if not queue and self._need_GUI_reinit and _station_window(self):
             core_link.call(self, 'port.unblock_all')
         pending = bool(queue)               # before _apply_next takes the first one out
         self._apply_next(queue)
@@ -324,7 +334,7 @@ class PortSettingsWin(ttk.Frame):
                 self._need_GUI_reinit = True
         if last:
             PortSettingsWin._show_effects(self, answers)
-        if last and self._need_GUI_reinit:
+        if last and self._need_GUI_reinit and _station_window(self):
             core_link.call(self, 'port.unblock_all')
         try:
             self._retitle_tabs()

@@ -56,12 +56,14 @@ Tk-free, Python >= 3.8.
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
 import threading
 import time
 
+from cfg.logger_config import logger
 from core.ext_process.fec_airtime import fec_args  # noqa: F401  (moved there, R82; the name stays here)
 from core.ui_port import leaks
 from core.ui_port.commands import command
@@ -283,6 +285,72 @@ def _gpio_state(core, port):
     return answer
 
 
+# ---------------------------------------------------------------------------- TX lock between ports (R83 N2)
+def _dw_ports():
+    """ {port id: (name, instance)} of the ports linked to a Dire Wolf of PoPT - the ports a rule may name """
+    out = {}
+    for pid, pcfg in (_cfg().get_port_CFGs() or {}).items():
+        if isinstance(pid, int) and isinstance(pcfg, dict) and pcfg.get('parm_ext_instance'):
+            out[pid] = (str(pcfg.get('parm_PortName', '') or ''), str(pcfg.get('parm_ext_instance')))
+    return out
+
+
+@query('ext.txlock', role='admin', local_only=False)
+def _txlock(core):
+    """ R83 N2 (P182 A): the rules of the TX lock between Dire Wolf ports and what they act on - {'rules': [...],
+        'ports': [{'id', 'name', 'instance'}] (the ports a rule may name), 'active': bool (a rule switched on),
+        'state': {port id: tx_lock state()} (only while active)}. Admin, also over the net (no secret: port numbers,
+        names, numbers of the rules) """
+    from cfg.txlock_cfg import rules_of
+    from core.ext_process import tx_lock
+    ports = _dw_ports()
+    lock = tx_lock.ACTIVE
+    return {'rules': rules_of(_cfg().get_txlock_cfg()),
+            'ports': [{'id': pid, 'name': name, 'instance': inst} for pid, (name, inst) in sorted(ports.items())],
+            'active': lock is not None,
+            'state': {} if lock is None else {pid: lock.state(pid) for pid in sorted(ports)}}
+
+
+def _rules_text(rules) -> str:
+    """ the rules for the audit line, short and without secrets: '1,2 tx mutual 300/60000 on; ...' """
+    return '; '.join(f"{','.join(map(str, r.get('ports') or []))} {r.get('events')} {r.get('direction')} "
+                     f"{r.get('hold_ms')}/{r.get('max_ms')} {'on' if r.get('on', True) else 'off'}"
+                     for r in rules or []) or 'none'
+
+
+@command('ext.txlock_set', role='admin', local_only=False, args={'rules': list}, key='', with_client=True)
+def _txlock_set(core, rules, client=None):
+    """ R83 N2: the rules of the TX lock between Dire Wolf ports - checked (tx_lock.check_rules: only ports with a
+        Dire Wolf of PoPT), stored, saved soon and taken at once (tx_lock.install). [] or only switched-off rules:
+        the lock is off. Admin, also over the net (KOORDINATION DW-150: admin is enough, no remote_system, no step-up);
+        audited as every command (S5) and with an audit line of the old and new rules """
+    from cfg.txlock_cfg import RULE_KEYS, normalize_txlock_cfg
+    from core.ext_process import tx_lock
+    from core.ext_process.core_setup import apply_txlock
+    raw = list(rules or [])
+    errors = tx_lock.check_rules(raw, port_ids=list(_dw_ports()))
+    errors += [f'txlock.rules[{i}]: unknown key {sorted(set(r) - set(RULE_KEYS))[0]!r}' for i, r in enumerate(raw)
+               if isinstance(r, dict) and set(r) - set(RULE_KEYS)][:2]
+    new = normalize_txlock_cfg({'rules': raw})
+    if errors:
+        raise JobFailed('; '.join(errors[:4]))
+    cfg = _cfg()
+    old = cfg.get_txlock_cfg()['rules']
+    cfg.set_txlock_cfg(new)
+    cfg.request_save()
+    try:
+        from core.security import get_security
+        get_security().audit('ext', 'txlock_set', by=str(client or 'local'), old=_rules_text(old),
+                             new=_rules_text(new['rules']))
+    except Exception as ex:     # noqa: BLE001  the rules are set; the S5 audit of the command has it too
+        logger.warning(f"Dire Wolf: TX lock audit line not written: {ex!r}")
+    errors = apply_txlock(new)
+    if errors:
+        raise JobFailed('stored, not taken: ' + '; '.join(errors[:4]))
+    logger.info(f"Dire Wolf: TX lock rules set ({len(new['rules'])}, "
+                f"{sum(1 for r in new['rules'] if r['on'])} on)")
+
+
 @query('ext.timing_auto_log', role='admin', args={'port': int}, local_only=True)
 def _timing_auto_log(core, port):
     """ P99 (2) step 2: the automatic changes of one port, oldest first ({t, key, cfg_key, old, new, why, undo,
@@ -290,6 +358,42 @@ def _timing_auto_log(core, port):
     from core.ext_process.core_setup import get_timing_auto
     auto = get_timing_auto()
     return auto.changes(port) if auto is not None else []
+
+
+@query('ext.carrier', role='admin', local_only=False)
+def _carrier(core):
+    """ R83 N3: the carrier protection of the running ports - {'ports': [{'id', 'name', 'state', 'max_s', 'source',
+        'dropped', 'trips', 'pause_s', 'ptt_s', 'last'}], 'limits': {...}} (ax25/ax25_ports/carrier_guard).
+        Admin, also over the net (KOORDINATION, R83 N3; no secret: port numbers, names, seconds) """
+    from ax25.ax25_ports import carrier_guard as cg
+    names = {pid: str((c or {}).get('parm_PortName', '') or '')
+             for pid, c in (_cfg().get_port_CFGs() or {}).items() if isinstance(c, dict)}
+    ports = []
+    for pid, guard in sorted(cg.guards().items()):
+        ports.append(dict(guard.state(), id=int(pid), name=names.get(pid, '')))
+    return {'ports': ports, 'limits': {'check_s': cg.CHECK_S, 'pause_s': cg.PAUSE_S, 'trips_lock': cg.TRIPS_LOCK,
+                                       'trips_window_s': cg.TRIPS_WINDOW_S, 'range': list(cg.CARRIER_MAX_RANGE)}}
+
+
+@command('ext.carrier_release', role='admin', local_only=False, args={'port_id': int}, key='port_id',
+         with_client=True)
+def _carrier_release(core, port_id, client=None):
+    """ R83 N3: the sysop releases a port the carrier protection locked (3 trips in 600 s). Admin, also over the net;
+        audited as every command (S5) and with its own audit line; a port that is not locked: JobFailed """
+    from ax25.ax25_ports import carrier_guard as cg, port_events
+    guard = cg.guard_of(port_id)
+    if guard is None:
+        raise JobFailed(f'port {port_id}: no carrier protection running')
+    if not guard.release():
+        raise JobFailed(f'port {port_id}: not locked')
+    by = str(client or 'local')
+    port_events.record(port_id, port_events.CARRIER_RELEASE, by)
+    try:
+        from core.security import get_security
+        get_security().audit('port', 'carrier_release', port_id=int(port_id), by=by)
+    except Exception as ex:     # noqa: BLE001  released; the S5 audit of the command has it too
+        logger.warning(f"Port {port_id}: carrier release audit line not written: {ex!r}")
+    logger.warning(f"Port {port_id}: carrier protection: sending released by {by}")
 
 
 @command('ext.timing_auto_undo', role='admin', local_only=True, args={'port': int, 'index': int}, key='port')
@@ -508,11 +612,32 @@ def _audio_scan() -> _AudioScan:
     return _AUDIO.get('scan') or _AUDIO.setdefault('scan', _AudioScan())
 
 
+def _kill_tree(proc):
+    """ the tool and every process it started (CORE-322, Win VM): on Windows the venv python is a launcher, the real
+        program runs as its child and kept the output pipe open after proc.kill() - the query hung until it ended.
+        Windows: taskkill /T over the tree; POSIX: the own session of the tool (start_new_session) """
+    if os.name == 'nt':
+        try:
+            subprocess.run(['taskkill', '/F', '/T', '/PID', str(proc.pid)], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, timeout=5, shell=False)
+        except (OSError, subprocess.SubprocessError) as ex:
+            logger.warning(f"ext.dw_audio: taskkill failed: {type(ex).__name__}")
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            pass                            # gone already, or no group of its own
+    if proc.poll() is None:
+        proc.kill()
+
+
 def _bounded_run(argv, **_kw):
     """ subprocess.run for list_audio_devices: fixed options, no shell, time limit. At most AUDIO_OUT_MAX bytes are
         read (SECURITY-296 KANN): a tool that prints more or does not end in time is killed. """
+    kw = {'creationflags': getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0x00000200)} if os.name == 'nt' \
+        else {'start_new_session': True}
     proc = subprocess.Popen(list(argv), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
-                            shell=False)
+                            shell=False, **kw)
     got = []
     reader = threading.Thread(target=lambda: got.append(proc.stdout.read(AUDIO_OUT_MAX)), name='DwAudioRead',
                               daemon=True)
@@ -527,10 +652,13 @@ def _bounded_run(argv, **_kw):
             pass                            # more output than read, or slow to end: killed below
     finally:
         if proc.poll() is None:
-            proc.kill()
+            _kill_tree(proc)
             proc.wait()
         reader.join(1.0)
-        proc.stdout.close()
+        if not reader.is_alive():
+            proc.stdout.close()
+        # else: a process outside the tree still holds the pipe; closing it would wait for the blocked read
+        # (Windows). The daemon reader ends with that process, the pipe with the reader (CORE-322)
     out = got[0] if got else b''
     return subprocess.CompletedProcess(list(argv), proc.returncode,
                                        stdout=b'\n'.join(out.splitlines()[:AUDIO_LINES_MAX]))

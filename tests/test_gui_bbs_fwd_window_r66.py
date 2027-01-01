@@ -11,6 +11,7 @@ import os
 import tkinter as tk
 import tkinter.font as tkfont
 import unittest
+from types import SimpleNamespace
 from tkinter import ttk
 from unittest import mock
 
@@ -58,7 +59,7 @@ class TestStartSize(unittest.TestCase):
     """ GUI-2>BBS-12: the window started 1430 px wide, 150 px past a 1280 screen """
 
     def test_never_wider_than_the_screen(self):
-        from gui.bbs_gui.guiBBS_fwd_q import start_geometry
+        from tests.bbs_fwdq_window import start_geometry
         self.assertEqual(start_geometry(1280, 0, 0), (1240, 0, 0))
         self.assertEqual(start_geometry(1920, 100, 50), (1430, 100, 50))
         self.assertEqual(start_geometry(1536, 600, 10), (1430, 106, 10))     # moved left to stay on the screen
@@ -69,13 +70,15 @@ class FakeManager:
     def __init__(self, win=None, audit=None):
         self.opened = []
         self.BBS_fwd_q_list = None
+        self.bbs_win = None
         self.route_audit_win = None
         self._win, self._audit = win, audit
 
     def open_window(self, key):
         self.opened.append(key)
-        if key == jump.FWD_WIN_KEY:
+        if key == jump.FWD_WIN_KEY:         # PRIO 120: the BBS window, its forward panel
             self.BBS_fwd_q_list = self._win
+            self.bbs_win = None if self._win is None else SimpleNamespace(fwdq=lambda: self._win)
         elif key == jump.AUDIT_WIN_KEY:
             self.route_audit_win = self._audit
 
@@ -150,7 +153,7 @@ class TestWindow(unittest.TestCase):
         self.root_win = mock.MagicMock(main_win=self.root, style=None)
         self.root_win.guiIcon.get_conn_typ_icon_16.return_value = {}
         self.root_win.guiIcon.get_fwd_q_icon_16.return_value = {}
-        from gui.bbs_gui.guiBBS_fwd_q import BBS_fwd_Q
+        from tests.bbs_fwdq_window import FwdQWindow as BBS_fwd_Q
         self.real_tasker = BBS_fwd_Q.tasker
         for patch in (mock.patch.object(POPT_CFG, 'get_guiCFG_language', lambda: self.lang),
                       mock.patch.object(BBS_fwd_Q, 'tasker', lambda _self: None),
@@ -192,9 +195,10 @@ class TestWindow(unittest.TestCase):
             done(rows, page)
 
     def build(self, width=1280, height=720):
-        from gui.bbs_gui.guiBBS_fwd_q import BBS_fwd_Q
+        from tests.bbs_fwdq_window import FwdQWindow as BBS_fwd_Q
         win = BBS_fwd_Q(self.root_win)
-        win.geometry(f'{min(1430, width)}x{min(420, height)}+0+0')
+        # PRIO 120: the panel lives in the BBS window only - its height (the old window had 420 px)
+        win.geometry(f'{min(1430, width)}x{height}+0+0')
         for _ in range(3):
             win.update()
         return win
@@ -206,7 +210,7 @@ class TestWindow(unittest.TestCase):
             yield from TestWindow.walk(child)
 
     def test_starts_inside_a_1280_screen(self):
-        from gui.bbs_gui.guiBBS_fwd_q import BBS_fwd_Q
+        from tests.bbs_fwdq_window import FwdQWindow as BBS_fwd_Q
         with mock.patch.object(BBS_fwd_Q, 'winfo_screenwidth', return_value=1280):
             win = BBS_fwd_Q(self.root_win)
         self.addCleanup(win.destroy)
@@ -230,28 +234,35 @@ class TestWindow(unittest.TestCase):
         self.assertEqual(len(list(self.walk(win))), one)
         win.select_tab('routes')
         win._update_routes()
-        self.assertEqual(list(win._port_box.cget('values')), ['1', '2', '3'])
-        self.assertEqual(len(win._bbs_box.cget('values')), 10)       # the partners of port 1 only
+        # PRIO 120 rest 1b: one partner list (every port) instead of the port / partner comboboxes - rows, no widgets
+        rows = win._plist.get_children()
+        self.assertEqual(len(rows), 30)
+        self.assertEqual(sorted({win._plist.set(r, 'port') for r in rows}), ['1', '2', '3'])
 
-    def test_port_switch_lists_its_partners(self):
+    def test_partner_list_chooses_port_and_partner(self):
+        # was: the port switch lists its partners (comboboxes) - now the list names the port of each partner
         self.state = state(4, ports=(1, 2))
         win = self.build()
         self.addCleanup(win.destroy)
         win.select_tab('routes')
         win._update_routes()
-        self.assertEqual(list(win._bbs_box.cget('values')), ['MD1B00', 'MD3B02'])
-        win._port_sel_var.set('2')
-        win._port_chosen()
-        self.assertEqual(list(win._bbs_box.cget('values')), ['MD2B01', 'MD4B03'])
+        self.assertEqual(list(win._plist.get_children()), ['MD1B00', 'MD3B02', 'MD2B01', 'MD4B03'])   # by port
+        self.assertEqual(win._bbs_sel_var.get(), 'MD1B00')                       # the first, chosen
+        win._plist.selection_set('MD2B01')
+        win.update()
         self.assertEqual(win._bbs_sel_var.get(), 'MD2B01')
+        self.assertEqual(win._port_sel_var.get(), '2')
         self.assertEqual(win._get_bbs_tab(), 'MD2B01')
 
-    def test_port_without_partner_says_so(self):
-        self.state['ports'][5] = {'block_timer': 0, 'block_byte_c': 0, 'block_tasks': 0}
+    def test_no_partner_says_so(self):
+        # PRIO 120 rest 1b: one list of every port's partners - a port of its own is no choice any more; without
+        # any partner the list is empty and says so (was: a port without partner)
+        self.state = {'ports': {5: {'block_timer': 0, 'block_byte_c': 0, 'block_tasks': 0}}, 'partners': {}}
         win = self.build()
         self.addCleanup(win.destroy)
-        win._port_sel_var.set('5')
-        win._port_chosen()
+        win.select_tab('routes')
+        win._update_routes()
+        self.assertEqual(win._plist.get_children(), ())
         self.assertEqual(win._bbs_sel_var.get(), '')
         self.assertEqual(win._no_partner_lbl.cget('text'), get_strTab('bbs_fwdw_no_partner', 0))
         self.assertEqual(win._route_vars['q'].get(), '')

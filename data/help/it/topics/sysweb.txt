@@ -1,22 +1,33 @@
 # PoPT CLI help (sysweb, it) - lines <= 79 chars, see data/help/README.txt
 @short Web di sistema: login del sysop nel browser
 @see WEBUSER, WEBCODE, SYS, FERN_GUI
-Il web di sistema mostra al sysop lo stato della stazione nel browser.
-Di default è spento e gira solo sul computer della stazione
-(Impostazioni › Web › Web di sistema, default http://127.0.0.1:10082/).
-Accesso solo al programma: database utenti, nominativo base del sysop, scheda
-"Diritti Remoti", riquadro "Accesso sysop: GUI remota e web di sistema" (vale
-anche per la GUI remota): ruolo admin, operator o viewer, poi "Imposta password
-…" (da 10 a 128 caratteri, per admin almeno 12, senza il nominativo, una
-password a sé). Senza GUI (PoPT fermo):
-PoPT.py --set-password <call> --for web --role admin (--clear rimuove ruolo
-e password). Mai via radio, Telnet o web.
-Login con nominativo e questa password. Una nuova password o un nuovo ruolo
-chiude le sessioni in corso. Finché il controllo remoto è bloccato, il web
-di sistema rifiuta ogni login del sysop.
-Con "Consenti azioni" (spento di default, solo qui al programma)
-permette anche azioni e impostazioni che restringono soltanto l'accesso
-(admin, a volte di nuovo la password). Dettagli: l'aiuto in inglese o
-tedesco.
-Gli utenti della casella usano il web BBS: si registrano lì, poi confermano
-qui il codice con WEBCODE <code>.
+Il web di sistema mostra al sysop lo stato della stazione nel browser e
+permette di gestirla, come la GUI remota. È spento per impostazione predefinita
+e gira solo sul computer della stazione (Impostazioni › Web › Web di sistema,
+predefinito http://127.0.0.1:10082/).
+Accesso solo nel programma: database utenti, nominativo base del sysop, scheda
+"Remote Rechte", riquadro "Accesso sysop: GUI remota e web di sistema": ruolo
+admin, operator o viewer, poi "Imposta password …" (da 10 a 128 caratteri, per
+admin almeno 12). Senza GUI: PoPT.py --set-password <call> --for web --role
+admin. Mai via radio, Telnet o web. Finché il controllo remoto è bloccato, il
+web di sistema rifiuta ogni login del sysop.
+"Dalla rete" (solo nel programma) è "Spento (solo questo computer)" per
+impostazione predefinita. "Rete domestica (indirizzi privati)" accetta solo
+sorgenti private, "Anche indirizzi pubblici" ogni sorgente; solo allora contano
+un indirizzo diverso da 127.0.0.1 e "Nomi host consentiti". Con TLS
+(certificato e chiave propri o "Usa i file della GUI remota") la connessione è
+cifrata e un admin vede gli indirizzi in chiaro. Senza TLS password e contenuti
+passano in chiaro: avviso rosso, mai segreti; con "Anche indirizzi pubblici"
+ogni login da un indirizzo pubblico è nell'audit.
+"Dietro reverse proxy": può connettersi solo un proxy fidato del sistema di
+sicurezza, e solo con TLS lì - ogni richiesta deve dichiarare https, altrimenti
+403.
+Con "Consenti azioni" (spento per impostazione predefinita, solo qui nel
+programma) la pagina offre azioni, sotto "Befehle" i comandi per area, azioni
+di riga nelle tabelle e le impostazioni (gruppo "Einstellungen", solo admin):
+consentito è ciò che la stazione consente alla GUI remota; interruttori locali,
+password e valori nascosti (***) restano fissi. Ogni azione chiede prima ed è
+nell'audit; a volte la pagina richiede la password (step-up). Dettagli: l'aiuto
+inglese o tedesco.
+Gli utenti della casella usano il web BBS: registrarsi lì, poi confermare il
+codice qui con WEBCODE <code>.

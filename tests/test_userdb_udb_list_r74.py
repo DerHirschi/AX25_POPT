@@ -90,6 +90,29 @@ class Command(unittest.TestCase):
             self.assertNotIn('131', out)
             self.assertNotIn('MD', _cmd(['LIST', 'MD*'], sysop))
 
+    def test_page_past_the_end_is_the_last(self):
+        """ E12.75: one page and UDB LIST 2 said 'page 2/1' without a call """
+        out = cli_udb_list.udb_list(CALLS, ['MD2*', '2'], tr)
+        self.assertIn('page 1/1', out)
+        self.assertIn('MD2BBB-15', out)
+        out = cli_udb_list.udb_list(CALLS, ['99'], tr)
+        self.assertIn('page 3/3', out)
+        self.assertNotIn('more:', out)
+
+    def test_no_sysop_answers_as_an_unknown_command(self):
+        """ E12.75 (R1): the CLI's answer to an unknown command, not 'sysop only' """
+        conn = SimpleNamespace(my_call_str='MD1BBS', to_call_str='MD5ABC')
+        for sysop in (False, True):
+            main = SimpleNamespace(cli_name='NODE', connection=conn, popt_handler=None, userDB=_Udb(CALLS),
+                                   userDB_ent=None, cli_lang=1, cli_encoding=('utf-8',), is_sysop_login=sysop,
+                                   parameter=[b'LIST'], stat_identifier=None,
+                                   _unknown_cmd_text=lambda: '\r # UNKNOWN-TEXT\r')
+            out = CliCmdUserDB(main).cmd_udb()
+            if sysop:
+                self.assertIn('MD1A00', out)
+            else:
+                self.assertEqual(out, '\r # UNKNOWN-TEXT\r')
+
     def test_sysop_check_error_is_no(self):
         class Bad:
             @property

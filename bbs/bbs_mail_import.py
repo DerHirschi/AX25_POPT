@@ -13,6 +13,7 @@ from fnc.str_fnc import find_eol
 from cfg.constant import CFG_bbs_import_path, CFG_bbs_import_file
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import BBS_LOG
+from fnc.line_end import to_cr
 
 LOG_TAG = "Mail import> "
 
@@ -212,7 +213,7 @@ def origin_bbs(text: bytes) -> str:
         The lines stay in the text (doc/protokolle/bbs_mail_import.md 5.) """
     from bbs.bbs_net_data import parse_r_line
     origin = ''
-    for line in bytes(text or b'').replace(b'\r\n', b'\r').replace(b'\n', b'\r').split(b'\r'):
+    for line in to_cr(text).split(b'\r'):
         hop = parse_r_line(line)
         if hop is None:
             break
@@ -224,7 +225,7 @@ def origin_bbs(text: bytes) -> str:
 # the forward header. A block beyond a limit stays in the text as before.
 R_LINES_MAX = 50
 R_LINE_CHARS = 255
-_LINE_RE = re.compile(rb'([^\r\n]*)(\r\n|\r|\n|$)')
+_LINE_RE = re.compile(rb'([^\r\n]*)(\r\n|\n\r|\r|\n|$)')     # CR LF and LF CR one line end (zeilenende.md)
 
 
 def r_block(text: bytes):
@@ -276,7 +277,7 @@ def header_r_lines(header) -> list:
         block (3.15, path check), for build_msg_header, which takes the path from 'path' only """
     from bbs.bbs_net_data import parse_r_line
     out = []
-    for line in bytes(header or b'').replace(b'\r\n', b'\r').replace(b'\n', b'\r').split(b'\r'):
+    for line in to_cr(header).split(b'\r'):
         if parse_r_line(line) is not None:
             out.append(line.decode('ASCII', 'ignore'))
     return out

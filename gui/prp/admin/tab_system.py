@@ -8,6 +8,7 @@ from tkinter import ttk
 
 from .common import TabBase, confirm_by_call
 from .theme import style_text, tr
+from gui.gui_classes.guiCL_wrap import set_wrap
 
 
 ACTIONS = (
@@ -71,8 +72,7 @@ class SystemTab(TabBase):
         btn_w = max((b.winfo_width() for b in self._buttons), default=150)
         wrap = max(120, event.width - btn_w - 16)
         for d in self._descs:
-            if int(str(d.cget('wraplength')) or 0) != wrap:
-                d.configure(wraplength=wrap)
+            set_wrap(d, wrap, event.width)      # GUI-2-200: never swings
 
     def on_station(self):
         style_text(self._out)

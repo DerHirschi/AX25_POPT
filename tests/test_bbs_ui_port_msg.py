@@ -94,7 +94,7 @@ class TestBbsUiPortMsgContract(AreaContract, unittest.TestCase):
     MODULE = 'bbs.bbs_ui_port_msg'
     AREA = 'bbs'
     # mid 7: an own draft saved again - bbs.msg_save writes, the round trip contract asks twice (same answer)
-    SAMPLE_ARGS = {'msg': MSG, 'mid': 7, 'send': False, 'home_bbs': '',
+    SAMPLE_ARGS = {'msg': MSG, 'mid': 7, 'send': False, 'home_bbs': '', 'call': 'MD1ABC',
                    'row': {'from_call': 'MD1USR', 'to_call': 'MD2ABC', 'typ': 'P', 'subject': 's', 'msg': 't'}}
 
     def make_core(self):

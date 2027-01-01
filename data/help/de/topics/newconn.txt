@@ -14,3 +14,6 @@ oben; Rechtsklick merkt oder löscht einen Eintrag. Das Menü Verlauf löscht
 alles. Lokal (intern): die eigene Station direkt zu einer anderen eigenen
 Station dieser PoPT-Instanz, ohne Port und ohne Funk. "(keine CLI)" oder
 "(aus)": diese Station nimmt nichts an. In die MH-Liste kommt nichts.
+Beide Listen gehören der Station: das lokale Fenster und jede Fern-GUI
+teilen sie. In der Fern-GUI kommen sie von der fernen Station (ab operator;
+viewer sieht keine), nie aus der Konfiguration des eigenen Rechners.

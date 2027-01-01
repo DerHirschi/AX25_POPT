@@ -60,17 +60,18 @@ class OneWireQueriesTest(unittest.TestCase):
 
     def test_sensors_read_the_bus(self):
         paths = ['/sys/bus/w1/devices/28-00000abcdef0', '/sys/bus/w1/devices/28-00000abcdef1']
-        temps = {paths[0]: (21.5,), paths[1]: ()}
+        temps = {paths[0]: (21.5, ''), paths[1]: (None, 'missing')}
         with patch('fnc.one_wire_fnc.is_1wire_device', return_value=True), \
                 patch('fnc.one_wire_fnc.get_all_1wire_paths', return_value=paths), \
-                patch('fnc.one_wire_fnc.get_1wire_temperature', side_effect=lambda p: temps[p]), \
+                patch('fnc.one_wire_fnc.read_1wire', side_effect=lambda p: temps[p]), \
                 patch('fnc.one_wire_fnc.get_max_1wire', return_value='10'), \
                 assert_no_logs(self, OW.logger.name, level='WARNING'):
             answer = QUERIES['onewire.sensors'].fnc(fake_core())
-        self.assertEqual(answer, {'readings': {paths[0]: '21.5', paths[1]: None}, 'max': 10, 'error': ''})
+        self.assertEqual(answer, {'readings': {paths[0]: '21.5', paths[1]: None}, 'max': 10, 'error': '',
+                                  'notes': {paths[1]: 'missing'}})
         with patch('fnc.one_wire_fnc.is_1wire_device', return_value=False), \
                 patch('fnc.one_wire_fnc.get_all_1wire_paths') as all_paths:
-            self.assertEqual(OW.read_result(), {'readings': {}, 'max': 0, 'error': ''})
+            self.assertEqual(OW.read_result(), {'readings': {}, 'max': 0, 'error': '', 'notes': {}})
         all_paths.assert_not_called()                       # counter-check: no bus, nothing listed
 
     def test_capped_and_failing_read(self):
@@ -85,7 +86,8 @@ class OneWireQueriesTest(unittest.TestCase):
             answer = OW.read_result(denied)
             for _ in range(5):                                  # a client asking in a loop: one line
                 OW.read_result(denied)
-        self.assertEqual(answer, {'readings': {}, 'max': 0, 'error': 'PermissionError: /sys/bus/w1 denied'})
+        self.assertEqual(answer, {'readings': {}, 'max': 0, 'error': 'PermissionError: /sys/bus/w1 denied',
+                                  'notes': {}})
         self.assertEqual(len(logs.output), 1)
 
     def test_one_bus_read_per_cache_time(self):

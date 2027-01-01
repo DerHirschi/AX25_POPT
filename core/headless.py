@@ -57,6 +57,15 @@ class ShutdownRequest:
     # ====================================
     def install(self):
         """ Must be called from the main thread """
+        self.install_signals()
+        if is_windows():
+            self._install_win_ctrl_handler()
+
+    def install_signals(self):
+        """ the signal handlers only (main thread). R83 Mac-C (KOORDINATION, crash class B): Tk 9 on aqua sets its
+        own SIGINT/SIGTERM handler when a Tk root is made (TkMacOSXSignalHandler -> Tcl_Exit, the Destroy bindings
+        then run without the GIL: abort, nothing saved). Whoever makes a Tk root after install() calls this again
+        right after it, so the signal stays PoPT's: closed like 'close window', data saved """
         names = ['SIGINT', 'SIGTERM']
         if is_windows():
             names.append('SIGBREAK')
@@ -70,8 +79,6 @@ class ShutdownRequest:
                 signal.signal(signum, self._on_signal)
             except (ValueError, OSError) as ex:
                 logger.warning(f"Headless: can't install {name}: {ex}")
-        if is_windows():
-            self._install_win_ctrl_handler()
 
     def _on_signal(self, signum, _frame):
         try:

@@ -6,7 +6,7 @@
 | Owner | DEV-Plan-Automation (Lader, Werkzeug), Umzug der Tabellen: Textstopp-Runde S1 |
 | Code | `cfg/lang_packs.py` (Lader, Erkennung, Rückfall), `tools/lang_gen.py` (check, Dummy-Vorlage, Bericht je Paket) |
 | Tests | `tests/test_cfg_lang_packs.py`, `tests/test_tools_lang_gen.py` |
-| Anleitung | `doc/sprachpaket_neu.md` („Neue Sprache in 5 Schritten“) |
+| Anleitung | `doc/anleitungen/sprachpaket_neu.md` („Neue Sprache in 5 Schritten“) |
 
 ## 1. Entscheidungen
 

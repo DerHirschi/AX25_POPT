@@ -21,6 +21,7 @@ from gui.bbs_gui.bbs_settings import reach_model as rm
 from gui.bbs_gui.bbs_settings.bbs_link import BBS_OFF
 from gui.guiMain import ui_access
 from gui.settings.port_settings.common import show_state
+from gui.gui_classes.guiCL_wrap import follow_wrap
 
 POLL_MS = 100
 PROFILE = 'bbs.reach_profile'
@@ -105,7 +106,7 @@ class BBSReachDialog(tk.Toplevel):
         self._msg = ttk.Label(page, text='', wraplength=WRAP, justify=tk.LEFT)
         self._msg.grid(row=6, column=0, sticky='w', pady=(4, 0))
         labels = (self._head, self._now, self._sug, self._msg)
-        page.bind('<Configure>', lambda e: [lbl.configure(wraplength=max(240, e.width - 24)) for lbl in labels])
+        follow_wrap(page, labels, lambda w: max(240, w - 24), add=None)
         btns = ttk.Frame(page)
         btns.grid(row=7, column=0, sticky='we', pady=(8, 0))
         self._btn_apply = ttk.Button(btns, text=self._tr('bbs_reach_apply'), command=self._apply)

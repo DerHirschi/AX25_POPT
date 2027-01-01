@@ -32,6 +32,7 @@ from gui.plots.statistic.model import (AUDIT, COMPARE_MODES, ENTITY_PANEL, FIXED
 from gui.plots.statistic.entity_picker import EntityPicker, summary
 from gui.plots.statistic.panels import AuditPanel, ChartPanel, EventsPanel, KpiTiles, TablePanel
 from gui.routing.common import palette, theme_background
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 REFRESH_MS = 30000          # preset periods follow the clock
 PENDING_MAX_S = 600.0       # a load still running holds the refresh back at most this long (a lost answer)
@@ -117,10 +118,19 @@ class ScrollArea(ttk.Frame):
             self.canvas.yview_scroll(1, 'units')
 
 
+def stats_role_locked() -> bool:
+    """ GCV-31: True when the remote login does not offer the statistics (stats.cached) - locally False """
+    from gui.guiMain.ui_access import login_offers
+    return login_offers('stats.cached') is False
+
+
 class StatWindow(PoPTToplevel):
     def __init__(self, root_win, hub=None, manager_attr: str = ''):
         """ hub: StatisticsHub (default: the core's); manager_attr: slot in the ToplevelManager """
-        self._hub = hub if hub is not None else get_facade_hub(root_win)
+        # GCV-31: the remote login's role may not read stats.* (local for operator / viewer; the user 31.12.: only a
+        # note) - no hub, so nothing is asked that is refused for sure, and the window says why
+        self._role_locked = hub is None and stats_role_locked()
+        self._hub = hub if hub is not None else (None if self._role_locked else get_facade_hub(root_win))
         super().__init__(root_win, size=(1100, 720), manager_attr=manager_attr)
         self.title(self._getTabStr('stat_win_title'))
         self._gen = 0                       # request generation: older results are dropped
@@ -147,6 +157,9 @@ class StatWindow(PoPTToplevel):
         if self.model is None:
             self._status.configure(text=self._getTabStr('stat_win_not_available').format(
                 self._getTabStr('stat_not_available')))
+            if self._role_locked:
+                from gui.guiMain.unread_note import role_refused
+                role_refused(self, self._getTabStr('stat_win_title'))
             return
         self.model.subscribe(self._model_changed)
         self._fill_nav()
@@ -316,7 +329,7 @@ class StatWindow(PoPTToplevel):
     def _sync_bar(self):
         m = self.model
         self._range_lbl.configure(text=self._getTabStr('stat_win_from_to').format(
-            datetime.fromtimestamp(m.start).strftime(RANGE_FMT), datetime.fromtimestamp(m.end).strftime(RANGE_FMT)))
+            date_fmt.strftime(RANGE_FMT, m.start), date_fmt.strftime(RANGE_FMT, m.end)))
         for name, btn in self._period_btn.items():
             btn.state(['pressed'] if name == m.period_name else ['!pressed'])
         self._back_btn.state(['!disabled'] if m.can_back else ['disabled'])
@@ -840,7 +853,7 @@ class StatWindow(PoPTToplevel):
         self._audit_chart.set_data(audit.per_bucket(chosen, m.start, m.end, m.ev_severities))
         self._audit_list.set_data(chosen, self._area_titles, total=len(events))
         since = data.get('since') or {}
-        parts = [f"{self._area_titles.get(pid, pid)} {datetime.fromtimestamp(ts).strftime(TIME_FMT)}"
+        parts = [f"{self._area_titles.get(pid, pid)} {date_fmt.strftime(TIME_FMT, ts)}"
                  for pid, ts in sorted(since.items(), key=lambda kv: kv[1])]
         self._since_lbl.configure(text=tr('stat_audit_since').format(', '.join(parts)) if parts else '')
 

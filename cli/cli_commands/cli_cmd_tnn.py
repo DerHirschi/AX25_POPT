@@ -249,6 +249,10 @@ class CliCmdTnn(CliModulBase):
         if self._talk_conn is None or self._cliMain.state_index != TALK_STATE:
             self._talk_conn = None
             return
+        # GCV-62 (talk.txt: 'wenn die Station geht, endet es von selbst'): not only at the next own line
+        if self._talk_conn not in self._connections():
+            self._cliMain.send_output(self._talk_end(': partner is gone'), env_vars=False)
+            return
         if time.monotonic() - self._talk_last > TALK_IDLE:
             self._cliMain.send_output(self._talk_end(': no input'), env_vars=False)
 

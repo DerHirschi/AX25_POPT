@@ -191,8 +191,23 @@ def _bad_dir(path: str) -> bool:
     return False
 
 
-def collect(form: dict, ft_cfg: dict, log_cfg: dict, lang: int = 0, start: dict = None):
-    """ -> (new ft_cfg, ft_log flag, errors); with errors the caller writes nothing """
+def _dir_inside(key, path, old_cfg) -> bool:
+    """ R83: a NEW target folder inside the PoPT folder or data/ (cfg/dir_rule; the stored one stays allowed) """
+    from cfg.dir_rule import area_refusal
+    return key == 'rx_dir' and bool(area_refusal('ft_cfg', {'rx_dir': path}, old_cfg or {}))
+
+
+def dir_warning(old_cfg: dict, new_cfg: dict, lang: int = 0) -> str:
+    """ R83: the text for a new target folder outside the PoPT folder ('' for none) - after the save """
+    from cfg.dir_rule import area_warning
+    if not area_warning('ft_cfg', old_cfg or {}, new_cfg or {}):
+        return ''
+    return get_strTab('dir_warn_outside', lang).format(get_strTab(label_key('rx_dir'), lang), new_cfg['rx_dir'])
+
+
+def collect(form: dict, ft_cfg: dict, log_cfg: dict, lang: int = 0, start: dict = None, here: bool = True):
+    """ -> (new ft_cfg, ft_log flag, errors); with errors the caller writes nothing. here: the GUI runs on the
+        core's computer - the folder rule (cfg/dir_rule) is checked here as well (a remote GUI: by the core) """
     new = dict(normalize_ft_cfg(ft_cfg or {}))
     log_on = bool((log_cfg or {}).get(LOG_KEY, False))
     errors = []
@@ -255,6 +270,9 @@ def collect(form: dict, ft_cfg: dict, log_cfg: dict, lang: int = 0, start: dict 
             path = str(value or '').strip()
             if path and _bad_dir(path):
                 errors.append((key, 'ft_err_dir', (label,)))
+                continue
+            if here and _dir_inside(key, path, ft_cfg):
+                errors.append((key, 'dir_err_inside', (label,)))
                 continue
             new[key] = path
     return normalize_ft_cfg(new), log_on, errors

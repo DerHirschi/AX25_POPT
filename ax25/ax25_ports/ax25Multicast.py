@@ -356,7 +356,8 @@ class ax25Multicast:
     @_locked
     def mcast_member_rows(self) -> list:
         """ Sysop view (statistics provider 'mcast', not public): one dict per channel member with call,
-            channel, seconds since heard (None = never), active, fixed and the MASKED host - never the address. """
+            channel, seconds since heard (None = never), active, fixed and the host (plain since R83 point 6:
+            the statistics facade masks it for a remote client without standing, the system schema drops it) """
         now = time.time()
         rows = []
         for ch_id, channel in self._mcast_channels.items():
@@ -369,7 +370,7 @@ class ax25Multicast:
                     'idle_s': (max(0.0, now - last_seen) if last_seen else None),
                     'active': bool(add) and self._heard_within_timeout(call, now),
                     'fixed': call in self._fixed_add,
-                    'host': mask_host(add[0]) if add and add[0] else '',
+                    'host': str(add[0]) if add and add[0] else '',
                 })
         return rows
 

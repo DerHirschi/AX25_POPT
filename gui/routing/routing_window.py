@@ -73,7 +73,13 @@ class RoutingWindow:
         self._health_ticket = 0
         self._health_again_at = 0.0     # NETMAP-LEER (R73): unknown (timeout, refusal, no connection) - asked again
         self._health_wait_s = HEALTH_RETRY_S[0]
-        self._ask_health()
+        # GCV-36 (KOORDINATION>GUI-2-185): a remote login that may not read routing.snapshot (operator / viewer,
+        # local_only) - the note line of GCV-20/31 under the tabs instead of empty tables (Nodes, Links ...); the
+        # window asks nothing of routing.* then (health here, the tasker), no refusal loop
+        from gui.guiMain.ui_access import login_offers
+        self._role_locked = login_offers('routing.snapshot') is False
+        if not self._role_locked:
+            self._ask_health()
         self.runner = AdminRunner()
         main_win = gui_root.main_win
         self._window = tk.Toplevel(main_win)
@@ -138,8 +144,25 @@ class RoutingWindow:
         self._add_area('config', s('rt_area_config'), [('config', None, ConfigTab)])
         self.monitor = self._tabs[('diag', 'monitor')]
         gui_root.toplevel_manager.routingTab_win = self
+        if self._role_locked:                # GCV-36, see above
+            from gui.guiMain.unread_note import role_refused
+            role_refused(self, s('rt_win_title'))
+            self._cover_tabs(s('rt_win_title'))
         if self._present is False:
             self.set_status(s('rt_no_engine'), 'down')
+
+    def _cover_tabs(self, title: str):
+        """ GCV-90: locked for the role - every tab gets the cover of the side pages (GCV-26/36, 'gcv_role_cover'
+        with the shared note text) over its empty tables; the note line under the tabs alone is not seen on a tab
+        (Nodes, Links ...) that is shown or taken by itself """
+        from gui.guiMain.unread_note import role_text
+        text = role_text(title)
+        for tab in self._tabs.values():
+            cover = ttk.Frame(tab, name='gcv_role_cover')
+            ttk.Label(cover, text=text, foreground='red', wraplength=520, justify='center',
+                      anchor='center').place(relx=0.5, rely=0.4, anchor='center')
+            cover.place(relx=0, rely=0, relwidth=1, relheight=1)
+            cover.lift()
 
     def _add_area(self, area: str, title: str, tabs: list):
         """tabs: (key, title, class). A single tab with title None fills the area itself."""
@@ -323,6 +346,8 @@ class RoutingWindow:
                     pass
             return False
         ret = self.runner.poll()
+        if getattr(self, '_role_locked', False):
+            return ret                              # GCV-36: refused remotely - the note stands, nothing asked
         now = time.monotonic()
         try:
             tab = self.visible_tab()
@@ -518,12 +543,30 @@ class RoutingWindow:
         drawn = time.monotonic() - started
         self._snap_diag().shown(tab, snap, drawn, getattr(self, '_tk_cost', 0.0))
         self._pace(drawn)
+        self._say_cut(tab, parts, snap)
         if getattr(self, '_failed_said', False):
             self._failed_said = False
             self.set_status('')
         if tab in self._pending_select:
             tab.select_item(self._pending_select.pop(tab))
         return True
+
+    def _say_cut(self, tab, parts, snap):
+        """ user find R83 (remote GUI): parts the core left empty for the net (routing.snapshot parts_cut, the
+        answer would be too big) - said once per tab and set of parts in the status line, not shown as empty data """
+        cut = tuple(sorted(set(snap.get('parts_cut') or ()) & set(parts)))
+        shortened = snap.get('lists_cut') if isinstance(snap.get('lists_cut'), dict) else {}
+        short = tuple(sorted(path for part in parts for path in (shortened.get(part) or ())))
+        said = getattr(self, '_cut_said', None)
+        if said is None:
+            said = self._cut_said = {}
+        if said.get(tab) == (cut, short):
+            return
+        said[tab] = (cut, short)
+        if cut:
+            self.set_status(self._getTabStr('rt_parts_cut').format(parts=', '.join(cut)), 'down')
+        elif short:     # KOORDINATION>GUI-321: the core kept the settings, only long lists are shorter
+            self.set_status(self._getTabStr('rt_lists_cut').format(parts=', '.join(short)), '')
 
     def _ask_snapshot(self, parts) -> bool:
         """ routing.snapshot over query_async; False: not possible, the caller asks the old way """
@@ -604,7 +647,7 @@ class RoutingWindow:
 
     def _ports(self):
         """ PRIO 98 (200 ms bar, R67): the tabs and link dialogs read routing.ports again and again (21 waits in
-        the smoke), the ports change seldom - kept per window (QueryCache): the first read waits, later reads
+        the smoke), the ports change seldom - kept per window (QueryCache): the first read (A15: without waiting), later reads
         get the kept answer and renew it over query_async after MAX_AGE_S """
         if getattr(self, '_ports_cache', None) is None:      # also a window built without __init__ (tests)
             from gui.guiMain.ui_query_cache import QueryCache
@@ -612,8 +655,9 @@ class RoutingWindow:
             def ask(name, default, **args):
                 value = core_query(self, name, **args)
                 return default if value is None else value
+            # A15 (N165, R83): the first read waits neither - None until the answer, _ports_tick draws it then
             self._ports_cache = QueryCache(ask, lambda name, args, done: core_query_async(self, name, done, **args),
-                                           lambda ticket: core_query_cancel(self, ticket))
+                                           lambda ticket: core_query_cancel(self, ticket), first_async=True)
         return self._ports_cache
 
     def ask_async(self, name: str, done, **args) -> int:

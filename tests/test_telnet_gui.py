@@ -65,7 +65,10 @@ class TestTelnetStrings(unittest.TestCase):
             self.assertEqual(len(_TR_TELNET[key]), 9, key)
 
     def test_used_keys_exist(self):
-        from cfg.string_tab_telnet import STR_TABLE_TELNET
+        """ every tn_/pset_ key the telnet and port pages use has its text - in the table get_strTab reads
+        (STR_TABLE: string_tab_telnet and the others, e.g. GCV-11's pset_state_unknown in string_tab_gui_r83);
+        a key without text anywhere stays red """
+        from cfg.string_tab import STR_TABLE
         files = glob.glob('gui/UserDB/*telnet*.py') + glob.glob('gui/settings/port_settings/*.py') + \
             ['gui/settings/guiPortSettings.py', 'ax25/ax25_ports/telnet/telnet_auth.py',
              'ax25/ax25_ports/telnet/config.py', 'UserDB/rights_manager.py']
@@ -74,7 +77,7 @@ class TestTelnetStrings(unittest.TestCase):
             with open(path, encoding='utf-8') as file:
                 used.update(re.findall(r"'((?:tn|pset)_[a-z0-9_]+)'", file.read()))
         self.assertTrue(used)
-        self.assertEqual(sorted(used - set(STR_TABLE_TELNET)), [])
+        self.assertEqual(sorted(used - set(STR_TABLE)), [])
 
 
 class FakeUserDB:

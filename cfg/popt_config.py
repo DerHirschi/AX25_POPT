@@ -23,6 +23,7 @@ from cfg.constant import VER, CFG_data_path, CFG_MAIN_data_file, MAX_PORTS, DEF_
 from cfg.cfg_fnc import load_fm_pickle_file, get_all_stat_CFGs, del_user_data, write_file_atomic, \
     CFG_SECRET_MODE, keep_bad_copy, secure_cfg_files, save_station_CFG_to_file, is_safe_call_dirname, \
     load_all_port_cfg_fm_file, save_all_port_cfg_to_file
+from cfg.dir_rule import DIR_FIELDS, area_refusal as dir_refusal, note_set as dir_note_set
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger, getNew_logging_cfg, apply_logging_cfg
 from cfg.units import getNew_unit_cfg, normalize_unit_cfg
@@ -44,11 +45,13 @@ from cfg.station_info_cfg import getNew_station_info_cfg, normalize_station_info
 from cfg.mail_srv_cfg import getNew_mail_srv_cfg, normalize_mail_srv_cfg
 from cfg.station_text_cfg import STAT_KEY as STATION_TEXT_KEY, normalize_station_text_cfg
 from cfg.ext_process_cfg import normalize_ext_process_cfg, refused_adevice
+from cfg.txlock_cfg import getNew_txlock_cfg, normalize_txlock_cfg
 from cfg.ft_cfg import getNew_ft_cfg, normalize_ft_cfg
 from cfg.db_cfg import getNew_db_cfg, getNew_db_maint_cfg, normalize_db_cfg, normalize_db_maint_cfg
 from cfg.web_cfg import AREAS as WEB_AREAS, RANGES as WEB_RANGES, getNew_web_cfg, normalize_web_cfg
 from cfg.notify_cfg import getNew_notify_cfg, normalize_notify_cfg
 from cfg.mqtt_cfg import getNew_mqtt_cfg, normalize_mqtt_cfg
+from cfg.plot_export_cfg import getNew_plot_export_cfg, normalize_plot_export_cfg
 from cfg.rx_echo_cfg import getNew_rx_echo_cfg, normalize_rx_echo_cfg, links_from_cfg, cfg_from_links
 from cfg.cfg_writer import BackgroundFileWriter
 from cfg.cfg_versions import AreaVersions, writer_areas
@@ -197,6 +200,18 @@ def _normalize_alias_cfg(raw) -> dict:
     return normalize_alias_cfg(raw)
 
 
+
+def _dir_kept(area: str, old, new: dict) -> tuple:
+    """ R83 (cfg/dir_rule): (new with its target folder, '') - or, for a folder the rule refuses (inside the PoPT
+        folder or data/: the import with --local, a caller without the check before), (new with the stored folder,
+        the reason). Pure: the setter logs it (log_throttled, a no-op on the GUI's transaction copy) """
+    reason = dir_refusal(area, new, old)
+    if not reason:
+        return new, ''
+    field = DIR_FIELDS[area][0]
+    return dict(new, **{field: old.get(field, '') if isinstance(old, dict) else ''}), reason
+
+
 class Main_CFG:
     def __init__(self):
         logger.info('Main CFG: Init')
@@ -255,6 +270,7 @@ class Main_CFG:
             # route audit thresholds + hidden suggestions (cfg/route_audit_cfg.py, DEV-Statistik PRIO 73 R6)
             'route_audit_cfg': getNew_route_audit_cfg,
             'ext_process': list,               # managed programs, e.g. Direwolf (cfg/ext_process_cfg.py, DEV-Direwolf)
+            'txlock_cfg': getNew_txlock_cfg,   # TX lock between Dire Wolf ports, none = off (cfg/txlock_cfg.py, R83)
             'ft_cfg': getNew_ft_cfg,            # file transfer reception (cfg/ft_cfg.py, DEV-FileTransfer)
             'db_cfg': getNew_db_cfg,           # database backend + login (cfg/db_cfg.py), restart needed
             'db_maint_cfg': getNew_db_maint_cfg,   # nightly DB backup/check (core/db_nightjob.py)
@@ -318,6 +334,9 @@ class Main_CFG:
             ##########################
             # -- MQTT / Home Assistant (cfg/mqtt_cfg.py, PRIO 107); off by default, local only
             'mqtt_cfg': getNew_mqtt_cfg,
+            ##########################
+            # -- timed plot export (cfg/plot_export_cfg.py, PRIO 184 rest e); empty by default
+            'plot_export_cfg': getNew_plot_export_cfg,
             ##########################
             # -- STATION CFGs
             'stat_cfgs': {},
@@ -636,6 +655,16 @@ class Main_CFG:
             return False
         self._config['ext_process'] = new
 
+    # TX lock between Dire Wolf ports (DEV-Direwolf, R83 N2; cfg/txlock_cfg.py). Set by ext.txlock_set (admin)
+    def get_txlock_cfg(self) -> dict:
+        """ {'rules': [...]}, a normalized copy; factory: no rule (the lock is off) """
+        return normalize_txlock_cfg(self._config.get('txlock_cfg', {}))
+
+    @_locked
+    def set_txlock_cfg(self, txlock_cfg: dict):
+        """ Normalized and stored; call request_save() afterwards to have it on disk soon. """
+        self._config['txlock_cfg'] = normalize_txlock_cfg(txlock_cfg)
+
     # File transfer (DEV-FileTransfer; cfg/ft_cfg.py)
     def get_ft_cfg(self) -> dict:
         """ {'rx_policy': 'ask', 'rx_max_size_kb': 1024, ...}, a normalized copy """
@@ -643,8 +672,12 @@ class Main_CFG:
 
     @_locked
     def set_ft_cfg(self, ft_cfg: dict):
-        """ Normalized and stored; call request_save() afterwards to have it on disk soon. """
-        self._config['ft_cfg'] = normalize_ft_cfg(ft_cfg)
+        """ Normalized and stored; call request_save() afterwards to have it on disk soon. A target folder the
+            folder rule refuses (cfg/dir_rule: inside the PoPT folder or data/) keeps the stored one """
+        self._config['ft_cfg'], refused = _dir_kept('ft_cfg', self._config.get('ft_cfg'), normalize_ft_cfg(ft_cfg))
+        if refused:
+            log_throttled(logger, logging.WARNING, 'dir_kept_ft',
+                          f'Config: ft_cfg.{refused} - the stored folder stays')
 
     # Database (PLAN_DATEN S1, cfg/db_cfg.py)
     def get_db_cfg(self) -> dict:
@@ -663,7 +696,12 @@ class Main_CFG:
 
     @_locked
     def set_db_maint_cfg(self, maint_cfg: dict):
-        self._config['db_maint_cfg'] = normalize_db_maint_cfg(maint_cfg)
+        """ Normalized and stored; a backup folder the folder rule refuses (cfg/dir_rule) keeps the stored one """
+        self._config['db_maint_cfg'], refused = _dir_kept('db_maint_cfg', self._config.get('db_maint_cfg'),
+                                                          normalize_db_maint_cfg(maint_cfg))
+        if refused:
+            log_throttled(logger, logging.WARNING, 'dir_kept_db',
+                          f'Config: db_maint_cfg.{refused} - the stored folder stays')
 
     # Web interface (cfg/web_cfg.py, PLAN_WEB §3.9)
     def get_web_cfg(self) -> dict:
@@ -712,6 +750,14 @@ class Main_CFG:
     @_locked
     def set_mqtt_cfg(self, mqtt_cfg: dict):
         self._config['mqtt_cfg'] = normalize_mqtt_cfg(mqtt_cfg)
+
+    # timed plot export (cfg/plot_export_cfg.py, PRIO 184 rest e): scheduler tasks of the type PLOT
+    def get_plot_export_cfg(self) -> dict:
+        return normalize_plot_export_cfg(self._config.get('plot_export_cfg', {}))
+
+    @_locked
+    def set_plot_export_cfg(self, plot_export_cfg: dict):
+        self._config['plot_export_cfg'] = normalize_plot_export_cfg(plot_export_cfg)
 
     # CLI command aliases (DEV-CLI CLI-22; normalized by cli/cli_alias.py)
     def get_cli_alias_cfg(self) -> dict:
@@ -1191,6 +1237,11 @@ class Main_CFG:
             reason = area_refusal(data)
             if reason:
                 raise ValueError(f'pipe_cfgs not stored: {reason}')
+        if cfg_key in DIR_FIELDS:       # R83: rx_dir / backup_dir never inside the PoPT folder or data/
+            reason = dir_refusal(cfg_key, data, self._config.get(cfg_key))
+            if reason:
+                raise ValueError(f'{cfg_key} not stored: {reason}')
+            dir_note_set(cfg_key, self._config.get(cfg_key), data)     # a no-op on the GUI's copy (cfg_mirror)
         self._config[cfg_key] = data
 
     ####################
@@ -1498,6 +1549,20 @@ class Main_CFG:
             return dict(self._config.get('pipe_cfgs', {}).get(lookup_k, {}))
         return {}
 
+    def get_conn_pipe_CFG(self, call, port_id):
+        """ E13.90: the connected pipe of a link to call on port port_id - the pipe of exactly this port first,
+        then the one of every port (-1; what the station settings write). Before only '-1-<call>' was asked: a
+        pipe stored for one port (cfg.set, import) never came, the link stayed silent. {} = none """
+        try:
+            port_id = int(port_id)
+        except (TypeError, ValueError):
+            port_id = -1
+        if port_id != -1:
+            cfg = self.get_pipe_CFG_fm_UID(call, port_id)
+            if cfg:
+                return cfg
+        return self.get_pipe_CFG_fm_UID(call, -1)
+
     @_locked
     def del_pipe_CFG_fm_CallPort(self, call, port_id=-1):
         cfg_keys = list(self._config.get('pipe_cfgs', {}).keys())
@@ -1527,7 +1592,8 @@ class Main_CFG:
         uid = f'{port}-{call}'
         try:
             from core.pipe.paths import check_cfg
-            bad = check_cfg(pipe_cfg, uid)
+            from cfg.pipe_cfg import limit_problems
+            bad = check_cfg(pipe_cfg, uid) or limit_problems(pipe_cfg)     # E13.102: the limits too
         except Exception as ex:     # noqa: BLE001  fail closed
             bad = [('', f'not checked ({type(ex).__name__})')]
         if bad:

@@ -1,8 +1,8 @@
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 """PRIO 98 (200 ms bar, R67, KOORDINATION): the routing window's tabs and link dialogs read routing.ports
 (port_choices) again and again - the smoke at 200 ms waited 21 times. The ports change seldom: kept per window
-(gui/guiMain/ui_query_cache.QueryCache) - the first read waits, later reads get the kept answer and renew it over
-query_async after MAX_AGE_S; close() cancels. Real LocalClient and collector (tests/round_world); Tk-free.
+(gui/guiMain/ui_query_cache.QueryCache) - the first read (A15, N165 R83: without waiting, {} until the answer),
+later reads get the kept answer and renew it over query_async after MAX_AGE_S; close() cancels. Real LocalClient and collector (tests/round_world); Tk-free.
 Counter-check: on the base every read waited."""
 import unittest
 from unittest import mock
@@ -25,21 +25,24 @@ class TestRoutingPorts(unittest.TestCase):
         self.world = RoundWorld(self, {'routing.ports': lambda core: dict(self.ports)})
         self.win = _win(self.world)
 
-    def test_one_wait_then_kept(self):
+    def test_no_wait_then_kept(self):
         with assert_no_logs(self, 'PoPT', 'WARNING'):
+            self.assertEqual(self.win.port_choices(), {})               # A15: asked, not waited for
+            self.assertTrue(self.world.settle())
             for _ in range(5):
                 self.assertEqual(self.win.port_choices(), {1: ('AXIP', 'AXIP')})
-        self.assertEqual((self.world.waited, self.world.sent), (['routing.ports'], []))
+        self.assertEqual((self.world.waited, self.world.sent), ([], ['routing.ports']))
 
     def test_renewed_without_waiting(self):
         self.win.port_choices()
+        self.world.settle()
         self.ports['2'] = ['KISS', 'KISS']
         clock = [0.0]
         self.win._ports_cache._clock = lambda: clock[0] + 1e9
         self.assertEqual(self.win.port_choices(), {1: ('AXIP', 'AXIP')})     # the kept one, renewal on the way
         self.assertTrue(self.world.settle())
         self.assertEqual(self.win.port_choices(), {1: ('AXIP', 'AXIP'), 2: ('KISS', 'KISS')})
-        self.assertEqual((self.world.waited, self.world.sent), (['routing.ports'], ['routing.ports']))
+        self.assertEqual((self.world.waited, self.world.sent), ([], ['routing.ports', 'routing.ports']))
 
     def test_close_closes_the_cache(self):
         self.win.port_choices()

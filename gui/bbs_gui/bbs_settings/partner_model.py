@@ -34,11 +34,11 @@ TEXT_FIELDS = ('dest_call', 'regio', 'via_calls', 'axip_host', 'axip_port', 't_o
                't_o_script')
 CHOICE_FIELDS = ('port_id', 'fwd_mode', 'sf_pw_type')
 # pn_fwd_alter_path: the one routing switch the old Forward tab showed (MULTICAST>BBS-5); the lists come with BS4
-BOOL_FIELDS = ('reverseFWD', 'noConnect', 'bin_mode', 't_o_increment', 'fwd_in_l4', 'fwd_on_beacon',
+BOOL_FIELDS = ('reverseFWD', 'noConnect', 'fwd_only_queue', 'bin_mode', 't_o_increment', 'fwd_in_l4', 'fwd_on_beacon',
                'pn_fwd_alter_path', 'fwd_via_node',
                'axip_no_addr_strict', 'fwd_node_port')
 # keys newer than the stored entries: an entry without one keeps its form when the value is the default
-NEW_DEFAULTS = {'t_o_script': chk.SCRIPT_STEP_DEFAULT, 'fwd_node_port': False}
+NEW_DEFAULTS = {'t_o_script': chk.SCRIPT_STEP_DEFAULT, 'fwd_node_port': False, 'fwd_only_queue': False}
 # C9 (KOORDINATION>BBS-244/247): the dead-connection timeout per state group, one small field each ('' = t_o_dead_conn)
 STATE_FIELDS = tuple(f't_o_state.{k}' for k in chk.STATE_TIMEOUT_KEYS)
 FIELDS = TEXT_FIELDS + CHOICE_FIELDS + BOOL_FIELDS + STATE_FIELDS
@@ -236,6 +236,7 @@ def field_states(form: dict, ports: dict = None) -> dict:
     states['schedule'] = not no_conn
     states['conn_script'] = not no_conn
     states['t_o_script'] = not no_conn          # the wait of a script step: no connect, no script (R50)
+    states['fwd_only_queue'] = not no_conn or bool(form.get('fwd_only_queue'))     # B38: no call, no trigger
     return states
 
 

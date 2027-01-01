@@ -140,7 +140,7 @@ class APRStracerSettings(ttk.Frame):
         return {
             'be_tracer_port':           int(self._be_port_var.get()),
             'be_tracer_station':        self._be_stat_var.get(),
-            'be_tracer_wide':           self._be_wide_var.get(),
+            'be_tracer_wide':           int(self._be_wide_var.get()),     # GCV-8: a number, as stored
             'be_tracer_via':            list(path),
             'be_tracer_interval':       int(self._be_interval_var.get()),
             'be_tracer_active':         self._be_active_var.get(),

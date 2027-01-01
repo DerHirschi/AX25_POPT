@@ -16,6 +16,7 @@ SYS_PW_MAX = 1000           # SYS password (a string the BAYCOM / MD5 login pick
 CALLS_MAX = 5000            # calls per delete / list
 CONN_HIST_ROWS_MAX = 250    # userdb.conn_history: the newest rows of a call (worst case below the job result cap)
 SYMBOLS_MAX = 1000          # userdb.symbols: calls per question
+OWN_CALL_BLOCK = 'userdb_own_call_block'     # entry_set job_done error: an own call is never blocked (E12.58)
 SYMBOL_TEXT_MAX = 2         # one APRS symbol part (radio data)
 CONN_HIST_SKIP_MAX = 10 ** 7  # userdb.conn_history skip (page start)
 CONN_HIST_TEXT_MAX = 40     # one text field of a row (call, port type, time)

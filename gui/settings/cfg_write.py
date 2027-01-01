@@ -68,6 +68,22 @@ WAIT_S = 15.0
 READ_BACK_S = 10.0
 
 
+MASKED = '***'          # core/ui_port/leaks.REDACTED: a value the core did not send (secret / address)
+
+
+def masked_fields(owner, area: str, keys) -> list:
+    """ GCV-6/7 (R83): the keys of area (top level) among keys whose value came masked from the core ('***') - a
+    page that shows them cannot show or save their value: it stays locked (its normalizer would put the factory
+    value in). [] locally, for a test double without get_CFG_by_key and when the area cannot be read """
+    try:
+        raw = mirror_of(owner).get_CFG_by_key(area)
+    except Exception:       # noqa: BLE001 - a stand-in config without the reader, an unknown area: nothing masked
+        return []
+    if not isinstance(raw, dict) and not hasattr(raw, 'items'):
+        return []
+    return sorted(k for k in keys if raw.get(k) == MASKED)
+
+
 def mirror_of(owner, depth: int = 6, module_globals=None):
     """ the CfgMirror of the main window reachable from owner; a local one (no client) on the POPT_CFG of
     module_globals (the calling window module) or of the owner's module if there is none. A test double there

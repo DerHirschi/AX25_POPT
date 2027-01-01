@@ -3,6 +3,7 @@ import cli  # noqa: F401  (import order: avoids circular imports)
 PRIO 17 P2: a remote SET_CONFIG reaches the running program (apply hook) or answers honestly that
 it needs a restart; list paths, int keys, state/runtime keys and the autosave write-back.
 """
+import copy
 import json
 import threading
 import unittest
@@ -135,6 +136,37 @@ class PRPAdminCfgApplyTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(self.mh.alarm['parm_distance_alarm'], 120)
         self.assertEqual(self.cfg.get_CFG_MH()['dx_alarm_hist'], ['LOCAL'])
 
+    def test_whole_section_set_keeps_every_runtime_subkey(self):
+        """ KOORDINATION R83: cfg_apply takes the runtime sub keys from cfg/schema RUNTIME_SUBKEYS (one table with
+            the config import); a PRP SET of a whole section keeps each of them local, whatever the request sends.
+            Counter-check: a normal key of the same request (mh_cfg.parm_distance_alarm) is stored """
+        from cfg.schema import RUNTIME_SUBKEYS
+        self.assertIs(cfg_apply.RUNTIME_SUBKEYS, RUNTIME_SUBKEYS)
+        for top, subs in sorted(RUNTIME_SUBKEYS.items()):
+            local = {sub: ['LOCAL', sub] for sub in subs}
+            remote = {sub: ['REMOTE', sub] for sub in subs}
+            self.assertEqual(cfg_apply.keep_runtime_subkeys(top, dict(remote, other=1), dict(local, other=0)),
+                             dict(local, other=1), top)
+            self.assertEqual(cfg_apply.keep_runtime_subkeys(top, dict(remote), {}), {}, top)  # none locally: none
+            section = self.cfg.get_CFG_by_key(top)
+            self.assertIsInstance(section, dict, top)
+            section.update(local)
+            ret = self._set(top, dict(copy.deepcopy(section), **remote))
+            stored = self.cfg.get_CFG_by_key(top)
+            for sub in subs:
+                self.assertEqual(stored.get(sub), ['LOCAL', sub], (top, sub, ret.get('status')))
+        self.assertIn('aprs_msgwin_layout', RUNTIME_SUBKEYS['aprs_ais'])        # those the old copy lacked
+        self.assertIn('alarm_v2', RUNTIME_SUBKEYS['mh_cfg'])
+        self.assertIn('hidden', RUNTIME_SUBKEYS['route_audit_cfg'])
+        mh = copy.deepcopy(self.cfg.get_CFG_MH())
+        mh.update(parm_distance_alarm=150, alarm_v2=['REMOTE'], last_alive=['REMOTE'])
+        self.cfg.get_CFG_MH().update(alarm_v2=['LOCAL'], last_alive=['LOCAL'])
+        ret = self._set('mh_cfg', mh)
+        self.assertEqual(ret['status'], 'ok')
+        self.assertEqual(self.mh.alarm['parm_distance_alarm'], 150)
+        self.assertEqual((self.cfg.get_CFG_MH()['alarm_v2'], self.cfg.get_CFG_MH()['last_alive']),
+                         (['LOCAL'], ['LOCAL']))
+
     def test_invalid_mh_alarm_changes_nothing(self):
         before = dict(self.cfg.get_CFG_MH())
         ret = self._set('mh_cfg.parm_distance_alarm', -5)
@@ -202,6 +234,29 @@ class PRPAdminCfgApplyTest(TmpDataDirMixin, unittest.TestCase):
             ret = self._set(key, value)
             self.assertEqual(ret['status'], 'error', key)
             self.assertEqual(self.cfg.get_CFG_by_key(key.split('.')[0]), before, key)
+
+    def test_every_runtime_section_is_refused(self):
+        """ KOORDINATION R83: PRP SET_CONFIG refuses each section of the shared table cfg/schema RUNTIME_SECTIONS
+            (txlock_cfg, cfg_steps_done, popt_ver among them), the whole section and a path in it; nothing is
+            stored. Counter-check: a normal section of the same request goes through """
+        from cfg.schema import RUNTIME_SECTIONS
+        self.assertIs(cfg_apply.RUNTIME_KEYS, RUNTIME_SECTIONS)
+        self.assertTrue({'txlock_cfg', 'cfg_steps_done', 'popt_ver'} <= RUNTIME_SECTIONS)
+        for key in sorted(RUNTIME_SECTIONS):
+            self.assertTrue(cfg_apply.refused_reason(key), key)
+            for path, value in ((key, {}), (key + '.rules', [])):
+                before = self.cfg.get_CFG_by_key(key)
+                ret = self._set(path, value)
+                self.assertEqual(ret['status'], 'error', path)
+                self.assertEqual(self.cfg.get_CFG_by_key(key), before, path)
+        rules = [{'ports': [1, 2], 'on': True}]
+        ret = self._set('txlock_cfg', {'rules': rules})
+        self.assertEqual(ret['status'], 'error')
+        self.assertIn('runtime data', json.dumps(ret))
+        self.assertNotEqual(self.cfg.get_CFG_by_key('txlock_cfg'), {'rules': rules})
+        self.assertIsNone(cfg_apply.refused_reason('digi_cfg'))
+        ret = self._set('digi_cfg', {'MD1XXX': {'digi_enabled': True}})
+        self.assertEqual((ret['status'], ret['apply']), ('ok', 'live'))
 
     def test_wrong_section_type_is_refused(self):
         ret = self._set('beacon_tasks', {'x': 1})

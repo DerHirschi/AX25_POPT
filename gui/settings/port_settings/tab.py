@@ -10,6 +10,7 @@ Public API (used by PortSettingsWin and GuiKissSettings, unchanged from the old 
     disable_mcast(disable), is_multiport_master(), get_multiport_master()
 New: errors (after set_vars_to_cfg), destroy_win().
 """
+import copy
 import tkinter as tk
 from collections.abc import Mapping
 from tkinter import ttk, messagebox
@@ -59,6 +60,8 @@ FIELD_LABELS.update(protocol_model.FIELD_LABELS)
 # are not built, a 🔒 note says so; 'conn' is shown read only.
 REMOTE_GROUPS = frozenset({'conn', 'param2', 'mcast', 'serial', 'kiss', 'ax25', 'colors'})
 REMOTE_READ_ONLY = frozenset({'conn'})
+_UNSET = object()            # GCV-13: a key the loaded config did not have
+STATE_ASK_MS = 10000         # GCV-11: an unanswered state question is asked again after this at the latest
 
 
 def _disable_all(widget):
@@ -85,6 +88,7 @@ EXPERT_RIGHT = 8            # px right of a widget in the expert groups (16 else
 # at +10 % the three columns needed 940 px of the 936 the tab has (1280x720), two were 151 px too high; the values
 # there have at most 6 characters (86400, 3600.5: protocol_model.range_of)
 EXPERT_ENTRY_WIDTH = 6
+TYPE_HINT_WRAP = 520    # B25: the type change hint beside its button in the connection group
 def short_label(text: str) -> str:
     """ 'Baud (for timers):' -> 'Baud:' (the bracket part goes to a tooltip); the label's own ':' / ' :' stays """
     head, sep, _rest = str(text).partition(' (')
@@ -185,6 +189,12 @@ class PortSetTab:
         # P1b: the start values of a remote tab, collected once (collect() fills in defaults; comparing
         # against this keeps those out of the changes)
         self._remote_base = self.collect_remote()[0] if self._remote else None
+        # GCV-13 (KOORDINATION>GUI-323): OK writes only what the user changed. collect() normalizes (AXIP: baud
+        # 115200, KISS from the type ...): a stored port that differs from that got rewritten - and restarted - by an
+        # OK without any input. The form and its collected config as loaded are the base of every later save.
+        self._load_form = self._load_cfg = self._load_setting = None
+        if not self._remote and not self._is_new:
+            self._take_load_base()
 
     # ================================================================== header
     def _build_header(self):
@@ -211,7 +221,7 @@ class PortSetTab:
         self._state_label.grid(row=0, column=4, sticky='we')
         self._state_full = ''
         Tooltip(self._state_label, lambda: self._state_full)
-        head.bind('<Configure>', lambda _e: self._fit_state(), add='+')
+        head.bind('<Configure>', lambda _e=None: self._fit_state(), add='+')
         self._head = head
         if self._remote:
             type_box.configure(state='disabled')        # the port type is set at the station only
@@ -238,12 +248,40 @@ class PortSetTab:
                 return
         except tk.TclError:
             return
-        tag, key = model.port_state(self._port_obj, self._is_new)
+        unknown = self._state_unknown()
+        tag, key = model.port_state(self._port_obj, self._is_new, unknown)
         show_state(label, tag, self._get(key).format(*model.port_state_args(self._port_obj)))
         self._state_full = label.cget('text')
         self._fit_state()
+        if unknown:
+            self._ask_port_state()
         if tag == 'wait':
             label.after(2000, self._show_port_state)
+
+    def _state_unknown(self) -> bool:
+        """ GCV-11: the core gave no answer for this port (remote GUI under load) """
+        if self._port_obj is not None or self._is_new:
+            return False
+        known = getattr(self._src, 'state_unknown', None)
+        return bool(callable(known) and known(self.port_setting.get('parm_PortNr', -1)))
+
+    def _ask_port_state(self):
+        """ GCV-11: asked again without waiting (never a blocking query from the Tk thread); one at a time,
+        the 2 s round of a 'wait' state asks again while there is no answer """
+        ask = getattr(self._src, 'ask_port_later', None)
+        if getattr(self, '_asking_state', False) or not callable(ask):
+            return
+
+        def done(port):
+            self._asking_state = False
+            self._port_obj = port
+            self._show_port_state()
+        self._asking_state = bool(ask(self.port_setting.get('parm_PortNr', -1), done))
+        if self._asking_state:
+            self._state_label.after(STATE_ASK_MS, self._ask_timed_out)
+
+    def _ask_timed_out(self):
+        self._asking_state = False          # no answer at all (a lost one): the next round asks again
 
     # ================================================================== body
     def _kind(self) -> str:
@@ -458,7 +496,71 @@ class PortSetTab:
             self._build_tnc_probe(frame).grid(row=5, column=0, columnspan=4, sticky='w', pady=(4, 0))
         if groups & {link_model.GROUP_AXIP, link_model.GROUP_KERNEL}:
             self._build_link(frame, groups).grid(row=6, column=0, columnspan=4, sticky='w', pady=(4, 0))
+        if device_model.GROUP_FORMAT in groups:
+            self._build_serial_format(frame).grid(row=7, column=0, columnspan=4, sticky='w', pady=(4, 0))
+        if getattr(self, '_type_hint', None):
+            self._build_type_hint(frame).grid(row=8, column=0, columnspan=4, sticky='w', pady=(6, 0))
         return frame
+
+    def _build_serial_format(self, parent):
+        """ B25 (DEV-AX25 AX25>GUI-2-12): line format, RTS/CTS and write timeout of a serial TNC in one line
+        (values: device_model; factory 8 N 1, no RTS/CTS, write timeout 0 = from the baud rate) """
+        form = self._device_form()
+        row = ttk.Frame(parent)
+        tip = self._get('pset_serial_format_tip')
+        col = 0
+        for field, _key, _group, choices in device_model.CHOICE_FIELDS:
+            label = ttk.Label(row, text=self._get(device_model.FIELD_LABELS[field]))
+            label.grid(row=0, column=col, sticky='w', padx=(0, 4))
+            box = ttk.Combobox(row, textvariable=self._var(field, tk.StringVar, form[field]), state='readonly',
+                               width=_text_chars(choices), values=list(choices))
+            box.grid(row=0, column=col + 1, sticky='w', padx=(0, 12))
+            box.bind('<<ComboboxSelected>>', self.set_need_reinit)
+            for widget in (label, box):
+                Tooltip(widget, tip)
+            col += 2
+        box = ttk.Checkbutton(row, text='RTS/CTS', command=self.set_need_reinit,
+                              variable=self._var('serial_rtscts', tk.BooleanVar, form['serial_rtscts']))
+        box.grid(row=0, column=col, sticky='w', padx=(0, 12))
+        Tooltip(box, self._get('pset_serial_rtscts_tip'))
+        self._device_entry(row, 'serial_write_timeout', 0, col + 1, width=4)
+        return row
+
+    def _device_entry(self, row, field: str, r: int, c: int, width: int = 5, gap: int = 0, pady=0):
+        """ B25: label + entry of a whole number of device_model (tooltip '<label key>_tip') """
+        form = self._device_form()
+        key = device_model.FIELD_LABELS[field]
+        label = ttk.Label(row, text=self._get(key))
+        label.grid(row=r, column=c, sticky='w', padx=(gap, 6), pady=pady)
+        entry = ttk.Entry(row, width=width, textvariable=self._var(field, tk.StringVar, form[field]))
+        entry.grid(row=r, column=c + 1, sticky='w', pady=pady)
+        entry.bind('<KeyRelease>', self.set_need_reinit)
+        for widget in (label, entry):
+            Tooltip(widget, self._get(key + '_tip'))
+        return entry
+
+    def _build_type_hint(self, parent):
+        """ B25 (DEV-AX25: suggest, never overwrite): a saved port changed its type and its channel access values
+        differ from the factory values of the new type - a hint line with a button that takes them """
+        hint = self._type_hint
+        row = ttk.Frame(parent)
+        names = {'parm_kiss_TXD': 'TXD', 'parm_kiss_Pers': 'Pers', 'parm_kiss_Slot': 'Slot', 'parm_kiss_Tail': 'Tail'}
+        want = ' '.join(f'{names[k]} {v}' for k, v in hint['values'].items())
+        have = ' '.join(f"{names[k]} {self.port_setting.get(k, '-')}" for k in hint['values'])
+        ttk.Label(row, text=self._get('pset_type_access_hint').format(hint['type'], want, have),
+                  wraplength=TYPE_HINT_WRAP, justify='left').grid(row=0, column=0, sticky='w', padx=(0, 8))
+        ttk.Button(row, text=self._get('pset_type_access_apply'), command=self._take_type_values
+                   ).grid(row=0, column=1, sticky='w')
+        return row
+
+    def _take_type_values(self):
+        hint = getattr(self, '_type_hint', None)
+        if not hint:
+            return
+        self.port_setting.update(hint['values'])
+        self._type_hint = None
+        self.set_need_reinit()
+        self._build_body()
 
     def _link_form(self) -> dict:
         return self._form.setdefault('link', link_model.form_of(self.port_setting))
@@ -557,6 +659,11 @@ class PortSetTab:
             entry.grid(row=1, column=2, sticky='w', pady=(2, 0))
             entry.bind('<KeyRelease>', self.set_need_reinit)
             Tooltip(entry, self._get('t2e_tcp_connect_tip'))
+        if device_model.GROUP_TCP_SEND in groups:       # B25: beside the connect timeout, no line of its own
+            self._device_entry(row, 'tcp_send', 1, 3, gap=18, pady=(2, 0))
+        if device_model.GROUP_KISS_WAIT in groups:      # B25: KISS serial, both waits in the second line
+            self._device_entry(row, 'kiss_banner_wait', 1, 1, width=6, pady=(2, 0))
+            self._device_entry(row, 'kiss_close_wait', 1, 3, width=6, gap=18, pady=(2, 0))
         return row
 
     def _build_tnc_probe(self, parent):
@@ -740,6 +847,26 @@ class PortSetTab:
 
         t1_field('t1_min', 2, 0)
         t1_field('t1_max', 2, 2)
+        # R83 N3 (KOORDINATION): carrier protection in row 2, column 4 (free there; a new row would not fit the page
+        # at 1200x660); the button opens the state of every port and the release of a locked one. GCV-85: 3 digits
+        # (0-600 s) and small gaps - with 4 and 4/6 px the page was 11 px too wide at 1200x660 (vps, de/nl/pt/ru/es)
+        cell = self._carrier_cell = ttk.Frame(frame)
+        cell.grid(row=2, column=4, columnspan=2, sticky='w', pady=pady)
+        # R83 fit (KOORDINATION>GUI-2-195, vps/pi2 NL clam +10 %: 25 px too wide): side by side the cell widened
+        # columns 4/5 to 282 px - only then the entry, s and the button go under the label (one line higher; stacked
+        # always made the page 8 px too high on ws2, DE clam)
+        entry_w = self._proto_widget(cell, 'carrier_max', 0, 0, pady=0, right=0, entry_width=3)
+        unit = ttk.Label(cell, text='s')
+        button = ttk.Button(cell, text=self._get('cg_btn'), style='Toolbutton', command=self.open_carrier)
+        self._carrier_parts = (cell.grid_slaves(row=0, column=0), entry_w, unit, button)
+        self._carrier_stacked = None
+        self._carrier_layout(False)
+        self._carrier_frame = frame
+        widget = frame
+        while widget is not None and not isinstance(widget, (tk.Tk, tk.Toplevel)):
+            # the group is as wide as it asks for - the room shows in the frames around it (the page, the window)
+            widget.bind('<Configure>', lambda e, w=widget: e.widget is w and self._carrier_fit(), add='+')
+            widget = widget.master
         t1_field('t1_jitter', 3, 0)
         # gap audit R71: rule 7, T1 held on a foreign carrier (port switch, protocol form, tooltip: Dire Wolf DCD)
         hold = self._proto_widget(frame, 't1_hold_dcd', 3, 2, right=0)
@@ -778,6 +905,53 @@ class PortSetTab:
         if protocol_model.dcd_shows(groups):
             self._build_dcd(frame, 8)
         return frame
+
+    def _carrier_layout(self, stacked: bool):
+        """ the carrier cell side by side (label, entry, s, button in one row) or entry, s, button under the label """
+        if stacked == self._carrier_stacked:
+            return
+        self._carrier_stacked = stacked
+        labels, entry_w, unit, button = self._carrier_parts
+        for widget in labels:
+            widget.grid_configure(row=0, column=0, columnspan=3 if stacked else 1)
+        row, col = (1, 0) if stacked else (0, 1)
+        entry_w.grid_configure(row=row, column=col, padx=(0, 0) if stacked else (6, 0))
+        unit.grid(row=row, column=col + 1, sticky='w', padx=(2, 0))
+        button.grid(row=row, column=col + 2, sticky='w', padx=(2, 0))
+
+    def _carrier_fit(self):
+        """ stacked while a frame around the AX.25 group (page, window) is narrower than it asks for; back side by
+        side only when every one of them has the width stacking saved to spare. The choice depends on the widths
+        alone and switching back needs that margin - stacking cannot make it switch back (no <Configure> loop,
+        GUI-2-200) """
+        frame = getattr(self, '_carrier_frame', None)
+        if frame is None or not getattr(self, '_carrier_parts', None):
+            return
+        try:
+            chain, widget = [], frame
+            while widget is not None and not isinstance(widget, (tk.Tk, tk.Toplevel)):
+                chain.append(widget)
+                widget = widget.master
+            if widget is not None:
+                chain.append(widget)
+            if any(w.winfo_width() <= 1 for w in chain):
+                return                  # not laid out yet
+            spare = min(w.winfo_width() - w.winfo_reqwidth() for w in chain)
+            if not self._carrier_stacked:
+                if spare < -1:
+                    self._carrier_side_w = frame.winfo_reqwidth()
+                    self._carrier_layout(True)
+            else:
+                gain = getattr(self, '_carrier_side_w', 0) - frame.winfo_reqwidth()
+                if spare >= gain + 2:
+                    self._carrier_layout(False)
+        except tk.TclError:
+            return
+
+    def open_carrier(self):
+        """ R83 N3: the dialog with the carrier protection of every port (carrier_views) -> the dialog """
+        from gui.settings.port_settings import carrier_views
+        return carrier_views.open_dialog(self._carrier_cell, self._get, self._main_cl)
 
     def _build_dcd(self, frame, row):
         """ P99 B: source "channel busy" (Dire Wolf's DCD lines, a GPIO input, off) and the GPIO values, shown only
@@ -1441,7 +1615,10 @@ class PortSetTab:
                      'tnc_store_ok'):
             if name in self._vars:
                 device[name] = bool(self._vars[name].get())
-        for name in ('dev_backoff', 'tcp_connect'):
+        if 'serial_rtscts' in self._vars:
+            device['serial_rtscts'] = bool(self._vars['serial_rtscts'].get())
+        for name in ('dev_backoff', 'tcp_connect', 'serial_write_timeout', 'kiss_banner_wait', 'kiss_close_wait',
+                     'tcp_send', 'serial_bytesize', 'serial_parity', 'serial_stopbits'):
             if name in self._vars:
                 device[name] = self._vars[name].get()
         link = self._link_form()
@@ -1471,6 +1648,12 @@ class PortSetTab:
         self._sync_form()
         if self._is_new and not self._remote:
             self._type_defaults()
+        elif not self._remote:
+            # B25: a saved port keeps its channel access values; differ they from the new type's: offered only
+            choice = self._form.get('choice', '')
+            values = device_model.type_change_hint(model.defaults_type(self.port_setting.get('parm_PortTyp', '')),
+                                                   model.defaults_type(choice), self.port_setting)
+            self._type_hint = dict(type=choice, values=values) if values else None
         kind = self._kind()
         param1, param2 = model.connection_values(kind, self.port_setting, _platform())
         if param1 is not None:
@@ -1536,7 +1719,37 @@ class PortSetTab:
         with cfg_tx(self) as tx:
             return self._set_vars_to_cfg(tx)
 
+    def _form_view(self) -> dict:
+        """ the user's input of the form (synced): without what the core's computer offers (tnc2emu CORE_KEY) """
+        view = copy.deepcopy(self._form)
+        tnc = view.get('tnc2emu')
+        if isinstance(tnc, dict):
+            tnc.pop(tnc2emu_model.CORE_KEY, None)
+        return view
+
+    def _take_load_base(self):
+        """ GCV-13: the form as shown and the config collect() makes of it, before the user typed anything """
+        self._sync_form()
+        self._load_form = self._form_view()
+        self._load_setting = copy.deepcopy(self.port_setting)      # dialogs (KISS ...) write it directly
+        self._load_cfg, _errors = model.collect(self.port_setting, self._form, self._src.port_cfg,
+                                                self._station_keys)
+
+    def user_changed(self) -> bool:
+        """ GCV-13: input differs from the port as loaded (a new port always counts as changed); a key typed
+            that left the value as it was is no change """
+        if self._load_form is None or self._is_new:
+            return True
+        self._sync_form()
+        return self._form_view() != self._load_form or self.port_setting != self._load_setting
+
     def _set_vars_to_cfg(self, tx):
+        if not self.user_changed():
+            # GCV-13: nothing typed, no type change - nothing written, the port is not applied again
+            self.errors = []
+            self._need_reinit = False
+            self._show_errors()
+            return True
         self._sync_form()
         self._tnc_env_into_form()
         old_cfg = dict(self.port_setting)
@@ -1574,6 +1787,10 @@ class PortSetTab:
                 self.errors = [direwolf_model.dmsg.check_msg(str(ex))]
                 self._show_errors()
                 return False
+        base_cfg = self._load_cfg
+        if base_cfg is not None:
+            # GCV-13: only the keys the user's input changed; what collect() only normalized stays as stored
+            new_cfg = {key: value for key, value in new_cfg.items() if base_cfg.get(key, _UNSET) != value}
         self.port_setting.update(new_cfg)
         if dw_changed:
             self._need_reinit = True        # program settings changed: port reinit restarts it
@@ -1593,6 +1810,7 @@ class PortSetTab:
         if model.needs_reinit(old_cfg, self.port_setting):
             self._need_reinit = True
         self._is_new = False                # saved: a later type change keeps the values (U2c B3, CONFIG>TNC-3)
+        self._take_load_base()              # GCV-13: the next OK compares against what is stored now
         return True
 
     def _tnc_env_into_form(self):

@@ -53,9 +53,10 @@ def _stamp(ts) -> str:
 
 
 def event_line(provider_id: str, ev, tr) -> str:
-    """ 'time S area: text' - S = A(larm) W(arn) I(nfo); text cleaned (no hosts, secrets) """
+    """ 'time S area: text' - S = A(larm) W(arn) I(nfo); text cleaned (no hosts - also host names, the address
+    arguments masked first: point 6 -, secrets) """
     sev = SEV_CHAR[audit.severity(ev)]
-    text = scrub(audit.event_text(ev, tr), max_len=400)
+    text = scrub(audit.event_text(audit.export_event(ev), tr), max_len=400)
     return f'{_stamp(ev.ts)} {sev} {provider_id}: {text}'
 
 

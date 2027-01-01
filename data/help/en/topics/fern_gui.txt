@@ -93,6 +93,20 @@ a port is for the port of the listener. The station logs a refused name
 (addresses only masked). The client names the reason of a refusal: name not
 allowed, without TLS to a public address only after the warning, login refused
 (password, account or brake) or too many remote GUIs already.
+Monitor: in the remote GUI only an admin sees the monitor, with the same lines
+as at the core's computer. For operator and viewer it stays empty with the line
+"Monitor locked: in the remote GUI for admin only."; the side tab Monitor and
+the station monitor say so too. The remote GUI then stops asking. If the remote
+GUI falls behind (the core keeps the last 2000 lines), the monitor shows "— n
+monitor lines lost (core buffer full) —".
+Connection lost: when the login ends (network gone, core stopped, logged out),
+the main window shows a band at the top "Connection to the core lost (reason,
+time) – the data shown are out of date." with the button "Reconnect …". The
+titles of all windows say "no connection – as of hh:mm". Meanwhile settings
+save nothing ("No connection to the core – nothing saved. Reconnect first").
+"Reconnect …" (also in the Connections menu) opens the password dialog for the
+same station; with a new certificate the button reads "Reconnect (new
+certificate) …".
 @sub START
 Start: local or remote session. The start choice is off from the factory.
 When it is on, PoPT asks at every start with GUI, also without a stored
@@ -114,6 +128,20 @@ Started with --start-blocked, a restart starts the station locally and
 blocked as well; the switch to a remote session says so and does not end
 the station. Please write options out in full: --start alone is
 ambiguous (--start-blocked, --start-local), PoPT then stops with an error.
+A remote GUI never releases the station's ports by itself: neither at the
+login nor after saving the port settings. A station held closed by
+--start-blocked is released by the console (--release-ports) or by an
+admin while "Allow shell, computer and files remotely" is on at the
+station, and only expressly (confirmation); that is in the audit
+(ports_release_remote) and a notice at the station.
+Histories: the core keeps the QSO text of every channel, the monitor and the
+pre-write text. Every GUI, the local one as the remote one, starts empty and
+takes it all from the core; both show the same. The core saves the
+histories in data/history/ (readable by the owner only, every 15 minutes and
+at the end, only when something changed), so they survive a restart.
+Password lines are only *** there. Ended connections are seen over the net
+by an admin only (each login once in the audit), an operator sees only his
+running ones. All GUIs of a channel share the pre-write text.
 In the main window the symbol ⌨ at the top of the icon bar shows the remote GUI
 access: grey = off, green = on, orange = at least one remote GUI logged in. The
 tooltip gives the number, for an admin also call, role and since when, at the

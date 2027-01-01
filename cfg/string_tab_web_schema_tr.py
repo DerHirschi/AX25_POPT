@@ -571,6 +571,62 @@ TR = {
         '{} gevonden, zoom {}-{}.', '{} trouvé, zoom {}-{}.', '{} nalezeno, přiblížení {}-{}.',
         '{} znaleziono, powiększenie {}-{}.', '{} encontrado, zoom {}-{}.', '{} trovato, zoom {}-{}.',
         '{}: найдено, масштаб {}-{}.', '{}: знайдено, масштаб {}-{}.', '{} encontrado, zoom {}-{}.'),
+    # ------------------------------------------------------------------ PRIO 100 W3-2: web.sys.net
+    'From the network': (
+        'Vanuit het netwerk', 'Depuis le réseau', 'Ze sítě', 'Z sieci', 'A partir da rede', 'Dalla rete',
+        'Из сети', 'З мережі', 'Desde la red'),
+    'Off (this computer only)': (
+        'Uit (alleen deze computer)', 'Désactivé (cet ordinateur seulement)', 'Vypnuto (jen tento počítač)',
+        'Wyłączone (tylko ten komputer)', 'Desligado (só este computador)', 'Spento (solo questo computer)',
+        'Выкл. (только этот компьютер)', 'Вимк. (лише цей комп’ютер)', 'Apagado (solo este ordenador)'),
+    'Home network (private addresses)': (
+        'Thuisnetwerk (privé-adressen)', 'Réseau domestique (adresses privées)', 'Domácí síť (soukromé adresy)',
+        'Sieć domowa (adresy prywatne)', 'Rede doméstica (endereços privados)', 'Rete domestica (indirizzi privati)',
+        'Домашняя сеть (частные адреса)', 'Домашня мережа (приватні адреси)', 'Red doméstica (direcciones privadas)'),
+    'Public addresses too': (
+        'Ook publieke adressen', 'Adresses publiques aussi', 'I veřejné adresy', 'Także adresy publiczne',
+        'Também endereços públicos', 'Anche indirizzi pubblici', 'И публичные адреса', 'І публічні адреси',
+        'También direcciones públicas'),
+    'Who reaches the system web. Off: this computer only (127.0.0.1). Home network: private addresses too (10/8, '
+    '172.16/12, 192.168/16, fc00::/7). Public too: every address. Without TLS the sysop password and the contents '
+    'cross the network in clear text; the page then never shows secrets. Set only at this computer: remote access '
+    'and import never change it.': (
+        'Wie het systeemweb bereikt. Uit: alleen deze computer (127.0.0.1). Thuisnetwerk: ook privé-adressen (10/8, '
+        '172.16/12, 192.168/16, fc00::/7). Ook publiek: elk adres. Zonder TLS gaan het sysop-wachtwoord en de inhoud '
+        'in klare tekst over het netwerk; de pagina toont dan nooit geheimen. Alleen op deze computer in te stellen: '
+        'toegang op afstand en import wijzigen het nooit.',
+        'Qui atteint le web système. Désactivé : cet ordinateur seulement (127.0.0.1). Réseau domestique : aussi les '
+        'adresses privées (10/8, 172.16/12, 192.168/16, fc00::/7). Public aussi : toute adresse. Sans TLS, le mot de '
+        'passe sysop et le contenu traversent le réseau en clair ; la page ne montre alors jamais de secrets. Réglable '
+        'seulement sur cet ordinateur : l’accès à distance et l’import ne le changent jamais.',
+        'Kdo dosáhne na systémový web. Vypnuto: jen tento počítač (127.0.0.1). Domácí síť: i soukromé adresy (10/8, '
+        '172.16/12, 192.168/16, fc00::/7). I veřejné: každá adresa. Bez TLS jdou heslo sysopa a obsah sítí '
+        'nešifrovaně; stránka pak nikdy neukáže tajemství. Lze nastavit jen na tomto počítači: vzdálený přístup ani '
+        'import to nikdy nezmění.',
+        'Kto dociera do webu systemowego. Wyłączone: tylko ten komputer (127.0.0.1). Sieć domowa: także adresy '
+        'prywatne (10/8, 172.16/12, 192.168/16, fc00::/7). Także publiczne: każdy adres. Bez TLS hasło sysopa i treść '
+        'idą przez sieć jawnym tekstem; strona nie pokazuje wtedy nigdy sekretów. Można ustawić tylko na tym '
+        'komputerze: zdalny dostęp i import nigdy tego nie zmieniają.',
+        'Quem chega ao web do sistema. Desligado: só este computador (127.0.0.1). Rede doméstica: também endereços '
+        'privados (10/8, 172.16/12, 192.168/16, fc00::/7). Também público: qualquer endereço. Sem TLS a senha do sysop '
+        'e o conteúdo passam pela rede em texto claro; a página nunca mostra então segredos. Só se define neste '
+        'computador: o acesso remoto e a importação nunca o mudam.',
+        'Chi raggiunge il web di sistema. Spento: solo questo computer (127.0.0.1). Rete domestica: anche indirizzi '
+        'privati (10/8, 172.16/12, 192.168/16, fc00::/7). Anche pubblici: ogni indirizzo. Senza TLS la password del '
+        'sysop e i contenuti passano in rete in chiaro; la pagina allora non mostra mai segreti. Impostabile solo su '
+        'questo computer: l’accesso remoto e l’importazione non lo cambiano mai.',
+        'Кто достигает системного веба. Выкл.: только этот компьютер (127.0.0.1). Домашняя сеть: также частные адреса '
+        '(10/8, 172.16/12, 192.168/16, fc00::/7). И публичные: любой адрес. Без TLS пароль сисопа и содержимое идут '
+        'по сети открытым текстом; страница тогда никогда не показывает секреты. Задаётся только на этом компьютере: '
+        'удалённый доступ и импорт никогда это не меняют.',
+        'Хто досягає системного вебу. Вимк.: лише цей комп’ютер (127.0.0.1). Домашня мережа: також приватні адреси '
+        '(10/8, 172.16/12, 192.168/16, fc00::/7). І публічні: будь-яка адреса. Без TLS пароль сисопа і вміст ідуть '
+        'мережею відкритим текстом; сторінка тоді ніколи не показує секретів. Задається лише на цьому комп’ютері: '
+        'віддалений доступ та імпорт ніколи цього не змінюють.',
+        'Quién llega al web del sistema. Apagado: solo este ordenador (127.0.0.1). Red doméstica: también direcciones '
+        'privadas (10/8, 172.16/12, 192.168/16, fc00::/7). También públicas: cualquier dirección. Sin TLS la '
+        'contraseña del sysop y el contenido pasan por la red en texto claro; la página nunca muestra entonces '
+        'secretos. Solo se ajusta en este ordenador: el acceso remoto y la importación nunca lo cambian.'),
 }
 
 

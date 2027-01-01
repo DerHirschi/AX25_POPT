@@ -1,12 +1,13 @@
 import copy
 import tkinter as tk
-from tkinter import ttk
+from tkinter import messagebox, ttk
 
 from cfg.bundled import bundled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import lob_gen, get_strTab
 from gui.aprs import aprs_ui
+from gui.aprs.aprs_cfg_same import same_cfg
 from gui.settings.settings_nav import NavNotebook
 from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_AIS import APRSaisSettings
 from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_Beacon import APRSbeaconSettings
@@ -51,7 +52,8 @@ class APRSSettingsMain(tk.Toplevel):
         self._lang         = POPT_CFG.get_guiCFG_language()
         self._getTabStr    = lambda str_k: get_strTab(str_k, self._lang)
         self.icon_win      = None
-        self.title("APRS-" + self._getTabStr('settings'))
+        self._title_text   = "APRS-" + self._getTabStr('settings')
+        self.title(self._title_text)
         ###############################################################
         # Fern-GUI S2 order 5: a copy of the mirror's aprs_ais; the tabs change it, 'Save' sends the changed keys
         self._ais_base: dict    = copy.deepcopy(aprs_ui.cfg(self).get_CFG_aprs_ais())
@@ -112,7 +114,9 @@ class APRSSettingsMain(tk.Toplevel):
 
     ################################################
     def _save_cfg(self):
-        """ the tabs put their values into the aprs_ais copy (get_aprs_cfg) or a whole area (set_area_cfg);
+        """ GCV-45 siblings: True saved (or nothing to save), None sent - the answer praises or says the refusal
+        (_saved), False not sent (said in a dialog).
+        The tabs put their values into the aprs_ais copy (get_aprs_cfg) or a whole area (set_area_cfg);
         the command aprs.settings_save does in the core what this did here before, in the same order: the
         station's runtime state into the config, the changed keys over it, the areas, the limits at once and
         with reinit the station's restart (ax25aprs/aprs_ui_port.py) """
@@ -126,24 +130,53 @@ class APRSSettingsMain(tk.Toplevel):
                 self._root_win.sysMsg_to_monitor(
                     self._getTabStr('setting_saved').format(self._getTabStr(strTab_name))
                 )
-        changed = {k: v for k, v in self._ais_cfg.items() if k not in self._ais_base or self._ais_base[k] != v}
+        changed = {k: v for k, v in self._ais_cfg.items()
+                   if k not in self._ais_base or not same_cfg({k: self._ais_base[k]}, {k: v})}
+        if not changed and not self._areas_out and not reinit:
+            self._saved(True)                   # GCV-8: nothing changed - nothing written, the station keeps running
+            return True
+        reinit = True                           # a real change restarts as every 'Save' did before GCV-8
         job, why = aprs_ui.call_then_try(self, 'aprs.settings_save', self._saved, ais=copy.deepcopy(changed),
                                          areas=copy.deepcopy(self._areas_out), reinit=reinit)
         if job:
             self._ais_base = copy.deepcopy(self._ais_cfg)
-        else:
-            logger.error(f'APRS settings: not saved ({why or "no connection to the core"})')
+            return None
+        why = why or 'no connection to the core'
+        logger.error(f'APRS settings: not saved ({why})')
+        self._not_saved(why)
+        return False
 
     def _saved(self, ok: bool, error: str = ''):
-        """ job_done of aprs.settings_save: tabs that show a state read it again """
+        """ job_done of aprs.settings_save: the praise only now, a refusal in a dialog (GCV-45 siblings: before,
+        the praise came at the click, whatever the core answered); tabs that show a state read it again """
         if not ok:
             logger.error(f'APRS settings: not saved: {error}')
-        if not self.winfo_exists():
+            self._not_saved(error)
+        else:
+            self._root_win.sysMsg_to_monitor(lob_gen(self._lang))
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
             return
         for tab in self._tab_list.values():
             after = getattr(tab, 'after_save', None)
             if callable(after):
                 after(ok)
+
+    def _not_saved(self, why):
+        """ GCV-45 siblings: nothing was saved - a dialog (over the window, or the main window after OK) and the
+        monitor line, never the praise """
+        text = self._getTabStr('cfg_save_not_saved').format(win=self._title_text, why=str(why or '-')[:200])
+        self._root_win.sysMsg_to_monitor(text)
+        try:
+            parent = self if self.winfo_exists() else self._root_win.main_win
+        except tk.TclError:
+            parent = self._root_win.main_win
+        try:
+            messagebox.showwarning(self._title_text, text, parent=parent)
+        except tk.TclError:
+            pass            # no window left to show it on: the monitor line says it
 
     def set_area_cfg(self, area: str, value: dict):
         """ a tab replaces a whole area (aprs_digi, aprs_igate, aprs_srv) with the next 'Save' """
@@ -173,14 +206,15 @@ class APRSSettingsMain(tk.Toplevel):
     ################################################
     def _ok_btn(self):
         """ OK = save and close (N162, user decision 25.12. via coordination); aprs.settings_save runs in the
-        core, its job_done finds the window gone and only logs an error """
-        self._save_cfg()
-        self._root_win.sysMsg_to_monitor(lob_gen(self._lang))
+        core, its job_done praises or says the refusal over the main window (GCV-45 siblings). Not sent at all:
+        the window stays open (False) """
+        if self._save_cfg() is False:
+            return False
         self.destroy_win()
+        return True
 
     def _save_btn(self):
-        self._save_cfg()
-        self._root_win.sysMsg_to_monitor(lob_gen(self._lang))
+        return self._save_cfg()
 
     def _abort_btn(self):
         self._root_win.sysMsg_to_monitor(self._getTabStr('hin2'))
@@ -195,6 +229,10 @@ class APRSSettingsMain(tk.Toplevel):
 
     def get_aprs_cfg(self):
         return self._ais_cfg
+
+    def get_aprs_base(self) -> dict:
+        """ the aprs_ais values as the core holds them (at the open, after each 'Save'); read only """
+        return self._ais_base
 
     def _lock_tabs(self):
         """ user 29.12. (PRIO 199): the APRS server alone makes no sense before the APRS-IS uplink - its page

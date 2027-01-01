@@ -44,7 +44,7 @@ STOP_JOIN_SEC = 3.0
 
 
 LIB_REQUIREMENT = 'meshtastic>=2.3'
-INSTALL_GUIDE = 'doc/meshtastic_install.txt'
+INSTALL_GUIDE = 'doc/anleitungen/meshtastic_install.txt'
 
 
 def install_command() -> str:

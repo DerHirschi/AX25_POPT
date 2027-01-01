@@ -96,6 +96,7 @@ class FtpSession:
         self.deleted = 0
         self.rest = 0
         self.passive_port = 0
+        self.data_conn = None           # GCV-116: the accepted data connection for rule 4 (ip_servers.DataConn)
         self.transfer = None
         self.delay = 0.0
         self.closing = False

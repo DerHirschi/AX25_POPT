@@ -370,10 +370,12 @@ class TestSites(unittest.TestCase):
         """ the onward site in ax25Connection: learnt with kind and the old event fields kept """
         import inspect
         from ax25.ax25_l3 import ax25Connection
-        src = inspect.getsource(ax25Connection.AX25Conn)
-        self.assertIn("kind = onward_kind(self._popt_handler, old_call, self.to_call_str, self.port_id)", src)
-        self.assertIn("[[str(self.to_call_str), kind, False, str(alias or '')]]", src)
-        self.assertIn("port_id=int(self.port_id), path=[], my_call=str(self.my_call_str), hops=hops)", src)
+        # GCV-76: the site is the module function onward_rx (conn); CORE-FWDCONN-R83: the edge after confirmation
+        src = inspect.getsource(ax25Connection._onward_change)
+        self.assertIn("kind = onward_kind(conn._popt_handler, old_call, conn.to_call_str, conn.port_id)", src)
+        self.assertIn("[[str(conn.to_call_str), kind, False, str(alias or '')]], edges=False)", src)
+        self.assertIn("port_id=int(conn.port_id), path=[], my_call=str(conn.my_call_str), hops=hops)", src)
+        self.assertIn("learn_onward_edge(", inspect.getsource(ax25Connection._route_decided))
 
 
 class TestPicture(unittest.TestCase):

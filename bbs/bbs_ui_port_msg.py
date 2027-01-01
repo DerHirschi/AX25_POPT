@@ -100,6 +100,31 @@ def _compose_cfg(core):
             'attach_on': bbs is not None, 'attach_types': types}
 
 
+ADDRESSEE_MAX = 12          # a call as the user DB keys it (UserDB.userdb_fields.CALL_MAX)
+
+
+@query('bbs.addressee_charset', role='operator', local_only=True, args={'call': (str, '')})
+def _addressee_charset(core, call):
+    """ PRIO 211 (KOORDINATION>BBS-312, freigegeben 31.12.): {encoding, src} of the addressee's user DB entry for the
+        compose window's Auto - Encoding and encoding_src (GCV-55: '' / sid / auto / manual), nothing else, read
+        only. An unknown or invalid call (or any error) gives both empty; the call as the user DB keys it, its
+        base call when the SSID has no entry (UserDB.get_entry) """
+    out = {'encoding': '', 'src': ''}
+    key = str(call or '').strip().upper()       # as the user DB keys it (UserDB.userdb_ui_port._call)
+    if not key or len(key) > ADDRESSEE_MAX or not key.isascii() or not all(c.isalnum() or c == '-' for c in key):
+        return out
+    try:
+        get_udb = getattr(core, 'get_userDB', None)
+        udb = get_udb() if callable(get_udb) else None
+        ent = udb.get_entry(key, add_new=False) if udb is not None else None
+    except Exception:           # noqa: BLE001 - no user DB or a broken entry: both empty, nothing of it in the answer
+        return out
+    if ent:
+        out['encoding'] = str(getattr(ent, 'Encoding', '') or '')
+        out['src'] = str(getattr(ent, 'encoding_src', '') or '')
+    return out
+
+
 @query('bbs.footer_preview', role='operator', local_only=True, args={'typ': (str, 'P'), 'encoding': (str, 'UTF-8')})
 def _footer_preview(core, typ, encoding):
     """ {text, on}: the block (lines with '\n') that bbs.msg_save(send=True) puts at the end of a mail of type typ

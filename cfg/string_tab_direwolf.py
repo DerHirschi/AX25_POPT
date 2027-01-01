@@ -1817,6 +1817,320 @@ _CHECK_TEXTS = {
                      'Verificação da porta Dire Wolf', 'Controllo della porta Dire Wolf', 'Проверка порта Dire Wolf',
                      'Перевірка порту Dire Wolf', 'Comprobación del puerto Dire Wolf'),
 }
+# R83 N2 (P182 A): the TX lock between Dire Wolf ports - its dialog (button on the status tab); DE, EN, NL, FR, CZ,
+# PL, PT, IT, RU, UA, ESP
+# R83 N3: carrier protection - field on the AX.25 page, the state dialog (gui/settings/port_settings/carrier_views)
+_CHECK_TEXTS.update({
+    't2e_carrier_max': ('Träger max.', 'Carrier max', 'Draaggolf max.', 'Porteuse max', 'Nosná max.', 'Nośna maks.',
+                        'Portadora máx.', 'Portante max', 'Несущая макс.', 'Несуча макс.', 'Portadora máx.'),
+    't2e_carrier_max_tip': (
+        'Dauerträger-Schutz: Sendet der Port länger als so viele Sekunden am Stück, hört PoPT auf zu liefern und '
+        'lässt das Gerät die PTT loslassen (eigener Dire Wolf: Neustart, 6PACK: Neusynchronisation). 60 s Pause; '
+        'nach 3 Auslösungen in 10 min bleibt der Port gesperrt, bis der Sysop ihn freigibt. Ab Werk 60. 0 = aus, '
+        'sonst 5 bis 600.',
+        'Carrier protection: if the port transmits longer than this many seconds in one go, PoPT stops delivering '
+        'and makes the device let the PTT go (own Dire Wolf: restart, 6PACK: resync). 60 s pause; after 3 trips in '
+        '10 min the port stays locked until the sysop releases it. Factory 60. 0 = off, else 5 to 600.',
+        'Bescherming tegen continue draaggolf: zendt de poort langer dan zoveel seconden achter elkaar, dan stopt '
+        'PoPT met leveren en laat het apparaat de PTT los (eigen Dire Wolf: herstart, 6PACK: hersynchronisatie). '
+        '60 s pauze; na 3 keer in 10 min blijft de poort geblokkeerd tot de sysop hem vrijgeeft. Standaard 60. '
+        '0 = uit, anders 5 tot 600.',
+        'Protection contre la porteuse continue : si le port émet plus de ce nombre de secondes d’affilée, PoPT '
+        'cesse de livrer et fait relâcher le PTT (Dire Wolf propre : redémarrage, 6PACK : resynchronisation). '
+        'Pause de 60 s ; après 3 déclenchements en 10 min le port reste bloqué jusqu’à libération par le sysop. '
+        'Par défaut 60. 0 = arrêt, sinon 5 à 600.',
+        'Ochrana proti trvalé nosné: vysílá-li port déle než tolik sekund v kuse, PoPT přestane dodávat a nechá '
+        'zařízení pustit PTT (vlastní Dire Wolf: restart, 6PACK: nová synchronizace). Pauza 60 s; po 3 spuštěních '
+        'za 10 min zůstane port zablokován, dokud ho sysop neuvolní. Výchozí 60. 0 = vypnuto, jinak 5 až 600.',
+        'Ochrona przed ciągłą nośną: jeśli port nadaje dłużej niż tyle sekund bez przerwy, PoPT przestaje '
+        'dostarczać i każe urządzeniu puścić PTT (własny Dire Wolf: restart, 6PACK: resynchronizacja). 60 s '
+        'przerwy; po 3 zadziałaniach w 10 min port zostaje zablokowany, aż sysop go zwolni. Domyślnie 60. '
+        '0 = wył., poza tym 5 do 600.',
+        'Proteção contra portadora contínua: se a porta transmitir mais do que estes segundos seguidos, o PoPT '
+        'deixa de entregar e faz o aparelho largar o PTT (Dire Wolf próprio: reinício, 6PACK: ressincronização). '
+        'Pausa de 60 s; após 3 disparos em 10 min a porta fica bloqueada até o sysop a libertar. Padrão 60. '
+        '0 = desligado, senão 5 a 600.',
+        'Protezione dalla portante continua: se la porta trasmette più di questi secondi di fila, PoPT smette di '
+        'consegnare e fa rilasciare il PTT (Dire Wolf proprio: riavvio, 6PACK: risincronizzazione). Pausa di 60 s; '
+        'dopo 3 interventi in 10 min la porta resta bloccata finché il sysop la sblocca. Predefinito 60. '
+        '0 = spento, altrimenti da 5 a 600.',
+        'Защита от постоянной несущей: если порт передаёт дольше стольких секунд подряд, PoPT прекращает подачу и '
+        'заставляет устройство отпустить PTT (свой Dire Wolf: перезапуск, 6PACK: ресинхронизация). Пауза 60 с; '
+        'после 3 срабатываний за 10 мин порт заблокирован, пока сисоп его не разблокирует. По умолчанию 60. '
+        '0 = выкл., иначе от 5 до 600.',
+        'Захист від постійної несучої: якщо порт передає довше стількох секунд поспіль, PoPT припиняє подачу й '
+        'змушує пристрій відпустити PTT (свій Dire Wolf: перезапуск, 6PACK: ресинхронізація). Пауза 60 с; після '
+        '3 спрацювань за 10 хв порт заблоковано, доки сисоп його не розблокує. Типово 60. 0 = вимк., інакше від 5 '
+        'до 600.',
+        'Protección contra portadora continua: si el puerto transmite más de estos segundos seguidos, PoPT deja de '
+        'entregar y hace que el equipo suelte el PTT (Dire Wolf propio: reinicio, 6PACK: resincronización). Pausa '
+        'de 60 s; tras 3 disparos en 10 min el puerto queda bloqueado hasta que el sysop lo libere. Por defecto '
+        '60. 0 = apagado, si no 5 a 600.'),
+    't2e_err_carrier': ('Träger max.: 0 (aus) oder {} bis {} s', 'Carrier max: 0 (off) or {} to {} s',
+                        'Draaggolf max.: 0 (uit) of {} tot {} s', 'Porteuse max : 0 (arrêt) ou {} à {} s',
+                        'Nosná max.: 0 (vyp.) nebo {} až {} s', 'Nośna maks.: 0 (wył.) lub {} do {} s',
+                        'Portadora máx.: 0 (desligado) ou {} a {} s', 'Portante max: 0 (spento) o da {} a {} s',
+                        'Несущая макс.: 0 (выкл.) или от {} до {} с', 'Несуча макс.: 0 (вимк.) або від {} до {} с',
+                        'Portadora máx.: 0 (apagado) o {} a {} s'),
+    'cg_btn': ('Zustand …', 'State …', 'Toestand …', 'État …', 'Stav …', 'Stan …', 'Estado …', 'Stato …',
+               'Статус …', 'Стан …', 'Estado …'),    # RU short: GCV-85, the AX.25 page at 1200x660
+    'cg_title': ('Dauerträger-Schutz', 'Carrier protection', 'Bescherming draaggolf', 'Protection porteuse',
+                 'Ochrana nosné', 'Ochrona nośnej', 'Proteção da portadora', 'Protezione portante',
+                 'Защита от несущей', 'Захист від несучої', 'Protección de portadora'),
+    'cg_intro': (
+        'Sendet ein Port länger als sein Wert „Träger max.“ am Stück, stoppt PoPT das Senden für 60 s. Nach 3 '
+        'Auslösungen in 10 min bleibt der Port gesperrt, bis du ihn hier freigibst.',
+        'If a port transmits longer than its "Carrier max" in one go, PoPT stops sending for 60 s. After 3 trips '
+        'in 10 min the port stays locked until you release it here.',
+        'Zendt een poort langer dan zijn „Draaggolf max.” achter elkaar, dan stopt PoPT het zenden 60 s. Na 3 keer '
+        'in 10 min blijft de poort geblokkeerd tot je hem hier vrijgeeft.',
+        'Si un port émet plus longtemps que sa « Porteuse max » d’affilée, PoPT arrête l’émission 60 s. Après 3 '
+        'déclenchements en 10 min le port reste bloqué jusqu’à ce que tu le libères ici.',
+        'Vysílá-li port déle než jeho „Nosná max.“ v kuse, PoPT zastaví vysílání na 60 s. Po 3 spuštěních za '
+        '10 min zůstane port zablokován, dokud ho zde neuvolníš.',
+        'Jeśli port nadaje dłużej niż jego „Nośna maks.” bez przerwy, PoPT zatrzymuje nadawanie na 60 s. Po 3 '
+        'zadziałaniach w 10 min port pozostaje zablokowany, aż go tu zwolnisz.',
+        'Se uma porta transmitir mais do que a sua „Portadora máx.” seguida, o PoPT para o envio 60 s. Após 3 '
+        'disparos em 10 min a porta fica bloqueada até a libertares aqui.',
+        'Se una porta trasmette più a lungo della sua «Portante max» di fila, PoPT ferma l’invio per 60 s. Dopo 3 '
+        'interventi in 10 min la porta resta bloccata finché non la sblocchi qui.',
+        'Если порт передаёт дольше своего «Несущая макс.» подряд, PoPT останавливает передачу на 60 с. После 3 '
+        'срабатываний за 10 мин порт заблокирован, пока ты не разблокируешь его здесь.',
+        'Якщо порт передає довше свого «Несуча макс.» поспіль, PoPT зупиняє передачу на 60 с. Після 3 спрацювань '
+        'за 10 хв порт заблоковано, доки ти не розблокуєш його тут.',
+        'Si un puerto transmite más que su «Portadora máx.» seguida, PoPT detiene el envío 60 s. Tras 3 disparos '
+        'en 10 min el puerto queda bloqueado hasta que lo liberes aquí.'),
+    'cg_reload': ('Neu lesen', 'Read again', 'Opnieuw lezen', 'Relire', 'Načíst znovu', 'Odczytaj ponownie',
+                  'Ler de novo', 'Rileggi', 'Прочитать снова', 'Прочитати знову', 'Leer de nuevo'),
+    'cg_loading': ('Lese den Zustand …', 'Reading the state …', 'Toestand lezen …', 'Lecture de l’état …',
+                   'Čtu stav …', 'Odczyt stanu …', 'A ler o estado …', 'Lettura dello stato …',
+                   'Читаю состояние …', 'Читаю стан …', 'Leyendo el estado …'),
+    'cg_none': ('Kein laufender Port mit Dauerträger-Schutz.', 'No running port with carrier protection.',
+                'Geen lopende poort met bescherming.', 'Aucun port actif avec protection.',
+                'Žádný běžící port s ochranou.', 'Brak działającego portu z ochroną.',
+                'Nenhuma porta ativa com proteção.', 'Nessuna porta attiva con protezione.',
+                'Нет работающего порта с защитой.', 'Немає робочого порту із захистом.',
+                'Ningún puerto activo con protección.'),
+    'cg_no_core': ('Keine Verbindung zum Kern.', 'No connection to the core.', 'Geen verbinding met de kern.',
+                   'Pas de connexion au cœur.', 'Žádné spojení s jádrem.', 'Brak połączenia z rdzeniem.',
+                   'Sem ligação ao núcleo.', 'Nessuna connessione al nucleo.', 'Нет связи с ядром.',
+                   'Немає зв’язку з ядром.', 'Sin conexión con el núcleo.'),
+    'cg_refused': ('Abgelehnt: {}', 'Refused: {}', 'Geweigerd: {}', 'Refusé : {}', 'Odmítnuto: {}', 'Odrzucono: {}',
+                   'Recusado: {}', 'Rifiutato: {}', 'Отклонено: {}', 'Відхилено: {}', 'Rechazado: {}'),
+    'cg_release': ('Freigeben', 'Release', 'Vrijgeven', 'Libérer', 'Uvolnit', 'Zwolnij', 'Libertar', 'Sblocca',
+                   'Разблокировать', 'Розблокувати', 'Liberar'),
+    'cg_released': ('Port {} freigegeben.', 'Port {} released.', 'Poort {} vrijgegeven.', 'Port {} libéré.',
+                    'Port {} uvolněn.', 'Port {} zwolniony.', 'Porta {} libertada.', 'Porta {} sbloccata.',
+                    'Порт {} разблокирован.', 'Порт {} розблоковано.', 'Puerto {} liberado.'),
+    'cg_st_off': ('aus', 'off', 'uit', 'arrêt', 'vypnuto', 'wył.', 'desligado', 'spento', 'выкл.', 'вимк.',
+                  'apagado'),
+    'cg_st_no_source': ('keine PTT-Quelle, kein Schutz', 'no PTT source, no protection', 'geen PTT-bron, geen '
+                        'bescherming', 'pas de source PTT, pas de protection', 'žádný zdroj PTT, bez ochrany',
+                        'brak źródła PTT, bez ochrony', 'sem fonte de PTT, sem proteção',
+                        'nessuna sorgente PTT, nessuna protezione', 'нет источника PTT, нет защиты',
+                        'немає джерела PTT, немає захисту', 'sin fuente de PTT, sin protección'),
+    'cg_st_ok': ('an, {max_s} s ({source})', 'on, {max_s} s ({source})', 'aan, {max_s} s ({source})',
+                 'actif, {max_s} s ({source})', 'zapnuto, {max_s} s ({source})', 'wł., {max_s} s ({source})',
+                 'ligado, {max_s} s ({source})', 'attivo, {max_s} s ({source})', 'вкл., {max_s} с ({source})',
+                 'увімк., {max_s} с ({source})', 'activo, {max_s} s ({source})'),
+    'cg_st_check': ('ausgelöst, Gegenprobe läuft', 'tripped, counter-check running', 'geactiveerd, controle loopt',
+                    'déclenché, contrôle en cours', 'spuštěno, kontrola běží', 'zadziałało, trwa sprawdzenie',
+                    'disparado, verificação em curso', 'intervenuto, verifica in corso',
+                    'сработала, идёт проверка', 'спрацювала, триває перевірка', 'disparado, comprobación en curso'),
+    'cg_st_pause': ('Pause, sendet wieder in {pause_s} s ({trips} in 10 min)',
+                    'pause, sends again in {pause_s} s ({trips} in 10 min)',
+                    'pauze, zendt weer over {pause_s} s ({trips} in 10 min)',
+                    'pause, émet à nouveau dans {pause_s} s ({trips} en 10 min)',
+                    'pauza, vysílá znovu za {pause_s} s ({trips} za 10 min)',
+                    'przerwa, nadaje znowu za {pause_s} s ({trips} w 10 min)',
+                    'pausa, envia de novo em {pause_s} s ({trips} em 10 min)',
+                    'pausa, trasmette di nuovo tra {pause_s} s ({trips} in 10 min)',
+                    'пауза, снова передаёт через {pause_s} с ({trips} за 10 мин)',
+                    'пауза, знову передає через {pause_s} с ({trips} за 10 хв)',
+                    'pausa, envía de nuevo en {pause_s} s ({trips} en 10 min)'),
+    'cg_st_locked': ('gesperrt nach {trips} Auslösungen, wartet auf Freigabe',
+                     'locked after {trips} trips, waits for release',
+                     'geblokkeerd na {trips} keer, wacht op vrijgave',
+                     'bloqué après {trips} déclenchements, attend la libération',
+                     'zablokováno po {trips} spuštěních, čeká na uvolnění',
+                     'zablokowany po {trips} zadziałaniach, czeka na zwolnienie',
+                     'bloqueada após {trips} disparos, aguarda libertação',
+                     'bloccata dopo {trips} interventi, attende lo sblocco',
+                     'заблокирован после {trips} срабатываний, ждёт разблокировки',
+                     'заблоковано після {trips} спрацювань, чекає розблокування',
+                     'bloqueado tras {trips} disparos, espera liberación'),
+    'cg_src_dw': ('Dire Wolf', 'Dire Wolf', 'Dire Wolf', 'Dire Wolf', 'Dire Wolf', 'Dire Wolf', 'Dire Wolf',
+                  'Dire Wolf', 'Dire Wolf', 'Dire Wolf', 'Dire Wolf'),
+    'cg_src_gpio': ('PTT-GPIO', 'PTT GPIO', 'PTT-GPIO', 'GPIO PTT', 'GPIO PTT', 'GPIO PTT', 'GPIO PTT',
+                    'GPIO PTT', 'GPIO PTT', 'GPIO PTT', 'GPIO PTT'),
+    'cg_src_6pack': ('6PACK', '6PACK', '6PACK', '6PACK', '6PACK', '6PACK', '6PACK', '6PACK', '6PACK', '6PACK',
+                     '6PACK'),
+    'cg_src_none': ('–', '–', '–', '–', '–', '–', '–', '–', '–', '–', '–'),
+    'cg_last': ('zuletzt {held_s} s, vor {min} min, {result}', 'last {held_s} s, {min} min ago, {result}',
+                'laatst {held_s} s, {min} min geleden, {result}', 'dernier {held_s} s, il y a {min} min, {result}',
+                'naposledy {held_s} s, před {min} min, {result}', 'ostatnio {held_s} s, {min} min temu, {result}',
+                'último {held_s} s, há {min} min, {result}', 'ultimo {held_s} s, {min} min fa, {result}',
+                'последний {held_s} с, {min} мин назад, {result}',
+                'останній {held_s} с, {min} хв тому, {result}',
+                'último {held_s} s, hace {min} min, {result}'),
+    'cg_res_released': ('beendet', 'ended', 'beëindigd', 'terminée', 'ukončeno', 'zakończona', 'terminada',
+                        'terminata', 'снята', 'знято', 'terminada'),
+    'cg_res_failed': ('nicht beendet', 'not ended', 'niet beëindigd', 'non terminée', 'neukončeno',
+                      'nie zakończona', 'não terminada', 'non terminata', 'не снята', 'не знято',
+                      'no terminada'),
+    'cg_res_open': ('Gegenprobe läuft', 'counter-check running', 'controle loopt', 'contrôle en cours',
+                    'kontrola běží', 'trwa sprawdzenie', 'verificação em curso', 'verifica in corso',
+                    'идёт проверка', 'триває перевірка', 'comprobación en curso'),
+})
+_CHECK_TEXTS.update({
+    'dw_tl_btn': ('TX-Sperre …', 'TX lock …', 'TX-blokkering …', 'Verrou TX …', 'Blokace TX …', 'Blokada TX …',
+                  'Bloqueio TX …', 'Blocco TX …', 'Блокировка TX …', 'Блокування TX …', 'Bloqueo TX …'),
+    'dw_tl_title': ('TX-Sperre zwischen Dire-Wolf-Ports', 'TX lock between Dire Wolf ports',
+                    'TX-blokkering tussen Dire Wolf-poorten', 'Verrou TX entre ports Dire Wolf',
+                    'Blokace TX mezi porty Dire Wolf', 'Blokada TX między portami Dire Wolf',
+                    'Bloqueio TX entre portas Dire Wolf', 'Blocco TX tra porte Dire Wolf',
+                    'Блокировка TX между портами Dire Wolf', 'Блокування TX між портами Dire Wolf',
+                    'Bloqueo TX entre puertos Dire Wolf'),
+    'dw_tl_intro': (
+        'Ein Port sendet nicht, solange ein anderer der Regel sendet oder empfängt. PoPT hält seine Frames so lange '
+        'zurück. Ab Werk gibt es keine Regel, die Sperre ist aus.',
+        'A port does not transmit while another port of the rule transmits or receives. PoPT holds its frames back '
+        'meanwhile. Factory: no rule, the lock is off.',
+        'Een poort zendt niet zolang een andere poort van de regel zendt of ontvangt. PoPT houdt zijn frames zolang '
+        'vast. Af fabriek: geen regel, de blokkering is uit.',
+        'Un port n’émet pas tant qu’un autre port de la règle émet ou reçoit. PoPT retient ses trames pendant ce '
+        'temps. Par défaut : aucune règle, le verrou est désactivé.',
+        'Port nevysílá, dokud jiný port pravidla vysílá nebo přijímá. PoPT mezitím jeho rámce zadrží. Z výroby: '
+        'žádné pravidlo, blokace je vypnutá.',
+        'Port nie nadaje, dopóki inny port reguły nadaje lub odbiera. PoPT wstrzymuje w tym czasie jego ramki. '
+        'Fabrycznie: brak reguły, blokada wyłączona.',
+        'Uma porta não transmite enquanto outra porta da regra transmite ou recebe. O PoPT retém as suas tramas '
+        'entretanto. De fábrica: sem regra, o bloqueio está desligado.',
+        'Una porta non trasmette mentre un’altra porta della regola trasmette o riceve. PoPT trattiene i suoi frame '
+        'nel frattempo. Di fabbrica: nessuna regola, il blocco è spento.',
+        'Порт не передаёт, пока другой порт правила передаёт или принимает. PoPT пока задерживает его кадры. '
+        'Заводская настройка: правил нет, блокировка выключена.',
+        'Порт не передає, поки інший порт правила передає або приймає. PoPT тим часом затримує його кадри. '
+        'Заводське налаштування: правил немає, блокування вимкнено.',
+        'Un puerto no transmite mientras otro puerto de la regla transmite o recibe. PoPT retiene sus tramas '
+        'mientras tanto. De fábrica: sin regla, el bloqueo está apagado.'),
+    'dw_tl_rules': ('Regeln', 'Rules', 'Regels', 'Règles', 'Pravidla', 'Reguły', 'Regras', 'Regole', 'Правила',
+                    'Правила', 'Reglas'),
+    'dw_tl_rule': ('Regel', 'Rule', 'Regel', 'Règle', 'Pravidlo', 'Reguła', 'Regra', 'Regola', 'Правило', 'Правило',
+                   'Regla'),
+    'dw_tl_none': ('Keine Regel – die Sperre ist aus.', 'No rule – the lock is off.',
+                   'Geen regel – de blokkering is uit.', 'Aucune règle – le verrou est désactivé.',
+                   'Žádné pravidlo – blokace je vypnutá.', 'Brak reguły – blokada wyłączona.',
+                   'Sem regra – o bloqueio está desligado.', 'Nessuna regola – il blocco è spento.',
+                   'Правил нет – блокировка выключена.', 'Правил немає – блокування вимкнено.',
+                   'Sin regla – el bloqueo está apagado.'),
+    'dw_tl_off': ('Regel aus', 'rule off', 'regel uit', 'règle désactivée', 'pravidlo vypnuto', 'reguła wyłączona',
+                  'regra desligada', 'regola spenta', 'правило выключено', 'правило вимкнено', 'regla apagada'),
+    'dw_tl_new': ('Neu', 'New', 'Nieuw', 'Nouvelle', 'Nové', 'Nowa', 'Nova', 'Nuova', 'Новое', 'Нове', 'Nueva'),
+    'dw_tl_delete': ('Löschen', 'Delete', 'Verwijderen', 'Supprimer', 'Smazat', 'Usuń', 'Apagar', 'Elimina',
+                     'Удалить', 'Видалити', 'Borrar'),
+    'dw_tl_on': ('Regel an', 'Rule on', 'Regel aan', 'Règle active', 'Pravidlo zapnuto', 'Reguła włączona',
+                 'Regra ligada', 'Regola attiva', 'Правило включено', 'Правило увімкнено', 'Regla activa'),
+    'dw_tl_ports': ('Ports (2 bis 8):', 'Ports (2 to 8):', 'Poorten (2 tot 8):', 'Ports (2 à 8) :',
+                    'Porty (2 až 8):', 'Porty (2 do 8):', 'Portas (2 a 8):', 'Porte (da 2 a 8):', 'Порты (2–8):',
+                    'Порти (2–8):', 'Puertos (2 a 8):'),
+    'dw_tl_noports': ('Kein Port mit einem Dire Wolf von PoPT – erst einen anlegen.',
+                      'No port with a Dire Wolf of PoPT – set one up first.',
+                      'Geen poort met een Dire Wolf van PoPT – maak er eerst een aan.',
+                      'Aucun port avec un Dire Wolf de PoPT – créez-en d’abord un.',
+                      'Žádný port s Dire Wolf od PoPT – nejprve jeden založte.',
+                      'Brak portu z Dire Wolf od PoPT – najpierw go utwórz.',
+                      'Nenhuma porta com um Dire Wolf do PoPT – crie primeiro uma.',
+                      'Nessuna porta con un Dire Wolf di PoPT – creane prima una.',
+                      'Нет порта с Dire Wolf от PoPT – сначала создайте его.',
+                      'Немає порту з Dire Wolf від PoPT – спершу створіть його.',
+                      'Ningún puerto con un Dire Wolf de PoPT – crea uno primero.'),
+    'dw_tl_events': ('Sperrt bei:', 'Locks on:', 'Blokkeert bij:', 'Bloque si :', 'Blokuje při:', 'Blokuje przy:',
+                     'Bloqueia com:', 'Blocca con:', 'Блокирует при:', 'Блокує при:', 'Bloquea con:'),
+    'dw_tl_ev_tx': ('Senden des anderen', 'the other transmitting', 'zenden van de ander', 'émission de l’autre',
+                    'vysílání druhého', 'nadawaniu innego', 'transmissão do outro', 'trasmissione dell’altro',
+                    'передаче другого', 'передаванні іншого', 'transmisión del otro'),
+    'dw_tl_ev_rx': ('Empfang des anderen', 'the other receiving', 'ontvangst van de ander', 'réception de l’autre',
+                    'příjmu druhého', 'odbiorze innego', 'receção do outro', 'ricezione dell’altro',
+                    'приёме другого', 'прийманні іншого', 'recepción del otro'),
+    'dw_tl_ev_both': ('Senden oder Empfang', 'transmitting or receiving', 'zenden of ontvangst',
+                      'émission ou réception', 'vysílání nebo příjmu', 'nadawaniu lub odbiorze',
+                      'transmissão ou receção', 'trasmissione o ricezione', 'передаче или приёме',
+                      'передаванні або прийманні', 'transmisión o recepción'),
+    'dw_tl_direction': ('Richtung:', 'Direction:', 'Richting:', 'Sens :', 'Směr:', 'Kierunek:', 'Sentido:',
+                        'Direzione:', 'Направление:', 'Напрямок:', 'Sentido:'),
+    'dw_tl_dir_mutual': ('gegenseitig', 'mutual', 'wederzijds', 'mutuel', 'vzájemně', 'wzajemnie', 'mútuo',
+                         'reciproco', 'взаимно', 'взаємно', 'mutuo'),
+    'dw_tl_dir_one_way': ('nur einer hat Vorrang', 'one has right of way', 'één heeft voorrang',
+                          'un seul a la priorité', 'jen jeden má přednost', 'tylko jeden ma pierwszeństwo',
+                          'só um tem prioridade', 'solo uno ha la precedenza', 'приоритет у одного',
+                          'пріоритет в одного', 'solo uno tiene prioridad'),
+    'dw_tl_first': ('Vorrang hat:', 'Right of way:', 'Voorrang:', 'Priorité :', 'Přednost má:', 'Pierwszeństwo:',
+                    'Prioridade:', 'Precedenza:', 'Приоритет:', 'Пріоритет:', 'Prioridad:'),
+    'dw_tl_first_off': ('(nur bei Vorrang)', '(right of way only)', '(alleen bij voorrang)', '(priorité seulement)',
+                        '(jen při přednosti)', '(tylko przy pierwszeństwie)', '(só com prioridade)',
+                        '(solo con precedenza)', '(только с приоритетом)', '(лише з пріоритетом)',
+                        '(solo con prioridad)'),
+    'dw_tl_hold': ('Nachlauf (ms):', 'Hold (ms):', 'Nalooptijd (ms):', 'Maintien (ms) :', 'Doběh (ms):',
+                   'Podtrzymanie (ms):', 'Retenção (ms):', 'Mantenimento (ms):', 'Удержание (мс):',
+                   'Утримання (мс):', 'Retención (ms):'),
+    'dw_tl_max': ('Höchstdauer (ms):', 'Longest (ms):', 'Maximale duur (ms):', 'Durée max. (ms) :',
+                  'Nejdéle (ms):', 'Najdłużej (ms):', 'Duração máx. (ms):', 'Durata max. (ms):', 'Не дольше (мс):',
+                  'Не довше (мс):', 'Duración máx. (ms):'),
+    'dw_tl_state_off': ('Sperre aus (keine Regel an)', 'Lock off (no rule on)', 'Blokkering uit (geen regel aan)',
+                        'Verrou désactivé (aucune règle active)', 'Blokace vypnuta (žádné pravidlo)',
+                        'Blokada wyłączona (brak aktywnej reguły)', 'Bloqueio desligado (nenhuma regra ligada)',
+                        'Blocco spento (nessuna regola attiva)', 'Блокировка выключена (нет правил)',
+                        'Блокування вимкнено (немає правил)', 'Bloqueo apagado (ninguna regla activa)'),
+    'dw_tl_state_on': ('Sperre an: {} Regel(n)', 'Lock on: {} rule(s)', 'Blokkering aan: {} regel(s)',
+                       'Verrou actif : {} règle(s)', 'Blokace zapnuta: pravidel {}', 'Blokada włączona: reguł {}',
+                       'Bloqueio ligado: {} regra(s)', 'Blocco attivo: {} regola/e', 'Блокировка включена: правил {}',
+                       'Блокування увімкнено: правил {}', 'Bloqueo activo: {} regla(s)'),
+    'dw_tl_loading': ('Regeln werden gelesen …', 'Reading the rules …', 'Regels worden gelezen …',
+                      'Lecture des règles …', 'Čtou se pravidla …', 'Odczyt reguł …', 'A ler as regras …',
+                      'Lettura delle regole …', 'Чтение правил …', 'Читання правил …', 'Leyendo las reglas …'),
+    'dw_tl_no_core': ('Ohne Verbindung zum Core – nichts zu lesen oder zu setzen.',
+                      'No connection to the core – nothing to read or set.',
+                      'Geen verbinding met de core – niets te lezen of in te stellen.',
+                      'Pas de connexion au cœur – rien à lire ni à régler.',
+                      'Bez spojení s jádrem – nelze nic číst ani nastavit.',
+                      'Brak połączenia z rdzeniem – nic do odczytu ani ustawienia.',
+                      'Sem ligação ao núcleo – nada a ler nem a definir.',
+                      'Nessuna connessione al core – niente da leggere o impostare.',
+                      'Нет связи с ядром – нечего читать и задавать.',
+                      'Немає зв’язку з ядром – нічого читати й задавати.',
+                      'Sin conexión al núcleo – nada que leer ni ajustar.'),
+    'dw_tl_refused': ('Nicht gesetzt: {}', 'Not set: {}', 'Niet ingesteld: {}', 'Non réglé : {}',
+                      'Nenastaveno: {}', 'Nie ustawiono: {}', 'Não definido: {}', 'Non impostato: {}',
+                      'Не задано: {}', 'Не задано: {}', 'No ajustado: {}'),
+    'dw_tl_err_ports': ('Regel {}: 2 bis 8 Ports wählen.', 'Rule {}: choose 2 to 8 ports.',
+                        'Regel {}: kies 2 tot 8 poorten.', 'Règle {} : choisir 2 à 8 ports.',
+                        'Pravidlo {}: zvolte 2 až 8 portů.', 'Reguła {}: wybierz od 2 do 8 portów.',
+                        'Regra {}: escolha 2 a 8 portas.', 'Regola {}: scegli da 2 a 8 porte.',
+                        'Правило {}: выберите от 2 до 8 портов.', 'Правило {}: виберіть від 2 до 8 портів.',
+                        'Regla {}: elige de 2 a 8 puertos.'),
+    'dw_tl_err_num': ('Regel {}: {} – erlaubt {}.', 'Rule {}: {} – allowed {}.', 'Regel {}: {} – toegestaan {}.',
+                      'Règle {} : {} – autorisé {}.', 'Pravidlo {}: {} – povoleno {}.',
+                      'Reguła {}: {} – dozwolone {}.', 'Regra {}: {} – permitido {}.',
+                      'Regola {}: {} – consentito {}.', 'Правило {}: {} – допустимо {}.',
+                      'Правило {}: {} – дозволено {}.', 'Regla {}: {} – permitido {}.'),
+    'dw_tl_max_rules': ('Höchstens {} Regeln.', 'At most {} rules.', 'Hoogstens {} regels.', 'Au plus {} règles.',
+                        'Nejvýše {} pravidel.', 'Najwyżej {} reguł.', 'No máximo {} regras.',
+                        'Al massimo {} regole.', 'Не более {} правил.', 'Не більше {} правил.',
+                        'Como máximo {} reglas.'),
+    'dw_tl_locked': ('gesperrt durch Port {}', 'locked by port {}', 'geblokkeerd door poort {}',
+                     'bloqué par le port {}', 'blokováno portem {}', 'zablokowany przez port {}',
+                     'bloqueado pela porta {}', 'bloccato dalla porta {}', 'заблокирован портом {}',
+                     'заблоковано портом {}', 'bloqueado por el puerto {}'),
+    'dw_tl_locked_now': ('jetzt gesperrt: {}', 'locked now: {}', 'nu geblokkeerd: {}', 'bloqués maintenant : {}',
+                         'nyní blokováno: {}', 'teraz zablokowane: {}', 'bloqueadas agora: {}',
+                         'ora bloccate: {}', 'сейчас заблокированы: {}', 'зараз заблоковано: {}',
+                         'bloqueados ahora: {}'),
+    'dw_tl_free': ('frei', 'free', 'vrij', 'libre', 'volno', 'wolny', 'livre', 'libero', 'свободен', 'вільний',
+                   'libre'),
+})
+
+
 for _key, _texts in _CHECK_TEXTS.items():
     assert len(_texts) == 11, _key
     _DE_EN[_key] = _texts[:2]

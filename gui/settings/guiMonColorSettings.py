@@ -15,6 +15,7 @@ from gui.settings.cfg_write import cfg_tx
 from gui.gui_classes.guiCL_bind import trace_owned
 from gui.guiMain import mon_color_model as model
 from gui.settings.settings_base import SettingsTab
+from gui.gui_classes.guiCL_wrap import follow_wrap
 
 SAMPLE_BG = '#000000'
 CAT_KEYS = {                    # written out: tests/test_cfg_transfer_gui.py finds used keys by regex
@@ -35,7 +36,7 @@ class MonColorSettings(SettingsTab):
         self.columnconfigure(3, weight=1)
         hint = ttk.Label(self, text=self._get('cfg_monc_hint'), wraplength=600, justify='left')
         hint.grid(row=0, column=0, columnspan=4, sticky='we', pady=(0, 10))
-        self.bind('<Configure>', lambda e: hint.configure(wraplength=max(200, e.width - 40)), add='+')
+        follow_wrap(self, (hint,), lambda w: max(200, w - 40))
         for row, cat in enumerate(model.CATEGORIES, start=1):
             self._build_row(row, cat)
         pms = model.base_call(self.cfg_view().get_BBS_cfg().get('user', ''))

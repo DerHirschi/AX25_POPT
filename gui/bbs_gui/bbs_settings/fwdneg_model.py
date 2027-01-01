@@ -8,6 +8,7 @@ PRIO 127 a F1/F6/F7 (doc/protokolle/bbs_netx.md 3.1): rows of the FWDNEG window 
 Everything from the facade is data from the network: only str() of it is shown, never evaluated.
 """
 import time
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 ROWS_MAX = 60                   # 50 results + a few running ones; the list scrolls, the window does not
 LINES_MAX = 48                  # bbs_fwdneg.TRANSCRIPT_LINES
@@ -28,7 +29,7 @@ def _side(value) -> str:
 
 def _when(stamp) -> str:
     try:
-        return time.strftime('%d.%m. %H:%M', time.localtime(float(stamp)))
+        return date_fmt.strftime('%d.%m. %H:%M', time.localtime(float(stamp)))
     except (TypeError, ValueError, OverflowError, OSError):
         return ''
 

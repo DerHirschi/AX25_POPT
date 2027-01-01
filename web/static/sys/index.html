@@ -28,6 +28,8 @@
     <button type="submit">Bestätigen</button><button type="button" class="link" id="sudo-cancel">Abbrechen</button></form>
 
   <form id="login" hidden>
+    <!-- PRIO 100 W3-2: System-Web on the network without TLS (web.sys.net) - shown by sys.js on plain http -->
+    <p class="pill bad" id="plain-warn" hidden>WARNUNG: Verbindung ohne TLS. Rufzeichen, Passwort und alle Inhalte gehen im Klartext durchs Netz.</p>
     <p class="mute">Anmeldung mit dem Sysop-Zugang aus der PoPT-GUI (Rolle und eigenes Passwort, nicht der BBS-Zugang).</p>
     <label>Rufzeichen <input id="call" name="call" autocomplete="username" autocapitalize="characters" maxlength="9" required></label>
     <label>Passwort <input id="password" name="password" type="password" autocomplete="current-password" maxlength="128" required></label>

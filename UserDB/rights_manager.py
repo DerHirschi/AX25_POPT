@@ -206,6 +206,25 @@ def blocked_reason(call_str: str, user_db=None, global_rights=None) -> str:
     return ''
 
 
+def remote_access_off(global_rights=None) -> bool:
+    """ True if "Remote-Zugriff grundsätzlich erlaubt" (global_rights remote_access_allowed) is off. Default
+    POPT_CFG; an error raises (the callers fail closed). The same test as is_remote_access_allowed. """
+    if global_rights is None:
+        global_rights = _cfg().global_rights
+    return not (global_rights or {}).get('remote_access_allowed', True)
+
+
+def own_station_call(call_str: str) -> bool:
+    """ E12.58: the base call of call_str is one of the station's own calls (station config) - never blocked (the
+    sysop would lock himself out; handbook). An unreadable config counts as own (fail closed: refuse the block). """
+    try:
+        own = {_base_call_of(c) for c in _cfg().get_stat_CFG_keys() if c}
+    except Exception as ex:     # noqa: BLE001 - refused, see above
+        logger.warning(f"PoPT Rights: own calls not known ({type(ex).__name__}), block refused")
+        return True
+    return _base_call_of(str(call_str or '').upper()) in own
+
+
 def is_blocked(call_str: str, user_db=None, global_rights=None) -> bool:
     """ True if the station must not get access (see blocked_reason). Defaults: USER_DB, POPT_CFG. """
     return bool(blocked_reason(call_str, user_db, global_rights))
@@ -393,7 +412,7 @@ def get_gui_access(call_str: str, user_db=None) -> dict:
             'pw_set': bool(getattr(entry, 'gui_pw_hash', None)), 'pw_date': str(getattr(entry, 'gui_pw_set', '') or '')}
 
 
-def clear_gui_password(call_str: str, user_db=None) -> str:
+def clear_gui_password(call_str: str, user_db=None, by: str = 'local') -> str:
     """ Removes the own GUI password of the base call; the role stays (no System-Web login until a new
     password is set). '' = ok, else an error key. Local only (user DB window). """
     if user_db is None:
@@ -404,7 +423,7 @@ def clear_gui_password(call_str: str, user_db=None) -> str:
     entry.gui_pw_hash, entry.gui_pw_set = None, ''
     _save_change(user_db, revoke=True)     # a removal: at once (SECURITY>USERDB-21)
     logger.info(f"PoPT Rights: GUI password of {_base_call_of(call_str)} removed")
-    _audit_gui_access('gui_pw_removed', call_str, role=str(getattr(entry, 'gui_role', '') or '-'))
+    _audit_gui_access('gui_pw_removed', call_str, by=by, role=str(getattr(entry, 'gui_role', '') or '-'))
     return ''
 
 

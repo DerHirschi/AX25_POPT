@@ -49,7 +49,7 @@ class TakeTest(unittest.TestCase):
         sugs = [make_sug('B4|bbs|MD2BBS', PAUSE), make_sug('B5|bbs|MD3BBS', None)]
 
         class Engine:
-            def suggestions(self, force=False, with_hidden=False):
+            def suggestions(self, force=False, with_hidden=False, with_resolved=False):
                 return {'time': 0.0, 'open': list(sugs), 'hidden': [], 'counts': {}}
         self.hub.route_audit = Engine()
         facade_calls(self, self.hub)

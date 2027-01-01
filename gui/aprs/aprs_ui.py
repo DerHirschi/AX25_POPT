@@ -101,6 +101,12 @@ def kept(win, name: str, default=None, on_new=None, /, **args):
     return _kept_of(owner).get(name, default, on_new, **args)
 
 
+def not_offered(win, name: str) -> bool:
+    """ GCV-30: True when the remote login does not offer the query name (its role may not read it) - the element
+        says 'not released for this role' instead of staying empty; locally and with an unknown list False """
+    return ui_access.login_offers(name) is False
+
+
 def query_async(win, name: str, done, /, **args) -> int:
     """ done(ok, error, value) in a later collector round; the ticket, 0 if not sent (then ask with query) """
     owner = main_gui(win)
@@ -109,10 +115,14 @@ def query_async(win, name: str, done, /, **args) -> int:
     return int(ui_access.core_query_async(owner, name, done, **args) or 0)
 
 
-def ask(win, name: str, show, /, **args) -> bool:
+def ask(win, name: str, show, /, failed=None, **args) -> bool:
     """ show(value) once - value None without an answer: later without waiting over query_async, or at once (and
-    waiting) the old way. True if it was shown at once """
+    waiting) the old way. True if it was shown at once. failed(): called instead of show(None) when no answer came
+    (timeout, refusal - A15 R83: the caller asks again, gui/guiMain/ask_again), an answer None is still shown """
     def done(ok, _error='', value=None):
+        if not ok and failed is not None:
+            failed()
+            return
         show(value if ok else None)
     if query_async(win, name, done, **args):
         return False

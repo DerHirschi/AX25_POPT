@@ -30,6 +30,25 @@ class TestAuditActor(unittest.TestCase):
             up._game_invite_off(core, 'MD1ABC')
         audit.assert_called_once_with('game_invite_off', call='MD1ABC', by='MD2ADM (admin)', old='online')
 
+    def test_sysweb_audit_names_the_remote_admin(self):
+        """ E12.78: gui_role_set / gui_pw_set / gui_pw_removed of the System-Web access wrote by 'local' for a
+            remote admin; now the actor (only the net_command line named him before) """
+        from UserDB import rights_manager as rm
+        ent = mock.Mock(gui_role='', gui_pw_hash=None, gui_pw_set='')
+        udb = mock.Mock()
+        udb.get_entry.return_value = ent
+        core = mock.Mock()
+        core.get_userDB.return_value = udb
+        sec = mock.Mock()
+        with mock.patch('core.security.get_security', return_value=sec), \
+                mock.patch.object(rm, '_save_change'), actor.running('MD2ADM (admin)'):
+            up._sysweb_access_set(core, 'MD1ABC', 'operator', 'Neu-Passwort-4711')
+            up._sysweb_password_clear(core, 'MD1ABC')
+        got = [(c.args[1], c.kwargs.get('by')) for c in sec.audit.call_args_list]
+        self.assertEqual(got, [('gui_role_set', 'MD2ADM (admin)'), ('gui_pw_set', 'MD2ADM (admin)'),
+                               ('gui_pw_removed', 'MD2ADM (admin)')])
+        self.assertNotIn('Neu-Passwort-4711', repr(sec.audit.call_args_list))
+
 
 if __name__ == '__main__':
     unittest.main()

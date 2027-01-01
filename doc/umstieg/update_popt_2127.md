@@ -92,7 +92,7 @@ Ordner entpacken und das gesicherte `data/` hineinkopieren. Den alten Ordner auf
    Die alte Version würde sonst die ihr unbekannten Bereiche löschen (z. B. 2.127.11: Routing,
    Schutzschicht, Rechte, Dateiübertragung; nur Ports und Stationen bleiben).
 4. Mit MySQL/MariaDB die alte Datenbank zurückspielen (in eine neue, leere Datenbank, siehe
-   `doc/mysql_setup.txt`, und unter Einstellungen › System › Datenbank darauf stellen).
+   `doc/anleitungen/mysql_setup.txt`, und unter Einstellungen › System › Datenbank darauf stellen).
 5. Starten und die Prüfliste (Abschnitt 5) durchgehen.
 
 Was seit dem Update neu hinzukam (Mails, MH, Statistik), fehlt nach dem Rückweg. Mails lassen sich von

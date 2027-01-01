@@ -20,15 +20,16 @@ from cli.cliStationIdent import get_station_id_obj
 from cli.cli_main import login_pw as lp
 from core.security import conn_ip, get_security
 from fnc.str_fnc import find_eol
+from fnc.line_end import to_cr
 from cfg.log_helpers import log_throttled, safe_text
 from cfg.logger_config import logger, BBS_LOG
 from cfg.popt_config import POPT_CFG
 
 
-_EOL_RE = re.compile(rb'\r\n|\r|\n')
+_EOL_RE = re.compile(rb'\r\n|\n\r|\r|\n')     # CR LF and LF CR one line end each (zeilenende.md)
 # End of a text mail (BBS_Specification: EOMA = ^Z EOL, EOMB = EOL "/EX" EOL). '/EX' only as a line of its own:
 # '... http://a/ex' + CR must not end the mail (review R22d S1, data loss). The earliest end counts.
-_EOM_RE = re.compile(rb'\x1a(?:\r\n|\r|\n)|(?:^|(?<=[\r\n]))/ex(?:\r\n|\r|\n)', re.IGNORECASE)
+_EOM_RE = re.compile(rb'\x1a(?:\r\n|\n\r|\r|\n)|(?:^|(?<=[\r\n]))/ex(?:\r\n|\n\r|\r|\n)', re.IGNORECASE)
 
 _OTHER_SEND_RE = re.compile(r'^S[A-Z]\s', re.IGNORECASE)
 
@@ -168,6 +169,9 @@ def parse_rx_mail(headers: dict, msg: bytes, log_tag: str):
         msg = subject + eol + msg
     # F1: line based split like fbb, the raw text is kept (B2)
     raw_msg     = msg
+    # GCV-68 (BBS-311): CR LF, LF CR and a lone LF are one line end each (fnc.line_end) - find_eol knows no LF CR,
+    # a CR split left the LF in front of every next line (stored as an empty line); a mixed text split at one EOL
+    msg, eol    = to_cr(msg), b'\r'
     parts       = split_fwd_message(msg, eol)
     lines       = [parts['subject']]
     h1_lines    = [parts['subject']] + parts['stamps']
@@ -1032,6 +1036,14 @@ class BBSConnection:
             #    logger.debug(f"next_mail: {next_mail}")
 
     FWD_OFFSET_MAX = 3      # '!offset' answers for one mail before it is given up ('EO')
+    # R83 user finding (bbs_forward.md 3.4.1): '=' (later) or no answer for one mail at one partner, offered every
+    # run for days (hundreds of times), never sent. Given up ('EL', sysop PN, 'Offer again' in the queue) after
+    # FWD_LATER_MAX_H hours since the first such answer of this run, or after FWD_LATER_MAX_TRY answers in all (the
+    # column try, kept over a restart; below 127, the TINYINT of MySQL). A short '=' (partner receives it from
+    # another box right now) is over in minutes and never reaches either limit.
+    FWD_LATER_MAX_H = 24
+    FWD_LATER_MAX_TRY = 120
+    FWD_LATER_MIN_TRY = 2   # the hours count only from the second such answer on
 
     def _offset_given_up(self, bid: str, fwd_id: str) -> bool:
         """ R42 BBS hunt: a partner that asks for a resume although B1 was not negotiated got the whole block back
@@ -1048,6 +1060,23 @@ class BBSConnection:
         self._bbs.ack_next_fwd_q(fwd_id, 'EO')
         self._bbs.send_sysop_msg(topic=spn('bbs_spn_t_error_mail'),
                                  msg=spn('bbs_spn_offset', bid, fwd_id, self._dest_bbs_call, count))
+        return True
+
+    def _later_given_up(self, bid: str, fwd_id: str, why: str) -> bool:
+        """ R83 user finding: one more '=' / missing answer for this mail at this partner - True when it is given up
+            now ('EL', sysop PN; the caller does not mark it 'SW' then) """
+        try:
+            count, hours = self._bbs.note_fwd_later(fwd_id)
+            count, hours = int(count), float(hours)
+        except (AttributeError, TypeError, ValueError):
+            return False
+        if count < self.FWD_LATER_MAX_TRY and (count < self.FWD_LATER_MIN_TRY or hours < self.FWD_LATER_MAX_H):
+            return False
+        self._partner_warn('later', f"{bid}: {self._dest_bbs_call} answered {count}x {why} in {hours:.1f} h: "
+                                    f"given up (EL)")
+        self._bbs.ack_next_fwd_q(fwd_id, 'EL')
+        self._bbs.send_sysop_msg(topic=spn('bbs_spn_t_error_mail'),
+                                 msg=spn('bbs_spn_later', bid, fwd_id, self._dest_bbs_call, count, int(hours)))
         return True
 
     def _wait_f_accept_msg(self):
@@ -1072,6 +1101,8 @@ class BBSConnection:
         tokens = parse_fs_line(fs_line)
         self._tx_fs_list = ''.join(code for code, _ in tokens)
         bids = list(self._tx_msg_BIDs)
+        # R83 user finding: the answer codes on INFO (no mail content), so a '=' that never ends shows in the log
+        BBS_LOG.info(self._logTag + f"FS '{self._tx_fs_list}' for {len(bids)} proposal(s)")
         if len(tokens) != len(bids):
             BBS_LOG.warning(self._logTag + f"FS answers ({len(tokens)}) != proposals ({len(bids)}): {fs_line}")
         if any(code == '!' and offset for code, offset in tokens):
@@ -1103,6 +1134,9 @@ class BBSConnection:
                 # self._db.bbs_act_outMsg_by_FWD_ID(fwd_id, 'S-')
                 self._bbs.ack_next_fwd_q(fwd_id, 'S-')
             elif flag in FWD_LATER:
+                if self._later_given_up(bids[i], fwd_id, "'='"):
+                    i += 1
+                    continue
                 self._db.bbs_outMsg_wait_by_FWD_ID(fwd_id,)
                 self._send_next_time.append(fwd_id)
                 self._bbs.ack_next_fwd_q(fwd_id, 'SW')
@@ -1127,6 +1161,8 @@ class BBSConnection:
         for bid in bids[len(tokens):]:
             # review BBS-23: no answer for this proposal, handle like '=' (retry next session)
             fwd_id = self._get_fwd_id(bid)
+            if self._later_given_up(bid, fwd_id, 'no answer'):
+                continue
             self._db.bbs_outMsg_wait_by_FWD_ID(fwd_id)
             self._send_next_time.append(fwd_id)
             self._bbs.ack_next_fwd_q(fwd_id, 'SW')
@@ -1421,6 +1457,7 @@ class BBSConnection:
             BBS_LOG.warning(self._logTag + f'W0RLI> no send command, end: {text[:80]}')
             self._close(send_fq=False)
             return
+        self._release_rx_bids()             # R83 (3): a SEND whose mail never came frees its BID
         self._rx_msg_header = {}
         code = self._check_rx_proposal(msg, self._logTag + 'W0RLI-RX> ', text)
         self._connection_tx(w0rli.answer(code, self._feat_flag))
@@ -1614,6 +1651,10 @@ class BBSConnection:
     def _parse_header(self, header_lines):
         logTag = self._logTag + 'RX-Header-Parser> '
         # self._rx_msg_header = self._bbs.get_fwd_headers()
+        # R83 user finding (3): a new block while mails of the last one never came (the partner said F> again
+        # instead of sending them): their BIDs are free again. Dropped with the header they stayed taken until a
+        # restart, and every later offer of that mail, from any partner, got '=' for good.
+        self._release_rx_bids()
         self._rx_msg_header = {}
         pn_check = ''
         trigger = False
@@ -1696,6 +1737,9 @@ class BBSConnection:
             for k, val in msg.items():
                 BBS_LOG.info(logTag + f"{k} : {val}")
             return FWD_RESP_LATER
+        # R83 user finding (3): the BID is taken from here on; the header holds it at once, so the end of the session
+        # (end_fwd_conn) or the next block frees it even when the lines below fail
+        self._rx_msg_header[str(bid)] = msg
         msg['hold'] = bool(hold)
         if hold:
             msg['hold_reason'] = rule_reason(self._bbs, msg)       # R41: shown to the sysop
@@ -1705,11 +1749,18 @@ class BBSConnection:
         for k, val in msg.items():
             if _head_log_value(k, val):
                 BBS_LOG.info(logTag + f"  {k} : {val}")
-        self._rx_msg_header[str(bid)] = msg
         if hold:
             self._bbs.set_bbs_statistic(self._dest_bbs_call, 'mail_rx_hold', 1)
             return FWD_RESP_HLD
         return FWD_RESP_OK
+
+    def _release_rx_bids(self):
+        """ R83: the BIDs of the header still open (accepted, never received) are free again for later offers """
+        for bid in list(getattr(self, "_rx_msg_header", None) or {}):
+            try:
+                self._bbs.delete_incoming_fwd_bid(bid)
+            except Exception as ex:        # noqa: BLE001 - never stops the session
+                logger.error(self._logTag + f'BID release: {ex!r}')
 
     def _parse_msg_safe(self, msg: bytes):
         """

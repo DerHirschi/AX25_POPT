@@ -208,6 +208,28 @@ class TestPage(unittest.TestCase):
         answer_jobs(self.owner)
         self.tk.update()
 
+    def test_n22_echo_tab_grey_with_the_hint(self):
+        """ N22 (KOORDINATION R83): echo printing has no effect yet - every field of its tab grey, the hint says
+        it follows in a later version (11 languages), the stored values stay """
+        from fnc.str_fnc import get_strTab
+        from gui.settings import printer_model as pm
+        self.stored['cfg'].update(monitor=True, timestamp=True, buffer_lines=700)
+        tab = self.page()
+        for key, _typ in pm.TABS['prn_tab_echo']:
+            for widget in tab._rows[key]:
+                for w in [widget] + list(widget.winfo_children()):
+                    self.assertTrue(w.instate(['disabled']), (key, str(w)))
+        echo = tab._rows['monitor'][0].master
+        texts = [w.cget('text') for w in echo.winfo_children() if w.winfo_class() == 'TLabel']
+        self.assertTrue(any(t in texts for t in (get_strTab('prn_hint_echo', i) for i in range(11))), texts)
+        for lang in range(11):
+            self.assertTrue(get_strTab('prn_hint_echo', lang).strip(), lang)
+        self.assertNotIn('gespeichert', get_strTab('prn_hint_echo', 0))      # the values can no longer be changed
+        self.assertFalse(tab.has_changes())
+        tab.save_config()                                   # the greyed echo values stay as stored
+        self.assertEqual((self.stored['cfg']["monitor"], self.stored['cfg']["buffer_lines"]), (True, 700))
+        tab.destroy_win()
+
     def test_fit_b0400(self):
         from gui.gui_classes import guiCL_fit as fit
         self.stored['cfg'].update(control='custom', target='serial')      # the most rows

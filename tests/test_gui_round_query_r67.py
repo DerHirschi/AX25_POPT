@@ -123,19 +123,22 @@ class TestSchemaRounds(unittest.TestCase):
                                        'aprs.srv_status': lambda core: APRS})
         self.source = src.FacadeSource(self.world.main.ui_client, self.world.main)
 
-    def test_one_wait_per_open_then_rounds(self):
+    def test_no_wait_then_rounds(self):
         with assert_no_logs(self, 'PoPT', 'WARNING'):
+            self.source()                           # A15 (N165, R83): the first tick asks, it waits for nothing
+            self.assertEqual(self.world.waited, [])
+            self.assertEqual(sorted(self.world.sent), ['aprs.srv_status', 'bbs.mailsrv_state', 'schema.state'])
+            self.assertTrue(self.world.settle())
             first = self.source()
-            self.assertEqual(sorted(self.world.waited), ['aprs.srv_status', 'bbs.mailsrv_state', 'schema.state'])
             self.assertEqual(first['mail'], {'pop3': {'running': True, 'port': 10093}})
             self.assertEqual(first['aprs_srv'], {'running': True, 'clients': 2, 'exposure': 'lan'})
             self.state['header'] = {'call': 'MD3ABC'}
             for _ in range(5):                      # five ticks: no wait, each asks once its round came back
                 inp = self.source()
                 self.assertTrue(self.world.settle())
-            self.assertEqual(len(self.world.waited), 3)
+            self.assertEqual(self.world.waited, [])
             self.assertEqual(sorted(set(self.world.sent)), ['aprs.srv_status', 'bbs.mailsrv_state', 'schema.state'])
-            self.assertEqual(len(self.world.sent), 15)
+            self.assertLessEqual(len(self.world.sent), 21)  # 7 ticks: at most one ask each per name
             self.assertEqual(self.source()['header'], {'call': 'MD3ABC'})   # the rounds bring the new state
             self.assertEqual(inp['mail'], first['mail'])
 

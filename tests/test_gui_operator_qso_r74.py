@@ -241,6 +241,7 @@ class TestReaderReopens(unittest.TestCase):
                 mock.patch.object(ust, 'busy_channels', return_value=[2]):
             main.chan_mine = SimpleNamespace(version=0, refresh=lambda: None)
             reader._qso_started = True
+            reader._hist_state = ust.H_DONE             # A12: a reader already running has its history index
             reader.qso_seq = {2: 0}
             self.assertEqual(reader.qso_entries(), {})
             self.assertEqual(reader.closed, {2: 0})
@@ -367,7 +368,8 @@ class TestConnectDialog(unittest.TestCase):
         self.assertIn("if self._operator and not remote_system_on(root_gui):", src)
         self.assertIn("self._local_btn = None              # G4", src)
         self.assertIn("port_list = [port for port in port_list if self._calls_of(port, ports)]", src)
-        self.assertIn("if axip_port.isdigit() and not self._operator:", src)
+        # the operator never stores a typed AXIP address: checked on the behaviour since R83 (83a6d0c35 moved the
+        # store after the connect) - test_gui_newconn_axip_flow_r83.TestOperatorNeverStores
 
 
 # ------------------------------------------------------------------ G5 side frame

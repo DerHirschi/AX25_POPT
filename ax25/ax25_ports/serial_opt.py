@@ -51,9 +51,8 @@ def require_serial(log_tag: str = ''):
 # B25 (R82, P39 G2): line format, flow control and write timeout of a serial TNC as port keys. The factory values are
 # the pyserial defaults PoPT used so far (8 N 1, no RTS/CTS, write timeout from the baud rate): an old config without
 # these keys opens the port exactly as before - only a value other than the factory one goes to serial.Serial.
-from ax25.ax25_ports.serial_const import SERIAL_BYTESIZES, SERIAL_PARITIES, SERIAL_STOPBITS  # noqa: E402
-SERIAL_DEFAULTS = dict(parm_serial_bytesize=8, parm_serial_parity='N', parm_serial_stopbits='1',
-                       parm_serial_rtscts=False, parm_serial_write_timeout=0)
+from ax25.ax25_ports.serial_const import (SERIAL_BYTESIZES, SERIAL_DEFAULTS, SERIAL_PARITIES,  # noqa: E402,F401
+                                          SERIAL_STOPBITS)
 SERIAL_WRITE_TIMEOUT_MAX_S = 120
 
 

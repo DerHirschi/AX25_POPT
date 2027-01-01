@@ -172,7 +172,11 @@ def choice_names(field: dict, lang: int) -> list:
 
 
 def needs_choice_confirm(key: str, old: str, new: str) -> bool:
-    """ web.bbs.map_tiles 'fetch' makes this computer ask the tile server (PRIO 66 K3): asked first. """
+    """ web.bbs.map_tiles 'fetch' makes this computer ask the tile server (PRIO 66 K3): asked first. W3-2:
+    web.sys.net wider (off -> home -> public) too """
+    if key == 'net':
+        order = ('off', 'home', 'public')
+        return new in order and (old not in order or order.index(new) > order.index(old))
     return key == 'map_tiles' and new == 'fetch' and old != 'fetch'
 
 
@@ -216,8 +220,30 @@ def map_source_hint(mode: str, lang: int, info_fn=None):
     return 'up', text_of(('{} gefunden, Zoom {}-{}.', '{} found, zoom {}-{}.'), lang).format(name, zoom[0], zoom[1])
 
 
+def _form_tls(form_area: dict) -> bool:
+    return bool(str(form_area.get('tls_cert', '')).strip()) and bool(str(form_area.get('tls_key', '')).strip())
+
+
+def _form_loopback(form_area: dict) -> bool:
+    return is_loopback(str(form_area.get('host', '')).strip() or LOOPBACK_HOST)
+
+
+def sys_net_warning(form_area: dict, lang: int):
+    """ PRIO 100 W3-2: the red warning of System-Web under 'From the network' - (tag, text) or None: without TLS
+    outside loopback with the switch on ('public': the second one is the start hint, start_hint) """
+    from fnc.str_fnc import get_strTab
+    net = form_area.get('net')
+    if net not in ('home', 'public') or _form_tls(form_area) or _form_loopback(form_area) \
+            or form_area.get('behind_proxy'):          # W3-3: TLS at the proxy
+        return None
+    return 'down', get_strTab('web_sys_net_plain', lang)
+
+
 def plain_warning(area: str, form_area: dict, lang: int):
-    """ Lasting warning next to the switch while allow_plain is on: (tag, text) or None. """
+    """ Lasting warning next to the switch while allow_plain is on: (tag, text) or None. System-Web (W3-2): the
+    warning of web.sys.net (allow_plain has no effect there) """
+    if area == 'sys':
+        return sys_net_warning(form_area, lang)
     if not form_area.get('allow_plain'):
         return None
     help_txt = next(f['help'] for f in fields(area) if f['key'] == 'allow_plain')
@@ -230,9 +256,16 @@ def start_hint(form_area: dict):
     if not form_area.get('enabled'):
         return None
     host = str(form_area.get('host', '')).strip() or LOOPBACK_HOST
-    tls = bool(str(form_area.get('tls_cert', '')).strip()) and bool(str(form_area.get('tls_key', '')).strip())
+    tls = _form_tls(form_area)
     if is_loopback(host):
         return 'up', 'web_hint_local'
+    if 'net' in form_area:          # System-Web (W3-2): outside loopback only with web.sys.net
+        if form_area.get('net') not in ('home', 'public'):
+            return 'down', 'web_hint_sys_net'
+        if tls or form_area.get('behind_proxy'):      # W3-3: TLS at the reverse proxy (the listener insists)
+            return 'up', 'web_hint_tls'
+        # public without TLS: the second red warning (WEB-74: in the start line, no extra row)
+        return 'down', ('web_sys_net_public' if form_area.get('net') == 'public' else 'web_hint_plain')
     if tls:
         return 'up', 'web_hint_tls'
     if form_area.get('allow_plain'):
@@ -243,7 +276,29 @@ def start_hint(form_area: dict):
 # ---------------------------------------------------------------------- running state (KOORDINATION>WEB-7)
 # System-Web stage A runs on this computer only (web/service.py SYS_STAGE_A): these fields have no effect
 # there and are greyed out with a note (gap audit R42 A29); the service ignores and clears old values
-SYS_STAGE_A_FIXED = ('tls_cert', 'tls_key', 'behind_proxy', 'allowed_hosts')    # = service.SYS_STAGE_A_IGNORED
+SYS_STAGE_A_FIXED = ('behind_proxy', 'allowed_hosts')      # = service.SYS_STAGE_A_IGNORED (W3-1: TLS is free)
+SYS_NET_FIXED = ()                  # W3-3: with the net on behind_proxy is free too (service: none ignored)
+SYS_NO_EFFECT = ('allow_plain',)    # W3-2: web.sys.net decides System-Web outside loopback, allow_plain does not
+
+
+def sys_fixed(form_area: dict) -> tuple:
+    """ the System-Web fields greyed out now: with web.sys.net on allowed_hosts and behind_proxy are free """
+    on = (form_area or {}).get('net') in ('home', 'public')
+    return (SYS_NET_FIXED if on else SYS_STAGE_A_FIXED) + SYS_NO_EFFECT
+
+
+def gui_tls_files(web_cfg) -> tuple:
+    """ (tls_cert, tls_key) of the remote GUI listener (web_cfg['gui'], the web config as the page read it
+    through its cfg_view - never POPT_CFG here, test_ui_port_arch_s2), ('', '') if not set or not readable -
+    PRIO 100 W3-1: System-Web may take the same files (sketch §12.4) """
+    try:
+        gui = (web_cfg or {}).get('gui') or {}
+        cert, key = str(gui.get('tls_cert') or '').strip(), str(gui.get('tls_key') or '').strip()
+    except Exception:       # noqa: BLE001 - nothing to take
+        return '', ''
+    if '***' in cert or '***' in key:       # a redacted value of the net: never as a path
+        return '', ''
+    return cert, key
 
 
 def sys_stage_a() -> bool:

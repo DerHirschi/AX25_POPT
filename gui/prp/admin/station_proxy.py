@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 from core.ui_port.plain import thaw
 from core.ui_port.streams import unpack
-from gui.guiMain.ui_access import core_call_then, core_query, core_query_async
+from gui.guiMain.ui_access import core_call_then, core_call_then_try, core_query, core_query_async
 from prp.prp_const import PRP_OPT_LOGIN_RESP, PRP_OPT_STATE_UPDATE
 
 LOCAL_PENDING_S = 1.0       # keys sent count as pending this long, or until the snapshot shows them pending/applied
@@ -170,18 +170,40 @@ class StationProxy:
     def cmd_logout(self):
         return bool(self._call('prp.logout'))
 
-    def send_remote_state_update(self, updates: dict, own=False) -> bool:
-        """ as PRPremote: False if nothing differs from the remote state (nothing sent) """
+    def send_remote_state_update(self, updates: dict, own=False, expect=None) -> bool:
+        """ as PRPremote: False if nothing differs from the remote state (nothing sent); expect {key: the remote
+        value shown} - another value at the core is a conflict there (GCV-38), only keys that are sent go """
         rem = self.row.get('rem') or {}
         diff = {k: v for k, v in dict(updates).items() if rem.get(k) != (list(v) if isinstance(v, tuple) else v)}
         if not diff and not own:
             return False
-        if not self._call('prp.state_update', updates=dict(updates) if own else diff, own=bool(own)):
+        sent = dict(updates) if own else diff
+        expect = {k: v for k, v in dict(expect or {}).items() if k in sent}
+        if not (self._state_update_expect(sent, own, expect) if expect else
+                self._call('prp.state_update', updates=sent, own=bool(own))):
             return False
         now = time.monotonic()
         for k, v in diff.items():
             self._sent[k] = (v, now)
         return True
+
+    def _state_update_expect(self, sent: dict, own: bool, expect: dict) -> bool:
+        """ GCV-38: prp.state_update with expect; a core older than GCV-38 refuses the argument (unknown argument
+        'expect', at once or in its job_done) - then once more without it, as before (that core has no conflict
+        check to keep). Any other refusal is a refusal """
+        def plain():
+            return self._call('prp.state_update', updates=sent, own=bool(own))
+
+        def done(ok, error):
+            if not ok and _old_core(error):
+                plain()
+            elif not ok and callable(self.on_failed):
+                self.on_failed('prp.state_update', error)
+        job, why = core_call_then_try(self._owner, 'prp.state_update', done, ch_id=self.ch_id, uid=self.uid,
+                                      updates=sent, own=bool(own), expect=expect)
+        if not job and _old_core(why):
+            return bool(plain())
+        return bool(job)
 
     def update_own_states(self, updates: dict) -> bool:
         """ the own states only, nothing sent (prp.state_update own_only) """
@@ -195,6 +217,12 @@ class StationProxy:
         own['cli_esc'] = bool(value)
         return self.send_remote_state_update({'cli_esc': bool(value)}, own=True)
 
+
+
+def _old_core(error) -> bool:
+    """ GCV-38: the refusal of a core without expect in prp.state_update """
+    text = str(error or '')
+    return 'unknown argument' in text and 'expect' in text
 
 
 class ChannelProxy(StationProxy):

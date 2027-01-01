@@ -27,6 +27,8 @@ NEW_KEYS = {
     # PRIO 153 T4 (bbs_netx.md 3.11.2/3.11.3): WP server new on, kept off; asking automatically off for every partner
     'wp_server':       dict(scope='box', old=False, factory=True, values=(False, True), stage='T4'),
     'wp_ask_auto':     dict(scope='partner', old=False, factory=False, values=(False, True), stage='T4'),
+    # R83 P120 F5 (KOORDINATION>BBS-591): WP queries at all (button and automatic) - kept and new off, fail closed
+    'wp_ask':          dict(scope='box', old=False, factory=False, values=(False, True), stage='R83'),
     'wp_ask_gap_h':    dict(scope='partner', old=6, factory=6, values='hours', stage='T4'),
     # PRIO 163 (KOORDINATION>BBS-212 F4): a new installation gets the factory themes, a kept box none (its button)
     'bl_themes':       dict(scope='box', old=None, factory='themes', values='themes', stage='P163'),
@@ -38,12 +40,16 @@ NEW_KEYS = {
     'netx_routes':     dict(scope='partner', old=False, factory=False, values=(False, True), stage='R82'),
     'netx_links':      dict(scope='partner', old=False, factory=False, values=(False, True), stage='R82'),
     'netx_udb':        dict(scope='partner', old=False, factory=False, values=(False, True), stage='R82'),
-    'netx_interval':   dict(scope='partner', old='weekly', factory='weekly', values=('weekly', 'monthly'),
+    # R83 (user 31.12., KOORDINATION>BBS-302): 'daily' beside weekly / monthly, factory stays weekly. An older core
+    # reads 'daily' as not allowed -> its old value weekly (new_key), so a new config never stops an old box
+    'netx_interval':   dict(scope='partner', old='weekly', factory='weekly', values=('daily', 'weekly', 'monthly'),
                             stage='R82'),
     # 3.2.1: the change update new and kept on (user decision); quiet time 10-240 min; IP links never by default
     'netx_change_update': dict(scope='box', old=True, factory=True, values=(False, True), stage='R82'),
     'netx_change_quiet_min': dict(scope='box', old=30, factory=30, values=tuple(range(10, 241)), stage='R82'),
     'netx_tell_ip_links': dict(scope='box', old=False, factory=False, values=(False, True), stage='R82'),
+    # 3.6 (R83 A6): the NETX automatic mode - 0 off, 1 suggest (B11/B12, weekly PN); kept and new off
+    'route_auto':      dict(scope='box', old=0, factory=0, values=(0, 1, 2), stage='R83'),
     # PRIO 185 G (bbs_forward.md 3.16.1): AutoPath from PN ways only, at most 90 days old (G-F1) - kept and new on
     'pn_auto_path_pn_only': dict(scope='box', old=True, factory=True, values=(False, True), stage='P185'),
     'pn_auto_path_days': dict(scope='box', old=90, factory=90, values=tuple(range(1, 3651)), stage='P185'),

@@ -177,7 +177,7 @@ class CalendarSearchTest(unittest.TestCase):
     def test_no_date_cond_unchanged(self):
         now_t = ts(2026, 12, 21, 1, 0, 30)
         s = make(new_cfg(intervall=10, move_time=20), now_t)
-        self.assertEqual(s._next_run, ts(2026, 12, 21, 1, 10, 30))  # second 30 > 21: as before
+        self.assertEqual(s._next_run, ts(2026, 12, 21, 1, 11, 21))  # E13.05: second 30 > 21 -> the next :21
         self.assertEqual(make(new_cfg(), now_t)._next_run, float('inf'))
 
 

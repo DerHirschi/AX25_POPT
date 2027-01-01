@@ -206,12 +206,9 @@ class ExtProcStatProvider(StatProvider):
             last_rc = s.get('last_rc')
             rows.append([name, str(s.get('profile') or ''), state_key, up_now] + counts
                         + ['' if last_rc is None else str(last_rc)])
-        total = None
-        if len(rows) > 1:
-            total = ['Total', '', '', ''] + [
-                sum(r[i] for r in rows) if all(isinstance(r[i], int) for r in rows) else ''
-                for i in range(4, 9)] + ['']
-        return Table(table_id, rows[:limit], total=total)
+        # WEB-76 (user): no total row - the KPI boxes of the view show the same sums (crashes /
+        # restarts); the old one also added up the runtime (seconds) of the instances
+        return Table(table_id, rows[:limit])
 
     def kpis(self, start, end):
         if self._mgr() is None:

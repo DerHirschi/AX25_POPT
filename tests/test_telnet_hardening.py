@@ -49,7 +49,9 @@ class TestDecoderFuzz(unittest.TestCase):
         answer = b''
         for _ in range(1000):
             answer += dec.feed(bytes((IAC, DO, 24, IAC, DONT, 24, IAC, WILL, 31, IAC, WONT, 31)))[1]
-        self.assertLessEqual(len(answer), 6)
+        # CORE-335 (TN83-1): a DO after a DONT is a new request (RFC 854); against ping-pong REFUSE_MAX answers per
+        # option in REFUSE_WINDOW_S (telnet_proto), not one per flip: 3 WONT 24 + 1 DONT 31
+        self.assertLessEqual(len(answer), (3 + 1) * 3)
 
     def test_all_256_options_once(self):
         dec = TelnetDecoder()
@@ -81,7 +83,8 @@ class TestDecoderFuzz(unittest.TestCase):
 
     def test_line_end_variants_and_nul(self):
         ed = LineEditor()
-        self.assertEqual(ed.feed(b'a\r\x00b\r\nc\n\rd\x00e\r'), [b'a', b'b', b'c', b'', b'de'])
+        # LF CR is ONE line end (zeilenende.md rule 2; TN83-2, CORE-326: before an empty line more)
+        self.assertEqual(ed.feed(b'a\r\x00b\r\nc\n\rd\x00e\r'), [b'a', b'b', b'c', b'de'])
 
     def test_very_long_line_is_cut(self):
         # one line stays one line: cut to MAX_LINE_LEN, the rest dropped (R42 bug hunt, before: 4 lines)

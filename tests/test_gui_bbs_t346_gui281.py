@@ -140,7 +140,7 @@ def _queue_row(fwd_id, partner, flag):
 class TestQueueWindowNotes(unittest.TestCase):
     """ the window's own methods on a stand-in (the whole window needs a core) """
     def stand_in(self):
-        from gui.bbs_gui.guiBBS_fwd_q import BBS_fwd_Q
+        from tests.bbs_fwdq_window import FwdQWindow as BBS_fwd_Q
         win = mock.Mock(spec=['_data', '_tree_data', '_fwd_q_filter_var', '_fwd_Q_icon_tab', '_format_tree_data',
                               '_update_tree', '_last_sort', '_selected_fwdid', '_note_label', '_getTabStr', '_tree'])
         win._data, win._tree_data, win._last_sort = [], [], {}
@@ -189,7 +189,12 @@ class TestDialogs(unittest.TestCase):
             sent.append((name, args))
             done(True, '', name != 'bbs.wp_ask_start' or bool(args['calls']))   # [] = all: one runs already
             return 7, ''
-        with mock.patch.object(W, 'ask_soon', lambda _o, _n, done, **_a: done(True, '', state) or -1), \
+        answers = {W.SWITCH_QUERY: {'box': {'wp_ask': True}}}               # R83 F5: WP queries switched on
+
+        def ask(_o, name, done, **_a):
+            done(True, '', answers.get(name, state))
+            return -1
+        with mock.patch.object(W, 'ask_soon', ask), \
                 mock.patch.object(W.ui_access, 'core_call_result_try', call):
             dlg = W.WpAskDialog(self.root, self.root, partners=lambda: ['MD2AAA', 'MD3BBB'], lang=1)
             self.addCleanup(dlg.close)

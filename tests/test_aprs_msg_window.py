@@ -342,6 +342,30 @@ class TestMessageWindow(unittest.TestCase):
             win = self._win()
             win._destroy_win()
 
+    def test_r83_layout_waits_for_the_panes_size(self):
+        """ R83 (TESTWACHE Win desktop): Windows maps the window after the restore - panes without width then
+        put every sash to 0; the division waits for the first real size """
+        saved = {'aprs_msgwin_layout': {'map': False, 'main': [0.3, 0.6]}}
+        with mock.patch('gui.aprs.guiAPRS_SMS.guiAPRS_msg_win.POPT_CFG.get_CFG_aprs_ais',
+                        side_effect=lambda: dict(saved)):
+            win = self._win()
+            width = win._pw.winfo_width()
+            win._pw.sashpos(0, int(width * 0.5))
+            win._pw.sashpos(1, int(width * 0.7))
+            self.root.update()
+            with mock.patch.object(win._pw, 'winfo_width', return_value=1):
+                win._restore_layout()                   # as on Windows: no width yet
+            self.assertAlmostEqual(win._pw.sashpos(0) / width, 0.5, delta=0.03)     # nothing placed at width 1
+            win._pw.event_generate('<Configure>')       # the first real size
+            self.root.update()
+            self.assertAlmostEqual(win._pw.sashpos(0) / win._pw.winfo_width(), 0.3, delta=0.03)
+            self.assertAlmostEqual(win._pw.sashpos(1) / win._pw.winfo_width(), 0.6, delta=0.03)
+            win._pw.sashpos(0, int(width * 0.4))
+            win._pw.event_generate('<Configure>')       # later sizes: the user's division stays
+            self.root.update()
+            self.assertAlmostEqual(win._pw.sashpos(0) / win._pw.winfo_width(), 0.4, delta=0.03)
+            win._destroy_win()
+
 
 if __name__ == '__main__':
     unittest.main()

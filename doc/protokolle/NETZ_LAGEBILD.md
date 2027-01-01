@@ -107,6 +107,10 @@ An accepted connection sends its digis (`digi`, proven) and the station (`dest`,
 
 Built (R70): both sites call `core/netgraph/live.learn_livepath` before they publish (the core learns, the event goes out as before, a failure to learn is logged and never stops the connection); `onward_kind` gives the kind of §3.3. A "reconnected to" back to a call already in the channel's path goes back there and learns no edge. Channel 0 keeps no path (many connections share it): an onward hop there is not learnt.
 
+Since R83 (CORE-FWDCONN-R83, WEITER_CONNECT 3.7.4), an onward connect updates the channel's path at once. Its edge
+is learnt only when the next prompt or C text of the node names the reached call (`learn_onward_edge`). Otherwise
+the connect is "nicht eindeutig" and gives no edge.
+
 ### 4.2 Path per channel (D1)
 
 The snapshot `channels` gets the field `path` per channel: `[{call, kind, proven, since}]`, the current link last, at most `LIVE_PATH_HOPS` (32). A reset (disconnect) empties it. A GUI that starts while connections run (local restart, remote GUI) reads it instead of starting at "HOME".

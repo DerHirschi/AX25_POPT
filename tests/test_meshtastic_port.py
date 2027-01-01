@@ -122,7 +122,7 @@ class TestMeshtasticPortSetup(PortCase):
         self.assertEqual(len(logs.records), 1)
         self.assertIn("'meshtastic' not installed", logs.output[0])
         self.assertIn('-m pip install "meshtastic>=2.3"', logs.output[0])
-        self.assertIn('doc/meshtastic_install.txt', logs.output[0])
+        self.assertIn('doc/anleitungen/meshtastic_install.txt', logs.output[0])
 
     def test_no_target(self):
         with self.assertLogs('PoPT', level='ERROR') as logs:

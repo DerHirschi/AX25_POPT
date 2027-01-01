@@ -11,6 +11,22 @@ import time
 from core.routing.constants import RTT_CLASSES
 from core.routing.traffic import OVERHEAD_KINDS
 
+_LINK_TABLES = ('links', 'link_min', 'rtt', 'rtt_h', 'his_q')
+
+
+def _is_link_key(key) -> bool:
+    from core.routing.history import is_link_key        # history imports this module's users only: no cycle
+    return is_link_key(key)
+
+
+def _link_keys_only(rec: dict) -> dict:
+    """R83: the per-link tables without keys that are no call (a 'routes' line of the 'clear' events before R83,
+    'MD1AAA,' of a lock of several calls): the files stay as they are, the reader leaves them out"""
+    if not any(not _is_link_key(k) for t in _LINK_TABLES for k in (rec.get(t) or {})):
+        return rec
+    return dict(rec, **{t: {k: v for k, v in rec[t].items() if _is_link_key(k)}
+                        for t in _LINK_TABLES if isinstance(rec.get(t), dict)})
+
 # metric -> (counter kinds summed, per link possible)
 COUNT_METRICS = {
     'route_changes': (('route+', 'route-'), True),
@@ -41,7 +57,7 @@ ALL_LINK_METRICS = LINK_METRICS + R2_METRICS
 def merge_hours(hours: list[dict]) -> list[dict]:
     """One record per hour: counters summed, values of the later record, traffic summed."""
     merged = {}
-    for rec in sorted(hours, key=lambda r: r.get('t', 0)):
+    for rec in sorted((_link_keys_only(r) for r in hours), key=lambda r: r.get('t', 0)):
         key = rec.get('hour') or time.strftime('%Y-%m-%d %H', time.localtime(rec.get('t', 0)))
         old = merged.get(key)
         if old is None:
@@ -231,7 +247,8 @@ def recurring_hours(hours: list[dict], metric: str, link: str = '', min_days: in
 
 def links_in(hours: list[dict]) -> list[str]:
     return sorted({link for rec in hours
-                   for link in list(rec.get('links', {})) + list(rec.get('link_min', {})) + list(rec.get('rtt', {}))})
+                   for link in list(rec.get('links', {})) + list(rec.get('link_min', {})) + list(rec.get('rtt', {}))
+                   if _is_link_key(link)})
 
 
 def top_flapping(hours: list[dict], num: int = 20) -> list[dict]:

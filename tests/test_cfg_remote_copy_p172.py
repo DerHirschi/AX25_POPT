@@ -27,7 +27,8 @@ def mqtt(**over):
     return value
 
 
-CORE = mqtt(prefix='core', publish_interval_s=120, mqtt_pass=PASS)
+HOST = '192.0.2.20'             # RFC 5737: an address the core redacts (an unset one reaches the GUI as '')
+CORE = mqtt(prefix='core', publish_interval_s=120, mqtt_pass=PASS, host=HOST)
 LOCAL = mqtt(prefix='local', publish_interval_s=30, mqtt_pass='local-pw')
 
 
@@ -161,7 +162,7 @@ class TestRemoteMirror(unittest.TestCase):
         self.assertEqual((args['value']['mqtt_pass'], args['value']['host']), ('***', '***'))
         self.client.call(name, **args)
         self.assertTrue(self.wait(lambda: self.core_mqtt()['prefix'] == 'whole'))
-        self.assertEqual(self.core_mqtt()['mqtt_pass'], PASS)
+        self.assertEqual((self.core_mqtt()['mqtt_pass'], self.core_mqtt()['host']), (PASS, HOST))
 
     def test_an_area_never_read_is_never_sent(self):
         """ SECURITY>GUI-40: the load failed - the page shows the factory value; saving sends nothing (not a cfg.set
@@ -230,9 +231,10 @@ class TestLoaderShare(unittest.TestCase):
             self.assertTrue(TestRemoteMirror.wait(lambda: len(asked) >= 2))
             self.assertEqual(asked[:2], ['port_cfgs', 'stat_cfgs'])    # GUI-279: every config area, these first
             self.assertTrue(TestRemoteMirror.wait(lambda: 'digi_cfg' in asked))
-            self.assertNotIn('guestbook', asked)                # a data area: never ahead
-            mirror.get_CFG_by_key('guestbook')                  # ... asked by a window: in the loader
-            self.assertTrue(TestRemoteMirror.wait(lambda: 'guestbook' in asked))
+            self.assertNotIn('conn_history', asked)             # a data area: never ahead
+            mirror.get_CFG_by_key('conn_history')               # ... asked by a window: in the loader
+            self.assertTrue(TestRemoteMirror.wait(lambda: 'conn_history' in asked))
+            self.assertTrue(TestRemoteMirror.wait(lambda: 'guestbook' in asked))    # GCV-9: a config area, read
             self.assertFalse(any(threads))                      # all of it in the loader
             before = len(asked)
             mirror.get_digi_CFG()                               # read already: no request

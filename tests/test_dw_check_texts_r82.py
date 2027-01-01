@@ -91,12 +91,13 @@ def _file_texts(folder: str) -> set:
     with open(plain, 'w') as f:
         f.write('x' * 10)
     texts |= set(sum(dw._exe_files(missing), []) + sum(dw._exe_files(plain), []))
+    # the POSIX mode checks (Windows has none: exe_write_risk checks nothing there), their texts on every computer
     os.chmod(plain, 0o777)
-    texts |= set(sum(dw.exe_write_risk(plain), []))
+    texts |= set(sum(dw.exe_write_risk(plain, name='posix'), []))
     os.chmod(plain, 0o755)
     os.chmod(folder, 0o777)             # a folder anyone may write to, without the sticky bit
     try:
-        texts |= set(sum(dw.exe_write_risk(plain), []))
+        texts |= set(sum(dw.exe_write_risk(plain, name='posix'), []))
     finally:
         os.chmod(folder, stat.S_IRWXU)
     texts |= {'exe: [Errno 13] Permission denied'}             # exe_write_risk on an OSError

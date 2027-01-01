@@ -9,6 +9,7 @@ import math
 from datetime import datetime
 
 import cfg.units as units
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 UNIT_FMT = {
     'distance': units.fmt_distance,
@@ -104,7 +105,8 @@ def fmt_delta(delta) -> str:
 
 
 def bucket_labels(buckets, resolution: str) -> list:
-    fmt = {'minute': '%H:%M', 'hour': '%d.%m.\n%H:00', 'day': '%d.%m.%y'}.get(resolution, '%d.%m.\n%H:00')
+    fmt = date_fmt.pattern({'minute': '%H:%M', 'hour': '%d.%m.\n%H:00', 'day': '%d.%m.%y'}.get(
+        resolution, '%d.%m.\n%H:00'))
     return [datetime.fromtimestamp(b).strftime(fmt) for b in buckets]
 
 

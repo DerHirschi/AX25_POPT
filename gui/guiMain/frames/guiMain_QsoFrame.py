@@ -8,7 +8,7 @@ from tkinter import font as tkfont
 
 from cfg.constant import DEF_QSO_SYSMSG_BG, DEF_QSO_SYSMSG_FG, DEF_STAT_QSO_TX_COL, DEF_STAT_QSO_BG_COL, \
     DEF_STAT_QSO_RX_COL, TAG_QSO_PRP_STATUS_TX, CLR_QSO_PRP_STATUS_TX, CLR_QSO_PRP_STATUS_BG, TAG_QSO_PRP_STATUS_RX, \
-    CLR_QSO_PRP_STATUS_RX, PARAM_MAX_QSO_LEN, PARAM_MAX_MON_WIDTH
+    CLR_QSO_PRP_STATUS_RX, PARAM_MAX_QSO_LEN
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
@@ -17,12 +17,13 @@ from gui.gui_classes.guiCL_autoscroll import AutoScroll
 from gui.gui_classes.autoscroll_model import count_lines
 from gui.gui_classes.ansi_model import (AnsiDecoder, parse_style_tag, tag_options, wrap_segments, TagBudget, TAG_SEP,
                                         BOLD, ITALIC)
-from fnc.str_fnc import tk_filter_bad_chars, get_strTab, conv_time_DE_str, zeilenumbruch_lines, find_eol_in_str
+from fnc.str_fnc import tk_filter_bad_chars, get_strTab, find_eol_in_str
 from gui.boxmail.hook import feed as boxmail_feed
-from gui.guiMain.frames import text_font
+from gui.guiMain.frames import text_font, text_wrap
 from gui.guiMain.frames.qso_timestamp import Stamper
 from gui.guiMain.frames import qso_colours
 from gui.guiMain.ui_access import channel_snap, channel_state, core_query, mirror_of, snapshot
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 
 
@@ -38,6 +39,18 @@ class ConnView:
         self.my_call_str = self.my_call = self.to_call_str = ''
         self.user_db_ent = None
         self.is_incoming_conn = True        # unknown: the box mail observer leaves it out (fail closed)
+
+    def fill_entry(self, entry):
+        """ A12 / PRIO 169: an entry that carries its station (a fetched one of an ended connection, gone from
+        the snapshots) - own call and encoding from the entry, as the live rows would have given them """
+        from gui.guiMain.ui_streams_tk import F_ENC, F_MY_CALL
+        call = entry.get(F_MY_CALL)
+        if isinstance(call, str) and call:
+            self.my_call_str = call
+            self.my_call = call.split('-')[0]
+        enc = entry.get(F_ENC)
+        if isinstance(enc, str):
+            self.user_db_ent = SimpleNamespace(Encoding=enc) if enc else None
 
     def fill(self, row, state):
         """ row: snapshot channels, state: snapshot channel_states, both of this connection (uid); None: the
@@ -328,10 +341,12 @@ class QsoFrame(ttk.Frame):
             else:
                 data = str(entry.get('text', ''))
             tag = {'PRP_TX': TAG_QSO_PRP_STATUS_TX, 'PRP_RX': TAG_QSO_PRP_STATUS_RX}.get(kind, kind)
-            items.append((tag, data, str(entry.get('uid', ''))))
-        for tag, data, uid in items:
+            items.append((tag, data, str(entry.get('uid', '')), entry.get('time'), entry))
+        for tag, data, uid, stamp, entry in items:
             self._new_conn_clears(ch_id, uid)
-            self._spool_one(self.conn_view(ch_id, uid), ch_id, (tag, data))
+            view = self.conn_view(ch_id, uid)
+            view.fill_entry(entry)          # A12: an entry with its station wins (the snapshots forget ended ones)
+            self._spool_one(view, ch_id, (tag, data), stamp)
 
     def _new_conn_clears(self, ch_id: int, uid: str):
         """ PRIO 108 d (G2): the remote GUI's operator sees only the QSO of its own connection - a new connection
@@ -343,6 +358,12 @@ class QsoFrame(ttk.Frame):
         if not net_operator(self._gui_root):
             return
         self.clear_channel_qso(ch_id)
+
+    def qso_from_core(self):
+        """ A12 (user decision): the core gives the QSO history of every channel - each channel's own copy (from
+        gui_channel_vars, shown since the start) empty once, before the core's entries come """
+        for ch_id in [ch for ch in list(getattr(self._gui_root, 'channel_vars', {}) or {}) if ch]:
+            self.clear_channel_qso(ch_id)
 
     def clear_channel_qso(self, ch_id: int):
         """ the QSO of one channel empty: its buffer, and the window when it shows that channel """
@@ -356,10 +377,10 @@ class QsoFrame(ttk.Frame):
             self._qso_txt.delete('1.0', tk.END)
             self._qso_txt.configure(state='disabled')
 
-    def _spool_one(self, conn, ch_id, qso_data):
+    def _spool_one(self, conn, ch_id, qso_data, stamp=None):
         if qso_data[0] == 'SYS':
-            # Sys Msg (Link Setup, Connected to, ...)
-            self.sysMsg_to_qso_task(arg=(qso_data[1], ch_id))
+            # Sys Msg (Link Setup, Connected to, ...); A12: a line fetched later keeps the time the core gave it
+            self.sysMsg_to_qso_task(arg=(qso_data[1], ch_id, stamp))
         elif qso_data[0] in [TAG_QSO_PRP_STATUS_TX, TAG_QSO_PRP_STATUS_RX]:
             # PRP Msg (CLI-ESC Status)
             self._PRPstatus_to_qso_task(qso_data[1], ch_id, qso_data[0])
@@ -393,7 +414,7 @@ class QsoFrame(ttk.Frame):
         if self._gui_root.channel_index == conn.ch_index:
             # Max wide
             eol = find_eol_in_str(inp, default='\n')
-            inp = zeilenumbruch_lines(inp, PARAM_MAX_MON_WIDTH, eol)
+            inp = text_wrap.hard_wrap(inp, eol)             # PRIO 184 (rest a): 100 characters or none
             if any(style is not None for _seg, style in segments):     # plain text (also stamped): one insert
                 segments = wrap_segments(segments, inp, eol)
             else:
@@ -425,7 +446,7 @@ class QsoFrame(ttk.Frame):
                     Ch_var.new_tags.append(
                         (self._ansi_budget.tag(tag_name_tx, style), len(seg))
                     )
-            limit_ch_vars_output(Ch_var, PARAM_MAX_QSO_LEN)
+            limit_ch_vars_output(Ch_var, PARAM_MAX_QSO_LEN, text_wrap.width())
 
     def _tag_call(self, conn, ch_var, my_call_str: str, my_call: str) -> str:
         """ call of the colour tag of this connection's own call; not a station call (e.g. a local link uplink on
@@ -483,7 +504,7 @@ class QsoFrame(ttk.Frame):
 
             # Max wide
             eol = find_eol_in_str(out, default='\n')
-            out = zeilenumbruch_lines(out, PARAM_MAX_MON_WIDTH, eol)
+            out = text_wrap.hard_wrap(out, eol)
             if any(style is not None for _seg, style in segments):     # plain text (also stamped): one insert
                 segments = wrap_segments(segments, out, eol)
             else:
@@ -527,7 +548,7 @@ class QsoFrame(ttk.Frame):
                     Ch_var.new_tags.append(
                         (self._ansi_budget.tag(tag_name_rx, style), len(seg))
                     )
-            limit_ch_vars_output(Ch_var, PARAM_MAX_QSO_LEN)
+            limit_ch_vars_output(Ch_var, PARAM_MAX_QSO_LEN, text_wrap.width())
         Ch_var.rx_beep_tr = True
 
     # ================================
@@ -561,11 +582,12 @@ class QsoFrame(ttk.Frame):
 
     # ================================
     def sysMsg_to_qso_task(self, arg: tuple):
-        data, ch_index = arg
+        data, ch_index = arg[0], arg[1]
+        stamp = arg[2] if len(arg) > 2 and isinstance(arg[2], (int, float)) and arg[2] > 0 else None
         if not data or not ch_index:
             return
         data = data.replace('\r', '')
-        data = f"\n    <{conv_time_DE_str()}>\n" + data + '\n'
+        data = f"\n    <{date_fmt.de_str(stamp)}>\n" + data + '\n'
         data = tk_filter_bad_chars(data)
         ch_vars = self._gui_root.get_ch_var(ch_index=ch_index)
         tag_name = 'SYS-MSG'
@@ -595,7 +617,7 @@ class QsoFrame(ttk.Frame):
             ch_vars.new_tags.append(
                 (tag_name, len(data))
             )
-            limit_ch_vars_output(ch_vars, PARAM_MAX_QSO_LEN)
+            limit_ch_vars_output(ch_vars, PARAM_MAX_QSO_LEN, text_wrap.width())
             ch_vars.new_data_tr = True
         ch_vars.rx_beep_tr = True
         self._gui_root.ch_status_update()
@@ -610,7 +632,7 @@ class QsoFrame(ttk.Frame):
         if self._gui_root.channel_index == ch_index:
             # Max wide
             eol = find_eol_in_str(data, default='\n')
-            data = zeilenumbruch_lines(data, PARAM_MAX_MON_WIDTH, eol)
+            data = text_wrap.hard_wrap(data, eol)
 
             was_at_end = self._scroller.at_end()
             self._qso_txt.configure(state="normal")
@@ -630,7 +652,7 @@ class QsoFrame(ttk.Frame):
             ch_vars.new_tags.append(
                 (tag_name, len(data))
             )
-            limit_ch_vars_output(ch_vars, PARAM_MAX_QSO_LEN)
+            limit_ch_vars_output(ch_vars, PARAM_MAX_QSO_LEN, text_wrap.width())
             ch_vars.new_data_tr = True
         ch_vars.rx_beep_tr = True
         self._gui_root.ch_status_update()

@@ -58,11 +58,13 @@ WINDOW_METHODS = tuple(sorted({m for pair in ALARM_METHODS.values() for m in pai
                              {m for ms in SNAPSHOT_METHODS.values() for m in ms} | {
     'sysMsg_to_qso', 'sysMsg_to_monitor', 'resetHome_LivePath_plot', 'add_LivePath_plot', 'set_port_block_warning',
     'get_ais_mon_gui', 'update_aprs_msg_win', 'add_save_all_data_task', 'init_popt_remote',
-    'remote_monitor_update_gui', 'prp_response_update', 'set_peer_ansi'}))
+    'remote_monitor_update_gui', 'prp_response_update', 'set_peer_ansi', 'text_variant_changed',
+    'charset_auto'}))
 
 
 STATS_READY_METHOD = 'stats_ready'     # a window with stats_ready(kind, provider) asks stats.cached again
 BBS_CHANGED_METHOD = 'bbs_changed'     # S3.4b point 4: a window with bbs_changed(what) renews what it keeps
+CMD_LOG_METHOD = 'cmd_log_row'         # PRIO 184 (rest c): a window with cmd_log_row(row, dropped) shows the command
 
 
 def open_toplevels(root) -> list:
@@ -304,6 +306,10 @@ class TkUiCollector:
         that channel's ANSI display on (set_peer_ansi: DEV-GUI-2; the sysop may switch it off again) """
         self._call('set_peer_ansi', ch_id=f.get('ch_id'), uid=f.get('uid', ''), gen=f.get('gen'))
 
+    def _ev_charset_auto(self, f: dict):
+        """ GCV-55: the charset of a station was found from its text - a short note in the lower status bar """
+        self._call('charset_auto', call=f.get('call', ''), enc=f.get('enc', ''))
+
     def _ev_channel_changed(self, f: dict):
         method = CHANNEL_METHODS.get(f.get('what'))
         if method is None:
@@ -406,7 +412,18 @@ class TkUiCollector:
 
     def _ev_client_state(self, f: dict):
         """ PRIO 137: the remote GUI's NetClient tells every subscriber its login state; the session
-        (gui/remote_connect/session.py) and the snapshot versions (ui_snap_versions) follow it - nothing to do here """
+        (gui/remote_connect/session.py) and the snapshot versions (ui_snap_versions) follow it.
+        GUI-2-176 (R83): a new login on the same client (relogin - the core may have started again) ends what still
+        waits for an answer of the old login (slow-query waiters keyed by its job ids), reads the station's config
+        again and draws the main window anew as after lost events (resync) """
+        if f.get('state') != 'connected' or f.get('why') != 'relogin':
+            return
+        self.lost_client()
+        mirror = getattr(self._gui, 'cfg_mirror', None)
+        fnc = getattr(mirror, 'logged_in_again', None)
+        if callable(fnc):
+            fnc()
+        self._ev_resync({'dropped': 0})
 
     def _ev_notify_waiting(self, f: dict):
         """ S3.4b: the core has messages for the popup window; the next GUI tasker round takes them """
@@ -464,6 +481,20 @@ class TkUiCollector:
         """ S2 (DEV-Statistik): a stats.cached refresh is done - every open window with stats_ready(kind, provider)
         hears it and asks again (first the WX window of DEV-APRS, KOORDINATION>GUI-171); the others ignore it """
         self._to_windows(STATS_READY_METHOD, str(f.get('kind') or ''), str(f.get('provider') or ''))
+
+    def _ev_pre_changed(self, f: dict):
+        """ A12 / PRIO 169 b: another GUI wrote a channel's pre-write text (pre.set) - the main window takes it, or
+        shows a hint while its field has the focus (gui/guiMain/pre_share.py) """
+        self._call('pre_changed', f.get('ch_id'), f.get('rev'), f.get('by') or '')
+
+    def _ev_text_variant(self, f: dict):
+        """ PRIO 184 (rest b1): the active station text variant changed (CLI, GUI, DX mode, AFK) - the combobox of
+        the side frame's global tab asks text.variants again """
+        self._call('text_variant_changed', str(f.get('call') or ''))
+
+    def _ev_cmd_log(self, f: dict):
+        """ PRIO 184 (rest c): a CLI command (core/cmdlog_ui_port) - the window 'Command log' shows it live """
+        self._to_windows(CMD_LOG_METHOD, f.get('row'), f.get('dropped') or 0)
 
     def _to_windows(self, method: str, *args):
         """ every open window with the method hears the event """

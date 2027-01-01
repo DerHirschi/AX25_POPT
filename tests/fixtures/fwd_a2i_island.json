@@ -1,0 +1,1322 @@
+{
+ "titel": "A2-I Interop-Insel TEST02 (CORE-299): Mitschnitte der Weiter-Connects an LinBPQ, Xnet, XRouter, TNN",
+ "quelle": "Probe DEV-Core 31.12., Insel ix (netns, nur Testrufzeichen MD4/MD5, kein Live-Netz); tx = von uns gesendete Zeile, rx = Daten eines Frames wie empfangen, t = Sekunden ab Verbindung",
+ "knoten": {
+  "MD5LBQ": "LinBPQ (Alias LBQ5)",
+  "MD5XNT": "Xnet (Alias XNT5)",
+  "MD5XRT": "XRouter (Alias XRT5)",
+  "MD5TNN": "TNN (Alias TNN5)",
+  "MD4USR": "nicht erreichbarer Nutzer",
+  "MD5BSY": "Stand-in DEV-TestBBS: antwortet auf SABM mit DM (besetzt)",
+  "MD5DSC": "Stand-in: UA, eine Zeile, nach 12 s DISC (Gegenstelle beendet)",
+  "MD5CTX": "Stand-in: UA, nur ein C-Text, bleibt verbunden",
+  "MD5SIL": "Stand-in: UA, eine Zeile, danach keine Antwort mehr (T1/N2 beim Knoten)"
+ },
+ "faelle": {
+  "A_LBQ5": {
+   "start": "MD5LBQ",
+   "steps": [
+    [
+     "rx",
+     0.03,
+     "MD5LBQ LinBPQ Testknoten - ? fuer Befehle \r"
+    ],
+    [
+     "tx",
+     2.02,
+     "C MD4USR"
+    ],
+    [
+     "rx",
+     2.05,
+     "LBQ5:MD5LBQ} Downlink connect needs port number - C P CALLSIGN\r"
+    ]
+   ]
+  },
+  "A_MD5XNT": {
+   "start": "MD5XNT",
+   "steps": [
+    [
+     "rx",
+     0.0,
+     "(X)NET/LINUX V1.39\r=>"
+    ],
+    [
+     "tx",
+     2.0,
+     "C MD4USR"
+    ],
+    [
+     "rx",
+     2.0,
+     "\rlink setup (1)...\r"
+    ],
+    [
+     "rx",
+     19.89,
+     "*** link failure with MD4USR\r\r*** reconnected to MD5XNT\r=>"
+    ],
+    [
+     "rx",
+     92.0,
+     "\r=>"
+    ]
+   ]
+  },
+  "A_XRT5": {
+   "start": "MD5XRT",
+   "steps": [
+    [
+     "rx",
+     0.01,
+     "MD5XRT XRouter Testknoten (Insel)\r"
+    ],
+    [
+     "tx",
+     2.01,
+     "C MD4USR"
+    ],
+    [
+     "rx",
+     2.02,
+     "\rMD5XRT:XRT5} Port number required, syntax: C # CALLSIGN\rUse P to list ports\r"
+    ],
+    [
+     "rx",
+     92.02,
+     "\rMD5XRT:XRT5} () Invalid command - enter ? for command list\r"
+    ]
+   ]
+  },
+  "B2_LBQ5": {
+   "start": "MD5LBQ",
+   "steps": [
+    [
+     "rx",
+     0.03,
+     "MD5LBQ LinBPQ Testknoten - ? fuer Befehle \r"
+    ],
+    [
+     "tx",
+     1.02,
+     "C 1 MD4USR"
+    ],
+    [
+     "rx",
+     51.69,
+     "LBQ5:MD5LBQ} Failure with MD4USR\r"
+    ]
+   ]
+  },
+  "B3_LBQ5": {
+   "start": "MD5LBQ",
+   "steps": [
+    [
+     "rx",
+     0.03,
+     "MD5LBQ LinBPQ Testknoten - ? fuer Befehle \r"
+    ],
+    [
+     "tx",
+     1.02,
+     "C XNT5"
+    ],
+    [
+     "tx",
+     11.02,
+     "C MD4USR"
+    ],
+    [
+     "rx",
+     11.05,
+     "LBQ5:MD5LBQ} Downlink connect needs port number - C P CALLSIGN\r"
+    ],
+    [
+     "tx",
+     51.02,
+     "Q"
+    ],
+    [
+     "ev",
+     51.13,
+     "DISC"
+    ],
+    [
+     "ev",
+     59.02,
+     "closed"
+    ]
+   ]
+  },
+  "B_LBQ5": {
+   "start": "MD5LBQ",
+   "steps": [
+    [
+     "rx",
+     0.03,
+     "MD5LBQ LinBPQ Testknoten - ? fuer Befehle \r"
+    ],
+    [
+     "tx",
+     1.02,
+     "C 1 MD4USR"
+    ],
+    [
+     "tx",
+     46.02,
+     "C TNN5"
+    ],
+    [
+     "rx",
+     46.23,
+     "LBQ5:MD5LBQ} Connected to TNN5:MD5TNN\r"
+    ],
+    [
+     "rx",
+     46.26,
+     "\rMD5POP de MD5TNN (17:29)>"
+    ],
+    [
+     "tx",
+     61.02,
+     "C MD4USR"
+    ],
+    [
+     "rx",
+     61.15,
+     "TNN5:MD5TNN> Failure with MD4USR\rNode / User unknown! Please specify port, if MD4USR is a User:\rCONNECT MD4USR axip\rCONNECT MD4USR kiss\rMD5POP de MD5TNN (17:30)>"
+    ],
+    [
+     "tx",
+     121.02,
+     "Q"
+    ],
+    [
+     "rx",
+     121.43,
+     "\r73 de MD5TNN\r"
+    ],
+    [
+     "tx",
+     131.02,
+     "C XNT5"
+    ],
+    [
+     "ev",
+     131.18,
+     "DISC"
+    ],
+    [
+     "ev",
+     146.02,
+     "closed"
+    ]
+   ]
+  },
+  "C_R1": {
+   "start": "MD5LBQ",
+   "steps": [
+    [
+     "rx",
+     0.03,
+     "MD5LBQ LinBPQ Testknoten - ? fuer Befehle \r"
+    ],
+    [
+     "tx",
+     1.02,
+     "C XNT5"
+    ]
+   ]
+  },
+  "C_R2": {
+   "start": "MD5XRT",
+   "steps": [
+    [
+     "rx",
+     0.01,
+     "MD5XRT XRouter Testknoten (Insel)\r"
+    ],
+    [
+     "tx",
+     1.01,
+     "C 1 MD4USR"
+    ],
+    [
+     "rx",
+     1.02,
+     "\rMD5XRT:XRT5} Trying MD4USR...\r"
+    ],
+    [
+     "rx",
+     31.23,
+     "\rMD5XRT:XRT5} Failure with MD4USR\r"
+    ],
+    [
+     "rx",
+     121.01,
+     "\rMD5XRT:XRT5} () Invalid command - enter ? for command list\r"
+    ]
+   ]
+  },
+  "C_R3": {
+   "start": "MD5XRT",
+   "steps": [
+    [
+     "rx",
+     0.0,
+     "MD5XRT XRouter Testknoten (Insel)\r"
+    ],
+    [
+     "tx",
+     1.0,
+     "C TNN5"
+    ],
+    [
+     "rx",
+     1.01,
+     "\rMD5XRT:XRT5} Trying MD5TNN...\r"
+    ],
+    [
+     "rx",
+     1.21,
+     "\rMD5XRT:XRT5} Connected to MD5TNN\r"
+    ],
+    [
+     "rx",
+     1.22,
+     "\rMD5POP de MD5TNN (17:39)>"
+    ],
+    [
+     "tx",
+     16.0,
+     "C MD4USR axip"
+    ],
+    [
+     "rx",
+     17.1,
+     "TNN5:MD5TNN> Failure with AXIP\rNode / User unknown! Please specify port, if AXIP is a User:\rCONNECT AXIP axip\rCONNECT AXIP kiss\rMD5POP de MD5TNN (17:39)>"
+    ],
+    [
+     "tx",
+     136.0,
+     "Q"
+    ],
+    [
+     "rx",
+     137.31,
+     "\r73 de MD5TNN\r"
+    ],
+    [
+     "ev",
+     137.64,
+     "DISC"
+    ],
+    [
+     "ev",
+     156.01,
+     "closed"
+    ]
+   ]
+  },
+  "C_R4": {
+   "start": "MD5XNT",
+   "steps": [
+    [
+     "rx",
+     0.0,
+     "(X)NET/LINUX V1.39\r=>"
+    ],
+    [
+     "tx",
+     1.0,
+     "C LBQ5"
+    ],
+    [
+     "rx",
+     1.0,
+     "\rInterlink setup...\r"
+    ],
+    [
+     "rx",
+     1.02,
+     "*** connected to MD5LBQ\r"
+    ],
+    [
+     "rx",
+     1.03,
+     "MD5LBQ LinBPQ Testknoten - ? fuer Befehle \r"
+    ],
+    [
+     "tx",
+     21.0,
+     "C 1 MD4USR"
+    ],
+    [
+     "rx",
+     71.73,
+     "LBQ5:MD5LBQ} Failure with MD4USR\r"
+    ],
+    [
+     "tx",
+     101.0,
+     "B"
+    ],
+    [
+     "rx",
+     101.03,
+     "\r*** reconnected to MD5XNT\r=>"
+    ],
+    [
+     "rx",
+     121.0,
+     "\r=>"
+    ]
+   ]
+  },
+  "C_R5": {
+   "start": "MD5XNT",
+   "steps": [
+    [
+     "rx",
+     0.01,
+     "(X)NET/LINUX V1.39\r=>"
+    ],
+    [
+     "tx",
+     1.0,
+     "C TNN5"
+    ],
+    [
+     "rx",
+     1.0,
+     "\rInterlink setup...\r"
+    ],
+    [
+     "rx",
+     1.32,
+     "*** connected to MD5TNN\r"
+    ],
+    [
+     "rx",
+     1.34,
+     "\rMD5POP de MD5TNN (17:44)>"
+    ],
+    [
+     "tx",
+     21.0,
+     "C MD4USR axip"
+    ],
+    [
+     "rx",
+     21.43,
+     "TNN5:MD5TNN> Failure with AXIP\rNode / User unknown! Please specify port, if AXIP is a User:\rCONNECT AXIP axip\rCONNECT AXIP kiss\rMD5POP de MD5TNN (17:44)>"
+    ],
+    [
+     "tx",
+     141.0,
+     "Q"
+    ],
+    [
+     "rx",
+     141.25,
+     "\r73 de MD5TNN\r"
+    ],
+    [
+     "rx",
+     144.48,
+     "\r*** reconnected to MD5XNT\r=>"
+    ],
+    [
+     "rx",
+     161.01,
+     "\r=>"
+    ]
+   ]
+  },
+  "C_R6": {
+   "start": "MD5LBQ",
+   "steps": [
+    [
+     "rx",
+     0.03,
+     "MD5LBQ LinBPQ Testknoten - ? fuer Befehle \r"
+    ],
+    [
+     "tx",
+     1.02,
+     "C TNN5"
+    ],
+    [
+     "rx",
+     1.41,
+     "LBQ5:MD5LBQ} Connected to TNN5:MD5TNN\r"
+    ],
+    [
+     "rx",
+     1.44,
+     "\rMD5POP de MD5TNN (17:47)>"
+    ],
+    [
+     "tx",
+     11.02,
+     "C MD4USR axip"
+    ],
+    [
+     "rx",
+     11.24,
+     "TNN5:MD5TNN> Failure with AXIP\rNode / User unknown! Please specify port, if AXIP is a User:\rCONNECT AXIP axip\rCONNECT AXIP kiss\rMD5POP de MD5TNN (17:47)>"
+    ],
+    [
+     "tx",
+     131.02,
+     "Q"
+    ],
+    [
+     "rx",
+     131.35,
+     "\r73 de MD5TNN\r"
+    ]
+   ]
+  },
+  "C_R7": {
+   "start": "MD5XRT",
+   "steps": [
+    [
+     "rx",
+     0.01,
+     "MD5XRT XRouter Testknoten (Insel)\r"
+    ],
+    [
+     "tx",
+     1.01,
+     "C TNN5"
+    ],
+    [
+     "rx",
+     1.01,
+     "\rMD5XRT:XRT5} Trying MD5TNN...\r"
+    ],
+    [
+     "rx",
+     1.07,
+     "\rMD5XRT:XRT5} Connected to MD5TNN\r"
+    ],
+    [
+     "rx",
+     1.08,
+     "\rMD5POP de MD5TNN (17:49)>"
+    ],
+    [
+     "tx",
+     11.01,
+     "C LBQ5"
+    ],
+    [
+     "rx",
+     12.12,
+     "TNN5:MD5TNN> Interlink setup (axip) ...\r"
+    ],
+    [
+     "rx",
+     12.42,
+     "*** Connected to LBQ5:MD5LBQ\r"
+    ],
+    [
+     "rx",
+     12.43,
+     "MD5LBQ LinBPQ Testknoten - ? fuer Befehle \r"
+    ],
+    [
+     "tx",
+     31.01,
+     "C 1 MD4USR"
+    ],
+    [
+     "tx",
+     101.01,
+     "B"
+    ],
+    [
+     "tx",
+     121.01,
+     "Q"
+    ]
+   ]
+  },
+  "C_R8": {
+   "start": "MD5XNT",
+   "steps": [
+    [
+     "rx",
+     0.01,
+     "(X)NET/LINUX V1.39\r=>"
+    ],
+    [
+     "tx",
+     1.0,
+     "C TNN5"
+    ],
+    [
+     "rx",
+     1.0,
+     "\rlink setup (1)...\r"
+    ],
+    [
+     "tx",
+     16.0,
+     "C XRT5"
+    ],
+    [
+     "rx",
+     16.0,
+     "\r*** reconnected to MD5XNT\r=>"
+    ],
+    [
+     "tx",
+     36.0,
+     "B"
+    ],
+    [
+     "rx",
+     36.01,
+     "\rbbs is not active.\r=>"
+    ],
+    [
+     "tx",
+     56.0,
+     "Q"
+    ],
+    [
+     "rx",
+     56.01,
+     "\r73!\r"
+    ],
+    [
+     "ev",
+     56.01,
+     "DISC"
+    ],
+    [
+     "ev",
+     76.0,
+     "closed"
+    ]
+   ]
+  },
+  "TB_X1": {
+   "start": "MD5XNT",
+   "was": "Xnet, C an besetzte Station (DM)",
+   "steps": [
+    [
+     "rx",
+     0.0,
+     "(X)NET/LINUX V1.39\r=>"
+    ],
+    [
+     "tx",
+     1.0,
+     "C MD5BSY"
+    ],
+    [
+     "rx",
+     1.0,
+     "\rlink setup (1)...\r"
+    ],
+    [
+     "rx",
+     1.0,
+     "*** busy from MD5BSY\r\r*** reconnected to MD5XNT\r=>"
+    ],
+    [
+     "tx",
+     26.0,
+     ""
+    ],
+    [
+     "rx",
+     26.0,
+     "\r=>"
+    ],
+    [
+     "ev",
+     28.0,
+     "UA"
+    ]
+   ],
+   "gegenstelle": [
+    [
+     1.0,
+     "frame MD5BSY<MD5POP v MD5XNT ctl 3f from .0.2:10099"
+    ],
+    [
+     1.0,
+     "MD5BSY<MD5POP SABM -> DM"
+    ]
+   ]
+  },
+  "TB_X2": {
+   "start": "MD5XNT",
+   "was": "Xnet, Gegenstelle trennt nach 12 s",
+   "steps": [
+    [
+     "rx",
+     0.0,
+     "(X)NET/LINUX V1.39\r=>"
+    ],
+    [
+     "tx",
+     1.0,
+     "C MD5DSC"
+    ],
+    [
+     "rx",
+     1.0,
+     "\rlink setup (1)...\r"
+    ],
+    [
+     "rx",
+     1.0,
+     "*** connected to MD5DSC\r"
+    ],
+    [
+     "rx",
+     2.01,
+     "MD5DSC Testgegenstelle\r"
+    ],
+    [
+     "rx",
+     14.01,
+     "\r*** reconnected to MD5XNT\r=>"
+    ],
+    [
+     "tx",
+     26.0,
+     ""
+    ],
+    [
+     "rx",
+     26.0,
+     "\r=>"
+    ],
+    [
+     "ev",
+     28.0,
+     "UA"
+    ]
+   ],
+   "gegenstelle": [
+    [
+     1.0,
+     "frame MD5DSC<MD5POP v MD5XNT ctl 3f from .0.2:10099"
+    ],
+    [
+     1.0,
+     "MD5DSC<MD5POP SABM"
+    ],
+    [
+     14.01,
+     "MD5DSC<MD5POP DISC (far end ends)"
+    ],
+    [
+     14.01,
+     "MD5DSC<MD5POP UA"
+    ]
+   ]
+  },
+  "TB_X3": {
+   "start": "MD5XNT",
+   "was": "Xnet, Gegenstelle nur mit C-Text",
+   "steps": [
+    [
+     "rx",
+     0.0,
+     "(X)NET/LINUX V1.39\r=>"
+    ],
+    [
+     "tx",
+     1.0,
+     "C MD5CTX"
+    ],
+    [
+     "rx",
+     1.0,
+     "\rlink setup (1)...\r"
+    ],
+    [
+     "rx",
+     1.0,
+     "*** connected to MD5CTX\r"
+    ],
+    [
+     "rx",
+     2.01,
+     "Hallo, hier ist die Station von MD5CTX.\r"
+    ],
+    [
+     "tx",
+     16.0,
+     "Q"
+    ],
+    [
+     "tx",
+     21.0,
+     ""
+    ],
+    [
+     "ev",
+     23.0,
+     "UA"
+    ]
+   ],
+   "gegenstelle": [
+    [
+     1.0,
+     "frame MD5CTX<MD5POP v MD5XNT ctl 3f from .0.2:10099"
+    ],
+    [
+     1.0,
+     "MD5CTX<MD5POP SABM"
+    ],
+    [
+     16.0,
+     "MD5CTX<MD5POP Q\r"
+    ],
+    [
+     21.0,
+     "MD5CTX<MD5POP \r"
+    ],
+    [
+     23.0,
+     "MD5CTX<MD5POP UA"
+    ]
+   ]
+  },
+  "TB_X4": {
+   "start": "MD5XNT",
+   "was": "Xnet, Gegenstelle verstummt (T1/N2)",
+   "steps": [
+    [
+     "rx",
+     0.01,
+     "(X)NET/LINUX V1.39\r=>"
+    ],
+    [
+     "tx",
+     1.0,
+     "C MD5SIL"
+    ],
+    [
+     "rx",
+     1.0,
+     "\rlink setup (1)...\r"
+    ],
+    [
+     "rx",
+     1.0,
+     "*** connected to MD5SIL\r"
+    ],
+    [
+     "rx",
+     2.0,
+     "MD5SIL Testgegenstelle, verstummt gleich\r"
+    ],
+    [
+     "tx",
+     6.0,
+     "Textzeile an die verstummte Gegenstelle 0123456789 0123456789 0123456789"
+    ],
+    [
+     "tx",
+     6.0,
+     "Textzeile an die verstummte Gegenstelle 0123456789 0123456789 0123456789"
+    ],
+    [
+     "rx",
+     23.92,
+     "*** link failure with MD5SIL\r\r*** reconnected to MD5XNT\r=>"
+    ],
+    [
+     "tx",
+     206.0,
+     ""
+    ],
+    [
+     "rx",
+     206.0,
+     "\r=>"
+    ],
+    [
+     "ev",
+     208.0,
+     "UA"
+    ]
+   ],
+   "gegenstelle": [
+    [
+     1.0,
+     "frame MD5SIL<MD5POP v MD5XNT ctl 3f from .0.2:10099"
+    ],
+    [
+     1.0,
+     "MD5SIL<MD5POP SABM"
+    ],
+    [
+     4.0,
+     "MD5SIL<MD5POP mute (answers nothing from now on)"
+    ]
+   ]
+  },
+  "TB_R1": {
+   "start": "MD5XRT",
+   "was": "XRouter, C 1 an besetzte Station (DM)",
+   "steps": [
+    [
+     "rx",
+     0.01,
+     "MD5XRT XRouter Testknoten (Insel)\r"
+    ],
+    [
+     "tx",
+     1.01,
+     "C 1 MD5BSY"
+    ],
+    [
+     "rx",
+     1.02,
+     "\rMD5XRT:XRT5} Trying MD5BSY...\r"
+    ],
+    [
+     "rx",
+     1.03,
+     "\rMD5XRT:XRT5} Failure with MD5BSY\r"
+    ],
+    [
+     "tx",
+     26.01,
+     ""
+    ],
+    [
+     "rx",
+     26.02,
+     "\rMD5XRT:XRT5} () Invalid command - enter ? for command list\r"
+    ],
+    [
+     "ev",
+     28.02,
+     "UA"
+    ]
+   ],
+   "gegenstelle": [
+    [
+     1.02,
+     "frame MD5BSY<MD5POP-15 ctl 3f from .0.2:10093"
+    ],
+    [
+     1.02,
+     "MD5BSY<MD5POP-15 SABM -> DM"
+    ]
+   ]
+  },
+  "TB_R2": {
+   "start": "MD5XRT",
+   "was": "XRouter, Gegenstelle trennt nach 12 s",
+   "steps": [
+    [
+     "rx",
+     0.01,
+     "MD5XRT XRouter Testknoten (Insel)\r"
+    ],
+    [
+     "tx",
+     1.01,
+     "C 1 MD5DSC"
+    ],
+    [
+     "rx",
+     1.01,
+     "\rMD5XRT:XRT5} Trying MD5DSC...\r"
+    ],
+    [
+     "rx",
+     1.02,
+     "\rMD5XRT:XRT5} Connected to MD5DSC\r"
+    ],
+    [
+     "rx",
+     2.02,
+     "MD5DSC Testgegenstelle\r"
+    ],
+    [
+     "ev",
+     14.02,
+     "DISC"
+    ],
+    [
+     "ev",
+     26.01,
+     "closed"
+    ]
+   ],
+   "gegenstelle": [
+    [
+     1.01,
+     "frame MD5DSC<MD5POP-15 ctl 3f from .0.2:10093"
+    ],
+    [
+     1.01,
+     "MD5DSC<MD5POP-15 SABM"
+    ],
+    [
+     14.01,
+     "MD5DSC<MD5POP-15 DISC (far end ends)"
+    ],
+    [
+     14.01,
+     "MD5DSC<MD5POP-15 UA"
+    ]
+   ]
+  },
+  "TB_R3": {
+   "start": "MD5XRT",
+   "was": "XRouter, Gegenstelle nur mit C-Text",
+   "steps": [
+    [
+     "rx",
+     0.01,
+     "MD5XRT XRouter Testknoten (Insel)\r"
+    ],
+    [
+     "tx",
+     1.01,
+     "C 1 MD5CTX"
+    ],
+    [
+     "rx",
+     1.02,
+     "\rMD5XRT:XRT5} Trying MD5CTX...\r"
+    ],
+    [
+     "rx",
+     1.03,
+     "\rMD5XRT:XRT5} Connected to MD5CTX\r"
+    ],
+    [
+     "rx",
+     2.03,
+     "Hallo, hier ist die Station von MD5CTX.\r"
+    ],
+    [
+     "tx",
+     16.01,
+     ""
+    ],
+    [
+     "ev",
+     18.01,
+     "UA"
+    ]
+   ],
+   "gegenstelle": [
+    [
+     1.02,
+     "frame MD5CTX<MD5POP-15 ctl 3f from .0.2:10093"
+    ],
+    [
+     1.02,
+     "MD5CTX<MD5POP-15 SABM"
+    ],
+    [
+     17.03,
+     "MD5CTX<MD5POP-15 \r"
+    ],
+    [
+     18.02,
+     "MD5CTX<MD5POP-15 DISC"
+    ]
+   ]
+  },
+  "TB_R4": {
+   "start": "MD5XRT",
+   "was": "XRouter, Gegenstelle verstummt (T1/N2)",
+   "steps": [
+    [
+     "rx",
+     0.01,
+     "MD5XRT XRouter Testknoten (Insel)\r"
+    ],
+    [
+     "tx",
+     1.01,
+     "C 1 MD5SIL"
+    ],
+    [
+     "rx",
+     1.02,
+     "\rMD5XRT:XRT5} Trying MD5SIL...\r"
+    ],
+    [
+     "rx",
+     1.03,
+     "\rMD5XRT:XRT5} Connected to MD5SIL\r"
+    ],
+    [
+     "rx",
+     2.02,
+     "MD5SIL Testgegenstelle, verstummt gleich\r"
+    ],
+    [
+     "tx",
+     6.01,
+     "Textzeile an die verstummte Gegenstelle 0123456789 0123456789 0123456789"
+    ],
+    [
+     "tx",
+     6.01,
+     "Textzeile an die verstummte Gegenstelle 0123456789 0123456789 0123456789"
+    ],
+    [
+     "ev",
+     40.33,
+     "DISC"
+    ],
+    [
+     "ev",
+     206.01,
+     "closed"
+    ]
+   ],
+   "gegenstelle": [
+    [
+     1.02,
+     "frame MD5SIL<MD5POP-15 ctl 3f from .0.2:10093"
+    ],
+    [
+     1.02,
+     "MD5SIL<MD5POP-15 SABM"
+    ],
+    [
+     4.02,
+     "MD5SIL<MD5POP-15 mute (answers nothing from now on)"
+    ]
+   ]
+  },
+  "TB_L1": {
+   "start": "MD5LBQ",
+   "was": "LinBPQ, C 1 an besetzte Station (DM)",
+   "steps": [
+    [
+     "rx",
+     0.03,
+     "MD5LBQ LinBPQ Testknoten - ? fuer Befehle \r"
+    ],
+    [
+     "tx",
+     1.02,
+     "C 1 MD5BSY"
+    ],
+    [
+     "rx",
+     1.08,
+     "LBQ5:MD5LBQ} Busy from MD5BSY\r"
+    ],
+    [
+     "tx",
+     26.02,
+     ""
+    ],
+    [
+     "ev",
+     28.04,
+     "UA"
+    ]
+   ],
+   "gegenstelle": [
+    [
+     1.04,
+     "frame MD5BSY<MD5POP-15 ctl 3f from .0.2:10094"
+    ],
+    [
+     1.04,
+     "MD5BSY<MD5POP-15 SABM -> DM"
+    ]
+   ]
+  },
+  "TB_L2": {
+   "start": "MD5LBQ",
+   "was": "LinBPQ, Gegenstelle trennt nach 12 s",
+   "steps": [
+    [
+     "rx",
+     0.03,
+     "MD5LBQ LinBPQ Testknoten - ? fuer Befehle \r"
+    ],
+    [
+     "tx",
+     1.02,
+     "C 1 MD5DSC"
+    ],
+    [
+     "rx",
+     1.08,
+     "LBQ5:MD5LBQ} Connected to MD5DSC\r"
+    ],
+    [
+     "rx",
+     2.08,
+     "MD5DSC Testgegenstelle\r"
+    ],
+    [
+     "ev",
+     14.09,
+     "DISC"
+    ],
+    [
+     "ev",
+     26.02,
+     "closed"
+    ]
+   ],
+   "gegenstelle": [
+    [
+     1.04,
+     "frame MD5DSC<MD5POP-15 ctl 3f from .0.2:10094"
+    ],
+    [
+     1.04,
+     "MD5DSC<MD5POP-15 SABM"
+    ],
+    [
+     14.05,
+     "MD5DSC<MD5POP-15 DISC (far end ends)"
+    ],
+    [
+     14.06,
+     "MD5DSC<MD5POP-15 UA"
+    ]
+   ]
+  },
+  "TB_L3": {
+   "start": "MD5LBQ",
+   "was": "LinBPQ, Gegenstelle nur mit C-Text",
+   "steps": [
+    [
+     "rx",
+     0.03,
+     "MD5LBQ LinBPQ Testknoten - ? fuer Befehle \r"
+    ],
+    [
+     "tx",
+     1.02,
+     "C 1 MD5CTX"
+    ],
+    [
+     "rx",
+     1.09,
+     "LBQ5:MD5LBQ} Connected to MD5CTX\r"
+    ],
+    [
+     "rx",
+     2.08,
+     "Hallo, hier ist die Station von MD5CTX.\r"
+    ],
+    [
+     "tx",
+     16.02,
+     "B"
+    ],
+    [
+     "tx",
+     21.02,
+     ""
+    ],
+    [
+     "ev",
+     23.04,
+     "UA"
+    ]
+   ],
+   "gegenstelle": [
+    [
+     1.04,
+     "frame MD5CTX<MD5POP-15 ctl 3f from .0.2:10094"
+    ],
+    [
+     1.04,
+     "MD5CTX<MD5POP-15 SABM"
+    ],
+    [
+     16.05,
+     "MD5CTX<MD5POP-15 B\r"
+    ],
+    [
+     21.06,
+     "MD5CTX<MD5POP-15 \r"
+    ],
+    [
+     23.06,
+     "MD5CTX<MD5POP-15 DISC"
+    ],
+    [
+     23.06,
+     "MD5CTX<MD5POP-15 UA"
+    ]
+   ]
+  },
+  "TB_L4": {
+   "start": "MD5LBQ",
+   "was": "LinBPQ, Gegenstelle verstummt (T1/N2)",
+   "steps": [
+    [
+     "rx",
+     0.03,
+     "MD5LBQ LinBPQ Testknoten - ? fuer Befehle \r"
+    ],
+    [
+     "tx",
+     1.02,
+     "C 1 MD5SIL"
+    ],
+    [
+     "rx",
+     1.08,
+     "LBQ5:MD5LBQ} Connected to MD5SIL\r"
+    ],
+    [
+     "rx",
+     2.07,
+     "MD5SIL Testgegenstelle, verstummt gleich\r"
+    ],
+    [
+     "tx",
+     6.02,
+     "Textzeile an die verstummte Gegenstelle 0123456789 0123456789 0123456789"
+    ],
+    [
+     "tx",
+     6.02,
+     "Textzeile an die verstummte Gegenstelle 0123456789 0123456789 0123456789"
+    ],
+    [
+     "ev",
+     56.8,
+     "DISC"
+    ]
+   ],
+   "gegenstelle": [
+    [
+     1.04,
+     "frame MD5SIL<MD5POP-15 ctl 3f from .0.2:10094"
+    ],
+    [
+     1.04,
+     "MD5SIL<MD5POP-15 SABM"
+    ],
+    [
+     4.04,
+     "MD5SIL<MD5POP-15 mute (answers nothing from now on)"
+    ]
+   ]
+  }
+ },
+ "quelle_tb": "Probe DEV-TestBBS 31.12. (probe2: wie probe.py, dazu Stand-in-Gegenstellen auf demselben UDP-Platz 10.0.0.1:10096); Faelle TB_*; 'gegenstelle' = Frames der Stand-ins, nur zum Lesen, das Replay nutzt sie nicht"
+}

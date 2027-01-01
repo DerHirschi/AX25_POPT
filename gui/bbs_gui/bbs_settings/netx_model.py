@@ -2,7 +2,7 @@
 NETX T1 GUI model (bbs_netx.md 3.9.4, KOORDINATION>BBS-201): the settings of the window 'NETX exchange' for one
 forward partner. Pure (no Tk, no core state). WP out, WP asking (bbs_netx.md 3.11.2: wp_ask_auto, wp_ask_gap_h,
 'for all partners') and the NETX switches of 3.2 (netx, netx_routes, netx_links, netx_interval; KOORDINATION>BBS-262
-a). netx_udb stays hidden while the kind udb is not built (bbs.netx_set refuses it too).
+a), netx_udb since R83 A6 (3.7: the user data by NETX, then no WP lines to a partner that reads udb).
 
 K1 (bbs_forward.md 3.23): a partner that lacks a key shows its old value; OK writes a key only when the sysop
 changed its value (an untouched older partner keeps "missing" = "as before").
@@ -11,12 +11,13 @@ from bbs.bbs_cfg_compat import NEW_KEYS
 from gui.bbs_gui.bbs_settings import k1_form
 
 WP_KEYS = ('wp_out', 'wp_out_interval', 'wp_ask_auto', 'wp_ask_gap_h')
-NETX_KEYS = ('netx', 'netx_routes', 'netx_links', 'netx_interval')
+NETX_KEYS = ('netx', 'netx_routes', 'netx_links', 'netx_udb', 'netx_interval')
 KEYS = WP_KEYS + NETX_KEYS
-NETX_SUB = ('netx_routes', 'netx_links', 'netx_interval')      # active only while netx is on
+NETX_SUB = ('netx_routes', 'netx_links', 'netx_udb', 'netx_interval')      # active only while netx is on
 WP_MODES = NEW_KEYS['wp_out']['values']                 # off / on / auto
 WP_INTERVALS = NEW_KEYS['wp_out_interval']['values']    # daily / weekly
-NETX_INTERVALS = NEW_KEYS['netx_interval']['values']    # weekly / monthly
+NETX_INTERVALS = NEW_KEYS['netx_interval']['values']    # daily / weekly / monthly (daily: R83 BBS-302)
+NETX_INTERVAL_FACTORY = NEW_KEYS['netx_interval']['factory']     # weekly - not the first of the list
 GAP_LOW, GAP_HIGH = k1_form.bounds('wp_ask_gap_h')
 
 
@@ -73,7 +74,7 @@ def interval_active(form: dict) -> bool:
 
 
 # ---------------------------------------------------------------- send state and 'send now' (KOORDINATION>GUI-308 1)
-SEND_KINDS = ('routes', 'links')        # the kinds the sender builds (udb not yet, bbs_netx.md 3.2)
+SEND_KINDS = ('routes', 'links', 'udb')     # the kinds the sender builds (bbs_netx.md 3.2, 3.7)
 
 
 def partner_state(state, call: str):
@@ -102,8 +103,11 @@ def send_lines(entry, tr, fmt) -> list:
     if not isinstance(entry, dict):
         return []
     kinds = entry.get('kinds') if isinstance(entry.get('kinds'), dict) else {}
+    keys = entry.get('keys') if isinstance(entry.get('keys'), dict) else {}
     parts = []
     for kind in SEND_KINDS:
+        if kind == 'udb' and keys.get('netx_udb') is not True and not isinstance(kinds.get('udb'), dict):
+            continue                    # R83 A6: the user data only when switched on or once sent
         one = kinds.get(kind) if isinstance(kinds.get(kind), dict) else {}
         seq = one.get('seq')
         when = _when(one.get('ts'), fmt) if isinstance(seq, int) and not isinstance(seq, bool) else ''

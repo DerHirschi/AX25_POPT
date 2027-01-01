@@ -37,6 +37,7 @@ from gui.routing.common import theme_background, theme_foreground
 from gui.settings.port_settings.common import is_dark
 from gui import fonts
 from gui.gui_classes.guiCL_row_menu import bind_menu
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 MSG_MAX_CHARS = 67
 MARK_READ_WAIT_S = 10.0     # aprs.bulletins_mark_read without job_done by then: send it again (R66)
@@ -149,6 +150,23 @@ class APRSMessageWindow(tk.Toplevel):
             self._map_var.set(True)
             self._toggle_map()
         self.update_idletasks()
+        if self._pw.winfo_width() <= 1:
+            # R83 (TESTWACHE Win desktop): Windows maps the window later - the panes have no width yet and every
+            # sash went to 0; the division waits for the first real size of the panes
+            self._sash_wait = layout
+            self._pw.bind('<Configure>', self._on_first_size, '+')
+            return
+        self._place_sashes(layout)
+
+    def _on_first_size(self, _event=None):
+        layout, self._sash_wait = getattr(self, '_sash_wait', None), None
+        if layout is not None and self._pw.winfo_width() > 1:
+            self.update_idletasks()     # the side pane's height too
+            self._place_sashes(layout)
+        elif layout is not None:
+            self._sash_wait = layout
+
+    def _place_sashes(self, layout: dict):
         lo, hi = SASH_RANGE
         try:
             main = [min(max(float(r), lo), hi) for r in list(layout.get('main') or [])[:2]]
@@ -212,7 +230,7 @@ class APRSMessageWindow(tk.Toplevel):
         menu.add_command(label=_tr('aprs_mw_copy'), command=lambda: self._copy_bubble(idx))
         menu.add_command(label=_tr('aprs_mw_info'), command=lambda: messagebox.showinfo(
             title=_tr('aprs_mw_info'), message=self.bubble_info(idx) or self._bubbles[idx]['text'], parent=self))
-        popup_menu(menu, event.x_root, event.y_root)
+        popup_menu(menu, event.x_root, event.y_root, once=True)     # GUI-612: built per click
 
     def _copy_bubble(self, idx):
         self.clipboard_clear()
@@ -438,6 +456,10 @@ class APRSMessageWindow(tk.Toplevel):
         self._fill_conversations(pool['message'])
         self._fill_thread(pool['message'])
         self._fill_bulletins(pool['bulletin'])
+        if aprs_ui.not_offered(self, 'aprs.msg_pool'):
+            # GCV-30: the role may not read them - the window's note line (GCV-20 pattern), not an empty window
+            from gui.guiMain.unread_note import role_refused
+            role_refused(self, _tr('aprs_mw_title'))
 
     def _fill_conversations(self, messages):
         self._read_until.refresh()
@@ -472,9 +494,12 @@ class APRSMessageWindow(tk.Toplevel):
         if not self._conv_key:
             return
         own, peer = self._conv_key
-        self._read_until.mark(self._conv_key)
         max_tries = retry_params(self._station_ais())[2]
         self._bubbles = thread(messages, own, peer, self._own_calls, self._spooled(), max_tries)
+        # GUI-2-179: read up to its newest message, not 'now' - a redraw without a new message marks nothing
+        newest = max((b.get('ts') or 0.0 for b in self._bubbles), default=0.0)
+        if newest:
+            self._read_until.mark(self._conv_key, newest)
         self._head_var.set(f'{own} ↔ {peer}')
         rendered = []
         for b in self._bubbles:
@@ -621,7 +646,7 @@ class APRSMessageWindow(tk.Toplevel):
             if group and bgroup != group:
                 continue
             rx = b.get('last_rx') or b.get('rx_time')
-            last = rx.strftime('%d.%m. %H:%M') if hasattr(rx, 'strftime') else ''
+            last = date_fmt.strftime('%d.%m. %H:%M', rx) if hasattr(rx, 'strftime') else ''
             tree.insert('', 'end', values=(b.get('from', ''), bid, bgroup, b.get('message_text', ''), last,
                                            b.get('port_id', '')))
 

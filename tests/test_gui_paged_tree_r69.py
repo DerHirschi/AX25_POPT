@@ -160,9 +160,17 @@ class TestMhWindowPages(world.MhWindowWorld, unittest.TestCase):
         """ from here on any question to the core fails the test (scrolling must not ask) """
         return mock.patch.object(self.rw.ui_client, 'query', side_effect=AssertionError('asked the core'))
 
+    def read_all(self, win):
+        """ A15 (020799937): the MH list comes without waiting, page by page (LIST_MAX) - the window reads again in
+        the tasker round after each answer (_on_rounds); here the rounds one after the other until all came """
+        for _ in range(6):
+            self.refresh(win, new=0)
+            if len(win._tree_data) >= self.STATIONS:
+                break
+
     def test_mh_list_one_page_then_the_rest_without_asking(self):
         win = self.window()
-        self.refresh(win, new=0)
+        self.read_all(win)
         self.assertEqual((len(win._tree.get_children()), len(win._tree_data)), (PAGE_ROWS, self.STATIONS))
         with self.no_core():
             self.to_end(win, win._tree)

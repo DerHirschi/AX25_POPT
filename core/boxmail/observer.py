@@ -13,7 +13,7 @@ import re
 import time
 
 from cfg.logger_config import logger
-from core.boxmail.formats import FORMATS, is_prompt, loose_block_ok, parse_loose
+from core.boxmail.formats import FORMATS, is_page_stop, is_prompt, loose_block_ok, parse_loose
 from core.boxmail.box_const import box_key
 from core.boxmail.store import MAX_MSG_BYTES
 
@@ -24,11 +24,38 @@ MAX_LIST_ROWS = 2000          # rows of one list block
 MAX_REST = 2048               # text without line end kept: more is no list line (security hunt r42, DEV-Security)
 _READ_CMD = re.compile(r'^\s*[Rr]\s+(\d{1,9})\s*\Z')
 _WAITING = re.compile(r'(?:-->|=>|>|:|\?)\s*\Z')          # end of a prompt / question that waits for input
+_PAGING = re.compile(r'^\s*[Oo]\s*\Z')                 # O (on without stop) at a page stop (GCV-60)
+
+
+def line_ends(text: str, open_end: str = '') -> tuple:
+    """ KOORDINATION>BBS-311 (line end rule): CR, LF, CRLF and LFCR each end ONE line, CR CR / CRLF CRLF stay a
+        blank line; open_end is the unpaired CR or LF that ended the text before (a frame border may cut a pair).
+        Returns (the text with CR as its only line end, the unpaired line end at its end or '') """
+    out = []
+    i, n = 0, len(text)
+    if open_end and n and text[0] in '\r\n' and text[0] != open_end:
+        i = 1                                   # the other half of the pair cut by the border
+    last = ''
+    while i < n:
+        c = text[i]
+        if c in '\r\n':
+            out.append('\r')
+            if i + 1 < n and text[i + 1] in '\r\n' and text[i + 1] != c:
+                i += 2
+                last = ''
+                continue
+            last = c
+        else:
+            out.append(c)
+            last = ''
+        i += 1
+    return ''.join(out), last
 
 
 class _Chan:
     __slots__ = ('own', 'box', 'rest', 'fmt', 'rows', 'read_nr', 'read_lines', 'read_bytes', 'read_t0',
-                 'read_end_at', 'read_end_t', 'read_end_kind', 'read_other_marker', 'loose')
+                 'read_end_at', 'read_end_t', 'read_end_kind', 'read_other_marker', 'loose', 'cr_end', 'fed',
+                 'kept', 'after_stop')
 
     def __init__(self, own, box):
         self.own, self.box = own, box
@@ -44,6 +71,10 @@ class _Chan:
         self.read_end_kind = ''     # 'marker' (format's end line) or 'prompt' (unknown box)
         self.read_other_marker = False  # an end marker of another number: a prompt does not make it complete
         self.loose = []             # rows of a possible list without rule line
+        self.cr_end = ''            # the unpaired CR / LF that ended the last RX text: its pair may come next (GCV-57)
+        self.fed = False            # text came since the last tick
+        self.kept = 0               # rows of the open block already in the store (GCV-59, quiet tick)
+        self.after_stop = False     # a page stop was answered: blank lines before the next page end nothing
 
 
 class BoxMailObserver:
@@ -71,7 +102,11 @@ class BoxMailObserver:
         if not text or not self._enabled():
             return
         ch = self._chan(key, own, box)
-        data = ch.rest + str(text).replace('\r\n', '\r').replace('\n', '\r')
+        ch.fed = True
+        text, ch.cr_end = line_ends(str(text), ch.cr_end)   # GCV-57: a CRLF / LFCR cut by a frame border
+        if not text:
+            return
+        data = ch.rest + text
         lines = data.split('\r')
         ch.rest = lines.pop()
         for line in lines:
@@ -84,7 +119,9 @@ class BoxMailObserver:
             else:
                 self._close_foreign(ch)
             ch.rest = ''
-        if ch.rest and is_prompt(ch.rest):      # the prompt has no line end: it waits for input
+        if ch.rest and is_page_stop(ch.rest) and ch.read_nr is None:
+            pass                                # GCV-60: a page stop waits for input but ends no list
+        elif ch.rest and is_prompt(ch.rest):    # the prompt has no line end: it waits for input
             if ch.read_nr is not None:
                 self._read_end(ch, 'prompt')
             else:
@@ -96,7 +133,11 @@ class BoxMailObserver:
         if not text or not self._enabled():
             return
         ch = self._chan(key, own, box)
-        if _WAITING.search(ch.rest):
+        ch.fed = True
+        at_stop = is_page_stop(ch.rest)
+        if at_stop:
+            ch.after_stop = True
+        if at_stop or _WAITING.search(ch.rest):
             # the box waits for input after a line without line end, e.g. the page stop of a PoPT box
             # (cli_sidestop, 20 lines by default: ' # (A)=Cancel, (R)=Read, (Return)=continue -->'); its next
             # output starts a new line, else the first row of every further page was lost (KOORDINATION>GUI-97)
@@ -104,6 +145,8 @@ class BoxMailObserver:
         for line in str(text).replace('\r\n', '\r').replace('\n', '\r').split('\r'):
             if not line.strip():
                 continue
+            if at_stop and _PAGING.match(line):
+                continue                    # GCV-60: 'O' (on without stop) at a page stop: the list goes on
             m = _READ_CMD.match(line)
             self._close_list(ch)
             self._close_loose(ch)
@@ -115,17 +158,36 @@ class BoxMailObserver:
                 ch.read_end_at, ch.read_end_kind, ch.read_other_marker = None, '', False
 
     def close(self, key):
-        """ the connection is gone: keep what was seen """
+        """ the connection is gone: keep the full lines seen; the text after the last line end is dropped, it is
+            a cut line (GCV-59: it was parsed as a row with a cut title) """
         ch = self._chans.pop(key, None)
         if ch is not None:
-            if ch.rest:
-                self._line(ch, ch.rest)
-                ch.rest = ''
+            ch.rest = ''
             self._finish(ch)
 
     def tick(self):
         for ch in list(self._chans.values()):
+            if not ch.fed:
+                self._keep_open_block(ch)
+            ch.fed = False
             self._check_read_timeout(ch)
+
+    def _keep_open_block(self, ch: _Chan):
+        """ GCV-59: a quiet channel (no text for a whole tick) stores the full rows of its open list block, so a link
+            that ends there - or PoPT that ends - loses none of them; written once per block state, not per tick """
+        rows = ch.rows if ch.rows is not None else (ch.loose if loose_block_ok(ch.loose) else None)
+        if not rows or len(rows) <= ch.kept:
+            return
+        store = self._store_for(ch.own)
+        if store is None:
+            return
+        try:
+            store.merge_rows(ch.box, rows)
+        except OSError as ex:
+            logger.warning(f"Box mail: list of {ch.box} not stored: {ex}")
+            return
+        ch.kept = len(rows)
+        self._changed(ch)
 
     # ------------------------------------------------------------------ parsing
     def _line(self, ch: _Chan, line: str):
@@ -146,6 +208,13 @@ class BoxMailObserver:
             if ch.read_bytes >= MAX_MSG_BYTES:
                 self._finish_read(ch, complete=False)
             return
+        if is_page_stop(line):
+            ch.after_stop = True
+            return                          # GCV-60: skipped, the block goes on with the next page
+        if ch.after_stop:
+            if not line.strip():
+                return                      # the blank line(s) a box sends before its next page
+            ch.after_stop = False
         if ch.rows is not None:
             row = ch.fmt.parse_row(line)
             if row is not None:
@@ -177,6 +246,8 @@ class BoxMailObserver:
 
     def _close_loose(self, ch: _Chan):
         rows, ch.loose = ch.loose, []
+        if ch.rows is None:
+            ch.kept = 0
         if not loose_block_ok(rows):
             return                          # too few or unclear lines: nothing is guessed
         store = self._store_for(ch.own)
@@ -191,6 +262,7 @@ class BoxMailObserver:
 
     def _close_list(self, ch: _Chan):
         rows, ch.rows = ch.rows, None
+        ch.kept = 0
         if rows:
             store = self._store_for(ch.own)
             if store is None:

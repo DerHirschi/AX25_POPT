@@ -14,13 +14,13 @@ CLI, the port settings or the statistics fail later. This script finds those nam
 
 A name too many costs nothing (PyInstaller packs a module of PoPT anyway); a missing one breaks the exe.
 tests/test_exe_hiddenimports.py checks that every dynamic import of the code is covered and that the shipped
-template (tools/exe/popt_auto_py_to_exe.json) is up to date.
+template (doc/exe/popt_auto_py_to_exe.json) is up to date.
 
 Usage (in the PoPT folder; no PyInstaller needed to run this script):
     python tools/exe_hiddenimports.py                 hidden imports, one per line
     python tools/exe_hiddenimports.py --datas         data files (source, target folder)
     python tools/exe_hiddenimports.py --pyinstaller   arguments for the pyinstaller command line
-    python tools/exe_hiddenimports.py --write         write tools/exe/popt_auto_py_to_exe.json (template)
+    python tools/exe_hiddenimports.py --write         write doc/exe/popt_auto_py_to_exe.json (template)
     python tools/exe_hiddenimports.py --write-local   same with absolute paths of this folder, for
                                                       auto-py-to-exe 'Import Config From JSON File'
     python tools/exe_hiddenimports.py --check         exit code 1 if the template is out of date
@@ -39,7 +39,7 @@ def _root() -> str:
 
 
 ROOT = _root()
-TEMPLATE = os.path.join('tools', 'exe', 'popt_auto_py_to_exe.json')
+TEMPLATE = os.path.join('doc', 'exe', 'popt_auto_py_to_exe.json')
 ENTRY = 'PoPT.py'
 NAME = 'PoPT'
 ICON = 'favicon.ico'
@@ -60,7 +60,7 @@ DATAS = (
     ('popt.png', '.'),
     ('favicon.ico', '.'),
     ('LICENSE.txt', '.'),
-    ('doc/meshtastic_install.txt', 'doc'),
+    ('doc/anleitungen/meshtastic_install.txt', 'doc'),
 )
 
 # third-party modules PyInstaller's own hooks may miss (keep the list short and explained)
@@ -69,7 +69,9 @@ DATAS = (
 PAHO_MODULES = ('paho', 'paho.mqtt', 'paho.mqtt.client', 'paho.mqtt.enums', 'paho.mqtt.matcher',
                 'paho.mqtt.packettypes', 'paho.mqtt.properties', 'paho.mqtt.publish', 'paho.mqtt.reasoncodes',
                 'paho.mqtt.subscribe', 'paho.mqtt.subscribeoptions')
-EXTRA_HIDDEN = PAHO_MODULES
+# PRIO 184 rest e (DEV-Core CORE>GUI-62): the plot export draws with Agg, imported only inside core/plot_export
+MPL_AGG_MODULES = ('matplotlib.backends.backend_agg',)
+EXTRA_HIDDEN = PAHO_MODULES + MPL_AGG_MODULES
 
 _MOD_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*\Z')
 
@@ -224,7 +226,7 @@ def main(argv=None) -> int:
             f.write(template_text())
         print(f'written: {TEMPLATE}')
     elif args.write_local:
-        local = os.path.join(ROOT, 'tools', 'exe', 'popt_auto_py_to_exe.local.json')
+        local = os.path.join(ROOT, 'doc', 'exe', 'popt_auto_py_to_exe.local.json')
         os.makedirs(os.path.dirname(local), exist_ok=True)
         with open(local, 'w', encoding='utf-8', newline='\n') as f:
             f.write(_dump(auto_py_to_exe_config(ROOT, absolute=True, sep=os.pathsep)))

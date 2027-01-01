@@ -45,7 +45,7 @@ OUT_HIDDEN_FLAGS = ('DL', 'VL')        # VL: a message center template (PRIO 86)
 OUT_STATES = {
     'E': 'waiting', 'F': 'waiting',
     'S+': 'forwarded', 'S-': 'forwarded',
-    'H': 'problem', 'R': 'problem', 'EE': 'problem', 'EO': 'problem',
+    'H': 'problem', 'R': 'problem', 'EE': 'problem', 'EO': 'problem', 'EL': 'problem',
 }
 
 _IN_FIELDS = ('mid', 'bid', 'from_call', 'from_bbs', 'to_call', 'to_bbs', 'subject', 'size', 'time', 'rx_time',

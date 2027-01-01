@@ -12,6 +12,7 @@ import re
 from collections import deque
 
 from gui.tnc_term.host_trace import HostTrace
+from gui.tnc_term.tf_commands import bad_call_answer, is_mycall_command, no_call_answer
 
 MAX_LINES = 2000            # lines kept in the window
 HISTORY_MAX = 50            # input lines kept for up/down
@@ -115,6 +116,10 @@ class TermModel:
         self.trace = HostTrace()
         self._tap_dropped = 0
         self._returning = None          # PRIO 45d: the exclusive target given back last (its return result)
+        # DIREWOLF-73: hints of the window itself ((string key, args), not from the TNC), taken by take_hints()
+        self.hints = []
+        self._text_on_ch0 = False       # text (no ESC) sent on channel 0: an answer NO SOURCE CALLSIGN gets a hint
+        self._mycall_sent = False       # DIREWOLF-74: ESC I <call> sent: an answer INVALID CALLSIGN gets a hint
 
     # ------------------------------------------------------------------ targets
     def targets(self) -> dict:
@@ -219,7 +224,15 @@ class TermModel:
         self.port_id, self.target = port_id, target
         self.decoder = TermDecoder()
         self.message = ('t2e_term_connected', (port_id,))
+        calls = self.mycalls()
+        if calls:                       # DIREWOLF-74: which own calls I takes here
+            self.hints.append(('t2e_term_hint_mycalls', (', '.join(calls),)))
         return True
+
+    def mycalls(self) -> list:
+        """ the own calls the connected TNC takes with I ([] = any or unknown) """
+        get = getattr(self.target, 'mycalls', None)
+        return list(get()) if callable(get) else []
 
     def disconnect(self):
         if self.target is not None:
@@ -273,6 +286,8 @@ class TermModel:
         if not self._send(data):
             return False
         self.history.add(('\x1b' if command else '') + text)
+        self._text_on_ch0 = not command and self.channel() == 0
+        self._mycall_sent = command and is_mycall_command(text)
         return True
 
     def send_ctrl(self, name: str) -> bool:
@@ -301,4 +316,15 @@ class TermModel:
             parts = (self._partial + text).split('\n')
             self._partial = parts.pop()
             self.lines.extend(parts)
+            if self._text_on_ch0 and no_call_answer(parts):
+                self._text_on_ch0 = False           # DIREWOLF-73: once per line sent; TF behaviour stays as it is
+                self.hints.append(('t2e_term_hint_no_call', ()))
+            if self._mycall_sent and bad_call_answer(parts):
+                self._mycall_sent = False           # DIREWOLF-74: where more own calls are released
+                self.hints.append(('t2e_term_hint_bad_call', (', '.join(self.mycalls()) or '–',)))
         return text
+
+    def take_hints(self) -> list:
+        """ the window's own hints since the last call: [(string key, args)] """
+        hints, self.hints = self.hints, []
+        return hints

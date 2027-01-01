@@ -19,6 +19,7 @@ from gui.bbs_gui.bbs_settings.bbs_link import when_done
 from gui.guiMain.ask_again import AskAgain, after_again
 from gui.gui_classes.guiCL_tooltip import attach_texts
 from gui.settings.port_settings.common import state_color
+from gui.gui_classes.guiCL_wrap import follow_wrap
 
 NUM_FIELDS = ('max_conn', 'max_conn_ip', 'max_msgs', 'max_size', 'idle_auth', 'idle_trans')
 # NNTP: the numbers in rows of two; audit R78 A9: max_size (kB) and render_budget (MB) too, every limit has its way (connections: the dialog, GUI-2-105)
@@ -379,7 +380,7 @@ class BBSMailSrvSettings(ttk.Frame):
     @staticmethod
     def _follow_width(frame, label, pad: int):
         """ GUI-340 item 6: the label wraps at the width of its frame, as the other tabs (no fixed wraplength) """
-        frame.bind('<Configure>', lambda e: label.configure(wraplength=max(120, e.width - pad)), add='+')
+        follow_wrap(frame, (label,), lambda w: max(120, w - pad))
 
     def _tip(self, widget, key: str):
         """ GUI-340 item 5: the tooltip mailsrv_tip_<key> of a technical field; returns the widget """

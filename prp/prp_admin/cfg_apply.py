@@ -16,6 +16,8 @@ import threading
 from collections import OrderedDict
 
 from cfg.logger_config import PRP_ADMIN_LOG
+from cfg.schema import RUNTIME_SECTIONS
+from cfg.schema import RUNTIME_SUBKEYS as SCHEMA_RUNTIME_SUBKEYS
 
 logger = PRP_ADMIN_LOG
 
@@ -24,17 +26,15 @@ APPLY_NEW_CONN  = 'new_connections'   # used by new connections, open ones keep 
 APPLY_RESTART   = 'restart'           # stored, effective after a PoPT restart
 APPLY_GUI       = 'gui_restart'       # stored, the GUI shows it after its restart
 
-# Not writable remotely: state of the program and runtime data (written back by the program itself)
-STATE_KEYS   = frozenset({'first_setup', 'cfg_schema', 'cli_rights'})
-RUNTIME_KEYS = frozenset({'bbs_fwd_statistics', 'aprs_node_tab', 'aprs_IGate_tab', 'gui_channel_vars',
-                          'gui_pacman', 'netplan', 'conn_history', 'net_live_edges'})
-# Runtime sub keys inside config sections: always the local values (as in the config import)
-RUNTIME_SUBKEYS = {
-    'aprs_ais':      ('be_tracer_traced_packets', 'be_tracer_alarm_hist', 'aprs_msg_pool', 'aprs_msg_ack_c'),
-    'gui_main_parm': ('gui_parm_connect_history', 'gui_parm_connect_favs'),     # PRIO 142
-    'mh_cfg':        ('dx_alarm_hist', 'dx_alarm_perma_hist', 'last_alive'),
-    'bbs_main':      ('pn_route_change_noted', 'pn_route_change_day'),   # bbs_forward.md 3.16 (R68): what the BBS told, its own state
-}
+# Not writable remotely: state of the program and runtime data (written back by the program itself).
+# RUNTIME_KEYS is the one table of import, PRP and web, cfg/schema RUNTIME_SECTIONS (CONFIG>PRP-12; since R83
+# KOORDINATION no own list here: it lacked cfg_steps_done, popt_ver and txlock_cfg). STATE_KEYS: the ones of them
+# that are program state, only for the refusal text.
+STATE_KEYS   = frozenset({'first_setup', 'cfg_schema', 'cli_rights', 'cfg_steps_done', 'popt_ver'})
+RUNTIME_KEYS = RUNTIME_SECTIONS
+# Runtime sub keys inside config sections: always the local values - the table of the config import, cfg/schema
+# RUNTIME_SUBKEYS (R83 KOORDINATION: no own, shorter copy here any more)
+RUNTIME_SUBKEYS = SCHEMA_RUNTIME_SUBKEYS
 
 # Live because the program reads them on every use (P2 table)
 # (routing, stat_cfgs, security, web ... are not writable remotely: prpAdminMod_config)
@@ -250,6 +250,13 @@ def check_section(core, top_key: str, value, cfg=None):
         reason = area_refusal(value)
         if reason:
             return f'pipe_cfgs: {reason}'
+    from cfg.dir_rule import DIR_FIELDS, area_refusal as dir_refusal
+    if top_key in DIR_FIELDS:           # R83: rx_dir / backup_dir never inside the PoPT folder or data/
+        if cfg is None:
+            from cfg.popt_config import POPT_CFG as cfg
+        reason = dir_refusal(top_key, value, cfg.get_CFG_by_key(top_key))
+        if reason:
+            return f'{top_key}: {reason}'
     if top_key == 'mh_cfg':
         mh = _service(core, 'get_MH')
         if mh is not None and hasattr(mh, 'set_alarm_cfg'):

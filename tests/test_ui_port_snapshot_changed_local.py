@@ -41,9 +41,12 @@ class TestSnapshotChangedLocal(unittest.TestCase):
         self.assertFalse(SNAPSHOTS['ports'].local_only)
 
     def test_net_gets_no_local_only_snapshot(self):
+        """ a network viewer none; a network admin exactly what it may read (GCV-26: the read check) """
+        from core.ui_port.queries import may_read_snapshot
         got = self.run_names('channel_states', 'sound.state')
         self.assertEqual(got['net'], [])
-        self.assertEqual(got['net_admin'], [])
+        self.assertEqual(got['net_admin'], [n for n in ('channel_states', 'sound.state')
+                                            if may_read_snapshot(n, 'net', 'admin')])
 
     def test_local_and_tk_still_get_it(self):
         got = self.run_names('channel_states', 'sound.state')

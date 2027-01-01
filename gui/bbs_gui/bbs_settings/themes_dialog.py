@@ -22,6 +22,7 @@ from gui.bbs_gui.bbs_settings import themes_model as tm
 from gui.bbs_gui.bbs_settings.bbs_link import BBS_OFF, when_done
 from gui.bbs_gui.bbs_settings.bbs_settings_save import error_line, wire_error
 from gui.gui_classes.guiCL_tooltip import attach_texts
+from gui.gui_classes.guiCL_wrap import follow_wrap
 
 LIST_ROWS = 10              # rows of each list (they scroll in themselves; the frame never does)
 PREVIEW_DELAY_MS = 300      # a change asks bbs.themes_preview after this pause (typing in the filter / pattern)
@@ -117,7 +118,7 @@ class ThemesDialog(tk.Toplevel):
         self._apply_b.pack(side=tk.RIGHT, padx=(0, 6))
         self._note = ttk.Label(page, text='', justify='left', wraplength=NOTE_WRAP)
         self._note.grid(row=2, column=0, columnspan=4, sticky='we', pady=(6, 0))
-        page.bind('<Configure>', lambda e: self._note.configure(wraplength=max(300, e.width - 24)), add='+')
+        follow_wrap(page, (self._note,), lambda w: max(300, w - 24))
 
     def _list(self, parent, columns, widths, stretch: str):
         """ a list with a fixed number of rows and its own scroll bar; the column 'stretch' takes the width """

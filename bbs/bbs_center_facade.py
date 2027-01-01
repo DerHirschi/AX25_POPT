@@ -57,6 +57,9 @@ MARK_PREFIX = 'MC:'
 MARK_IMPORTANT = MARK_PREFIX + 'I'
 MARK_ARCHIVED = MARK_PREFIX + 'A'
 MARK_FOLDERS = {'important': MARK_IMPORTANT, 'archive': MARK_ARCHIVED}
+# B9 (LUECKEN_AUDIT_GESAMT): the BBS repair B0.17 (doc/Scripts/bbs_cleanup_b017.py) marks a mail whose text it could
+# not restore in full; read() says so in 'text_incomplete' (the message center shows it)
+MARK_TEXT_INCOMPLETE = 'TEXT_INCOMPLETE'
 IN_FOLDERS = ('pms_in', 'pms_bl', 'bbs_pn', 'bbs_bl', 'important', 'archive')
 SEARCH_FIELDS = ('subject', 'from', 'to', 'text')
 
@@ -74,7 +77,8 @@ QUEUE_OPEN = ('F', 'S=', 'SW', '$')          # = db_main.FWD_Q_GUI_ACTIVE_FLAGS
 #   pms_out_msg.tx_time / fwd queue tx_time    local time
 _IN_FIELDS = ('mid', 'bid', 'from_call', 'from_bbs', 'to_call', 'to_bbs', 'subject', 'size', 'time', 'rx_time',
               'new')
-_OUT_FIELDS = ('mid', 'bid', 'from_call', 'to_call', 'to_bbs', 'subject', 'time', 'flag')
+_OUT_FIELDS = ('mid', 'bid', 'from_call', 'to_call', 'to_bbs', 'subject', 'time', 'flag', 'size',
+               'from_bbs')      # size, from_bbs: BBS-295 (bbs_web_out_page wide)
 _OUT_SEARCH_FIELDS = ('mid', 'bid', 'from_call', 'from_bbs', 'to_call', 'to_bbs', 'subject', 'size', 'time', 'tx_time',
                       'typ', 'flag')
 _Q_FIELDS = ('fwd_id', 'bid', 'from_call', 'from_bbs_call', 'to_call', 'to_bbs_call', 'partner', 'typ', 'subject',
@@ -278,6 +282,17 @@ class BbsCenterRead:
             return True
         return _text(item.get('to_call')).upper().split('-')[0] in calls
 
+    @staticmethod
+    def _text_incomplete(db, bid) -> bool:
+        """ B9: the repair B0.17 marked the text of this mail as not complete (pms_in_mark); False on any error """
+        if not bid or not callable(getattr(db, 'bbs_get_in_marks', None)):
+            return False
+        try:
+            return MARK_TEXT_INCOMPLETE in (db.bbs_get_in_marks(_text(bid)) or [])
+        except Exception as ex:     # noqa: BLE001  the mail is still shown, only without the note
+            log_throttled(logger, logging.WARNING, 'center_text_incomplete', f'BBS center: marks: {ex!r}')
+            return False
+
     def _with_marks(self, db, items):
         bids = [_text(i.get('bid')) for i in items if i.get('bid')][:100]
         marks = (db.bbs_mark_get(bids) or {}) if bids else {}
@@ -344,7 +359,7 @@ class BbsCenterRead:
             return self._search_out(db, folder, flags, before, limit, query)
         rows = []
         for call in self._calls():
-            rows += db.bbs_web_out_page(call, exclude_flags=('DL',), before_id=before, limit=limit) or []
+            rows += db.bbs_web_out_page(call, exclude_flags=('DL',), before_id=before, limit=limit, wide=True) or []
         rows.sort(key=lambda r: int(r[0]), reverse=True)
         full = len(rows) >= limit
         page = rows[:limit]
@@ -451,6 +466,7 @@ class BbsCenterRead:
             item = _row(_IN_FIELDS + ('header', 'msg'), row, typ=typ, folder=folder)
             if item.get('mid') != key or not self._own_guard(folder, item, self._calls()):
                 return None
+            item['text_incomplete'] = self._text_incomplete(db, item.get('bid'))
             return self._with_marks(db, [item])[0]
         if folder in OUT_FLAGS:
             if isinstance(key, bool) or not isinstance(key, int) or key <= 0:

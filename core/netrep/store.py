@@ -183,6 +183,20 @@ class NetRepStore:
                               'stations': int(meta.get('truncated_stations', 0)),
                               'via': int(meta.get('truncated_via', 0))}}
 
+    def periods(self, call, kind: str) -> list:
+        """ the stored periods of call and kind, newest first (NETX auto mode, bbs_netx_auto: runs in a row) """
+        call = clean_call(call)
+        if not call or kind not in KEEP:
+            return []
+        with self._lock:
+            con = self._connect()
+            try:
+                rows = con.execute("SELECT period FROM reports WHERE call = ? AND kind = ? ORDER BY period DESC",
+                                   (call, kind)).fetchall()
+            finally:
+                con.close()
+        return [r[0] for r in rows]
+
     def get(self, call, kind: str, period: str = '') -> dict:
         """ one report ({call, kind, period, gen, received, via, signed, data}) - the newest period without
             period; None if there is none """

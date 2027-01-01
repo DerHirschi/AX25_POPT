@@ -20,10 +20,11 @@ from cfg.logger_config import logger
 from cfg.log_helpers import log_throttled
 from gui.converse_win import model
 from gui.guiMain.ui_access import core_call, core_call_result, core_query_then
-from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, station_monitor_entry
+from gui.gui_classes.guiCL_row_menu import RowMenu, station_monitor_entry, userdb_entry
 from gui.gui_classes.guiCL_flow import FlowColumns, side_by_side
 from gui.gui_classes.guiCL_tooltip import CellTip, Tooltip
 from gui.guiToplevelBase import PoPTToplevel
+from gui.gui_classes.guiCL_wrap import follow_wrap
 
 REFRESH_MS = 2000
 
@@ -151,7 +152,8 @@ class ConverseWin(PoPTToplevel):
         self._pages = {}
         for name in PAGES:
             self._pages[name] = getattr(self, f'_build_{name}')(self._body)
-        self._state = ttk.Label(bottom, anchor='w')
+        # GCV-20: named as the note of the other windows (unread_note.NOTE_NAME) - its refusal text is that note
+        self._state = ttk.Label(bottom, anchor='w', name='gcv20_unread_note')
         self._state.pack(side='left')
         self._action = ttk.Label(bottom, anchor='w')
         self._action.pack(side='left', fill='x', expand=True, padx=12)
@@ -180,7 +182,7 @@ class ConverseWin(PoPTToplevel):
         """ PRIO 67 stage 2: host links and local users get 'open in user DB' and 'station monitor' on the
         call; copy cell / row(s) come from the base menu. """
         root = self._root_win
-        entries = [('action', 'rm_open_userdb', lambda call: open_userdb(root, call), 'cv_call'),
+        entries = [userdb_entry(root, 'cv_call'),          # P149: greyed for a call without entry
                    station_monitor_entry(root, 'cv_call')]
         return [RowMenu(frame.tree, entries, self._tr) for frame in (self._links, self._users)]
 
@@ -411,8 +413,7 @@ class ConverseWin(PoPTToplevel):
         # the whole topic, wrapped to the width of the page (no window scroll; long topics take lines)
         self._chan_topic = ttk.Label(tab, anchor='w', justify='left')
         self._chan_topic.pack(fill='x', pady=(0, 4))
-        self._chan_topic.bind('<Configure>', lambda e: self._chan_topic.configure(wraplength=max(200, e.width - 8)),
-                              add='+')
+        follow_wrap(self._chan_topic, (self._chan_topic,), lambda w: max(200, w - 8))
         self._members = self._table(tab, MEMBER_COLS, height=5)       # R72: room for the command line (min size)
         self._members.pack(fill='both', expand=True)
         flow = self._flow(tab, gap=4)               # wraps at the minimum size (vps DejaVu)
@@ -468,8 +469,7 @@ class ConverseWin(PoPTToplevel):
             self._flag_vars[flag] = var
         self._par_hint = ttk.Label(under, anchor='w', justify='left')
         self._par_hint.pack(side='left', fill='x', expand=True, padx=(4, 0))
-        self._par_hint.bind('<Configure>', lambda e: self._par_hint.configure(wraplength=max(200, e.width - 8)),
-                            add='+')
+        follow_wrap(self._par_hint, (self._par_hint,), lambda w: max(200, w - 8))
         self._flag_chan = None              # the channel the ticks show (set again on a channel or command change)
         self._cmd_changed()
 
@@ -543,7 +543,7 @@ class ConverseWin(PoPTToplevel):
         tab = ttk.Frame(parent)
         hint = ttk.Label(tab, text=tr('cw_rights_hint'), anchor='w', wraplength=700, justify='left')
         hint.pack(fill='x')
-        hint.bind('<Configure>', lambda e: hint.configure(wraplength=max(200, min(700, e.width - 8))))
+        follow_wrap(hint, (hint,), lambda w: max(200, min(700, w - 8)), add=None)
         cols = ttk.Frame(tab)
         cols.pack(fill='both', expand=True, pady=(6, 0))
         left = ttk.Frame(cols)
@@ -700,7 +700,7 @@ class ConverseWin(PoPTToplevel):
         flow.start()
         hint = ttk.Label(tab, text=tr('cw_trace_hint_b'), anchor='w', justify='left')
         hint.pack(fill='x', pady=(4, 4))
-        hint.bind('<Configure>', lambda e: hint.configure(wraplength=max(200, e.width - 8)))
+        follow_wrap(hint, (hint,), lambda w: max(200, w - 8), add=None)
         box = ttk.Frame(tab)
         box.pack(fill='both', expand=True)
         self._trace_text = tk.Text(box, height=20, wrap='none', state='disabled')
@@ -807,8 +807,13 @@ class ConverseWin(PoPTToplevel):
     def _show(self):
         tr, data = self._tr, self._data
         loading = not data and getattr(self._poller, 'loading', False)     # GUI-2-118: 'loading', not 'not running'
-        self._state.configure(text='' if data else tr('cw_loading' if loading else
-                                                      model.empty_reason(self._poller.error)))
+        reason = '' if data or loading else model.empty_reason(self._poller.error)
+        self._state.configure(text='' if data else tr('cw_loading' if loading else reason))
+        if reason in ('cw_need_admin', 'cw_local_only') and not getattr(self, '_refused_locked', False):
+            # GCV-20: refused for this login for good - its switches and numbers show defaults, not the core's
+            from gui.guiMain import unread_note
+            unread_note.lock_inputs(self, unread_note.SETTING_CLASSES)
+            self._refused_locked = True
         names = [r['name'] for r in (data or {}).get('rows', [])]
         if self._selected not in names:
             self._selected = names[0] if names else ''

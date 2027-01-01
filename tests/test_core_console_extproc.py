@@ -75,11 +75,26 @@ class _Tty(io.StringIO):
         return True
 
 
+def _symlink(target: str, link: str) -> bool:
+    """ a symlink; False where the right is missing (Windows without admin or developer mode: WinError 1314) """
+    try:
+        os.symlink(target, link)
+    except OSError:
+        if os.name != 'nt':
+            raise
+        return False
+    return True
+
+
+# Windows starts a program by its ending (direwolf.WIN_EXE_ENDINGS): the fake program is a '.exe' there
+EXE = 'direwolf.exe' if os.name == 'nt' else 'direwolf'
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(lambda: __import__('shutil').rmtree(self.tmp, ignore_errors=True))
-        self.exe = self._file('direwolf', '#!/bin/sh\nexit 0\n', executable=True)
+        self.exe = self._file(EXE, '#!/bin/sh\nexit 0\n', executable=True)
         _Watch.missing = []
         for target, value in (('check_writable', lambda: ''), ('FileWatch', _Watch)):
             patcher = mock.patch.object(cx, target, value)
@@ -151,7 +166,7 @@ class TestBuild(Base):
         cwd = os.getcwd()
         os.chdir(self.tmp)
         try:
-            self.assertEqual(cx.build(FakeCfg(), 1, exe='direwolf')[0]['exe'], self.exe)   # made absolute
+            self.assertEqual(cx.build(FakeCfg(), 1, exe=EXE)[0]['exe'], self.exe)   # made absolute
         finally:
             os.chdir(cwd)
 
@@ -202,7 +217,8 @@ class TestRun(Base):
         """ review DEV-Security: --yes never skips a check; refused programs store nothing """
         shell = self._file('bash', '#!/bin/sh\nexit 0\n', executable=True)
         link = os.path.join(self.tmp, 'direwolf-link')
-        os.symlink(shell, link)                                 # a harmless name for a forbidden program
+        if not _symlink(shell, link):                           # a harmless name for a forbidden program
+            link = shell
         cwd = os.getcwd()
         os.chdir(self.tmp)
         try:
@@ -218,6 +234,8 @@ class TestRun(Base):
         self.assertTrue(any("'bash' not allowed" in line for line in self.out), self.out)
 
     def test_store_with_yes(self):
+        if not sys.platform.startswith('linux'):
+            self.skipTest('PTT GPIO only on Linux (test_gpio_ptt_linux_only)')
         cfg = FakeCfg(ext=[{'name': 'other', 'profile': 'direwolf'}])
         self.assertEqual(self.run_tool(cfg, yes=True, ptt='gpio,17', autostart=True), cx.EXIT_OK)
         self.assertEqual([i['name'] for i in cfg.ext], ['other', 'dw-port1'])
@@ -284,7 +302,8 @@ class TestAudit(unittest.TestCase):
             real = os.path.join(tmp, 'direwolf-1.7')
             open(real, 'w').close()
             link = os.path.join(tmp, 'direwolf')
-            os.symlink(real, link)
+            if not _symlink(real, link):
+                self.skipTest('no symlink right (Windows WinError 1314)')
             inst = {'name': 'dw-port1', 'exe': link, 'conf_mode': 'popt', 'autostart': True,
                     'conf': '/home/x/secret.conf'}
             with mock.patch('core.security.audit_file.audit_offline', return_value=True) as audit:

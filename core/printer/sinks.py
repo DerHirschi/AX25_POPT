@@ -75,11 +75,21 @@ def status_error(status):
 def write_device(path: str, data: bytes, timeout: float = WRITE_TIMEOUT_S, clock=time.monotonic, sleep=time.sleep):
     """ raw device: /dev/lp0, /dev/usb/lp0; on Windows LPT1 or \\\\host\\printer (plain blocking write) """
     if os.name == 'nt':
+        # never O_CREAT: open(path, 'wb') made a plain file for a device name that is not there (Win VM R84,
+        # CORE-321), the job went into it and counted as printed; LPT1 and a printer share exist without it
         try:
-            with open(path, 'wb', buffering=0) as handle:
+            fd = os.open(path, os.O_WRONLY | getattr(os, 'O_BINARY', 0))
+        except OSError as ex:
+            raise _os_error(ex)
+        try:
+            with os.fdopen(fd, 'wb', buffering=0) as handle:
+                fd = -1
                 handle.write(data)
         except OSError as ex:
             raise _os_error(ex)
+        finally:
+            if fd >= 0:
+                os.close(fd)
         return
     try:
         fd = os.open(path, os.O_WRONLY | os.O_NONBLOCK)
@@ -170,12 +180,15 @@ def write_lpr(queue: str, data: bytes, which=shutil.which, run=subprocess.run):
 
 
 def write_file(path: str, data: bytes):
+    path = os.path.expanduser(path)
     try:
-        with open(os.path.expanduser(path), 'ab') as handle:
+        with open(path, 'ab') as handle:
             handle.write(data)
     except IsADirectoryError as ex:
         raise PrintError('error', str(ex))
     except OSError as ex:
+        if os.path.isdir(path):
+            raise PrintError('error', str(ex))     # Windows: a folder gives PermissionError, it is no 'denied'
         raise _os_error(ex)
 
 

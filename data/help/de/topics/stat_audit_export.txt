@@ -17,3 +17,5 @@ Zeilen. Ohne Haken gelten Alarm und Warnung.
 Auch Log-Warnungen schreiben: zusätzlich die Log-Zeilen ab WARNING, bereinigt,
 ohne Adressen und Passwörter (Werk an).
 Einmalig als Tabelle exportiert „CSV exportieren …“ die gezeigte Liste.
+Hosts zeigt das Fenster im Klartext; in der Datei, im CSV und in der CLI
+stehen sie maskiert (host-…).

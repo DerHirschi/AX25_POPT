@@ -11,7 +11,7 @@ from gui.aprs.guiAPRS_SMS.guiAPRS_msg_win import APRSMessageWindow
 from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_Main import APRSSettingsMain
 from gui.aprs.guiAPRS_wx_win import WXWin
 from gui.bbs_gui.bbs_settings.guiBBS_Settings_Main import BBSSettingsMain
-from gui.bbs_gui.guiBBS_fwd_q import BBS_fwd_Q
+from gui.bbs_gui.bbs_window.window import BBSWindow
 from gui.bbs_gui.guiBBS_newMSG import BBS_newMSG
 from gui.msgcenter.center_win import MessageCenter
 from gui.msgcenter.signature_win import SignatureWin
@@ -32,7 +32,10 @@ from gui.dama.window import DamaDiagWin
 from gui.routing.routing_window import RoutingWindow
 from gui.plots.statistic.window import StatWindow
 from gui.route_audit.window import RouteAuditWindow
+from gui.cmdlog.window import CmdLogWindow
+from gui.plot_export.window import PlotExportWindow
 from gui.planner.window import PlannerWin
+from gui.guiMain import unread_note
 from gui.guiMain.guiMain_MonFilterWin import MonFilterWin
 from gui.guiMain.guiMain_QsoExportWin import QsoExportWin
 from gui.prp.admin.admin_window import PRPAdminWindow as PRP_AdminGUI
@@ -43,7 +46,7 @@ from gui.settings.guiSettingsMain import SettingsMain
 from gui.guiToplevelBase import close_toplevel
 from gui.mesh.guiMeshChat import MeshChatWin
 from gui.tnc_term.term_win import TncTermWin
-from gui.guiMain.ui_access import channel_row, core_call, snapshot
+from gui.guiMain.ui_access import channel_snap, core_call, snapshot
 
 # Windows opened through open_settings_window(); each key has its own slot.
 SETTINGS_WINDOWS = {
@@ -117,10 +120,19 @@ def _forget_dead(manager, win):
 # GUI-297 (KOORDINATION, BBS>KOORDINATION-548; Testwache B32): a window that needs a query of the core this login does
 # not have (remote GUI as viewer/operator: bbs.* only for admin) opened with NoClient errors / 'no connection'. Now it
 # does not open and says why. Window key -> the query it needs; local (and for a remote admin) nothing changes
+WINDOW_TITLES = {'pms_msg_center': 'mc_title', 'pms_fwq_q': 'fwd_list', 'cmd_log': 'cl_win_title',
+                 'bbs_window': 'bw_title'}       # GCV-31/36: the title of the note window of a refused window
 WINDOW_NEEDS = {
     'pms_msg_center': 'bbs.msg_list',       # message center and its hold view
-    'pms_fwq_q': 'bbs.fwd_q_state',         # forward queue with its no-route hints
+    'pms_fwq_q': 'bbs.events',              # PRIO 120: the old key opens the BBS window (OLD_KEYS)
+    'cmd_log': 'cmdlog.page',               # PRIO 184 (rest c): the command log, admin only
+    'bbs_window': 'bbs.events',             # PRIO 120: the BBS window (admin)
 }
+
+
+# PRIO 120 (KOORDINATION>PLAN-AUTOMATION-57 E1, user release PRIO 120): the old forward queue window BBS_fwd_Q is
+# gone - its key (menu, side panel, alarm frame, netmap, jumps) opens the BBS window on area > tab
+OLD_KEYS = {'pms_fwq_q': ('bbs_window', 'operation', 'queue')}
 
 
 def window_refused(win_key: str) -> bool:
@@ -138,7 +150,11 @@ def _build_window(manager, name: str, build) -> bool:
         next one tries again) """
     before = dict(vars(manager))
     try:
-        build()
+        with unread_note.watch(manager._gui_root) as seen:         # GCV-20: the core's areas it reads
+            build()
+        for attr, value in list(vars(manager).items()):
+            if isinstance(value, tk.Misc) and value is not before.get(attr):
+                unread_note.mark(value, seen, manager._gui_root, whole=False)
         return True
     except Exception as ex:     # noqa: BLE001 - any error of a window's build: it must not stay half open
         logger.error(f"GUI: window {name} not opened: {ex!r}", exc_info=True)
@@ -178,7 +194,7 @@ class ToplevelManager:
         self.userdb_win             = None
         self.userDB_tree_win        = None
         self.FileSend_win           = None
-        self.BBS_fwd_q_list         = None
+        self.bbs_win                = None      # PRIO 120: the BBS window
         self.MSG_Center_win         = None
         self.addressbook_win        = None      # PRIO 86 E7
         self.signature_win          = None      # PRIO 86 M5 (GUI-170)
@@ -190,6 +206,8 @@ class ToplevelManager:
         self.security_win           = None
         self.prp_admin_win          = None
         self.right_level_win        = None
+        self.cmd_log_win            = None      # PRIO 184 (rest c): window 'Command log' (gui/cmdlog)
+        self.plot_export_win        = None      # PRIO 184 (rest e): window 'Plot export' (gui/plot_export)
         self.schema_win             = None   # SY2 system schema
         self.schema_detail_circuits = None   # PRIO 49 detail schemas (gui/schema/detail_win.py)
         self.schema_detail_converse = None
@@ -277,9 +295,6 @@ class ToplevelManager:
         for settings_win in self.get_settings_windows():
             if hasattr(settings_win, 'tasker'):
                 _guarded_call(type(settings_win).__name__, settings_win.tasker)
-        if hasattr(self.BBS_fwd_q_list, 'tasker'):
-            # TODO 2 Sec Tasker
-            _guarded_call('BBS_fwd_q_list', self.BBS_fwd_q_list.tasker)
         planner_win = getattr(self, 'planner_win', None)    # PRIO 69 S4: only on a new planner state / gui_refresh_s
         if hasattr(planner_win, 'tasker'):
             _guarded_call('planner_win', planner_win.tasker)
@@ -372,9 +387,12 @@ class ToplevelManager:
             return open_win
         self._settings_opening = win_key
         try:
-            win = settings_win(self._gui_root)
+            with unread_note.watch(self._gui_root) as seen:        # GCV-20
+                win = settings_win(self._gui_root)
         finally:
             self._settings_opening = ''
+        if _win_alive(win):
+            unread_note.mark(win, seen, self._gui_root)
         if _win_alive(win):
             self._settings_wins.pop(win_key, None)
             self._settings_wins[win_key] = win
@@ -408,13 +426,20 @@ class ToplevelManager:
         # self._open_window('new_conn')
         if not win_key or self.module_hidden(win_key):
             return
+        if win_key in OLD_KEYS:
+            new_key, area, tab = OLD_KEYS[win_key]
+            self.open_window(new_key)
+            win = _forget_dead(self, self.bbs_win)
+            if win is not None and hasattr(win, 'show'):
+                win.show(area, tab)
+            return
         win_list = {
             'new_conn': (self.new_conn_win, NewConnWin),
             'wx_win': (self.wx_window, WXWin),
             'locator_calc': (self.locator_calc_window, LocatorCalculator),
             'aprs_mon': (self.aprs_mon_win, AISmonitor),
             'aprs_msg': (self.aprs_pn_msg_win, APRSMessageWindow),       # PRIO 32 M5
-            'pms_fwq_q': (self.BBS_fwd_q_list, BBS_fwd_Q),
+            'bbs_window': (self.bbs_win, BBSWindow),                    # PRIO 120 (DEV-BBS)
             'pms_msg_center': (self.MSG_Center_win, MessageCenter),     # PRIO 86: the new center (F6)
             'pms_signatures': (self.signature_win, SignatureWin),       # PRIO 86 M5 (GUI-170)
             'pms_files': (self.bbs_files_win, ReceivedFilesWin),        # PRIO 88 stage 5 (GUI-201)
@@ -428,6 +453,8 @@ class ToplevelManager:
             'dualPort_monitor': (self.dualPortMon_win, DualPort_Monitor),
             'prp_admin': (self.prp_admin_win, PRP_AdminGUI),
             'right_level_editor': (self.right_level_win, RightLevelEditor),
+            'cmd_log': (self.cmd_log_win, CmdLogWindow),                # PRIO 184 (rest c)
+            'plot_export': (self.plot_export_win, PlotExportWindow),    # PRIO 184 (rest e)
             'system_schema': (self.schema_win, SystemSchemaWin),
             'port_group': (self.port_group_win, PortGroupWin),
             'dama_diag': (self.dama_diag_win, DamaDiagWin),
@@ -444,7 +471,7 @@ class ToplevelManager:
         if not win_list:
             return
         if window_refused(win_key):
-            self._say_needs_admin()
+            self._open_role_note(win_key)
             return
         win = _forget_dead(self, win_list[0])
         if win:
@@ -459,6 +486,25 @@ class ToplevelManager:
             return
         if callable(win_list[1]):
             _build_window(self, win_key, lambda: win_list[1](self._gui_root))
+
+    def _open_role_note(self, win_key: str):
+        """ GCV-31/36 (KOORDINATION>GUI-2-182/185): a window this remote login may not read opens as a small window
+        of its title with the note line of GCV-20 ('Not released remotely for this role: <window>.') - nothing of the
+        real window is built, nothing asked; a second click lifts it. Without Tk (stand-ins): the message as before """
+        from gui.guiMain.unread_note import RoleNoteWin
+        attr = f'_role_note_{win_key}'
+        win = _forget_dead(self, getattr(self, attr, None))
+        if win is not None:
+            win.lift()
+            return
+        from fnc.str_fnc import get_strTab
+        from cfg.popt_config import POPT_CFG
+        title = get_strTab(WINDOW_TITLES.get(win_key, 'win_need_admin_title'), POPT_CFG.get_guiCFG_language())
+        try:
+            setattr(self, attr, RoleNoteWin(self._gui_root, title))
+        except (tk.TclError, AttributeError, TypeError) as ex:
+            logger.debug(f'Window refused: no note window ({type(ex).__name__})')
+            self._say_needs_admin()
 
     def _say_needs_admin(self):
         """ GUI-297: the window this login may not open - one message, no window """
@@ -497,7 +543,8 @@ class ToplevelManager:
                 self.userdb_win.lift(ent_key)
         else:
             if not ent_key:
-                row = channel_row(self._gui_root, self._gui_root.channel_index)
+                # A15 (N165, R83): the snapshot 'channels' (no waiting query - 'channel' froze it ~0.5 s at 200 ms)
+                row = channel_snap(self._gui_root, self._gui_root.channel_index)
                 if row is not None:
                     ent_key = row['to_call']
             #self.main_win.update_idletasks()
@@ -540,7 +587,9 @@ class ToplevelManager:
         if not hasattr(self.routingTab_win, 'lift') and self.module_hidden('routing', 'menu'):
             return
         if not hasattr(self.routingTab_win, 'lift'):
-            RoutingWindow(self._gui_root)       # over the facade only (NETROM-121)
+            with unread_note.watch(self._gui_root) as seen:        # GCV-20: its tabs are built here
+                RoutingWindow(self._gui_root)       # over the facade only (NETROM-121)
+            unread_note.mark(self.routingTab_win, seen, self._gui_root, whole=False)
         else:
             self.routingTab_win.lift()
         if area and hasattr(self.routingTab_win, 'show'):
@@ -656,7 +705,7 @@ class ToplevelManager:
             self.userDB_tree_win,
             self.aprs_mon_win,
             self.aprs_pn_msg_win,
-            self.BBS_fwd_q_list,
+            self.bbs_win,
             self.MSG_Center_win,
             self.addressbook_win,
             self.signature_win,
@@ -668,6 +717,8 @@ class ToplevelManager:
             self.security_win,
             self.prp_admin_win,
             self.right_level_win,
+            self.cmd_log_win,
+            self.plot_export_win,
             self.mon_filter_win,
             self.qso_export_win,
             self.schema_win,

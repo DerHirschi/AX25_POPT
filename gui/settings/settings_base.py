@@ -23,6 +23,24 @@ from fnc.str_fnc import get_strTab
 from gui.settings.cfg_source import LocalCfgSource
 from gui.settings.port_settings.common import STATE_SYMBOL, show_state
 
+_INPUTS = ('TEntry', 'TSpinbox', 'TCombobox', 'TCheckbutton', 'TRadiobutton', 'TButton', 'Entry', 'Spinbox',
+           'Checkbutton', 'Radiobutton', 'Button', 'Text', 'Listbox', 'Scale', 'TScale')
+
+
+def _disable_inputs(widget):
+    """ every input under widget disabled (GCV-6/7: a locked page) """
+    for child in widget.winfo_children():
+        cls = child.winfo_class()
+        if cls in _INPUTS:
+            try:
+                if cls.startswith('T') and hasattr(child, 'state'):
+                    child.state(['disabled'])
+                else:
+                    child.configure(state='disabled')
+            except Exception:       # noqa: BLE001 - a widget without a state option: left as it is
+                pass
+        _disable_inputs(child)
+
 
 class SettingsTab(ttk.Frame):
     def __init__(self, tabctl, settings_win=None, source=None, **kw):
@@ -34,6 +52,7 @@ class SettingsTab(ttk.Frame):
         self._lang = self._src.language() if source is not None else POPT_CFG.get_guiCFG_language()
         self.errors = []
         self._error_label = None
+        self.masked = []            # GCV-6/7: fields the station sent masked - the page is locked (lock_masked)
 
     def _get(self, key: str) -> str:
         return get_strTab(key, self._lang)
@@ -82,6 +101,22 @@ class SettingsTab(ttk.Frame):
             show_state(self._error_label, 'down', ('\n' + STATE_SYMBOL['down'] + ' ').join(lines))
         else:
             self._error_label.configure(text='')
+
+    # -------------------------------------------------------------- masked values (GCV-6/7, R83)
+    def lock_masked(self, area: str, keys, names=None, label=None) -> list:
+        """ after the build: the keys of area the core sent masked ('***'); with any the page is locked - every
+        input disabled, label (or the error label) says which (names: key -> shown name) - and save_config writes
+        nothing (the page's normalizer would save the factory value). [] locally and with every value there """
+        from gui.settings.cfg_write import masked_fields
+        self.masked = masked_fields(self, area, keys)
+        if not self.masked:
+            return []
+        shown = ', '.join((names or {}).get(k, k) for k in self.masked)
+        _disable_inputs(self)
+        target = label if label is not None else self._error_label
+        if target is not None:
+            show_state(target, 'down', self._get('sett_masked_locked').format(fields=shown))
+        return self.masked
 
     # -------------------------------------------------------------- close
     def destroy_win(self):

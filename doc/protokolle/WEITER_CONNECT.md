@@ -37,6 +37,25 @@ gelernt hat, genügt nicht. Das Rufzeichen gilt dann als unbestätigt: keine SYS
 Fremden, Logbuch mit „(unbestätigt)“. Damit Kurzbefehle wie „m“ übernommen werden, trägt der Sysop den Typ NODE
 im User-DB-Eintrag des Knotens ein.
 
+**Neu R83 (Nutzerentscheidung 31.12., CORE-FWDCONN-R83, Abschnitt 3.7):**
+
+- Ein blankes „Connected to X“ ohne „***“ und ohne Knotenpräfix (Linux-NET/ROM, unbekannte Knoten) zählt nur,
+  solange unser eigener C wartet.
+- „Reconnected to“ und die neuen Endzeilen („Link to X lost“, „Disconnected fm X“, „*** X disconnected“) zählen:
+  - am Zeilenanfang des zusammengesetzten Stroms, auch über Frames hinweg;
+  - nie zitiert;
+  - im Lesefenster (nach unserem R, RN, L, LM … bis zum nächsten Prompt) nur, wenn danach der Prompt des Knotens
+    kommt, zu dem sie führen (GCV-103); sonst bleibt alles, wie es ist („nicht eindeutig“).
+  - Das Lesefenster endet nur an einem Prompt, der das aktuelle Rufzeichen nennt oder gelernt ist. Ein bloßes
+    Frame-Ende mitten im Text (`https:`, `Subject:`) beendet es nicht (GCV-100), der Seitenstopp der Box auch
+    nicht (GCV-101).
+- Eine Endzeile nimmt nur den aktuellen Hop ab.
+- Der Kanal wechselt sofort. Als Route (Live-Kante) zählt der Wechsel erst, wenn der nächste Prompt oder C-Text
+  das Rufzeichen nennt. Sonst ist er „nicht eindeutig“ und zählt nicht.
+- Prompts lernt PoPT je Verbindung, nur im Speicher und begrenzt:
+  - Uhrzeit und Zähler werden als Muster gelernt;
+  - ASCII-Art nie.
+
 **Neu (MUSS, Befund DEV-Security):** Nach einem Rufzeichenwechsel durch eine solche Zeile meldet sich PoPT bei
 der neuen Gegenstation nie automatisch mit SYS an. Den SYS-Login startet der Nutzer selbst.
 
@@ -84,6 +103,9 @@ Same prefixes as in 2.1 (none, `***`, or a node prefix with `}` or `>`). Then:
 | `Port not in use` | the port of the connect is off |
 | `Failed to connect to …`, `Link Busy: …`, `Busy fm …`, `Disconnected fm …` (round 50, BBS-84) | answers of a PoPT node: no answer of the destination (N2), the address is in use, refused, the circuit ended |
 | `DISCONNECTED` alone on the line (round 50) | TNN: the connect ended |
+| `Link to X lost`, `Node / User unknown! …` (R83, coordinator 31.12.) | XRouter: the link to the destination broke; TNN: no such destination without a port |
+| `Downlink connect needs port number …` (LinBPQ), `Port number required …` (XRouter) (GCV-108) | port missing |
+| `*** MD5ABC: failure with X`, `*** MD5ABC: link failure with X` (Xnet, its call behind the stars; GCV-112, live) | connect failed |
 
 The round-50 texts are read, like all of 2.2, only while a connect waits for its answer; on a running link they are
 normal text.
@@ -154,9 +176,26 @@ NET/ROM L4). This is the user's input to our node, not the detection of 2.3.
 
 ### 3.2 Does the answer fit
 
-- Target typed as a call: the call of the answer must be the same, SSID exact (`-0` = none).
+- Target typed as a call: an answer with the same call fits, SSID exact (`-0` = none). An answer with another call
+  is a candidate as below (GCV-107, KOORDINATION>CORE-315 decision A: in the CB net a "call" may be an alias,
+  CORE-304); it counts only when its own prompt confirms it.
 - Target typed as `ALIAS:CALL`: the call part counts, as above.
-- Target typed as an alias: any call of the answer is taken; it is the node's resolution of the alias.
+- An answer naming the typed word (as call, or as alias in `ALIAS:CALL`) fits.
+- GCV-107 (KOORDINATION>CORE-303/304, user decision 31.12.): an answer **without alias** naming another call than
+  the typed word. Whether the typed word is an alias is never judged by its look: aliases can be plain words
+  (`BOX`, `BBS`) or look like calls (`TNN5`), and in the CB net calls without a digit are valid.
+  - The assignment alias -> call is **known**: the routing table (NODES and neighbours, `routing_db.find_alias`) or
+    a pair learnt on this link (a taken `connected to ALIAS:CALL` answer, a confirmed candidate; at most
+    `ALIASES_PER_LINK` 16, memory only). An answer with exactly that call fits at once, any other is foreign text.
+  - **Unknown:** the answer is a **candidate**, nothing changes yet. The prompt naming its call (or the prompt
+    learnt for it, 3.7.5) confirms it, also a line that starts with the call (the greeting of a node without prompt,
+    LinBPQ `MD5LBQ LinBPQ ...`, also `ALIAS:CALL ...`; only among the first 3 lines after the answer
+    (`CAND_GREETING_LINES`, CORE-309), not in the read window, no monitor line; a line that only mentions the call
+    does not): it is taken as the answer
+    (unproven, `call_by_alias`) and the pair is learnt for the current node.
+    A prompt without the call, `ROUTE_CHECK_LINES` lines or `ROUTE_CHECK_S` first:
+    `nicht eindeutig` (INFO), not taken.
+  - A typed number call (4-6 digits, GCV-73) fits only itself, never a candidate.
 
 ### 3.3 Reconnect
 
@@ -174,6 +213,7 @@ NET/ROM L4). This is the user's input to our node, not the detection of 2.3.
 - `Returned to Node …` is the BPQ32 stay case: the user connected with the stay flag (`C <port> <call> S`), so the node
   keeps the link when the far side leaves and reports the way back; without `S` BPQ disconnects the whole link (live
   report R68).
+- A `Returned to Node ` without anything behind it (cut by the node, GCV-112 C, live) names no hop: ignored.
 - The forms without prefix (`Returned to Node …`, bare `Reconnected to …`, R68) are **only** reconnects: they never
   give a new call, only a hop below on the stack, under the same rules. Their destination must be a call with a
   digit (`Returned to the menu`, a bare alias: no answer). An unknown return text changes nothing.
@@ -231,8 +271,116 @@ When an answer is taken (3.1 step 2 or 3.3):
   unconfirmed. The previous hop goes on the stack (3.3). Logbook line with `(unbestätigt)`; INFO log line with the
   call through `safe_text`. The channel state carries `call_unproven` for the window (DEV-GUI).
 - The window is used up by the first answer, by an end answer (2.2) and by any other non-empty line of the node
-  except a progress line (`Link setup`, `Trying`, `Connecting`, `wait`).
+  except a progress line (`Link setup`, `Interlink setup`, `Downlink setup`, `Local setup (...)`,
+  `Downlink @ ALIAS:CALL` (GCV-111, live), `Trying`, `Connecting`, `wait`) and
+  TNN's loop warning (`WARNING: Loop detected`, `*** LOOP DETECTED`), also behind a node prefix (A2E-2, R83).
 - An expectation (3.1) goes first: an answer that does not fit it is ignored and never falls back to the window.
+- GCV-110 (KOORDINATION>CORE-305, user 31.12.): alias command of a node without C (`ALIAS BOX = C MD2BBS`, the
+  user types only `BOX`). On a hop that is no node the sysop set (else the rule above), a line of ours of exactly
+  one word (`_ONE_WORD`, 1-9 characters; no read command, 3.7.2) opens a **weak expectation** for the window: the
+  word is the target, the node's command list is unknown, so any word counts.
+  - Only answers with `***` or node prefix (2.1); a bare `Connected to` (3.7.1) never.
+  - The word has a known assignment on this node (3.2: routing table or a pair learnt on this link per node): an
+    answer with that call is taken at once, another is ignored.
+  - Unknown: the answer is a candidate as in 3.2 (prompt of the call, its learnt prompt or a line starting with the
+    call confirms it; else `nicht eindeutig`). Confirmed: taken, unproven, and the pair word -> call is learnt for
+    this node: the next `BOX` there fits at once. A word that is the call itself (`BOX` is a station) also waits
+    for its prompt and learns nothing.
+  - An error answer of the node (`Invalid command`, `?`, any other non-progress line) uses the window up, as above.
+
+### 3.7 Bare answers, read window, end lines, route confirmation, prompts (R83, user decision 31.12.)
+
+CORE-FWDCONN-R83 (`fwd_connect.py` rules 7a-7e). Expectation table of the Testwache:
+`tests/fixtures/fwd_connect_expect.json`. Tests: `tests/test_fwd_connect_matrix_r83.py`.
+
+1. **Bare answer.** A `Connected to [ALIAS:]CALL` without `***` and without node prefix (Linux NET/ROM, unknown
+   nodes) is an answer (3.1, 3.2) **only while an expectation is open**. Our connect command counts, and so does
+   a connect script's `expect_onward_connect`.
+   - It never counts in the short command's window (3.6) or on a running link.
+   - Its call must be a call (with a digit) or a number call.
+   - It takes the expectation as any answer does. A connect script step therefore goes on once: a bare and a
+     `***` form in one frame give one hop. A late bare line to an answered step is foreign text.
+   - The parser keeps `parse_answer` as before (`None` for the bare form). The bare form is a separate
+     `parse_bare_connect`.
+2. **Where back and end lines count.**
+   - At a line start of the joined receive stream (3.5), so also in the middle of a frame after `Link setup to …`
+     and over frames (PacLen 60/80).
+   - Never quoted: a line starting with `>` does not match.
+   - Not at once in the **read window**. It opens with a line of ours whose first word is a read command
+     (`READ_WORDS`: R, RN, RM, RA, READ, L, LM, LN, LL, LB, LR, LA, LIST). It ends at the first of:
+     - the next prompt of a hop of the link (this one or one below; a frame ending in a prompt-shaped tail,
+       3.7.5). GCV-114 (false hit test F2): only its real prompt - learnt, seen on that hop before the read
+       command (the box prompt the read command was typed at), or a prompt that is only its call
+       (`is_call_prompt`: `MD4USR> `, `NOA:MD2NOA} `, `MD2NOA 12:03:44>`); a text line that names the call
+       (`Msg #12 MD4USR> `, an unseen `(12) MD4USR BBS> `) is none. GCV-100 (Jagd R83 J83-1): a
+       bare prompt-shaped frame end in the middle of the text (`see https:`, `Subject:`, `what do you think?` cut
+       by paclen) does not end the window and is not learnt. GCV-101 (J83-2): the side stop of a box
+       (`(A)=Cancel, (O)=continue …, (Return)=continue -->`, a tail with `(A)=` or ending in `-->`) is no prompt:
+       it keeps the window open and is never learnt; the answer to it (Return or one letter: A, O, R) is no
+       "other line" of ours. GCV-113 (false hit test F1): a prompt counts only as the whole line - it ends the
+       window once its line ended with it (the next data starts a new line) or our next line answered it; a line
+       in work that had a prompt-shaped frame end and goes on in a later frame (the mail appended to the open box
+       prompt, `(12) MD4USR BBS> From:`) is no prompt, also outside the window (with only a space more it is the
+       same prompt, not counted again);
+     - our next other line;
+     - `READ_WINDOW_S` (600 s).
+   - GCV-103 (Jagd R83 J83-3, coordinator decision after the user rule of 31.12. "Reconnect im Lesefenster mit
+     Bestätigung"): a back or end line in the read window that would take a hop off (3.3, 2.3) becomes a
+     **candidate**; nothing changes yet. When a frame ends with the node prompt of the hop it goes to (as above,
+     GCV-114) and that line ends with it (GCV-113), the window ends and the line counts as outside the window: the
+     hop goes, the route is confirmed by the same prompt. Our next line after that prompt takes the line first,
+     then our line counts (`onward_tx`; a connect command on the node then waits as usual).
+     When the window ends another way (the
+     box's prompt, our next line, the time), the line stays text: no change, an INFO log line `nicht eindeutig`.
+     A line without a hop below (foreign call) is no candidate.
+   - Connect answers to an open expectation are not affected by the read window.
+3. **End lines.** `Link to X lost`, `Disconnected fm X` and `*** X disconnected` (optionally with `***` or a node
+   prefix) count when X is the **current** call and a hop lies below it.
+   - The current hop is taken off and the link goes to the hop below. The stored call and alias are used, the
+     call is unproven (`call_by_reconnect`), and the steps are those of 3.4.
+   - X deeper on the stack, a foreign X, or a bare `*** DISCONNECTED`: nothing.
+   - While an expectation is open, such a line is the end answer of 2.2 (`Link to X lost` is in that list now).
+   - A `reconnected to` the same hop afterwards changes nothing (it is no hop below any more).
+4. **Route confirmation.** The call, the channel and the live path change at once, as before. The live edge
+   (NETZ_LAGEBILD 3.3, `learn_livepath(edges=False)`, later `learn_onward_edge`) is learnt only when the change
+   is confirmed.
+   - **Confirmed:** a following line of the remote side (C text), or the prompt at a frame end, names the
+     expected call as a word (SSID exact, `-0` = none), or the prompt learnt for that call comes.
+   - **Not clear (`nicht eindeutig`):** one of these comes first:
+     - a prompt-shaped frame end without the call, also one naming another node;
+     - `ROUTE_CHECK_LINES` (12) lines without the call;
+     - `ROUTE_CHECK_S` (60 s);
+     - the next change.
+     Then there is no edge and an INFO log line. A back or end line learns no edge either way: the path goes
+     back.
+   - The change line itself confirms nothing.
+5. **Prompts.** A frame end without CR is prompt-shaped when all of these hold:
+   - it is 2 to `PROMPT_LEN` (80) characters long;
+   - it ends with one of `> } ] : # $ ?`;
+   - it does not start with `>`;
+   - it holds a letter or digit;
+   - it is no ASCII art: no run of four equal signs, no line framed by the same sign (`| … |`), and not more
+     than half as many signs as letters and digits.
+
+   Each link learns, in memory only, the prompts of its hops (`PromptBook`):
+   - A prompt-shaped frame end seen twice on the same hop is learnt. GCV-115 (false hit test F3): never in the
+     read window (nothing is counted there), and a frame end with control characters is no prompt at all.
+   - Digit fields (time, date, counter, channel number) become variable fields; calls stay fixed
+     (`MD2NOA 12:03:44>` → `MD2NOA #:#:#>`).
+   - Limits: `PROMPTS_PER_HOP` (4) prompts per hop, `PROMPT_HOPS` (8) hops, at most 8 candidates per hop; the
+     oldest goes first.
+   - Nothing is written to disk. A new link starts empty.
+   - A learnt prompt confirms the route of its hop (3.7.4) and ends a read window.
+6. **Proposals decided by the coordinator 31.12., built as follows:**
+   - TNN-22: `Node / User unknown! …` ends an open expectation as fail, without a change. `Link to X lost` does
+     the same during an expectation (2.2).
+   - M-12: a back line (3.3) ends an open expectation. The command went to the hop that is gone. GCV-109 (A2-I,
+     Xnet): also a back line naming the hop the link is on now (no hop to take off: the node aborted our connect,
+     `*** reconnected to MD5XNT`) ends it, without a change.
+   - V-18: only while an expectation is open, an answer may follow a progress text in the same line
+     (`Link setup to X ...*** connected to X`, also with a node prefix). The normal destination check (3.2)
+     applies. A back line behind a progress text never counts.
+   - PR-02: a variable prompt is learnt as a pattern (3.7.5), and the table says so now.
 
 ## 4. States
 
@@ -248,8 +396,8 @@ The hop stack lives as long as the link; it starts empty (the start call goes on
 - **Chat line that looks like a command:** only the strict form of 2.3 counts; `c u later`, `connect me` (no
   call-like word) set nothing.
 - **Foreign `connected to` in the window** (a mail read, a station's text) with another call than typed: ignored
-  (3.1 step 4). With a typed alias any call is taken: the risk is limited to the window after the user's own
-  alias connect.
+  (3.1 step 4). With a typed alias whose call is not known the answer waits for its call in the next line or
+  prompt (3.2, GCV-107): foreign text alone moves nothing.
 - **Text before the answer:** lines before it are no problem; only the first fitting answer changes the call.
 - **Connect aborted by the user:** TNN aborts a running connect on any input (manual, CONNECT). PoPT keeps the
   expectation until an answer, an end answer or 180 s (section 8, point 3).

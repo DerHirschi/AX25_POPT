@@ -108,9 +108,9 @@ class GUI_PRP_Rights(ttk.Frame):
         self.level_combo.grid(row=0, column=1, padx=10, pady=8)
         self.level_combo.bind("<<ComboboxSelected>>", self._apply_level)
 
-        ttk.Checkbutton(level_frame, text=self._getTabStr('block_remote_access'),
-                        variable=self._blocked_var,
-                        command=lambda: self._update_notes()).grid(row=0, column=2, sticky="w", padx=30, pady=8)
+        self._blocked_check = ttk.Checkbutton(level_frame, text=self._getTabStr('block_remote_access'),
+                                              variable=self._blocked_var, command=lambda: self._update_notes())
+        self._blocked_check.grid(row=0, column=2, sticky="w", padx=30, pady=8)
         # R5' (DEV-Rechte): what today's rules make of the shown rights (display only)
         self._notes_label = ttk.Label(level_frame, justify="left", wraplength=800)
         self._notes_label.grid(row=1, column=0, columnspan=3, sticky="w", padx=10, pady=(0, 8))
@@ -357,6 +357,7 @@ class GUI_PRP_Rights(ttk.Frame):
             self._loaded_pw = ""
             self._load_prp_state(False)
             self._blocked_var.set(False)
+            self._blocked_check.configure(state='normal')
             self._telnet_frame.load(None)
             self._sysweb_frame.load(None)
             self._mail_frame.load(None)
@@ -400,6 +401,9 @@ class GUI_PRP_Rights(ttk.Frame):
 
         # Blocked
         self._blocked_var.set(getattr(self._current_entry, 'blocked', False))
+        # E12.58: an own call is never blocked (the core refuses it) - greyed out; an old block can still be lifted
+        own = self._access.get('own_call') is True and not self._blocked_var.get()
+        self._blocked_check.configure(state='disabled' if own else 'normal')
         self._telnet_frame.load(self._current_entry, self._access.get('telnet'))
         self._sysweb_frame.load(self._current_entry, self._access.get('sysweb'))
         self._mail_frame.load(self._current_entry, self._access.get('mail'))

@@ -50,6 +50,7 @@ def _pack_key(pack: dict) -> tuple:
 class AISmonitor(tk.Toplevel):
     _rx_next = None                 # R77: offset of the next RX buffer page (None: all there)
     _tab_next = None                # R77: offset of the next aprs.mon_tables page
+    _fill_gen = 0                   # A15: see _page
     _live_keys = None               # R77: keys of the packets that came during the fill (shown already)
 
     def __init__(self, root_win):
@@ -129,6 +130,7 @@ class AISmonitor(tk.Toplevel):
         # rebuilds from it without asking the core again
         self._rx_local               = deque(maxlen=APRS_MAX_BUFFER)
         self._rx_next                = None     # offset of the next RX buffer page, None: all there
+        self._fill_gen               = 0        # A15: the round of the opening fill (a page of an older one: dropped)
         self._tab_next               = None     # offset of the next aprs.mon_tables page
         self._objects_n              = 0
         self._tasker_q_dropped       = 0
@@ -379,10 +381,29 @@ class AISmonitor(tk.Toplevel):
         self._tab_next = 0
         self._station_page()
 
+    def _page(self, name: str, offset: int, take):
+        """ A15 (N165, R83): one page of a table without waiting - take(page) when its answer came (page None:
+        refused or none), in a later collector round; the old waiting read only without query_async. The result
+        of take when it ran at once, else -1 (on its way) """
+        gen = self._fill_gen
+
+        def done(ok, _error='', value=None):
+            if gen != self._fill_gen or self._quit:
+                return                  # closed, or the fill started again (filter): an old page
+            try:
+                take(value if ok else None)
+            except tk.TclError:
+                pass                    # the window closed meanwhile
+        if aprs_ui.query_async(self, name, done, offset=offset):
+            return -1
+        return take(aprs_ui.query(self, name, offset=offset))
+
     def _station_page(self):
         """ one page of aprs.mon_tables into the init queue; the next one in a later tasker round (R77) """
         offset, self._tab_next = self._tab_next, None
-        page = aprs_ui.query(self, 'aprs.mon_tables', offset=offset)
+        return self._page('aprs.mon_tables', offset, lambda page: self._station_page_came(offset, page))
+
+    def _station_page_came(self, offset, page):
         n = aprs_pages.count(page)
         if not n:
             return
@@ -516,9 +537,11 @@ class AISmonitor(tk.Toplevel):
         self._rx_local.clear()
         self._rx_next = 0
         self._live_keys = set()
-        if self._rx_page() is None:
-            self.text_widget.insert(tk.END, "*** ERROR: No AIS found ***")
-            logger.error("*** ERROR: No AIS found ***")
+        self._rx_page()                 # A15: without waiting; no APRS: _no_ais() when its answer came
+
+    def _no_ais(self):
+        self.text_widget.insert(tk.END, "*** ERROR: No AIS found ***")
+        logger.error("*** ERROR: No AIS found ***")
 
     def _mon_shown(self, packs) -> list:
         flt = self._mon_filter
@@ -528,10 +551,14 @@ class AISmonitor(tk.Toplevel):
 
     def _rx_page(self):
         """ one page of the RX buffer: into the tables (init queue), the copy and the text monitor; the entries
-        got, None without APRS """
+        got, None without APRS, -1 on its way (A15: asked without waiting) """
         offset, self._rx_next = self._rx_next, None
-        page = aprs_ui.query(self, 'aprs.rx_buffer', offset=offset)
+        return self._page('aprs.rx_buffer', offset, lambda page: self._rx_page_came(offset, page))
+
+    def _rx_page_came(self, offset, page):
         if page is None:
+            if offset == 0:             # A15: the first page said so before at once (init_ais_mon)
+                self._no_ais()
             return None
         packs = [el for el in aprs_ui.unpacked(page) if el]
         if self._live_keys:
@@ -553,6 +580,9 @@ class AISmonitor(tk.Toplevel):
             if self._quit:
                 return
             self._refresh_stats_tab()
+            stats_tab = getattr(self, '_stats_tab', None)
+            if stats_tab is not None and getattr(stats_tab, 'empty', False):
+                stats_tab.refresh()         # A15 (R83): its first answer, also while another tab is shown
             if self._detail.winfo_exists() and self._detail.pack_data:
                 self._detail.show(self._detail.pack_data)
         except tk.TclError:
@@ -880,6 +910,7 @@ class AISmonitor(tk.Toplevel):
             aprs_ui.call(self, 'aprs.rx_buffer_delete')
             self._rx_local.clear()
             self._rx_next = None
+            self._fill_gen += 1             # A15: a page still on its way belongs to the deleted buffer
             self._live_keys = None
             self._mon_text.reset()
             self.text_widget.delete(0.0, tk.END)

@@ -4,13 +4,13 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from bbs.bbs_constant import CR, LF
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger, BBS_LOG
 from cfg import constant
 from cfg.constant import MYSQL, SQL_TIME_FORMAT
 from fnc.sql_fnc import search_sql_injections
 from fnc.str_fnc import convert_str_to_datetime
+from fnc.line_end import to_cr
 from sql_db.db_aprs_wx import AprsWxDBMixin
 from sql_db.db_base import DBBase
 from sql_db.db_bbs_read import BbsReadDBMixin
@@ -472,7 +472,6 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
         return bool(ret and ret[0][0])
 
     def bbs_insert_msg_fm_fwd(self, msg_struc: dict):
-        eol = CR + LF
         bid = msg_struc.get('bid_mid', '')
         from_call = msg_struc.get('sender', '')
         from_bbs = msg_struc.get('sender_bbs', '')
@@ -482,8 +481,10 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
         to_call = msg_struc.get('receiver', '')
         subject = msg_struc.get('subject', '')
         path = str(msg_struc.get('path', []))
-        msg = msg_struc.get('msg', b'').replace(eol, LF)
-        header = msg_struc.get('header', b'').replace(eol, LF)
+        # GCV-68 (KOORDINATION>BBS-311, doc/protokolle/zeilenende.md): a new mail is stored with CR line ends (CR LF,
+        # LF CR, LF -> CR); before CR LF became LF. Stored mails stay as they are - every reader takes both
+        msg = to_cr(msg_struc.get('msg', b''))
+        header = to_cr(msg_struc.get('header', b''))
         msg_size = msg_struc.get('message_size', '')
         msg_time = msg_struc.get('time', '')
         rx_time = datetime.now().strftime(SQL_TIME_FORMAT)
@@ -1504,6 +1505,28 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
         query = "UPDATE pms_fwd_q SET flag='SW', try = try + 1 WHERE FWDID=%s;"
         query_data = (fwd_id,)
         self._commit_query_bin(query, query_data)
+
+    def bbs_fwd_q_tries(self, fwd_id: str) -> int:
+        """ R83 (BBS): the column try of one forward entry (the '=' / missing answers so far); 0 if none """
+        res = self._send_query_bin("SELECT try FROM pms_fwd_q WHERE FWDID=%s;", (str(fwd_id),))
+        try:
+            return int(res[0][0] or 0)
+        except (IndexError, TypeError, ValueError):
+            return 0
+
+    def bbs_fwd_q_reoffer(self, fwd_ids: list, flags: tuple) -> list:
+        """ R83 (BBS 'Offer again'): forward entries with one of the given-up flags get 'F', try 0, tx_time NULL in
+            one transaction. -> [(FWDID, BID, fwd_bbs_call)] of the rows changed; other flags stay untouched """
+        ids, ids_data = self._in_list([str(f) for f in fwd_ids])
+        marks, flag_data = self._in_list(list(flags))
+        with self.transaction():
+            rows = self._send_query_bin("SELECT FWDID, BID, fwd_bbs_call FROM pms_fwd_q "
+                                        f"WHERE FWDID IN {ids} AND flag IN {marks};", ids_data + flag_data) or []
+            if rows:
+                done, done_data = self._in_list([r[0] for r in rows])
+                self._commit_query_bin(f"UPDATE pms_fwd_q SET flag='F', try=0, tx_time=NULL WHERE FWDID IN {done};",
+                                       done_data)
+        return [tuple(r) for r in rows]
 
     def bbs_outMsg_release_wait_by_list(self, fwd_id_list: list):
         # fwd_id_list = ['000784MD2BOX-DBO527', '000784MD2BOX-MD2BBS']

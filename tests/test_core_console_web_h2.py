@@ -70,7 +70,7 @@ class TestUnits(unittest.TestCase):
         with mock.patch('UserDB.rights_manager.get_gui_access', return_value=None), \
                 mock.patch('UserDB.rights_manager.set_gui_access', return_value='') as setter:
             self.assertEqual(ca.set_password('MD2XYZ-3', 'web', PW, user_db=self.db, role='operator'), '')
-        setter.assert_called_once_with('MD2XYZ', 'operator', PW, user_db=self.db)
+        setter.assert_called_once_with('MD2XYZ', 'operator', PW, user_db=self.db, by='console')
         self.assertEqual([a[0][:2] for a in self.audit], [('web_sys', 'gui_role_set'), ('web_sys', 'gui_pw_set')])
         for args, kw in self.audit:
             self.assertEqual(kw['by'], 'console')
@@ -132,7 +132,7 @@ class TestUnits(unittest.TestCase):
         with mock.patch('UserDB.rights_manager.get_gui_access', return_value={'role': 'admin'}), \
                 mock.patch('UserDB.rights_manager.set_gui_access', return_value='') as setter:
             self.assertEqual(ca.clear_web_access('MD2XYZ-1', user_db=self.db), '')
-        setter.assert_called_once_with('MD2XYZ', '', user_db=self.db)
+        setter.assert_called_once_with('MD2XYZ', '', user_db=self.db, by='console')
         self.assertEqual([a[0][1] for a in self.audit], ['gui_role_set', 'gui_pw_removed'])
 
     def test_help_names_sys(self):

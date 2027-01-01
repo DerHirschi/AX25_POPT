@@ -239,7 +239,7 @@ class TestProvider(unittest.TestCase):
         self.assertEqual(kpis, {'warn': 1.0, 'alarm': 2.0})
         table = self.prov.table('sources', NOW - 86400, NOW)
         self.assertEqual(table.rows, [['BBS', 0, 2], ['PoPT', 1, 0]])
-        self.assertEqual(table.total, ['Total', 1, 2])
+        self.assertIsNone(table.total)          # WEB-76: the KPIs warn / alarm show the sums
         self.assertEqual(self.prov.coverage()['hour'], NOW - 3 * 3600)
 
     def test_registered_and_since_hint(self):

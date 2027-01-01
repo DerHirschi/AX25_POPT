@@ -77,9 +77,11 @@ class TestXRouterBack(_Base):
 
     def test_link_lost_then_reconnected(self):
         self.two_hops()
-        self.rx(b'MD4NOD:MD4ALI} Link to MD5SAW lost\r')
-        self.assertEqual(self.remote(), ('MD5SAW', ''))         # no call named to go back to: wait for the node
-        self.rx(b'MD4NOD:MD4ALI} Reconnected to MD4NOD\r')
+        # CORE-FWDCONN-R83 (user decision 31.12., end_regel; before: the hop stayed until 'Reconnected to'): the end
+        # line names the current call, the hop goes at once, back to the node below; its reconnect changes nothing
+        self.assertTrue(self.rx(b'MD4NOD:MD4ALI} Link to MD5SAW lost\r'))
+        self.assertEqual(self.remote(), ('MD4NOD', 'MD4ALI'))
+        self.assertFalse(self.rx(b'MD4NOD:MD4ALI} Reconnected to MD4NOD\r'))
         self.assertEqual(self.remote(), ('MD4NOD', 'MD4ALI'))
 
     def test_reconnected_to_a_call_never_on_the_stack(self):

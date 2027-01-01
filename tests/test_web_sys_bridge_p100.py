@@ -318,9 +318,12 @@ class TestViews(Env):
         for view in VIEWS:
             for name in view.queries:
                 self.assertIn(name, FORMATS, name)
-                self.assertIn(name, queries.QUERIES, name)
-                q = queries.QUERIES[name]
-                required = [a for a, t in (q.args or {}).items() if not isinstance(t, tuple)]
+                # W2-5: an alias view (sys_views.ALIASES) is a facade query with the bridge's fixed arguments
+                real, fixed, cursor = sys_views.ALIASES.get(name, (name, {}, ()))
+                self.assertIn(real, queries.QUERIES, name)
+                q = queries.QUERIES[real]
+                required = [a for a, t in (q.args or {}).items() if not isinstance(t, tuple)
+                            and a not in fixed and not (fixed.get('kind') and a == 'since')]
                 self.assertEqual(required, [], name)        # W1: a view asks without arguments of its own
         for name in sys_views.PAGED:
             self.assertEqual({'offset', 'limit'} & set(queries.QUERIES[name].args), {'offset', 'limit'}, name)
@@ -429,7 +432,8 @@ class TestInflated(unittest.TestCase):
     BASE = {'mh.list': 1000, 'mh.paths': 1000, 'userdb.overview': 3000, 'bbs.fwd_queue': 2000, 'net.live_edges': 500,
             'security.lines': 60, 'channels': 40, 'bbs.partner_states': 80, 'bbs.state': 80, 'web.status': 3,
             'automation.rules_list': 100, 'sched.plan': 100, 'prp.stations': 50, 'stats.providers': 30,
-            'mh_recent': 20, 'ft.rows': 50, 'ports': 40, 'connections': 200}
+            'mh_recent': 20, 'ft.rows': 50, 'ports': 40, 'connections': 200,
+            'sec.audit': 500, 'sec.events': 500}     # W2-5: one archive page of the core (its byte budget)
 
     @staticmethod
     def value(name, n):
@@ -449,6 +453,8 @@ class TestInflated(unittest.TestCase):
             return {'lines': [row] * n}
         if name in ('automation.rules_list',):
             return {'rules': [row] * n}
+        if name in ('sec.audit', 'sec.events'):         # W2-5: security.archive, a page with the core's cursor
+            return {'rows': [dict(row, t=1798400000.0, ip='198.51.100.9')] * n, 'more': True, 'until': 1.0, 'skip': 0}
         if name in ('sched.plan',):
             return {'entries': [row] * n}
         if name in ('bbs.state',):
@@ -514,7 +520,9 @@ class TestSysApiRoutes(unittest.TestCase):
         self.assertEqual(listener.app.routes, {('POST', '/api/ui/query'): 'sysop', ('GET', '/api/ui/events'): 'sysop',
                                                ('GET', '/api/ui/views'): 'sysop', ('POST', '/api/ui/call'): 'sysop',
                                                ('POST', '/api/ui/step_up'): 'sysop', ('GET', '/api/ui/form'): 'sysop',
-                                               ('POST', '/api/ui/form'): 'sysop'})
+                                               ('GET', '/api/ui/commands'): 'sysop',     # W2-1
+                                               ('POST', '/api/ui/form'): 'sysop',
+                                               ('POST', '/api/ui/row'): 'sysop'})     # W2-3
         self.assertEqual(len(listener.tick_hooks), 1)
         self.assertTrue(TestSysApi)
 
@@ -536,7 +544,10 @@ class TestPage(unittest.TestCase):
         js = self.read('sys.js')
         for way in ('/api/ui/query', '/api/ui/events', '/api/ui/views'):
             self.assertIn(way, js)
-        self.assertNotIn("'/api/ui/call', {", js)      # W1/W2: no free command from the page (forms only)
+        # W2-2 (PLAN_P100_W2W3_R83): a command from the page at one place only - cmdSend, after the question
+        self.assertEqual(js.count("'/api/ui/call', {"), 1)
+        send = js[js.index('function cmdSend'):js.index('function cmdAnswer')]
+        self.assertLess(send.index('window.confirm(ask)'), send.index("'/api/ui/call', {"))
         self.assertNotIn('setInterval', js)             # no beat at all
         self.assertNotIn('innerHTML', js)               # text only
         self.assertIn("r.status === 413", js)            # P131: too large is shown

@@ -330,17 +330,16 @@ class SchemaSources:
         return '+'.join(sorted(kinds))
 
     def _rx_echo(self) -> Optional[dict]:
-        """RX-Echo rules as they run (PortManager.rx_echo: rx_echo[dst].rx_ports[src] = calls), copied - the
-        port threads read the dicts, a port start rebinds them. No core snapshot exists yet (PRIO 31)."""
-        manager = self._core.port_manager
-        echo = getattr(manager, 'rx_echo', None)
-        if echo is None:
+        """RX-Echo rules as they run: the core's snapshot PortManager.rx_echo_snapshot() (A14; before, the schema
+        copied the live dicts of the port threads itself). None without a port manager or snapshot."""
+        manager = getattr(self._core, 'port_manager', None)
+        snap = getattr(manager, 'rx_echo_snapshot', None)
+        if not callable(snap):
             return None
-        rules = []
-        for dst, var in list(dict(echo).items()):
-            for src, calls in list(dict(getattr(var, 'rx_ports', None) or {}).items()):
-                rules.append((src, dst, tuple(str(c) for c in calls or ())))
-        return {'on': bool(getattr(manager, 'rx_echo_on', False)), 'rules': sorted(rules, key=lambda r: r[:2])}
+        got = _safe(snap)
+        if not isinstance(got, dict) or got.get('error'):
+            return None
+        return {'on': bool(got.get('on')), 'rules': list(got.get('rules') or ())}
 
     # ---------------------------------------------------------------- security (DEV-Security, SY4)
     def _security(self, snap: Optional[dict], sec_model=None):

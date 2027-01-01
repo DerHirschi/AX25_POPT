@@ -14,8 +14,8 @@ from cfg.constant import SQL_TIME_FORMAT
 from cfg.popt_config import POPT_CFG
 from core.statistics.periods import bucket_of, bucket_seconds, bucket_starts
 from core.statistics.provider import StatProvider, log_source_error
-from core.statistics.types import (ColumnDef, Entity, Event, Kpi, MetricDef, PanelDef, Series, SeriesSet, Snapshot,
-                                   Table, TableDef, ViewDef)
+from core.statistics.types import (ROW_REST, ColumnDef, Entity, Event, Kpi, MetricDef, PanelDef, Series, SeriesSet,
+                                   Snapshot, Table, TableDef, ViewDef)
 
 # a range ending this close to now counts as 'now' (stations heard: last heard time; past ranges: day masks)
 NOW_SLACK_S = 120.0
@@ -234,7 +234,10 @@ class PortStatProvider(StatProvider):
                       'dama_drop': 'warn', 'dama_master': 'info',
                       # A4 (KOORDINATION>CORE-437): mesh link, MCast server; '<area>_more' = lines held back
                       'mesh_lost': 'warn', 'mesh_back': 'info', 'mesh_more': 'warn',
-                      'mcast_new': 'info', 'mcast_gone': 'info', 'mcast_loop': 'warn', 'mcast_more': 'warn'}
+                      'mcast_new': 'info', 'mcast_gone': 'info', 'mcast_loop': 'warn', 'mcast_more': 'warn',
+                      # R83 N3: carrier protection
+                      'carrier_trip': 'warn', 'carrier_end': 'info', 'carrier_failed': 'alarm',
+                      'carrier_locked': 'alarm', 'carrier_release': 'info'}
 
     def events(self, start, end, kinds=None):
         """ port failures and returns, DAMA violations, drops and master changes since the start (ring
@@ -526,10 +529,17 @@ class PortStatProvider(StatProvider):
                 rows.append([ft, cnt, byt, round(cnt / all_frames * 100.0, 2) if all_frames else 0.0,
                              round(byt / cnt, 1) if cnt else 0.0])
             other = all_frames - sum(r[1] for r in rows)
-            if other > 0:
-                rows.append(['?', other, None, round(other / all_frames * 100.0, 2), None])
+            if other > 0:               # WEB-76: frames of no known type - a labelled row, not '?'
+                rows.append([ROW_REST, other, None, round(other / all_frames * 100.0, 2), None])
             rows.sort(key=lambda r: -r[1])
-            return Table('types', rows[:limit], total=['', all_frames, tot.get('DATA_W_HEADER', 0), 100.0 if all_frames else 0.0, None])
+            if not all_frames:
+                return Table('types', rows[:limit])
+            # WEB-76: labelled; counts and bytes only as the real sums of the columns (a rest row has no bytes:
+            # empty) - the frame counter N_pack of the database may differ from the sum of the type counters
+            byt = None if other > 0 else sum(r[2] for r in rows)
+            count = sum(r[1] for r in rows)
+            share = 100.0 if count == all_frames else None         # counters that disagree: no false 100 %
+            return Table('types', rows[:limit], total=['Total', count, byt, share, None])
         if table_id == 'ports':
             rows = []
             total = ['Total', 0, 0, 0, 0, 0, 0, None]
@@ -546,7 +556,7 @@ class PortStatProvider(StatProvider):
                 rows.append(row)
                 for idx in range(1, 7):
                     total[idx] += row[idx]
-            return Table('ports', rows[:limit], total=total)
+            return Table('ports', rows[:limit], total=total if rows else None)     # WEB-76: none on no data
         if table_id == 'port_kinds':
             return self._port_kinds(start, end)
         if table_id == 'port_tx':
@@ -630,7 +640,7 @@ class PortStatProvider(StatProvider):
             for k in kinds:
                 sums[k][4] = len(calls[k])
         rows = [['stat_kind_' + k] + sums[k] for k in kinds]
-        total = ['']
+        total = ['Total']                           # WEB-76: labelled (was an empty first cell)
         for idx in range(5):
             vals = [sums[k][idx] for k in kinds]
             total.append(None if any(v is None for v in vals) else sum(vals))

@@ -10,6 +10,7 @@ from __future__ import annotations
 import time
 
 from core.routing.config import CHECK_LIMITS
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 SWITCHES = ('passive', 'on_demand', 'cyclic', 'alternatives', 'effect', 'history')
 # recheck_min comes with the DEV-NetRom core aed52a32: only shown where the core knows the key
@@ -34,7 +35,7 @@ def fmt_until(ts: float, now: float | None = None) -> str:
     local, today = time.localtime(ts), time.localtime(now)
     if local[:3] == today[:3]:
         return time.strftime('%H:%M', local)
-    return time.strftime('%d.%m. %H:%M', local)
+    return date_fmt.strftime('%d.%m. %H:%M', local)
 
 
 def probation_end(pair: dict, step_min: int) -> float:

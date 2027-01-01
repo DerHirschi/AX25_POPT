@@ -37,6 +37,7 @@ Rules:
 Tk-free, standard library only (Python >= 3.8).
 """
 import logging
+import math
 import threading
 
 from cfg.log_helpers import Throttle, log_throttled
@@ -67,6 +68,9 @@ NET_MAX_STR = 4096
 NET_MAX_ITEMS = 1000
 NET_MAX_DEPTH = 8
 NET_MAX_BYTES = 65536
+# R83 (DEV-Web review W2-1): a number from the network fits in 64 bits (an int of 60 000 digits costs seconds in
+# str(), ** or a range), a float is finite (inf/nan pass every < / > check)
+NET_MAX_INT = 2 ** 63 - 1
 
 NET_ERROR = 'the command failed (details in the log of the station)'   # S1, off since 29.12. (error_text)
 
@@ -89,6 +93,14 @@ def _check_size(name, value, depth=0):
     if isinstance(value, str):
         if len(value) > NET_MAX_STR:
             raise CommandRefused(f'{name}: a text argument is too long')
+    elif isinstance(value, bool):
+        return
+    elif isinstance(value, int):
+        if not -NET_MAX_INT - 1 <= value <= NET_MAX_INT:
+            raise CommandRefused(f'{name}: a number argument is too large')
+    elif isinstance(value, float):
+        if not math.isfinite(value):
+            raise CommandRefused(f'{name}: a number argument is not finite')
     elif isinstance(value, dict):
         if len(value) > NET_MAX_ITEMS:
             raise CommandRefused(f'{name}: too many items in an argument')
@@ -360,9 +372,12 @@ AUDIT_REDACT = {
     # R82 GUI-2-172: 'pinned' a switch whose name holds 'pin' - kept as a bool (AUDIT_SWITCH); SECURITY>GUI-2-33:
     # never the entry's text (up to 4096 raw characters before clean_text), only its length (AUDIT_LENGTH)
     'guestbook.add': ('pinned', 'text'),
+    # R83 (DEV-Web review W2-1): the Priv login text sent to the peer node may hold its password (e.g. 'SYS <pw>')
+    'chan.priv_login': ('login_cmd',),
+    'pre.set': ('text',),               # A12 review D1: the pre-write text may hold a password - its length only
 }
 AUDIT_LENGTH = {'prp.shell_client_send': ('line',),     # '<key>_len': the length of a redacted text
-                'guestbook.add': ('text',)}
+                'guestbook.add': ('text',), 'chan.priv_login': ('login_cmd',), 'pre.set': ('text',)}
 # R80 (PRP_GPIO.md, SECURITY>CORE-163): per switching the audit names the pin - 'pin' here is a GPIO number, no PIN
 # code (SECRET_KEY would make it '***'). Only this entry: each new one needs a reading of DEV-Security (a test holds it)
 AUDIT_PLAIN = {'prp.gpio_client_send': ('pin',)}
@@ -408,8 +423,9 @@ def _audit_args(name, args):
 AUDIT_ARGS_MAX = 300
 # commands with a security audit line of their own: no line per command here. chan.send: net_chan.audit_send
 # writes 'chan_send' (call, ip, channel, length) summed per minute - never the QSO text, no line per QSO line
-# (DEV-Core, PRIO 108)
-AUDIT_OWN_LINE = frozenset({'chan.send'})
+# (DEV-Core, PRIO 108). text.sysop_active: a remote GUI's idle report once a minute; its own line 'afk_end' only when
+# it ends an AFK variant (core/text_variant_ui_port, CORE>GUI-63, PRIO 184 b2)
+AUDIT_OWN_LINE = frozenset({'chan.send', 'text.sysop_active', 'pre.set'})     # pre.set: history._audit_pre
 AUDIT_REFUSED_EVERY_S = 60.0
 _REFUSED_AUDIT = Throttle(AUDIT_REFUSED_EVERY_S)
 # SECURITY>RECHTE-49 SOLL 1: the audit store keeps at most MAX_AUDIT_LINES_DAY lines a day; a remote GUI that writes
@@ -527,6 +543,12 @@ def _net_guard(name, fnc, plain: bool = False):
         except JobFailed:
             raise
         except Exception as ex:
+            from core.ui_port.jobs import expected_refusal
+            if expected_refusal(ex):
+                # KOORDINATION (GCV-4 acceptance): a wanted refusal inside a handler (CommandRefused) is no fault -
+                # the job runner logs it as INFO in one line, as JobFailed; the client gets the same text
+                from core.ui_port.queries import _err_addresses_plain
+                raise JobFailed(leaks.error_text(ex, plain=plain or _err_addresses_plain())) from None
             log_throttled(logger, logging.ERROR, ('ui_net_job', name), f"UI jobs: '{name}' failed: {ex!r}",
                           exc_info=True)
             from core.ui_port.queries import _err_addresses_plain

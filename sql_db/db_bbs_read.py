@@ -139,10 +139,13 @@ class BbsReadDBMixin:
                                    f"WHERE {' AND '.join(where)};", tuple(args))
         return tuple(ret[0]) if ret else None
 
-    def bbs_web_out_page(self, from_call, exclude_flags=(), before_id=None, limit=WEB_DEFAULT_LIMIT) -> list:
+    def bbs_web_out_page(self, from_call, exclude_flags=(), before_id=None, limit=WEB_DEFAULT_LIMIT,
+                         wide=False) -> list:
         """
         Outbox of a base call (from_call with every SSID), newest first by MID:
-        [(MID, BID, from_call, to_call, to_bbs, subject, time, flag), ...]. [] if the DB is off.
+        [(MID, BID, from_call, to_call, to_bbs, subject, time, flag), ...]; wide adds size and from_bbs as the
+        9th and 10th field (BBS-295: the message center's column 'Size' and the full sender address in Drafts /
+        Outbox / Sent / Templates). [] if the DB is off.
         """
         base = str(from_call).split('-')[0]
         where = ["(from_call = %s OR (from_call >= %s AND from_call < %s))"]
@@ -155,8 +158,9 @@ class BbsReadDBMixin:
             where.append("MID < %s")
             args.append(int(before_id))
         args.append(self._web_limit(limit))
-        ret = self._send_query_bin("SELECT MID, BID, from_call, to_call, to_bbs, subject, time, flag FROM pms_out_msg "
-                                   f"WHERE {' AND '.join(where)} ORDER BY MID DESC LIMIT %s;", tuple(args))
+        more = ', size, from_bbs' if wide else ''
+        ret = self._send_query_bin(f"SELECT MID, BID, from_call, to_call, to_bbs, subject, time, flag{more} "
+                                   f"FROM pms_out_msg WHERE {' AND '.join(where)} ORDER BY MID DESC LIMIT %s;", tuple(args))
         return [tuple(row) for row in ret or []]
 
     def bbs_web_rubrics(self, typ='B', exclude_flags=(), limit=WEB_MAX_RUBRICS) -> list:

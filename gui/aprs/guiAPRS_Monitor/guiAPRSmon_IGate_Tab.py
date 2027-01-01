@@ -1,6 +1,8 @@
+import tkinter as tk
 from tkinter import ttk
 
 from gui.aprs import aprs_ui
+from gui.guiMain.ask_again import AskAgain, after_again
 from gui.aprs.guiAPRS_Monitor.tree_sort import TreeSorter
 
 
@@ -63,9 +65,26 @@ class IGateTab:
         """ the status table (row menu, PRIO 67 stage 2) """
         return self._tree
     def init_tree(self):
-        # Fern-GUI S2 order 5: the IGate status table over the facade (ax25aprs/aprs_ui_port.py)
-        ig_tab = aprs_ui.unpacked(aprs_ui.query(self._ais_mon, 'aprs.igates')) or {}
+        # Fern-GUI S2 order 5: the IGate status table over the facade (ax25aprs/aprs_ui_port.py).
+        # A15 (N165, R83): asked without waiting - filled when the answer came
+        self._fill_gen = gen = getattr(self, '_fill_gen', 0) + 1
+        if not hasattr(self, '_init_again'):
+            self._init_again = AskAgain()       # no answer (timeout): asked again, 2 s growing to 30 s
 
+        def show(value):
+            self._init_again.answered()
+            if gen != self._fill_gen or getattr(self._ais_mon, '_quit', False):
+                return
+            try:
+                if not self._tree.winfo_exists():
+                    return
+            except tk.TclError:
+                return                  # the window closed meanwhile
+            self._fill(aprs_ui.unpacked(value) or {})
+        aprs_ui.ask(self._ais_mon, 'aprs.igates', show,
+                    failed=lambda: after_again(self, self._init_again, self.init_tree))
+
+    def _fill(self, ig_tab):
         for call, ent in dict(ig_tab).items():
             tree_data = self._format_tree_data(call, ent)
             if tree_data:

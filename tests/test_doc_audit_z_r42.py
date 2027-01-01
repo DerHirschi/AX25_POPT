@@ -59,7 +59,7 @@ class TestManual(unittest.TestCase):
 class TestMigrationAndHelp(unittest.TestCase):
     def test_umstieg(self):
         # Z10, Z11
-        text = _read('doc', 'umstieg_tnn_bbs_popt.md')
+        text = _read('doc', 'umstieg', 'umstieg_tnn_bbs_popt.md')
         for opt in ('--setup --call MD1NOD --cli NODE', '--add-station', '--extproc', '--bbs-partner'):
             self.assertIn(opt, text)
         self.assertNotIn('one field with PRP until N50', text)

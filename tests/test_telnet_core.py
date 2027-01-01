@@ -112,6 +112,28 @@ class TestLoginMachine(unittest.TestCase):
             self.assertTrue(simple_call_check(call), call)
         for call in ('ABCDEF', 'MD1ABC-16', 'DL1ABCDE', 'DL-1', 'DÖ1AB', ''):
             self.assertFalse(simple_call_check(call), call)
+        # E12.65: a '-' needs an SSID, the call is the one sent on air (no '-05', no '-0' left after normalize)
+        for call in ('MD3USR-', 'MD3USR--1', 'MD3USR-05', 'MD3USR-00', 'MD3USR-٣', 'MD3USR-1-2', 'MD3USR-0'):
+            self.assertFalse(simple_call_check(call), call)
+        self.assertTrue(simple_call_check(normalize_call('md3usr-0')))
+
+    def test_empty_ssid_refused_at_the_login(self):
+        """ E12.65: 'MD3USR-' is refused like any bad call (no login_ok, a failed attempt) and every call the
+            login takes can be encoded into an AX.25 frame """
+        from ax25.ax25_l2.ax25dec_enc import Call
+        m = self.machine()
+        m.start(0)
+        out = m.on_line(b'MD3USR-\r\n', 1)
+        self.assertIn(b'Invalid callsign.', out)
+        self.assertEqual([e[2] for e in m.pop_events()], ['bad_call'])
+        self.assertIsNone(m.auth_request)
+        for call in ('MD3USR', 'MD3USR-1', 'MD3USR-15', 'MD1'):
+            self.assertTrue(simple_call_check(call), call)
+            enc = Call(call)
+            enc.enc_call()                                  # raises AX25EncodingERROR for an unsendable call
+        bad = Call('MD3USR-')
+        with self.assertRaises(Exception):                  # counter-check: the call of E12.65 cannot be sent
+            bad.enc_call()
 
     def test_password_login(self):
         m = self.machine(banner='Welcome')
@@ -165,7 +187,7 @@ class TestLoginMachine(unittest.TestCase):
         self.assertTrue(out.startswith(bytes((IAC, WILL, OPT_ECHO, IAC, WILL, OPT_SGA))))
         self.assertEqual(dec.feed(bytes((IAC, DO, OPT_ECHO)))[1], b'')     # accepted, no answer
         out = m.on_line(b'pw', 0)
-        self.assertEqual(out, bytes((IAC, WONT, OPT_ECHO)) + b'\r\n')
+        self.assertEqual(out, bytes((IAC, WONT, OPT_ECHO, IAC, WONT, OPT_SGA)) + b'\r\n')     # CORE-323
         self.assertEqual(m.state, AUTH_WAIT)
 
     def test_empty_call_reprompts(self):

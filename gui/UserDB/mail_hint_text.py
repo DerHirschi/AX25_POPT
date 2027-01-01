@@ -8,6 +8,7 @@ import time
 from collections.abc import Mapping
 
 from cfg.log_helpers import safe_text
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 SW_MAX = 40
 FEATURE_KEYS = {'7': 'udb_mail_hint_f_7', 'N': 'udb_mail_hint_f_n'}     # = bbs_mail_footer.FEATURES
@@ -19,7 +20,7 @@ def mail_hint_text(hint, tr) -> str:
         return ''
     ts = hint.get('ts')
     ok = not isinstance(ts, bool) and isinstance(ts, (int, float)) and math.isfinite(ts) and ts > 0
-    date = time.strftime('%d.%m.%Y', time.localtime(ts)) if ok else '?'
+    date = date_fmt.strftime('%d.%m.%Y', time.localtime(ts)) if ok else '?'
     parts = [safe_text(hint.get('sw'), SW_MAX)]
     parts += [tr(FEATURE_KEYS[ch]) for ch in str(hint.get('f') or '') if ch in FEATURE_KEYS]
     return tr('udb_mail_hint_line').format(date, ', '.join(parts))

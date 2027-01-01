@@ -30,6 +30,7 @@ from cli.cli_main.cliMain import DefaultCLI
 from cli.cliStationIdent import get_station_id_obj
 from core import qso_secret
 from fnc.str_fnc import zeilenumbruch, find_eol
+from fnc.line_end import to_cr
 
 # R44: the one answer to the BBS login challenge that goes to FWDNEG (bbs_fwdneg.md 2.2, PLAN-PROTOKOLL>BBS-2 SOLL 3)
 _FWDNEG_LINE_RE = re.compile(rb'FWDNEG [0-9]{1,5}')
@@ -71,6 +72,12 @@ def _nums_text(nums) -> str:
     return ', '.join(parts)
 
 
+def line_ended(text: str) -> str:
+    """ GCV-52: text that the next block follows on a line of its own - a CR at its end unless it has one
+        (CR or LF; the C-text is the sysop's, it may end without one); '' stays '' """
+    return text if not text or text.endswith(('\r', '\n')) else text + '\r'
+
+
 class BoxCLI(DefaultCLI):
     cli_name            = CLI_TYP_BOX  # DON'T CHANGE!
     service_cli         = True
@@ -80,6 +87,11 @@ class BoxCLI(DefaultCLI):
     CMD_MIN_LEN = {'BYE': 1}
     can_sidestop        = True
     new_aprs_msg_noty   = True
+    # GCV-44 (KOORDINATION>CORE-284): the lines of one frame run one by one in the command state - 'SP <call>',
+    # title, text and '/EX' in one frame stored nothing ('Invalid Call' of all lines joined). A line that
+    # starts a dialog (SP: state 8) gives it the rest of the frame unchanged. Forward partners: _frame_whole
+    split_frame_lines   = True
+    split_frame_states  = (1,)
 
     # Mail box commands (registry, cli/cli_help/registry.py). Names, short forms, handlers and
     # order unchanged; only the declaration moved here (DEV-CLI B6, agreed by DEV-Koordination).
@@ -229,6 +241,13 @@ class BoxCLI(DefaultCLI):
             except Exception:
                 self._tn_proven = False
         bbs = self._port_handler.get_bbs()
+        if self._bbs is None:
+            # N21 (NB12.02): the BBS has no call or no region (a box made with --add-station before the BBS
+            # settings): __init__ logged it once; the caller gets a short note and the session ends - before, the
+            # first new-user step ran into None (send_sysop_msg) and the L4 cron failed on every round
+            self.change_cli_state(2)
+            self._crone_state_index = 100  # Quit State
+            return "\r\r # BBS not set up yet (no BBS call or region), please try later \r\r"
         if any((
                 not hasattr(bbs, 'get_new_pn_count_by_call'),
                 not hasattr(bbs, 'get_pms_cfg'),
@@ -280,9 +299,10 @@ class BoxCLI(DefaultCLI):
         # registration would write name, QTH, locator and home BBS (mail routing!) into its entry.
         # No registration for it, and bbs_newUser stays for the real user.
         if getattr(self._user_db_ent, 'bbs_newUser', False) and self._pn_call() == self.NO_PN_CALL:
-            ret += GUEST_NO_USERDB_TEXT
+            ret += GUEST_NO_USERDB_TEXT             # begins with its own CR
         elif getattr(self._user_db_ent, 'bbs_newUser', False):
-            ret += self._getTabStr_CLI('bbs_new_user_reg0')
+            # GCV-52: a C-text without CR at its end ran into the menu ('...greetingPlease choose a language.')
+            ret = line_ended(ret) + self._getTabStr_CLI('bbs_new_user_reg0')
             for lang, k in LANG_IND.items():
                 if self.cli_lang == k:
                     ret += f"{lang}*> {k}\r"
@@ -572,6 +592,15 @@ class BoxCLI(DefaultCLI):
         if getattr(self.stat_identifier, 'typ', '') == 'BBS' and self._input_has_bbs_sid():
             return
         super()._init_popt_remote()
+
+    def _frame_whole(self, data: bytes) -> bool:
+        """ the forward stream as before, in one piece: a partner (SID, FA/FB lines), a running forward, the
+            FWDNEG negotiation (also its first line 'FWDNEG <n>'); a link the box called (its uplink to the node):
+            the frame is the other side's output, no command lines - never a 'Max. lines' answer into it (p116) """
+        return bool(self._fwdneg is not None or getattr(self._connection, 'bbs_connection', None)
+                    or self._is_outgoing()
+                    or bytes(data or b'').lstrip(b'\r\n')[:7].upper() == b'FWDNEG '
+                    or self._is_fwd_partner())
 
     def _input_has_bbs_sid(self) -> bool:
         """ A BBS SID ('[XR-505c-HM$]', also with an S&F password behind it) in this input. """
@@ -1625,7 +1654,7 @@ class BoxCLI(DefaultCLI):
         tab = self._getTabStr_CLI
         texts = {k: tab(f'bbs_hold_{k}') for k in ('head', 'cols', 'more', 'view_head', 'view_addr', 'view_subj',
                                                     'view_foot')}
-        for key in ('rule', 'passive_pn', 'no_crc', 'old'):
+        for key in ('rule', 'passive_pn', 'no_crc', 'by_hand', 'old'):       # by_hand: BBS-295 (b)
             texts[key] = tab(f'bbs_hold_r_{key}')
         return texts
 
@@ -2696,7 +2725,7 @@ class BoxCLI(DefaultCLI):
         # TESTWACHE>BBS-9 FL1: the line, not the frame - over node chains and Telnet it comes in pieces or with
         # further lines in one frame. The login buffers the piece without line end; look at buffer + input.
         held = str(getattr(self._user_login, '_buffer', '') or '').encode('latin-1', 'replace')
-        data = (held + bytes(self._raw_input or b'')).replace(b'\r\n', b'\r').replace(b'\n', b'\r')
+        data = to_cr(held + bytes(self._raw_input or b''))
         if b'\r' not in data:
             return False                        # no line end yet: the login keeps buffering it
         line, rest = data.split(b'\r', 1)
@@ -2761,7 +2790,7 @@ class BoxCLI(DefaultCLI):
             self._fwdneg_buf = b''
             self._fwdneg_send(neg.feed('\x00', time.time()))      # far too much without line end: proto
             return ''
-        data = self._fwdneg_buf.replace(b'\r\n', b'\r').replace(b'\n', b'\r')
+        data = to_cr(self._fwdneg_buf)
         *lines, self._fwdneg_buf = data.split(b'\r')
         out = []
         for line in lines:

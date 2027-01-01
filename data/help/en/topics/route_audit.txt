@@ -14,7 +14,7 @@ heard for a long time.
 NET/ROM (N1-N5): frequent changes of the best route, dead neighbours,
 ping-pong between two neighbours.
 APRS (P1-P2): beacon paths too long, digis with a large share that are silent.
-BBS forward (B1-B10):
+BBS forward (B1-B12):
 B1  Destination not seen: no forward mail came over any path to this
     destination for this long, the path counts as dead. Partner without
     success: a partner with mails waiting had no good session for this long.
@@ -29,3 +29,15 @@ B9  Mails slower than, mails at least: the mails of a partner take this long
     to us on the median (only from this many mails in 30 days).
 B10 FWDNEG draft waiting for: a negotiated draft waits this long for the
     sysop.
+B11 Shorter reported way, B12 dead way: only with the NETX automatic mode
+    "suggest" (BBS settings, "Exchange / reroute ..."). B11: a partner
+    reports a destination in two NETX runs in a row (30 days) with fewer
+    hops than the own way needs (more than 1 hop gained). B12: we send a
+    destination via a partner that reports its link there down. Reported
+    is reported: nothing is changed.
+Resolved: "Mark as resolved" (button or right click) takes a suggestion
+away without a time limit. It comes back only with a new incident after the
+mark (B3: a new path with the loop) or when its basis changes. An old find
+that is only read in again does not count. "Show resolved" lists them, "No
+longer resolved" takes the mark back. Resolved ones are not counted and go
+into no report to other sysops.

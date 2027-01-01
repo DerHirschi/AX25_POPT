@@ -18,7 +18,7 @@ import copy
 
 from gui.guiMain import ui_access
 from gui.guiMain.ui_access import core_call, core_call_then, core_query
-from UserDB.userdb_fields import SYMBOLS_MAX
+from UserDB.userdb_fields import OWN_CALL_BLOCK, SYMBOLS_MAX
 
 NOT_SENT = 'refused by the core'     # flush: the command was refused at once (the reason is in the log)
 PW_KEPT = '\x00kept'        # 'a password is stored' - never sent, never shown
@@ -185,6 +185,11 @@ class UserDbAccess:
             error, value) later, never cached here. The ticket, 0 if not sent (done not called then) """
         return ui_access.core_query_reveal(self._owner, 'userdb.access', done, call=str(call)) if call else 0
 
+    def role_locked(self) -> bool:
+        """ GCV-31: the remote login's role may not read the User-DB (userdb.* local for operator / viewer; the user
+        31.12.: only a note, no new rights) - the window says so and asks nothing that is refused for sure """
+        return ui_access.login_offers('userdb.calls_page') is False
+
     def save_blocked(self) -> bool:
         got = _query(self._owner, 'userdb.state') or {}
         return got.get('save_blocked') is True
@@ -259,6 +264,15 @@ class UserDbAccess:
 
         def after(ok, error=''):
             if not ok:          # R71 #6: not stored - the fields count as changed again (sent again next time)
+                if error == OWN_CALL_BLOCK and fields.get('blocked'):
+                    # E12.58: an own call is never blocked (the core refused all) - the rest goes again at once
+                    # without 'blocked', then done hears the refusal (never blocked=True again and again)
+                    shown.pop('blocked', None)
+                    entry.blocked = False
+                    entry._shown['blocked'] = False
+                    entry._shown.update(shown)
+                    self.flush(entry, lambda ok2, error2='': done and done(False, OWN_CALL_BLOCK if ok2 else error2))
+                    return
                 entry._shown.update(shown)
             if done is not None:
                 done(ok, error)
@@ -276,6 +290,9 @@ class UserDbAccess:
         owner = self._owner
 
         def ran(ok, error=''):
+            if ok and name in LIST_CHANGED:
+                from gui.UserDB.userdb_known import forget
+                forget(owner)                               # P149: the call menus ask again (made / deleted)
             cache = _kept(owner, create=False)
             if cache is not None:
                 if ok and name in LIST_CHANGED:
@@ -284,7 +301,9 @@ class UserDbAccess:
             if done is not None:
                 done(ok, error)
         if _kept(owner, create=False) is None:          # nothing kept: as before
-            if done is None:
+            if done is None and name not in LIST_CHANGED:
                 return core_call(owner, name, **args)
+            if name in LIST_CHANGED:
+                return core_call_then(owner, name, ran, **args)     # P149: the known calls forgotten after it
             return core_call_then(owner, name, done, **args)
         return core_call_then(owner, name, ran, **args)

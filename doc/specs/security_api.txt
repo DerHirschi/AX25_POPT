@@ -435,7 +435,8 @@ Grundregeln
           system_state(snap) für den Mittelknoten; SecurityWindow.open_events(service).
       Statistik-Anbieter 'security' (core/security/stat_provider.py, im zentralen
           Statistikfenster): Reihen Stunde/Tag aus den Stundensätzen, Tabellen,
-          Kacheln, Marken (Sperre/Alarm); Hosts nur mask_host; Zustand „jetzt“
+          Kacheln, Marken (Sperre/Alarm); Hosts im Klartext (R83 Punkt 6,
+          maskiert für Fern ohne Standing und in Exporten); Zustand „jetzt“
           nur für Zeiträume, die jetzt enden. Abstimmung mit DEV-Statistik.
       sec.load_archive(name, since, until=None, match=None)   blockiert! nur
           im Hintergrund-Thread; name = 'events' | 'hours' | 'actions'

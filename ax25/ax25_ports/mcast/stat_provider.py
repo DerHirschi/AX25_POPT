@@ -2,8 +2,8 @@
     PoPT - statistics provider 'mcast': state of the AXIP MCast server (M4).
 
     Read only, from memory: the server keeps counters since start and its member/channel lists, no
-    history is stored (series/coverage stay empty). Sysop area (public = False): the member table shows
-    calls, but never an address - hosts only masked (cfg/log_helpers.mask_host).
+    history is stored (series/coverage stay empty). Sysop area (public = False): the member table shows calls
+    and the host plain (R83 point 6); a remote client without standing gets '***' (core/statistics/stats_ui_port).
     The system schema (DEV-GUI) reads ax25Multicast.mcast_snapshot() directly; snapshot() here carries the
     same dict in state['mcast'].
 
@@ -86,8 +86,8 @@ class McastStatProvider(StatProvider):
     def _channel_table(self, server) -> Table:
         rows = [[r['ch_id'], r['name'], r['members'], r['active'], r['private'], r['rx_feed']]
                 for r in sorted(self._rows(server.mcast_channel_rows), key=lambda r: r['ch_id'])]
-        total = ['', '', sum(r[2] for r in rows), sum(r[3] for r in rows), '', ''] if rows else None
-        return Table('channels', rows=rows, total=total)
+        # R83 (user): no total row - the boxes above (members, active members) show the same sums
+        return Table('channels', rows=rows)
 
     def _member_table(self, server, limit: int) -> Table:
         rows = [[r['call'], r['ch_id'], (round(r['idle_s'], 1) if r['idle_s'] is not None else None),

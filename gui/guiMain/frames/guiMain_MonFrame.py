@@ -159,6 +159,9 @@ class MonitorFrame(ttk.Frame):
         )
         self.mon_txt.pack(side='left', fill='both', expand=True)
         mon_scrollbar.pack(side='left', fill='y', expand=False)
+        # PRIO 184 (rest a): without line wrap a horizontal scroll bar for the content, under the text
+        self._mon_xbar = ttk.Scrollbar(self, orient='horizontal', command=self.mon_txt.xview)
+        self.mon_txt.config(xscrollcommand=self._mon_xbar.set)
         # GUI-71 quick filter, placed by a host (GUI-79: variant B, floating over the text; never resizes it)
         self.filter_host = FloatFilterHost(self, self.mon_txt, self._gui_root)
         self.filter_bar = self.filter_host.bar
@@ -172,6 +175,15 @@ class MonitorFrame(ttk.Frame):
         self.mon_txt.config(yscrollcommand=yscroll)
         # N182 point 3 (B-0569): a double click on a PACSAT line opens the FT manager on its PACSAT tab
         self.mon_txt.bind('<Double-Button-1>', self._on_double_click, add='+')
+
+    def set_wrap(self, on: bool):
+        """ PRIO 184 (rest a, gui/guiMain/frames/text_wrap): on = wrap at the window width (as before), off = no
+        wrap and the horizontal scroll bar under the text """
+        self.mon_txt.configure(wrap='char' if on else 'none')
+        if on:
+            self._mon_xbar.pack_forget()
+        elif not self._mon_xbar.winfo_manager():
+            self._mon_xbar.pack(side='bottom', fill='x', before=self.mon_txt)
 
     def _on_double_click(self, event):
         try:

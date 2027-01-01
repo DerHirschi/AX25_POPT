@@ -166,9 +166,12 @@ class TestCenter(_Base):
         win = self.open()
         menu = getattr(win._list, _ATTR)
         actions = [e for e in menu._entries if e[0] == 'action']
-        # N5: no send, no delete; PRIO 114 adds only what keeps the mail (file, template) and the folder's all read
-        self.assertEqual([e[1] for e in actions], ['mc_ab_add_sender', 'mc_rm_save_file', 'mc_rm_save_template',
-                                                   'mc_all_read'])
+        # N5: no send, no delete; PRIO 114 adds only what keeps the mail (file, template) and the folder's all read;
+        # BBS-295 (user) the two copies (BID, sender address) in front; (b) 'Hold' (user decision 31.12., reversible
+        # over Hold > Release) with its two greyed forms that carry the reason
+        self.assertEqual([e[1] for e in actions], ['mc_rm_copy_bid', 'mc_rm_copy_from', 'mc_ab_add_sender',
+                                                   'mc_rm_save_file', 'mc_rm_save_template', 'mc_all_read',
+                                                   'mc_a_hold', 'mc_rm_hold_running', 'mc_rm_hold_no_fwd'])
 
     def test_open_book_once(self):
         win = self.open()

@@ -113,11 +113,14 @@ class TestNodeLineByLine(unittest.TestCase):
         self.assertEqual(other, [b'/who'])
         self.assertEqual(c._node_line_buf, b'')
 
-    def test_other_types_as_before(self):
+    def test_box_and_mcast_line_by_line(self):
+        """ GCV-44 (KOORDINATION>CORE-284): every CLI takes a frame line by line - BOX and MCAST too """
         for typ in ('BOX', 'MCAST'):
             c, sent, ran = node(typ)
+            got = []
+            c._exec_input = got.append      # what the state gets (the mock has no BBS for BOX commands)
             c.cli_exec(b'L\rR 5\r')
-            self.assertLessEqual(len(ran), 1, typ)
+            self.assertEqual(got, [b'L\r', b'R 5\r'], typ)
 
 
 class TestNodeLineInput(unittest.TestCase):
@@ -194,12 +197,29 @@ class TestNodeLineInput(unittest.TestCase):
             self.assertEqual(ran, [('MH', [str(n * 100 + i)]) for i in range(20)], n)
             self.assertEqual(b''.join(sent).count(b'MH-OUT'), 20, n)
 
-    def test_other_types_unchanged(self):
-        """ BOX and MCAST (no line splitting) still get every frame as it is """
+    def test_box_and_mcast_hold_a_half_line(self):
+        """ GCV-44: BOX and MCAST wait for the end of a line as the NODE does """
         for typ in ('BOX', 'MCAST'):
             c, sent, ran = node(typ)
+            got = []
+            c._exec_input = got.append
             c.cli_exec(b'L')
-            self.assertEqual(c._node_line_buf, b'', typ)
+            self.assertEqual(c._node_line_buf, b'L', typ)
+            self.assertEqual(got, [], typ)
+            c.cli_exec(b' 3\r')
+            self.assertEqual(got, [b'L 3\r'], typ)
+
+    def test_box_uplink_takes_frames_whole(self):
+        """ counter-check p116: on a link the box called, the frame is the other side's output - in one piece,
+            never split (and never a 'Max. lines' answer into it) """
+        c, sent, ran = node('BOX')
+        c._connection.is_incoming_conn = False
+        got = []
+        c._exec_input = got.append
+        frame = b''.join(b'line %d\r' % i for i in range(20))
+        c.cli_exec(frame)
+        self.assertEqual(got, [frame])
+        self.assertEqual(sent, [])
 
 
 if __name__ == '__main__':

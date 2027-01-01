@@ -1,7 +1,9 @@
 """
 PRIO 87 R4 (sketch SKIZZE_BBS_ROUTEN_AUDIT 5): the jumps between the route audit and the BBS forward window.
 
-open_bbs_fwd(root_win, tab, partner)  opens (or lifts) the forward window at a tab, the routes tab at a partner
+open_bbs_fwd(root_win, tab, partner)  opens (or lifts) the BBS window at a forward tab (PRIO 120: the old forward
+                                      window is gone, its key opens Operation > Queue), a partner on Operation >
+                                      Partner
 show_in_route_audit(root_win, call)   opens (or lifts) the route audit on its forward network frame, the
                                       partner marked; without that frame on 'BBS routes', the partner searched
 
@@ -28,7 +30,8 @@ def open_bbs_fwd(root_win, tab: str = '', partner: str = ''):
     if manager is None or not hasattr(manager, 'open_window'):
         return None
     manager.open_window(FWD_WIN_KEY)
-    win = getattr(manager, 'BBS_fwd_q_list', None)
+    bbs_win = getattr(manager, 'bbs_win', None)
+    win = bbs_win.fwdq() if hasattr(bbs_win, 'fwdq') else None      # the panel of the three forward tabs
     if win is None:
         return None
     if partner and hasattr(win, 'select_partner'):

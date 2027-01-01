@@ -87,13 +87,21 @@ def exe_write_risk(exe: str, name: str = os.name) -> Tuple[List[str], List[str]]
     return errors, warnings
 
 
-def _exe_files(exe: str) -> Tuple[List[str], List[str]]:
+# Windows starts a program by its ending (CreateProcess: .exe/.com, a batch file through cmd); os.access(X_OK) is
+# True there for every file that exists, so the ending is the check (Win VM R84, CORE-320)
+WIN_EXE_ENDINGS = ('.exe', '.com', '.bat', '.cmd')
+
+
+def _exe_files(exe: str, name: str = os.name) -> Tuple[List[str], List[str]]:
     """ (errors, warnings) of the program file: there, executable, nobody else may change it """
     if not os.path.isfile(exe):
         return [f"exe: file not found: {exe}"], []
-    if not os.access(exe, os.X_OK):
+    if name == 'nt':
+        if os.path.splitext(exe)[1].lower() not in WIN_EXE_ENDINGS:
+            return [f"exe: not executable: {exe}"], []
+    elif not os.access(exe, os.X_OK):
         return [f"exe: not executable: {exe}"], []
-    return exe_write_risk(exe)
+    return exe_write_risk(exe, name)
 
 
 class _CoreFiles:

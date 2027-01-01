@@ -205,8 +205,9 @@ class Snapshots:
         snapshot is built within len(SNAPSHOTS) rounds - a snapshot made dirty every round cannot starve the others """
         if self._sub is None and self._events is not None:
             kinds = {k for q in SNAPSHOTS.values() for k in q.dirty_on}
-            # owner: the core tasker thread (refresh runs there); ui_task drains it (drain_owned) before refresh
-            self._sub = self._events.subscribe(self._on_event, name='snapshots', kinds=kinds)
+            # owner: the thread of the core round (refresh runs there); ui_task drains it (drain_owned) before
+            # refresh - follow_round: also after the beat moved to another thread (R81, live v.100 queue full)
+            self._sub = self._events.subscribe(self._on_event, name='snapshots', kinds=kinds, follow_round=True)
         now = time.monotonic() if now is None else now
         due = {n for n, q in SNAPSHOTS.items() if now - self._built_at.get(n, -1e9) >= q.refresh_s} | self._dirty
         self._dirty = set()
@@ -295,14 +296,27 @@ def snapshot_versions(core, origin: str, role: str, names) -> dict:
     out = {}
     for name in names:
         try:
-            q = SNAPSHOTS.get(name)
-            if q is None or role_rank(role) < role_rank(q.role) or _net_refused(q, origin, role) \
-                    or (q.secret_result and origin != 'local'):
+            if not may_read_snapshot(name, origin, role):
                 continue
             out[name] = int(snaps.get(name)[0]) if snaps is not None else 0
         except Exception as ex:     # noqa: BLE001  fail-closed: the name is left out
             logger.debug(f'UI snapshot_versions: {name} left out: {ex!r}')
     return out
+
+
+def may_read_snapshot(name, origin: str, role: str) -> bool:
+    """ may a client of this origin and role read the snapshot name (the checks of _check that need no
+    arguments: role, local_only - shut below admin, the net_admin table for a network admin -, no secret answer
+    to the net). snapshot_versions and snapshot_changed (events, GCV-26) share it: who may read a snapshot also
+    learns of its new versions, nobody else. Unknown name, any error: False """
+    try:
+        q = SNAPSHOTS.get(name) if isinstance(name, str) else None
+        if q is None or role_rank(role) < role_rank(getattr(q, 'role', None) or 'admin') \
+                or _net_refused(q, origin, role):
+            return False
+        return not (getattr(q, 'secret_result', None) and origin != 'local')
+    except Exception:       # noqa: BLE001  fail-closed
+        return False
 
 
 _async_numbers = itertools.count(1)
@@ -629,8 +643,10 @@ def _answer(origin, label, fnc, gate=None):
     except JobFailed:
         raise
     except Exception as ex:
-        log_throttled(logger, logging.ERROR, ('ui_net_query', label), f"UI queries: '{label}' failed: {ex!r}",
-                      exc_info=True)
+        from core.ui_port.jobs import expected_refusal
+        if not expected_refusal(ex):     # a wanted refusal (QueryRefused / CommandRefused): INFO by the job runner
+            log_throttled(logger, logging.ERROR, ('ui_net_query', label), f"UI queries: '{label}' failed: {ex!r}",
+                          exc_info=True)
         raise JobFailed(leaks.error_text(ex, plain=gate is not None or _err_addresses_plain())) from None
 
 

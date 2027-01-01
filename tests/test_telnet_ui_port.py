@@ -1,7 +1,8 @@
 import cli  # noqa: F401
 """
 CONFIG-95 F3: telnet.access_log (core/telnet_ui_port.py) - the log tab of a Telnet port reads the access log over
-the core. Hosts masked, filter on an IP in the core, bounded arguments and answer, admin and local only.
+the core. Hosts plain (point 6; '***' from the net through the redaction), filter on an IP in the core, bounded
+arguments and answer, admin and local only.
 Inventions only: calls MD<n>xxx, addresses from 192.0.2.0/24 and 198.51.100.0/24.
 """
 import json
@@ -62,17 +63,20 @@ class _Base(unittest.TestCase):
 
 
 class TestLive(_Base):
-    def test_hosts_masked_details_kept(self):
+    def test_hosts_plain_details_kept(self):
+        """ KOORDINATION R83 point 6: the handler gives the host plain (the local window); a remote admin without
+        standing gets '***' through the answer's redaction ('ip' is an address key) """
+        from core.ui_port import leaks
         with assert_no_logs(self):
             ans = self.ask()
         self.assertTrue(ans['running'])
         self.assertEqual([e['k'] for e in ans['entries']], ['connect', 'login_fail', 'login_ok', 'logout'])
-        text = dumps(ans)
+        self.assertEqual(ans['entries'][0]['ip'], ans['entries'][1]['ip'])
+        self.assertNotEqual(ans['entries'][0]['ip'], ans['entries'][2]['ip'])
+        self.assertIn(ans['entries'][0]['ip'], (IP1, IP2))
+        text = dumps(leaks.redact_result(ans))
         for ip in (IP1, IP2, '192.0.2', '198.51.100'):
             self.assertNotIn(ip, text)
-        self.assertTrue(all(e['ip'].startswith('host-') for e in ans['entries']))
-        self.assertEqual(ans['entries'][0]['ip'], ans['entries'][1]['ip'])     # same host, same mask
-        self.assertNotEqual(ans['entries'][0]['ip'], ans['entries'][2]['ip'])
         self.assertEqual(ans['entries'][3]['d'], {'dur': 5, 'rx': 1, 'tx': 2})
         self.assertEqual(ans['entries'][1]['d'], {'reason': 'password'})
 
@@ -120,7 +124,7 @@ class TestFile(_Base):
         with mock.patch('cfg.constant.CFG_data_path', self.tmp.name + os.sep):
             ans = self.ask(days=1)
         self.assertEqual([e['k'] for e in ans['entries']], ['connect', 'login_fail'])
-        self.assertNotIn(IP1, dumps(ans))
+        self.assertEqual(ans['entries'][0]['ip'], IP1)                 # R83 point 6: plain, the net gets '***'
         self.assertFalse(ans['running'])
         with mock.patch('cfg.constant.CFG_data_path', self.tmp.name + os.sep):
             self.assertEqual(self.ask(days=0)['entries'], [])        # counter-check: live list of no port

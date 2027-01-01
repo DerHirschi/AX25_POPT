@@ -14,6 +14,11 @@ from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings import digi_model as model
 from gui.settings.port_settings.common import state_color
 from gui.settings.settings_base import SettingsTab
+from gui.gui_classes.guiCL_wrap import set_wrap
+
+
+HINT_WRAP_MIN = 240           # px, start width of the group hints
+HINT_WRAP_PAD = 26            # px, LabelFrame padding (10 each side) and border
 
 
 class DIGI_cfg_Tab(ttk.Frame):
@@ -64,8 +69,17 @@ class DIGI_cfg_Tab(ttk.Frame):
         return frame
 
     def _hint(self, frame, row, key):
-        ttk.Label(frame, text=self._get(key), wraplength=440, justify='left',
-                  foreground=state_color(self, 'off')).grid(row=row, column=0, columnspan=3, sticky='w', pady=(2, 0))
+        # Mac fit F1 (R82): a fixed 440 px wrap made the two columns 52-97 px too wide on aqua - start narrow so
+        # the hint does not set the width, then wrap at the width the group really has
+        hint = ttk.Label(frame, text=self._get(key), wraplength=HINT_WRAP_MIN, justify='left',
+                         foreground=state_color(self, 'off'))
+        hint.grid(row=row, column=0, columnspan=3, sticky='w', pady=(2, 0))
+        frame.bind('<Configure>', lambda e, h=hint: self._wrap_hint(h, e.width), add='+')
+
+    @staticmethod
+    def _wrap_hint(hint, width):
+        # GUI-2-200 (Mac, NL 'Stroomregeling'): the new wrap resized the group and swung for minutes - set_wrap
+        set_wrap(hint, max(HINT_WRAP_MIN, width - HINT_WRAP_PAD), width)
 
     def _check(self, frame, row, key, text_key, managed=True):
         widget = ttk.Checkbutton(frame, text=self._get(text_key), variable=self._vars[key], command=self._set_states)

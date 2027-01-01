@@ -17,6 +17,7 @@ from gui.guiMain.ui_access import core_call, core_query, core_query_async, snaps
 from gui.routing.common import Tooltip
 from gui.gui_classes.guiCL_status_icons import STATE_ICON_DEF_COLOR_DISABLED, STAT_FRAME_DEF_STAT_KEY, \
     STAT_FRAME_DEF_VAL_NO_ALARM, StatusFrame
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 # PRIO 53 DX mode line in the bar: bright on the dark bar, bold; the text carries the meaning
 DX_BG = '#313336'
@@ -796,7 +797,7 @@ class AlarmIconFrame(tk.Frame):
         tip = self._tr('gtab_glb_rlock_tip')
         if locked and since:
             tip += '\n' + self._tr('gtab_glb_rlock_since').format(
-                time.strftime('%d.%m. %H:%M', time.localtime(since)), by)
+                date_fmt.strftime('%d.%m. %H:%M', time.localtime(since)), by)
         if error:
             tip += '\n' + self._tr('gtab_glb_rlock_err').format(error)
         self._tips['remote_lock'].set_text(tip)

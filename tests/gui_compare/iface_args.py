@@ -43,6 +43,7 @@ QUERY_ARGS = {
     'automation.rules_get': {'rule_id': 'gc1'},
     'automation.rules_list': {},
     'automation.rules_schema': {},
+    'bbs.addressee_charset': {'call': 'MD2AAA'},   # PRIO 211: Auto of the compose window (two fields, read only)
     'bbs.attach_files': {},
     'bbs.attach_folder': {},
     'bbs.attach_get': {'name': 'md2nod'},
@@ -65,6 +66,10 @@ QUERY_ARGS = {
     'bbs.fwdneg_drafts': {},
     'bbs.fwdneg_status': {},
     'bbs.hk_status': {},                    # A7 housekeeping: settings and last run numbers
+    'bbs.hold_log': {},                     # P120 diagnostics: a page of the hold log
+    'bbs.rx_errors': {},                    # P120: the kept receive errors, names and heads only
+    'bbs.rx_error_read': SKIP('a file name of bbs.rx_errors only, none in the compare world (audited read)'),
+    'bbs.fwdneg_log': {},                   # P120: FWDNEG step lines
     'bbs.import_state': {},
     'bbs.mailsrv_cfg': {},
     'bbs.mailsrv_state': {},
@@ -101,6 +106,7 @@ QUERY_ARGS = {
     'channel_detail': {'ch_id': 1},
     'channel_states': {},
     'channels': {},
+    'cmdlog.page': {},                                      # PRIO 184 (rest c): command log window
     'conn.comp_state': {'ch_id': 1},
     'connections': {},
     'converse.state': {},
@@ -118,6 +124,8 @@ QUERY_ARGS = {
     'ext.dw_env': {},
     'ext.dw_gpio_pins': {},
     'ext.gpio_state': {},
+    'ext.txlock': {},
+    'ext.carrier': {},
     'ext.gpio_status': {},
     'ext.instance': {'name': 'md2nod'},
     'ext.rx_cells': {},
@@ -138,6 +146,7 @@ QUERY_ARGS = {
     'ft.uploads': {},
     'ft_offer': {'ch_id': 1},
     'gpio.check_pin': {'pin': 4},
+    'gpio.live': {},                                        # R83 GCV-29: snapshot of levels / 1-Wire values, admin
     'gpio.pin_live': {'pin': 4},
     'gpio.pin_val': {'pin': 4},
     'gpio.remote_sensors': {},
@@ -150,6 +159,7 @@ QUERY_ARGS = {
     'local_stations': {},
     'map.tile_source': {'mode': 'folder'},
     'mcast.state': {},
+    'mqtt.paho': {},
     'mesh.library': {},
     'meshchat.chunk_info': {'port_id': 0},
     'meshchat.dest_calls': {'port_id': 0},
@@ -178,6 +188,7 @@ QUERY_ARGS = {
     'net.station': {'call': 'MD2AAA'},
     'net.version': {},
     'netinv.running': {},
+    'newconn.lists': {},     # R83 user bug (KOORDINATION GUI-2-337): the connect dialog's lists, operator
     'netrep.get': {'call': 'MD2RPT', 'kind': 'status_m', 'period': '2026-12'},     # BBS>TESTWACHE-28
     'netrep.list': {'offset': 0, 'limit': 50},     # BBS>TESTWACHE-28
     'notify.report_preview': {},
@@ -194,6 +205,7 @@ QUERY_ARGS = {
     'port_groups': {},
     'portgroup.state': {'port_id': 0},
     'ports': {},
+    'pre.get': {'ch_id': 1},                                # A12 / CORE-495: the shared pre-write text
     'prp.admin_jobs': {},
     'prp.admin_result': {'ch_id': 1},
     'prp.cache': {},
@@ -211,6 +223,7 @@ QUERY_ARGS = {
     'prp.stations': {},
     'prp.ui_keys': {},
     'qso': {'ch_id': 1},
+    'qso.history_index': {},                                # A12: ended QSOs, admin only from the net
     'rgui.status': {},                                      # GUI-287: the remote GUI icon (CORE>GUI-52)
     'rights.function_right': {'call': 'MD2AAA', 'name': 'prp_admin'},
     'rights.level_calls': {'level': 'info'},
@@ -249,6 +262,7 @@ QUERY_ARGS = {
     'sound.voices': {},                                     # PRIO 193: voice dialog (slow, local program list)
     'stat.qso_colors': {},                                  # GUI-315: QSO colours of the own stations
     'stat.texts': {'call': 'MD2AAA'},
+    'text.variants': {},                                    # PRIO 184 (rest b1): side frame combobox
     'station.snapshot': {},
     'stats.cached': {'kind': 'all'},
     'stats.describe': {'provider': ''},

@@ -15,7 +15,7 @@ from tkinter import ttk
 from cfg.logger_config import logger
 from gui.guiToplevelBase import PoPTToplevel
 from gui.dama import model as m
-from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, station_monitor_entry
+from gui.gui_classes.guiCL_row_menu import RowMenu, station_monitor_entry, userdb_entry
 from gui.routing.common import theme_background, theme_foreground
 
 TICK = 2.0
@@ -219,7 +219,7 @@ class DamaDiagWin(PoPTToplevel):
         """ PRIO 67: on the call of every table (the masters in the slave view, our slaves, the events)
         'station monitor' and 'open in user DB'; copy cell / row(s) from the base menu. Nothing sends (N5). """
         entries = [station_monitor_entry(root_win, 'dd_c_call'),
-                   ('action', 'rm_open_userdb', lambda call: open_userdb(root_win, call), 'dd_c_call')]
+                   userdb_entry(root_win, 'dd_c_call')]          # P149: greyed for a call without entry
         return [RowMenu(tree, entries, self.tr)
                 for tree in (self.slave_tab.tree, self.master_tab.tree, self.event_tree)]
 

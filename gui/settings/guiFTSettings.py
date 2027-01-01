@@ -17,6 +17,7 @@ from gui.settings import ft_model as fm
 from gui.settings.port_settings.common import show_state
 from gui.settings.settings_base import SettingsTab
 from gui.settings import remote_fields
+from gui.gui_classes.guiCL_wrap import follow_wrap
 
 WRAP = 560
 ROW_PAD = 0         # px above/below a field row: 'Receive' has 15 fields and a hint; 1 px was 15 px too tall in the
@@ -43,6 +44,8 @@ class FTSettings(SettingsTab):
         error_label.pack(anchor='w')
         self.set_error_label(error_label)
         self._update_hint()
+        # GCV-6/7 (R83): a value the station sent masked: shown nowhere, saved never (the page is locked)
+        self.lock_masked('ft_cfg', fm.shown_keys(), {k: self._get(fm.label_key(k)) for k in fm.shown_keys()})
 
     # ------------------------------------------------------------------ build
     def _build_group(self, parent, group, group_fields):
@@ -56,7 +59,7 @@ class FTSettings(SettingsTab):
             self._hint.grid(row=row, column=0, columnspan=3, sticky='w', pady=(1, 0))
             # GUI-2-101: wraps at the page width, not at 560 px - fewer lines (awdark/awlight)
             hint = self._hint
-            page.bind('<Configure>', lambda e: hint.configure(wraplength=max(WRAP, e.width - 24)), add='+')
+            follow_wrap(page, (hint,), lambda w: max(WRAP, w - 24))
         return page
 
     def _build_field(self, frame, key, typ, extra, row) -> int:
@@ -176,15 +179,21 @@ class FTSettings(SettingsTab):
 
     # ------------------------------------------------------------------ SettingsTab
     def has_changes(self) -> bool:
+        if self.masked:
+            return False                # locked: nothing to save
         return fm.has_changes(self._form_now(), self.cfg_view().get_ft_cfg(), self.cfg_view().get_logging_cfg(), self._form)
 
     def save_config(self) -> bool:
+        if self.masked:
+            return False                # GCV-6/7: locked - never the factory value over the station's
         form = self._form_now()
         changed = False
         with FT_CFG_LOCK:           # the accept bar may remember a call at the same time (ft_ask.remember_call)
             old = self.cfg_view().get_ft_cfg()
             log_cfg = dict(self.cfg_view().get_logging_cfg())
-            new, log_on, self.errors = fm.collect(form, old, log_cfg, self._lang, self._form)
+            new, log_on, self.errors = fm.collect(form, old, log_cfg, self._lang, self._form,
+                                                  here=not remote_fields.remote_gui(self))
+            warning = '' if self.errors or remote_fields.remote_gui(self) else fm.dir_warning(old, new, self._lang)
             if not self.errors:
                 with cfg_tx(self) as tx:
                     if new != old:
@@ -197,4 +206,6 @@ class FTSettings(SettingsTab):
         self.show_errors()
         if not self.errors:
             self._form = form       # saved: these are the start values now
+        if changed and warning:     # R83 (cfg/dir_rule): a folder outside the PoPT folder - allowed, said once
+            messagebox.showwarning(get_strTab('ft_settings', self._lang), warning, parent=self)
         return changed

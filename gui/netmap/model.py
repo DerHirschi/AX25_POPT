@@ -21,7 +21,7 @@ Python >= 3.8, standard library only (fnc.loc_fnc for locators).
 import math
 from collections import deque
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from gui.netmap.styles import CERTS, DEFAULT_LAYERS, LAYERS
 
@@ -299,10 +299,12 @@ class ViewFilter:
 class View:
     stations: dict = field(default_factory=dict)     # call -> Station (drawn)
     edges: list = field(default_factory=list)
-    rings: dict = field(default_factory=dict)        # call -> hops from the own station(s), None: not reached
+    rings: dict = field(default_factory=dict)        # call -> hops from the center or the own station(s), None: not reached
     cut: int = 0                                      # stations left out (max_nodes)
     without_pos: int = 0
     center: str = ''
+    no_hit: str = ''                                  # R83 (user): the surroundings asked for a call the picture lacks
+    no_hit_port: int = -1                             # ... or one not seen on this port (port filter)
 
 
 def _adjacent(edges) -> dict:
@@ -339,6 +341,25 @@ def _edge_shown(edge, flt) -> bool:
     return flt.port < 0 or edge.port in (-1, flt.port)
 
 
+def on_port(result: 'RouteResult', port: int) -> 'RouteResult':
+    """ R83 (user): the ways of net.route (over every port, the query has no port) that leave on port - the
+    same port filter as the picture and the list; port < 0: all """
+    if port < 0:
+        return result
+    return replace(result, paths=[p for p in result.paths if p.port == port])
+
+
+def find_station(graph: Graph, name) -> str:
+    """ the call of the station name stands for: the call itself (any case, -0 away) or a NET/ROM alias of a
+    station; '' when the picture has none """
+    call = norm_call(name)
+    if not call:
+        return ''
+    if call in graph.stations:
+        return call
+    return next((c for c, st in sorted(graph.stations.items()) if _s(st.alias) == call), '')
+
+
 def build_view(graph: Graph, flt: ViewFilter = None, now: float = None) -> View:
     """ the stations and edges to draw: filtered by view, layers, port and certainty; around center with depth;
     the own surroundings first, then the newest, at most max_nodes """
@@ -356,15 +377,27 @@ def build_view(graph: Graph, flt: ViewFilter = None, now: float = None) -> View:
         elif CERT_RANK[e.cert] < CERT_RANK[edges[old].cert]:
             edges[old] = e
     own = [c for c in graph.own_calls()]
-    center = norm_call(flt.center)
-    if center and center in graph.stations and flt.depth > 0:
+    center = find_station(graph, flt.center)
+    if norm_call(flt.center) and not center:
+        # R83 (user): no hit for the surroundings - nothing drawn and said so, never the own picture instead
+        return View(no_hit=norm_call(flt.center))
+    if center and flt.port >= 0 and not any(center in (e.a, e.b) and e.port == flt.port for e in graph.edges):
+        # R83 (user): "the station was never seen on port 0, so nothing should show there" - the call alone, without
+        # one edge on the port, is no surroundings on it (the core keeps the asked call in the part)
+        return View(no_hit=center, no_hit_port=flt.port)
+    if center and flt.depth > 0:
         near = hops_from([center], edges)
         keep = {c for c, d in near.items() if d <= flt.depth}
         edges = [e for e in edges if e.a in keep and e.b in keep]
-    calls = {c for e in edges for c in (e.a, e.b)} | set(own)
-    if center in graph.stations:
+    calls = {c for e in edges for c in (e.a, e.b)}
+    if center:
+        # R83 (user): the surroundings of a call count their hops from it (hop 0), the own station only when it is
+        # in them - it was always added and the hops counted from it, the list looked like the own surroundings
         calls.add(center)
-    rings = hops_from(own or ([center] if center else []), edges)
+        rings = hops_from([center], edges)
+    else:
+        calls |= set(own)
+        rings = hops_from(own, edges)
 
     def order(call):
         st = graph.stations.get(call) or Station(call)
@@ -393,6 +426,19 @@ class Hop:
     cert: str
     cost: float = None
     reason: str = ''
+    link: str = 'digi'              # PRIO 144 (spec 5.4): digi | node_connect | netrom
+
+
+@dataclass
+class Stage:
+    """ PRIO 144 (spec 5.4): one connect of a chain, typed at 'at' (stage 1: the own call) """
+    at: str
+    kind: str = 'ax25'              # ax25 | node_connect | netrom
+    to: str = ''
+    via: list = field(default_factory=list)
+    port: int = -1
+    cert: str = 'uncertain'
+    connect: str = ''
 
 
 @dataclass
@@ -402,6 +448,15 @@ class Path:
     connect: str = ''
     mode: str = ''
     port: int = -1
+    kind: str = 'ax25'              # PRIO 144: ax25 | mixed (over nodes)
+    stages: list = field(default_factory=list)
+
+    @property
+    def digis(self) -> list:
+        """ the digis of stage 1 (an AX.25 way: every call between the own station and the destination) """
+        if self.stages:
+            return list(self.stages[0].via)
+        return self.calls[1:-1]
 
     @property
     def uncertain(self) -> int:
@@ -449,11 +504,25 @@ def parse_route(answer, dest: str = '') -> RouteResult:
         hops = []
         for row in _rows(raw, 'hops'):
             if isinstance(row, (list, tuple)) and len(row) >= 2:
-                row = list(row) + [None] * (5 - len(row))
-                hops.append(Hop(norm_call(row[0]), norm_call(row[1]), _cert(row[2]), _f(row[3]), str(row[4] or '')))
+                row = list(row) + [None] * (6 - len(row))
+                hops.append(Hop(norm_call(row[0]), norm_call(row[1]), _cert(row[2]), _f(row[3]), str(row[4] or ''),
+                                str(row[5] or 'digi')))
         if hops:
+            kind = str(raw.get('kind') or 'ax25')
             out.paths.append(Path(_f(raw.get('cost')), hops, str(raw.get('connect') or ''), str(raw.get('mode') or ''),
-                                  _i(raw.get('port'), -1)))
+                                  _i(raw.get('port'), -1), kind if kind in ('ax25', 'mixed') else 'ax25',
+                                  _stages(raw)))
+    return out
+
+
+def _stages(raw) -> list:
+    out = []
+    for st in _rows(raw, 'stages'):
+        if not isinstance(st, Mapping):
+            continue
+        via = [norm_call(c) for c in (st.get('via') or ()) if norm_call(c)]
+        out.append(Stage(norm_call(st.get('at')), str(st.get('kind') or 'ax25'), norm_call(st.get('to')), via,
+                         _i(st.get('port'), -1), _cert(st.get('cert')), str(st.get('connect') or '')))
     return out
 
 
@@ -658,6 +727,44 @@ class FwdNet:
         return 'down' if p.get('down') else 'held' if p.get('held') else ''
 
 
+FWD_POS_SRC = ('userdb', 'aprs', 'locator')
+
+
+def _fwd_pos(node) -> tuple:
+    """ A18 (SKIZZE_PRIO101 3.2 'Karte'): the place of a box - lat/lon (+ pos_src) as DEV-BBS sends them, else its
+    locator (field centre, approximate); (None, None, '') without one. The BBS has sent neither until now (BBS 4):
+    then every box is counted 'without position' """
+    lat, lon = _f(node.get('lat')), _f(node.get('lon'))
+    if lat is not None and lon is not None and -90 <= lat <= 90 and -180 <= lon <= 180 and (lat or lon):
+        src = str(node.get('pos_src') or 'userdb')
+        return lat, lon, src if src in FWD_POS_SRC else 'userdb'
+    loc = node.get('locator')
+    if isinstance(loc, str) and 4 <= len(loc.strip()) <= 10:
+        try:
+            from fnc.loc_fnc import locator_to_coordinates
+            lat, lon = locator_to_coordinates(loc.strip())
+        except Exception:       # noqa: BLE001  a broken locator: no place
+            lat = lon = 0
+        if lat or lon:
+            return float(lat), float(lon), 'locator'
+    return None, None, ''
+
+
+def partner_rows(net: 'FwdNet') -> list:
+    """ A18 (SKIZZE_PRIO101 3.2 'Partner'): one row per own forward partner, read only - [call, bps, runs, aborts,
+    down (bool), fail_since, last_good, balance_pn (bool), bl_group, held (bool), queue]; down first, then the
+    slowest """
+    rows = []
+    for call, p in net.partners.items():
+        bps = p.get('bps')
+        rows.append([call, bps if isinstance(bps, (int, float)) and not isinstance(bps, bool) else None,
+                     max(0, _i(p.get('runs'))), max(0, _i(p.get('aborts'))), p.get('down') is True,
+                     _f(p.get('fail_since')), _f(p.get('last_good')), p.get('balance_pn') is True,
+                     _net_text(p.get('bl_group'), 20), p.get('held') is True, p.get('queue')])
+    rows.sort(key=lambda r: (not r[4], r[1] is None, r[1] or 0, r[0]))
+    return rows
+
+
 def parse_fwd_net(answer) -> FwdNet:
     """ bbs.fwd_net -> FwdNet: the boxes as 'bbs' stations (the own one as own), the forward edges as layer bbs,
     proven when seen in the own forward (src or dst is the own box), else reported """
@@ -680,6 +787,7 @@ def parse_fwd_net(answer) -> FwdNet:
         st.alias = str(node.get('haddr') or node.get('region') or '')       # R71: 'haddr' (was 'address')
         st.last = _f(node.get('last'))
         st.flags = flags
+        st.lat, st.lon, st.pos_src = _fwd_pos(node)
         g.stations[call] = st
     seen = {}
     weight = {}

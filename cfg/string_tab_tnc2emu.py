@@ -1582,8 +1582,8 @@ _ACKW = {
         'Fuente "canal ocupado"',
     ),
     't2e_dcd_source_tip': (
-        'Woher PoPT weiß, dass eine andere Station den Kanal belegt (für „T1 halten bei fremdem Träger“): die DCD-Zeilen von Dire Wolf (ab Werk), ein GPIO-Eingang an der DCD- bzw. Squelch-Leitung des Funkgeräts, oder aus. Nicht Dire Wolfs eigener DCD-Ausgang. Anleitung: doc/direwolf_dcd_gpio.md.',
-        'Where PoPT learns that another station holds the channel (for "Hold T1 on a foreign carrier"): the DCD lines of Dire Wolf (factory), a GPIO input on the radio\'s DCD or squelch line, or off. Not Dire Wolf\'s own DCD output. Guide: doc/direwolf_dcd_gpio.md.',
+        'Woher PoPT weiß, dass eine andere Station den Kanal belegt (für „T1 halten bei fremdem Träger“): die DCD-Zeilen von Dire Wolf (ab Werk), ein GPIO-Eingang an der DCD- bzw. Squelch-Leitung des Funkgeräts, oder aus. Nicht Dire Wolfs eigener DCD-Ausgang. Anleitung: doc/anleitungen/direwolf_dcd_gpio.md.',
+        'Where PoPT learns that another station holds the channel (for "Hold T1 on a foreign carrier"): the DCD lines of Dire Wolf (factory), a GPIO input on the radio\'s DCD or squelch line, or off. Not Dire Wolf\'s own DCD output. Guide: doc/anleitungen/direwolf_dcd_gpio.md.',
         'Waar PoPT van weet dat een ander station het kanaal bezet (voor "T1 vasthouden"): de DCD-regels van Dire Wolf (standaard), een GPIO-ingang op de DCD- of squelchlijn van de zender, of uit. Niet de eigen DCD-uitgang van Dire Wolf.',
         "D'où PoPT sait qu'une autre station occupe le canal (pour « Maintenir T1 ») : les lignes DCD de Dire Wolf (par défaut), une entrée GPIO sur la ligne DCD ou squelch de la radio, ou désactivé. Pas la sortie DCD propre de Dire Wolf.",
         'Odkud PoPT ví, že kanál obsadila jiná stanice (pro „Držet T1“): řádky DCD z Dire Wolf (výchozí), vstup GPIO na lince DCD nebo squelch rádia, nebo vypnuto. Ne vlastní výstup DCD Dire Wolf.',
@@ -2912,6 +2912,222 @@ _BASE_TR = {
         "lo hace. on: PoPT empieza enseguida con CRC, solo para TNC que conocen SMACK. off: nunca emitir con CRC."),
 }
 _TR_TNC2EMU.update(_BASE_TR)
+
+
+# KOORDINATION>DIREWOLF-73 (R83, user find): TNC terminal - command list (gui/tnc_term/tf_commands.py, one key per
+# command of spec Tab. 5), the dialog 'Commands ...' and the window's own hint on NO SOURCE CALLSIGN.
+# Every language: (DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP); the TF names stay as they are.
+_TERM_CMDS = {
+    't2e_term_cmds_btn': ("Befehle …", "Commands …", "Opdrachten …", "Commandes …", "Příkazy …", "Polecenia …",
+                          "Comandos …", "Comandi …", "Команды …", "Команди …", "Comandos …"),
+    't2e_term_cmds_title': ("TNC-Befehle (TF 2.7)", "TNC commands (TF 2.7)", "TNC-opdrachten (TF 2.7)",
+                            "Commandes TNC (TF 2.7)", "Příkazy TNC (TF 2.7)", "Polecenia TNC (TF 2.7)",
+                            "Comandos TNC (TF 2.7)", "Comandi TNC (TF 2.7)", "Команды TNC (TF 2.7)",
+                            "Команди TNC (TF 2.7)", "Comandos TNC (TF 2.7)"),
+    't2e_term_cmds_col_cmd': ("Befehl", "Command", "Opdracht", "Commande", "Příkaz", "Polecenie", "Comando",
+                              "Comando", "Команда", "Команда", "Comando"),
+    't2e_term_cmds_col_range': ("Bereich", "Range", "Bereik", "Plage", "Rozsah", "Zakres", "Intervalo",
+                                "Intervallo", "Диапазон", "Діапазон", "Rango"),
+    't2e_term_cmds_col_effect': ("Wirkung", "Effect", "Werking", "Effet", "Účinek", "Działanie", "Efeito",
+                                 "Effetto", "Действие", "Дія", "Efecto"),
+    't2e_term_cmds_hint': (
+        "Doppelklick: Befehl mit ESC ins Eingabefeld. Ohne Wert zeigt ein Befehl den aktuellen Wert.",
+        "Double click: the command with ESC into the input line. Without a value a command shows the current value.",
+        "Dubbelklik: opdracht met ESC in de invoerregel. Zonder waarde toont een opdracht de huidige waarde.",
+        "Double-clic : la commande avec ESC dans la saisie. Sans valeur, une commande montre la valeur actuelle.",
+        "Dvojklik: příkaz s ESC do vstupního řádku. Bez hodnoty příkaz ukáže aktuální hodnotu.",
+        "Dwuklik: polecenie z ESC do wiersza wpisywania. Bez wartości polecenie pokazuje bieżącą wartość.",
+        "Duplo clique: o comando com ESC na linha de entrada. Sem valor, um comando mostra o valor atual.",
+        "Doppio clic: il comando con ESC nella riga di inserimento. Senza valore un comando mostra il valore attuale.",
+        "Двойной щелчок: команда с ESC в строку ввода. Без значения команда показывает текущее значение.",
+        "Подвійне клацання: команда з ESC у рядок введення. Без значення команда показує поточне значення.",
+        "Doble clic: el comando con ESC en la línea de entrada. Sin valor un comando muestra el valor actual."),
+    't2e_term_cmds_close': ("Schließen", "Close", "Sluiten", "Fermer", "Zavřít", "Zamknij", "Fechar", "Chiudi",
+                            "Закрыть", "Закрити", "Cerrar"),
+    't2e_term_hint_no_call': (
+        "PoPT: Text auf Kanal 0 geht als UI raus. Für Befehle ESC aktivieren (Esc-Taste). Zuerst das eigene "
+        "Rufzeichen: ESC I <Call> (ein Rufzeichen des Clients aus den Port-Einstellungen, eine Station mit CLI TNC).",
+        "PoPT: text on channel 0 goes out as UI. For commands switch ESC on (Esc key). First your own callsign: "
+        "ESC I <call> (a callsign of the client from the port settings, a station with CLI TNC).",
+        "PoPT: tekst op kanaal 0 gaat als UI de lucht in. Voor opdrachten ESC aanzetten (Esc-toets). Eerst de eigen "
+        "roepnaam: ESC I <call> (een roepnaam van de client uit de poortinstellingen, een station met CLI TNC).",
+        "PoPT : le texte sur le canal 0 part en UI. Pour les commandes, activer ESC (touche Échap). D'abord votre "
+        "indicatif : ESC I <indicatif> (un indicatif du client dans les réglages du port, une station CLI TNC).",
+        "PoPT: text na kanálu 0 jde ven jako UI. Pro příkazy zapněte ESC (klávesa Esc). Nejdřív vlastní značka: "
+        "ESC I <značka> (značka klienta z nastavení portu, stanice s CLI TNC).",
+        "PoPT: tekst na kanale 0 wychodzi jako UI. Dla poleceń włącz ESC (klawisz Esc). Najpierw własny znak: "
+        "ESC I <znak> (znak klienta z ustawień portu, stacja z CLI TNC).",
+        "PoPT: texto no canal 0 sai como UI. Para comandos ative ESC (tecla Esc). Primeiro o seu indicativo: "
+        "ESC I <indicativo> (um indicativo do cliente nas definições da porta, uma estação com CLI TNC).",
+        "PoPT: il testo sul canale 0 esce come UI. Per i comandi attivare ESC (tasto Esc). Prima il proprio "
+        "nominativo: ESC I <nominativo> (un nominativo del client dalle impostazioni della porta, stazione CLI TNC).",
+        "PoPT: текст на канале 0 уходит как UI. Для команд включите ESC (клавиша Esc). Сначала свой позывной: "
+        "ESC I <позывной> (позывной клиента из настроек порта, станция с CLI TNC).",
+        "PoPT: текст на каналі 0 іде як UI. Для команд увімкніть ESC (клавіша Esc). Спершу власний позивний: "
+        "ESC I <позивний> (позивний клієнта з налаштувань порту, станція з CLI TNC).",
+        "PoPT: el texto en el canal 0 sale como UI. Para comandos active ESC (tecla Esc). Primero su indicativo: "
+        "ESC I <indicativo> (un indicativo del cliente en los ajustes del puerto, una estación con CLI TNC)."),
+    # DIREWOLF-74: the own calls I takes on this port, and where more are released
+    't2e_term_hint_mycalls': (
+        "PoPT: Eigene Rufzeichen für ESC I an diesem Port: {}",
+        "PoPT: own callsigns for ESC I on this port: {}",
+        "PoPT: eigen roepnamen voor ESC I op deze poort: {}",
+        "PoPT : indicatifs propres pour ESC I sur ce port : {}",
+        "PoPT: vlastní značky pro ESC I na tomto portu: {}",
+        "PoPT: własne znaki dla ESC I na tym porcie: {}",
+        "PoPT: indicativos próprios para ESC I nesta porta: {}",
+        "PoPT: nominativi propri per ESC I su questa porta: {}",
+        "PoPT: свои позывные для ESC I на этом порту: {}",
+        "PoPT: власні позивні для ESC I на цьому порту: {}",
+        "PoPT: indicativos propios para ESC I en este puerto: {}"),
+    't2e_term_hint_bad_call': (
+        "PoPT: ESC I nimmt an diesem Port nur: {}. Weitere Rufzeichen geben Sie in den Port-Einstellungen frei, "
+        "Reiter „TNC“, Feld „Rufzeichen des Clients“ (Stationen mit CLI TNC).",
+        "PoPT: ESC I takes only these on this port: {}. Release more callsigns in the port settings, tab \"TNC\", "
+        "field \"Callsigns of the client\" (stations with CLI TNC).",
+        "PoPT: ESC I neemt op deze poort alleen: {}. Meer roepnamen geeft u vrij in de poortinstellingen, tabblad "
+        "\"TNC\", veld \"Roepnamen van de client\" (stations met CLI TNC).",
+        "PoPT : ESC I n'accepte sur ce port que : {}. D'autres indicatifs se libèrent dans les réglages du port, "
+        "onglet « TNC », champ « Indicatifs du client » (stations CLI TNC).",
+        "PoPT: ESC I bere na tomto portu jen: {}. Další značky povolíte v nastavení portu, karta „TNC“, pole "
+        "„Značky klienta“ (stanice s CLI TNC).",
+        "PoPT: ESC I przyjmuje na tym porcie tylko: {}. Kolejne znaki odblokujesz w ustawieniach portu, karta "
+        "„TNC“, pole „Znaki klienta“ (stacje z CLI TNC).",
+        "PoPT: ESC I só aceita nesta porta: {}. Mais indicativos libertam-se nas definições da porta, separador "
+        "«TNC», campo «Indicativos do cliente» (estações com CLI TNC).",
+        "PoPT: ESC I accetta su questa porta solo: {}. Altri nominativi si abilitano nelle impostazioni della porta, "
+        "scheda «TNC», campo «Nominativi del client» (stazioni con CLI TNC).",
+        "PoPT: ESC I на этом порту принимает только: {}. Другие позывные разрешаются в настройках порта, вкладка "
+        "«TNC», поле «Позывные клиента» (станции с CLI TNC).",
+        "PoPT: ESC I на цьому порту приймає лише: {}. Інші позивні дозволяються в налаштуваннях порту, вкладка "
+        "«TNC», поле «Позивні клієнта» (станції з CLI TNC).",
+        "PoPT: ESC I en este puerto solo acepta: {}. Más indicativos se liberan en los ajustes del puerto, pestaña "
+        "«TNC», campo «Indicativos del cliente» (estaciones con CLI TNC)."),
+}
+_SAME = ('O', 'T', 'W', 'at_T2', 'at_T3')
+_TERM_CMDS.update({f't2e_cmd_{k}': (v,) * 11 for k, v in zip(_SAME, ('MAXFRAME', 'TXDELAY ×10 ms', 'Slottime ms',
+                                                                      'T2 ×10 ms', 'T3 ×10 ms'))})
+_TERM_CMDS.update({
+    't2e_cmd_A': ("Auto-LF nach CR", "Auto LF after CR", "Auto-LF na CR", "LF auto après CR", "Auto-LF po CR",
+                  "Auto-LF po CR", "LF automático após CR", "LF automatico dopo CR", "Авто-LF после CR",
+                  "Авто-LF після CR", "LF automático tras CR"),
+    't2e_cmd_B': ("Schleifen pro Sekunde (PoPT)", "Loops per second (PoPT)", "Lussen per seconde (PoPT)",
+                  "Boucles par seconde (PoPT)", "Smyček za sekundu (PoPT)", "Pętle na sekundę (PoPT)",
+                  "Ciclos por segundo (PoPT)", "Cicli al secondo (PoPT)", "Циклов в секунду (PoPT)",
+                  "Циклів за секунду (PoPT)", "Ciclos por segundo (PoPT)"),
+    't2e_cmd_C': ("Verbinden; Kanal 0: UI-Ziel und -Pfad", "Connect; channel 0: UI destination and path",
+                  "Verbinden; kanaal 0: UI-doel en -pad", "Connecter ; canal 0 : dest. et chemin UI",
+                  "Spojit; kanál 0: cíl a cesta UI", "Połącz; kanał 0: cel i ścieżka UI",
+                  "Ligar; canal 0: destino e caminho UI", "Connetti; canale 0: destinaz. e percorso UI",
+                  "Соединить; канал 0: адресат и путь UI", "З'єднати; канал 0: адресат і шлях UI",
+                  "Conectar; canal 0: destino y ruta UI"),
+    't2e_cmd_D': ("Trennen", "Disconnect", "Verbreken", "Déconnecter", "Odpojit", "Rozłącz", "Desligar",
+                  "Disconnetti", "Разъединить", "Роз'єднати", "Desconectar"),
+    't2e_cmd_E': ("Echo", "Echo", "Echo", "Écho", "Echo", "Echo", "Eco", "Eco", "Эхо", "Відлуння", "Eco"),
+    't2e_cmd_F': ("FRACK/IRTT (T1), unter 16 = Sekunden", "FRACK/IRTT (T1), below 16 = seconds",
+                  "FRACK/IRTT (T1), onder 16 = seconden", "FRACK/IRTT (T1), sous 16 = secondes",
+                  "FRACK/IRTT (T1), pod 16 = sekundy", "FRACK/IRTT (T1), poniżej 16 = sekundy",
+                  "FRACK/IRTT (T1), abaixo de 16 = segundos", "FRACK/IRTT (T1), sotto 16 = secondi",
+                  "FRACK/IRTT (T1), меньше 16 = секунды", "FRACK/IRTT (T1), менше 16 = секунди",
+                  "FRACK/IRTT (T1), menos de 16 = segundos"),
+    't2e_cmd_G': ("Nur im Hostmode", "Host mode only", "Alleen in hostmode", "Mode hôte seulement",
+                  "Jen v režimu host", "Tylko w trybie host", "Só em modo host", "Solo in modo host",
+                  "Только в режиме host", "Лише в режимі host", "Solo en modo host"),
+    't2e_cmd_H': ("Gibt es nicht (wie TF 2.7)", "Not there (as in TF 2.7)", "Bestaat niet (zoals TF 2.7)",
+                  "N'existe pas (comme TF 2.7)", "Neexistuje (jako TF 2.7)", "Nie istnieje (jak TF 2.7)",
+                  "Não existe (como TF 2.7)", "Non esiste (come TF 2.7)", "Нет (как в TF 2.7)",
+                  "Немає (як у TF 2.7)", "No existe (como TF 2.7)"),
+    't2e_cmd_I': ("Eigenes Rufzeichen (MYCALL)", "Own callsign (MYCALL)", "Eigen roepnaam (MYCALL)",
+                  "Indicatif propre (MYCALL)", "Vlastní značka (MYCALL)", "Własny znak (MYCALL)",
+                  "Indicativo próprio (MYCALL)", "Nominativo proprio (MYCALL)", "Свой позывной (MYCALL)",
+                  "Власний позивний (MYCALL)", "Indicativo propio (MYCALL)"),
+    't2e_cmd_JHOST': ("Hostmode (nicht in diesem Fenster)", "Host mode (not in this window)",
+                      "Hostmode (niet in dit venster)", "Mode hôte (pas dans cette fenêtre)",
+                      "Režim host (ne v tomto okně)", "Tryb host (nie w tym oknie)", "Modo host (não nesta janela)",
+                      "Modo host (non in questa finestra)", "Режим host (не в этом окне)",
+                      "Режим host (не в цьому вікні)", "Modo host (no en esta ventana)"),
+    't2e_cmd_K': ("Zeitstempel", "Time stamp", "Tijdstempel", "Horodatage", "Časové razítko", "Znacznik czasu",
+                  "Carimbo de hora", "Marca temporale", "Отметка времени", "Позначка часу", "Marca de tiempo"),
+    't2e_cmd_L': ("Linkstatus", "Link status", "Linkstatus", "État des liaisons", "Stav spojení", "Stan połączeń",
+                  "Estado das ligações", "Stato dei collegamenti", "Состояние связей", "Стан з'єднань",
+                  "Estado de los enlaces"),
+    't2e_cmd_M': ("Monitor: Auswahl und Calls", "Monitor: selection and calls", "Monitor: keuze en roepnamen",
+                  "Moniteur : sélection et indicatifs", "Monitor: výběr a značky", "Monitor: wybór i znaki",
+                  "Monitor: seleção e indicativos", "Monitor: scelta e nominativi", "Монитор: выбор и позывные",
+                  "Монітор: вибір і позивні", "Monitor: selección e indicativos"),
+    't2e_cmd_N': ("Wiederholungen N2 (0 = unendlich)", "Retries N2 (0 = endless)", "Herhalingen N2 (0 = eindeloos)",
+                  "Répétitions N2 (0 = sans fin)", "Opakování N2 (0 = bez konce)", "Powtórzenia N2 (0 = bez końca)",
+                  "Repetições N2 (0 = sem fim)", "Ripetizioni N2 (0 = infinite)", "Повторы N2 (0 = бесконечно)",
+                  "Повтори N2 (0 = безкінечно)", "Reintentos N2 (0 = sin fin)"),
+    't2e_cmd_P': ("Persistenz", "Persistence", "Persistentie", "Persistance", "Perzistence", "Persystencja",
+                  "Persistência", "Persistenza", "Персистентность", "Персистентність", "Persistencia"),
+    't2e_cmd_QRES': ("Kaltstart", "Cold start", "Koude start", "Démarrage à froid", "Studený start", "Zimny start",
+                     "Arranque a frio", "Avvio a freddo", "Холодный старт", "Холодний старт", "Arranque en frío"),
+    't2e_cmd_R': ("Digipeat (nur gespeichert)", "Digipeat (stored only)", "Digipeat (alleen opgeslagen)",
+                  "Digipeat (enregistré seulement)", "Digipeat (jen uloženo)", "Digipeat (tylko zapisany)",
+                  "Digipeat (só guardado)", "Digipeat (solo memorizzato)", "Digipeat (только хранится)",
+                  "Digipeat (лише зберігається)", "Digipeat (solo guardado)"),
+    't2e_cmd_S': ("Kanal wählen", "Choose channel", "Kanaal kiezen", "Choisir le canal", "Zvolit kanál",
+                  "Wybierz kanał", "Escolher canal", "Scegli canale", "Выбрать канал", "Вибрати канал",
+                  "Elegir canal"),
+    't2e_cmd_U': ("Connect-Text (höchstens 72 Zeichen)", "Connect text (at most 72 characters)",
+                  "Connect-tekst (hoogstens 72 tekens)", "Texte de connexion (72 caractères max.)",
+                  "Text po spojení (nejvýše 72 znaků)", "Tekst połączenia (najwyżej 72 znaki)",
+                  "Texto de ligação (até 72 caracteres)", "Testo di connessione (max 72 caratteri)",
+                  "Текст соединения (до 72 знаков)", "Текст з'єднання (до 72 знаків)",
+                  "Texto de conexión (máx. 72 caracteres)"),
+    't2e_cmd_V': ("Version", "Version", "Versie", "Version", "Verze", "Wersja", "Versão", "Versione", "Версия",
+                  "Версія", "Versión"),
+    't2e_cmd_X': ("Senden des Emulators (0 = gesperrt)", "Emulator transmits (0 = blocked)",
+                  "Zenden van de emulator (0 = geblokkeerd)", "Émission de l'émulateur (0 = bloquée)",
+                  "Vysílání emulátoru (0 = blokováno)", "Nadawanie emulatora (0 = zablokowane)",
+                  "Emissão do emulador (0 = bloqueada)", "Trasmissione dell'emulatore (0 = bloccata)",
+                  "Передача эмулятора (0 = заблокирована)", "Передача емулятора (0 = заблоковано)",
+                  "Emisión del emulador (0 = bloqueada)"),
+    't2e_cmd_Y': ("Höchstzahl ankommender Verbindungen", "Max. incoming connections", "Max. inkomende verbindingen",
+                  "Connexions entrantes max.", "Max. příchozích spojení", "Maks. połączeń przychodzących",
+                  "Máx. de ligações recebidas", "Max. connessioni in arrivo", "Макс. входящих соединений",
+                  "Макс. вхідних з'єднань", "Máx. conexiones entrantes"),
+    't2e_cmd_Z': ("Flusskontrolle XON/XOFF", "Flow control XON/XOFF", "Stroomregeling XON/XOFF",
+                  "Contrôle de flux XON/XOFF", "Řízení toku XON/XOFF", "Kontrola przepływu XON/XOFF",
+                  "Controlo de fluxo XON/XOFF", "Controllo di flusso XON/XOFF", "Управление потоком XON/XOFF",
+                  "Керування потоком XON/XOFF", "Control de flujo XON/XOFF"),
+    't2e_cmd_at_B': ("Freie Puffer (32 Byte)", "Free buffers (32 bytes)", "Vrije buffers (32 bytes)",
+                     "Tampons libres (32 octets)", "Volné buffery (32 bajtů)", "Wolne bufory (32 bajty)",
+                     "Buffers livres (32 bytes)", "Buffer liberi (32 byte)", "Свободные буферы (32 байта)",
+                     "Вільні буфери (32 байти)", "Búferes libres (32 bytes)"),
+    't2e_cmd_at_D': ("Vollduplex", "Full duplex", "Volledig duplex", "Duplex intégral", "Plný duplex",
+                     "Pełny dupleks", "Duplex total", "Full duplex", "Полный дуплекс", "Повний дуплекс", "Dúplex completo"),
+    't2e_cmd_at_F': ("Flags in Pausen", "Flags in pauses", "Flags in pauzes", "Fanions dans les pauses",
+                     "Příznaky v pauzách", "Flagi w przerwach", "Flags nas pausas", "Flag nelle pause",
+                     "Флаги в паузах", "Прапорці в паузах", "Banderas en pausas"),
+    't2e_cmd_at_I': ("IPOLL-Länge (nur gespeichert)", "IPOLL length (stored only)", "IPOLL-lengte (alleen opgeslagen)",
+                     "Longueur IPOLL (enregistrée seulement)", "Délka IPOLL (jen uloženo)",
+                     "Długość IPOLL (tylko zapisana)", "Comprimento IPOLL (só guardado)",
+                     "Lunghezza IPOLL (solo memorizzata)", "Длина IPOLL (только хранится)",
+                     "Довжина IPOLL (лише зберігається)", "Longitud IPOLL (solo guardada)"),
+    't2e_cmd_at_K': ("KISS ein (nicht in diesem Fenster)", "KISS on (not in this window)",
+                     "KISS aan (niet in dit venster)", "KISS activé (pas dans cette fenêtre)",
+                     "KISS zapnout (ne v tomto okně)", "KISS włącz (nie w tym oknie)", "KISS ligado (não nesta janela)",
+                     "KISS attivo (non in questa finestra)", "Включить KISS (не в этом окне)",
+                     "Увімкнути KISS (не в цьому вікні)", "KISS activado (no en esta ventana)"),
+    't2e_cmd_at_S': ("Linkzustand des Kanals", "Link state of the channel", "Linkstatus van het kanaal",
+                     "État de liaison du canal", "Stav spojení kanálu", "Stan łącza kanału",
+                     "Estado da ligação do canal", "Stato del collegamento del canale", "Состояние связи канала",
+                     "Стан зв'язку каналу", "Estado del enlace del canal"),
+    't2e_cmd_at_U': ("UIPOLL (nur gespeichert)", "UIPOLL (stored only)", "UIPOLL (alleen opgeslagen)",
+                     "UIPOLL (enregistré seulement)", "UIPOLL (jen uloženo)", "UIPOLL (tylko zapisany)",
+                     "UIPOLL (só guardado)", "UIPOLL (solo memorizzato)", "UIPOLL (только хранится)",
+                     "UIPOLL (лише зберігається)", "UIPOLL (solo guardado)"),
+    't2e_cmd_at_V': ("Rufzeichenprüfung bei C und I", "Callsign check for C and I", "Roepnaamcontrole bij C en I",
+                     "Vérif. d'indicatif pour C et I", "Kontrola značky u C a I", "Sprawdzanie znaku przy C i I",
+                     "Verificação de indicativo em C e I", "Verifica nominativo per C e I",
+                     "Проверка позывного для C и I", "Перевірка позивного для C і I",
+                     "Comprobación de indicativo en C e I"),
+})
+for _key, _texts in _TERM_CMDS.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_TNC2EMU[_key] = _texts[2:]
 
 
 def _build() -> dict:

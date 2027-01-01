@@ -8,7 +8,7 @@ S2 (Fern-GUI), order 3 part 3 (KOORDINATION>CORE-62, GUI>KOORDINATION-294 C1-C6)
     chan.set_t2(ch_id, ms=0, auto=False), chan.set_paclen(ch_id, pac_len), chan.set_maxframe(ch_id, max_frame)
     chan.linkholder(ch_id, on, interval_min=0, text=None)    interval_min 0 / text None: unchanged
     chan.cli_remote(ch_id, on)
-    port.unblock_all(), port.block_all(state=1)       the start and the end of the window (local only)
+    port.unblock_all(), port.block_all(state=1)       the start and the end of the local window (net: GCV-4)
     monitor.rx_echo(on)
     core.quit(), core.restart()                       admin: the normal end (as a stop signal), end and new start
     alarm.reset('bell') is in commands.py
@@ -19,9 +19,10 @@ for the release grey in the remote GUI, a net admin reaches them as any local_on
 monitor.* and core.* too.
 The sound stays in the window (point 5): no sound command here. Tk-free (Python >= 3.8).
 """
+from cfg.logger_config import logger
 from core.ui_port import net_chan
-from core.ui_port.commands import (RETRY_MARK, SEND_LIMIT_DENIED, WRITE_DENIED, _live_conn, check_writable,
-                                   client_is_admin, command, net_live_conn, owner_key, write_refusal)
+from core.ui_port.commands import (RETRY_MARK, SEND_LIMIT_DENIED, WRITE_DENIED, CommandRefused, _live_conn,
+                                   check_writable, client_is_admin, command, net_live_conn, owner_key, write_refusal)
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
 
@@ -265,16 +266,59 @@ def _chan_cli_remote(core, client, ch_id, on, uid='', gen=0):
     conn.cli_remote = bool(on)
 
 
-@command('port.unblock_all', role='operator', args={})
-def _port_unblock_all(core):
-    """ opens every port for incoming connections (the window's start) """
+START_BLOCK_CONFIRM_TEXT = 'ports held closed by --start-blocked: release them only with confirm'
+REMOTE_UNKNOWN_TEXT = 'unknown client'
+
+
+@command('port.unblock_all', role='operator', args={'confirm': (bool, False)}, with_client=True)
+def _port_unblock_all(core, client=None, confirm=False):
+    """ releases the ports: every port takes the saved incoming mode of the security center (the local window's
+    start, after a port reinit). GCV-4 (KOORDINATION>CORE-270): from the net only an admin with gui.remote_system
+    (net_admin.REMOTE_SYSTEM) gets here, never silently - while the start block of --start-blocked holds only with
+    confirm=True (the remote GUI asks in a warning dialog), then the same release as the console's --release-ports
+    with its own audit line 'ports_release_remote' and a notice at the core (popt_core.release_start_block_remote).
+    Without the start block the ports are released already: the saved mode is applied again and audited.
+    client None: a direct call in this process (no dispatcher - it always gives the id): the local way """
+    rec = net_chan.client_rec(core, client) if client is not None else None
+    if client is None or (rec is not None and rec.origin == 'local'):
+        core.port_manager.unblock_all_ports()
+        return
+    if rec is None:
+        raise CommandRefused(REMOTE_UNKNOWN_TEXT)       # fail closed: no record, no release
+    if getattr(core, '_start_block', False):
+        if confirm is not True:
+            raise CommandRefused(START_BLOCK_CONFIRM_TEXT)
+        core.release_start_block_remote(rec)
+        return
     core.port_manager.unblock_all_ports()
+    _audit_remote_ports(rec, 'ports_unblock_remote')
 
 
-@command('port.block_all', role='operator', args={'state': (int, 1)})
-def _port_block_all(core, state):
-    """ holds every port closed (the window's end; state as port_manager.block_all_ports) """
+@command('port.block_all', role='operator', args={'state': (int, 1)}, with_client=True)
+def _port_block_all(core, client=None, state=1):
+    """ holds every port closed (the local window's end; state as port_manager.block_all_ports). GCV-4: from the
+    net only an admin with gui.remote_system (REMOTE_SYSTEM), audited; a remote window's end never sends it """
+    if client is None:                                  # a direct call in this process: as _port_unblock_all
+        core.port_manager.block_all_ports(state)
+        return
+    rec = net_chan.client_rec(core, client)
+    if rec is None:
+        raise CommandRefused(REMOTE_UNKNOWN_TEXT)       # fail closed
     core.port_manager.block_all_ports(state)
+    if rec.origin != 'local':
+        _audit_remote_ports(rec, 'ports_block_remote', state=int(state))
+
+
+def _audit_remote_ports(rec, action: str, **extra):
+    """ GCV-4: the security audit line of a port release / block from the net (service 'port' as ports_release);
+    never raises - the audit never undoes the command """
+    try:
+        from cfg.log_helpers import safe_text
+        from core.security import get_security
+        get_security().audit('port', action, by=safe_text(str(getattr(rec, 'account', '') or '?'), 12),
+                             login=str(getattr(rec, 'id', '') or ''), **extra)
+    except Exception as ex:     # noqa: BLE001
+        logger.error(f'UI port: {action} audit not written: {ex!r}')
 
 
 @command('monitor.rx_echo', role='operator', local_only=True, args={'on': bool})

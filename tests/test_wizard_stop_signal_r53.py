@@ -29,7 +29,9 @@ class _Req:
 class TestWizardStop(unittest.TestCase):
     def _run(self, stop_request):
         try:
-            tk.Tk().destroy()
+            probe = tk.Tk()
+            probe.update_idletasks()   # R83 Mac: an event round before destroy (Tk 9 aqua, showRootWindow)
+            probe.destroy()
         except tk.TclError:
             self.skipTest('Tk not available')
         wizard = first_start.build(themes=['clam'], cur_theme='clam', cur_lang=0)

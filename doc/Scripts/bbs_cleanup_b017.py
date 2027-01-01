@@ -4,7 +4,7 @@ B0.17 - one-time check of a PoPT BBS database (pms_in_msg) for damage caused by
 the old receive parser.
 
 Output is numbers only, no content (no calls, subjects, texts, BIDs).
-Guide for sysops: doc/bbs_db_reparatur_b017.md.
+Guide for sysops: doc/anleitungen/bbs_db_reparatur_b017.md.
 
 Modes (user decision N22):
   (default)        dry run, read-only (mode=ro), counts of all categories

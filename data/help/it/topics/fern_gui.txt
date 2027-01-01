@@ -95,6 +95,20 @@ rifiutato nel log (indirizzi solo mascherati). Il client indica il motivo di un
 rifiuto: nome non permesso, senza TLS verso un indirizzo pubblico solo dopo
 l’avviso, accesso rifiutato (password, account o freno) o già troppe GUI
 remote.
+Monitor: nella GUI remota solo un admin vede il monitor, con le stesse righe
+del computer del core. Per operator e viewer resta vuoto con la riga «Monitor
+bloccato: nella GUI remota solo per admin.»; la scheda laterale Monitor e il
+monitor di stazione lo dicono anche. Se la GUI remota resta indietro (il core
+tiene le ultime 2000 righe), il monitor mostra «— n righe del monitor perse
+(buffer del core pieno) —».
+Connessione persa: quando l'accesso termina, la finestra principale mostra in
+alto una banda «Connessione al core persa (motivo, ora) – i dati mostrati non
+sono aggiornati.» con il pulsante «Riconnetti …». I titoli di tutte le finestre
+dicono «nessuna connessione – stato hh:mm». Fino ad allora le impostazioni non
+salvano nulla («Nessuna connessione al core – nulla salvato. Prima
+riconnettersi»). «Riconnetti …» (anche nel menu Connessioni) apre la richiesta
+della password per la stessa stazione; con un nuovo certificato il pulsante
+dice «Riconnetti (nuovo certificato) …».
 @sub START
 Avvio: locale o sessione remota. La scelta all'avvio è disattivata di
 fabbrica. Quando è attiva, PoPT chiede a ogni avvio con GUI, anche senza una
@@ -117,6 +131,15 @@ locale e bloccata; il passaggio a una sessione remota lo segnala e non
 termina la stazione. Scrivete le opzioni per intero: --start da solo è
 ambiguo (--start-blocked, --start-local), PoPT si ferma allora con un
 errore.
+Cronologie: il nucleo tiene il testo QSO di ogni canale, il monitor e il
+testo prescritto. Ogni GUI, la locale come quella remota, parte vuota e
+prende tutto dal nucleo; entrambe mostrano lo stesso. Il nucleo salva le
+cronologie in data/history/ (leggibile solo dal proprietario, ogni 15 minuti
+e alla chiusura, solo se qualcosa è cambiato), così sopravvivono a un
+riavvio. Le righe con password vi sono solo come ***. Le connessioni chiuse
+le vede in rete solo un admin (ogni accesso una volta nell'audit), un
+operator solo le sue in corso. Tutte le GUI di un canale condividono il
+testo prescritto.
 Nella finestra principale il simbolo ⌨ in alto nella barra delle icone mostra
 l'accesso della GUI remota: grigio = spento, verde = attivo, arancione = almeno
 una GUI remota connessa. Il suggerimento indica il numero, per un admin anche

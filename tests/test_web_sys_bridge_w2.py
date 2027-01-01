@@ -238,7 +238,10 @@ class TestCallsForPage(W2Env):
         self.assertEqual(self.body(self.bridge.views(req))['calls'], [])
         self.on = True
         sess.data['gui_role'] = 'operator'
-        self.assertEqual(self.body(self.bridge.views(req))['calls'], [])
+        # W2-1: an operator page lists only the catalog commands of its role (the admin CALLS not)
+        calls = self.body(self.bridge.views(req))['calls']
+        self.assertNotIn(CMD, calls)
+        self.assertTrue(all(commands.COMMANDS[n].role in ('viewer', 'operator') for n in calls), calls)
 
     def test_calls_of_the_bridge_are_known_facade_commands(self):
         from core.ui_port import areas
@@ -303,9 +306,11 @@ class TestForm(FormEnv):
         self.assertEqual((data['form'], data['version'], data['writable']), ('web', 7, True))
         fields = {f['path']: f for f in data['fields']}
         self.assertEqual(fields['web.sys.max_conn']['value'], self.area['sys']['max_conn'])
-        self.assertEqual(fields['web.sys.max_conn']['rule'], 'down')
-        self.assertEqual(fields['web.sys.enabled']['rule'], 'off')
-        self.assertEqual(fields['web.sys.port']['rule'], 'fixed')
+        # W2-4: "only narrower" ended - the facade decides (net_admin), local switches and secrets stay fixed
+        self.assertEqual(fields['web.sys.max_conn']['rule'], 'free')
+        self.assertEqual(fields['web.sys.enabled']['rule'], 'free')
+        self.assertEqual(fields['web.sys.port']['rule'], 'free')
+        self.assertEqual(fields['web.sys.sys_actions']['rule'], 'fixed')
         self.assertEqual((fields['web.sys.host']['value'], fields['web.sys.host']['redacted'],
                           fields['web.sys.host']['rule']), ('***', True, 'fixed'))
         self.assertTrue(all(f['label'] for f in data['fields']))
@@ -333,9 +338,11 @@ class TestForm(FormEnv):
 
 
 class TestFormSave(FormEnv):
-    def test_only_narrower_goes_to_cfg_patch_with_the_version(self):
+    def test_changes_go_to_cfg_patch_with_the_version(self):
+        # W2-4: also wider (a limit up, a switch on) - the facade's net_admin decides at the core
         sess = self.admin()
-        resp = self.save(sess, {'web.sys.max_conn': 8, 'web.sys.enabled': False})
+        resp = self.save(sess, {'web.sys.max_conn': 8, 'web.sys.enabled': False, 'web.bbs.enabled': True,
+                                'web.sys.idle_minutes': self.area['sys']['idle_minutes'] + 5})
         self.assertEqual(resp.status, 200, resp.body)
         for _ in range(100):
             if self.sets:
@@ -344,7 +351,8 @@ class TestFormSave(FormEnv):
         area, changes, base = self.sets[0]
         self.assertEqual((area, base), ('web', 7))
         # only the changed paths below the area - never the rest, never the facade's marks '***' (SECURITY>WEB-80)
-        self.assertEqual(changes, {'sys.max_conn': 8, 'sys.enabled': False})
+        self.assertEqual(changes, {'sys.max_conn': 8, 'sys.enabled': False, 'bbs.enabled': True,
+                                   'sys.idle_minutes': self.area['sys']['idle_minutes'] + 5})
         line = self.audits()[-1]
         self.assertEqual((line[3]['act'], line[3]['target'], line[3]['result']),
                          ('ui:cfg.patch', 'area=web', 'sent'))
@@ -359,15 +367,13 @@ class TestFormSave(FormEnv):
     def test_refused_before_the_facade(self):
         sess = self.admin()
         cases = (({'web.sys.host': '192.0.2.5'}, 403, 'rule'),          # redacted and fixed
-                 ({'web.sys.port': 10099}, 403, 'rule'),                # fixed
-                 ({'web.bbs.enabled': True}, 403, 'rule'),              # a switch on
-                 ({'web.sys.max_conn': 200}, 403, 'rule'),              # a limit up
+                 ({'web.sys.sys_actions': True}, 403, 'rule'),          # a local switch (SECURITY>WEB-79)
                  ({'web.sys.max_conn': 'many'}, 400, 'value'),          # schema
                  ({'web.sys.max_conn': 0}, 400, 'value'),               # range
                  ({'web.gui.enabled': False}, 400, 'path'),             # not in the form
                  ({'bbs_main.x': 1}, 400, 'path'),
                  ({}, 400, 'changes'),
-                 ({'web.sys.max_conn': 8, 'web.sys.port': 1}, 403, 'rule'))     # one refused: all
+                 ({'web.sys.max_conn': 8, 'web.sys.sys_actions': True}, 403, 'rule'))     # one refused: all
         for changes, status, key in cases:
             with self.subTest(changes=changes):
                 resp = self.save(sess, changes)
@@ -404,14 +410,32 @@ class TestFormRules(unittest.TestCase):
             for path, rule in rules.items():
                 with self.subTest(path=path):
                     self.assertIn(path, paths)
-                    self.assertIn(rule, ('off', 'down', 'fixed', 'free'))
+                    self.assertIn(rule, ('off', 'down', 'fixed', 'free', 'system'))
 
-    def test_web_listener_fields_are_never_widened(self):
-        self.assertNotIn('web.sys.sys_actions', sys_forms.FORMS['web'][3])     # SECURITY>WEB-79: never here
-        for key in ('host', 'port', 'allowed_hosts', 'tls_cert', 'tls_key'):
-            for sub in ('sys', 'bbs'):
-                self.assertNotIn(f'web.{sub}.{key}', sys_forms.FORMS['web'][3])
-        self.assertNotIn('free', sys_forms.FORMS['web'][3].values())
+    def test_local_switches_secrets_and_security_stay_fixed(self):
+        # W2-4: what stays fixed in the bridge whatever the facade says
+        from cfg import cfg_schema
+        self.assertEqual(sys_forms.FORMS['web'][3]['web.sys.sys_actions'], 'fixed')     # SECURITY>WEB-79
+        for name, (area, _group, _title, rules) in sys_forms.FORMS.items():
+            self.assertNotIn(area, sys_forms.GUI_AREAS)
+            for path, rule in rules.items():
+                with self.subTest(path=path):
+                    if cfg_schema.is_secret(path) or area in sys_forms.FIXED_AREAS or path in sys_forms.FIXED_PATHS:
+                        self.assertEqual(rule, 'fixed')
+                    self.assertIn(rule, ('free', 'fixed', 'system'))
+
+    def test_a_form_for_every_area_of_the_schema(self):
+        from cfg import cfg_schema
+        areas = {e['path'].split('.')[0] for e in cfg_schema.SCHEMA if '*' not in e['path'].split('.')}
+        self.assertEqual(set(sys_forms.FORMS), areas - sys_forms.GUI_AREAS)
+        self.assertGreater(len(sys_forms.FORMS), 20)
+
+    def test_write_rule_schema_mode_takes_only_remote_fields(self):
+        with mock.patch.object(sys_forms, 'WRITE_RULE', 'schema'):
+            self.assertEqual(sys_forms.write_rule('mh_cfg.x', {'secret': False, 'remote': True}), 'free')
+            self.assertEqual(sys_forms.write_rule('mh_cfg.x', {'secret': False, 'remote': False}), 'fixed')
+        self.assertEqual(sys_forms.write_rule('mh_cfg.x', {'secret': False, 'remote': False}), 'free')
+        self.assertEqual(sys_forms.write_rule('mh_cfg.x', {'secret': True, 'remote': True}), 'fixed')
 
 
 class TestPageWays(unittest.TestCase):

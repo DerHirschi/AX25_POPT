@@ -163,9 +163,11 @@ class TestDestination(_Base):
         self.assertEqual(self.remote(), ('MD6NOD', ''))
 
     def test_typed_alias_takes_the_resolved_call(self):
-        """ KOORDINATION>AX25-36 (2): an alias typed (no digit), the node answers with the call it resolved to """
+        """ KOORDINATION>AX25-36 (2): an alias typed, the node answers with the call it resolved to. GCV-107: the
+            assignment is not known, the prompt of the call confirms it """
         self.send(b'C DIGI\r')
-        self.assertTrue(self.rx(b'*** connected to MD4XXX\r'))
+        self.assertFalse(self.rx(b'*** connected to MD4XXX\r'))
+        self.assertTrue(self.rx(b'MD4XXX> '))
         self.assertEqual(self.remote(), ('MD4XXX', ''))
 
     def test_chat_line_is_no_command(self):

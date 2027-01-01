@@ -98,6 +98,21 @@ abgelehnten Namen schreibt die Station ins Log (Adressen nur verdeckt). Der
 Client nennt den Grund einer Ablehnung: Name nicht erlaubt, ohne TLS zu einer
 öffentlichen Adresse nur nach der Warnung, Anmeldung abgelehnt (Passwort, Konto
 oder Bremse) oder schon zu viele Fern-GUIs.
+Monitor: In der Fern-GUI zeigt den Monitor nur ein admin, mit denselben Zeilen
+wie am Kernrechner. Bei operator und viewer bleibt er leer mit der Zeile
+„Monitor gesperrt: in der Fern-GUI nur für admin.“; der Seitenreiter Monitor
+und der Stationsmonitor sagen das auch. Die Fern-GUI fragt dann nicht weiter
+nach. Kommt die Fern-GUI nicht hinterher (der Kern hält die letzten 2000
+Zeilen), steht im Monitor „— n Monitorzeilen verloren (Puffer des Kerns voll)
+—“.
+Verbindung verloren: Endet die Anmeldung (Netz weg, Kern beendet, abgemeldet),
+zeigt das Hauptfenster oben ein Band „Verbindung zum Kern getrennt (Grund,
+Uhrzeit) – angezeigte Daten sind veraltet.“ mit dem Knopf „Neu verbinden …“.
+Die Titel aller Fenster sagen „keine Verbindung – Stand hh:mm“. Bis dahin
+speichern Einstellungen nichts („Keine Verbindung zum Kern – nichts
+gespeichert. Erst neu verbinden“). „Neu verbinden …“ (auch im Menü
+Verbindungen) öffnet den Passwortdialog für dieselbe Station; hat sie ein neues
+Zertifikat, heißt der Knopf „Neu verbinden (neues Zertifikat) …“.
 @sub START
 Start: lokal oder Fernsitzung. Die Startauswahl ist ab Werk aus. Ist sie
 an, fragt PoPT bei jedem Start mit GUI, auch ohne gespeicherte
@@ -119,6 +134,20 @@ Mit --start-blocked gestartet, startet auch ein Neustart die Station
 lokal und gesperrt; der Wechsel zur Fernsitzung sagt das und beendet die
 Station nicht. Optionen bitte ausschreiben: --start allein ist mehrdeutig
 (--start-blocked, --start-local), PoPT bricht dann mit einem Fehler ab.
+Eine Fern-GUI gibt die Ports der Station nie von selbst frei: weder beim
+Anmelden noch nach dem Speichern der Port-Einstellungen. Eine mit
+--start-blocked gesperrte Station gibt die Konsole frei (--release-ports)
+oder ein Admin, wenn an der Station „Shell, Rechner und Dateien fern
+erlauben“ an ist, und das nur ausdrücklich (Bestätigung); das steht im
+Audit (ports_release_remote) und als Hinweis an der Station.
+Verläufe: Der Kern hält den QSO-Text jedes Kanals, den Monitor und den
+Vorschreibtext. Jede GUI, die lokale wie die Fern-GUI, beginnt leer und holt
+alles vom Kern; beide zeigen dasselbe. Der Kern sichert die Verläufe in
+data/history/ (nur für den Besitzer lesbar, alle 15 Minuten und beim Beenden,
+nur wenn sich etwas geändert hat), so überstehen sie einen Neustart.
+Passwortzeilen stehen dort nur als ***. Beendete Verbindungen sieht über das
+Netz nur ein admin (jede Anmeldung einmal im Audit), ein operator nur seine
+laufenden. Den Vorschreibtext teilen alle GUIs eines Kanals.
 Im Hauptfenster zeigt das Symbol ⌨ oben in der Symbolleiste den
 Fern-GUI-Zugang: grau = aus, grün = an, orange = mindestens eine Fern-GUI
 angemeldet. Der Tooltip nennt die Anzahl, für einen Admin auch Rufzeichen,

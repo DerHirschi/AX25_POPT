@@ -75,6 +75,8 @@ class MenuTest(unittest.TestCase):
         lines = self._labels(owner._row_menu, iid, 'uDB_sysop')
         keys = [ln[0] for ln in lines]
         self.assertEqual(keys[:2], ['rm_open_userdb', 'sm_menu'])
+        self.assertIn('cm_connect', keys)                           # PRIO 149 stage 2: connect, route behind
+        self.assertIn('cm_show_route', keys)
         self.assertTrue(all('del' not in k for k in keys))
         callback, value = lines[0][2]                               # the row under the mouse, not the selection
         callback(value)

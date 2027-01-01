@@ -44,7 +44,8 @@ class _Dir(unittest.TestCase):
 class TestRequestFile(_Dir):
     def test_written_request_is_taken_once(self):
         write_request(self.path)
-        self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o600)
+        if os.name == 'posix':          # Windows has no POSIX modes (st_mode 0o666); the file is in the user's folder
+            self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o600)
         info = rr.take_request(self.start, path=self.path)
         self.assertEqual(info['by'], 'console')
         self.assertEqual(info['pid'], os.getpid())

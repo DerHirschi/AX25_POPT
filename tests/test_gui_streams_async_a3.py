@@ -6,6 +6,7 @@ answer, the entries come out in order at the next call; at most START_PER_ROUND 
 window's channel first; a failed page keeps the position and is asked again; a refusal that stays closes the
 channel. Real LocalClient and collector (tests/round_world) with paged stand-in answers of 'qso' / 'monitor';
 Tk-free. Counter-check: on the base every page waited (world.waited). Calls MD<n>xxx. """
+import time as us_time
 import unittest
 from unittest import mock
 
@@ -70,8 +71,9 @@ class TestQso(_Base):
         self.assertEqual(self.reader.qso_seq[1], 5)
 
     def test_at_most_three_start_a_round_the_window_channel_first(self):
-        self.reader.qso_entries()
-        self.world.settle()
+        for _ in range(3):              # A12: the first round waits for qso.history_index, then channel 1 is read
+            self.reader.qso_entries()
+            self.world.settle()
         self.reader.qso_entries()
         for ch in (2, 3, 4, 5, 6):
             self.fill(ch, 1)
@@ -105,7 +107,10 @@ class TestQso(_Base):
             self.assertEqual(self.reader.qso_entries(), {})
             self.assertEqual(self.reader.qso_entries(), {})     # kept: asked again (failing again)
         self.assertIn(1, self.col.qso_pending)
-        got = self.rounds()
+        # GCV-79: a failed channel waits (ask_again) before it is asked again - the wait passes here
+        later = us_time.monotonic() + 60.0
+        with mock.patch('gui.guiMain.ask_again.time.monotonic', lambda: later):
+            got = self.rounds()
         self.assertEqual(got, {1: ['c1-1', 'c1-2', 'c1-3']})
 
     def test_a_refusal_that_stays_closes_the_channel(self):

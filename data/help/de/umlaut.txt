@@ -5,5 +5,8 @@
 Den Befehl mit einem ä als Parameter eingeben. PoPT erkennt daran die
 Kodierung deines Terminals und nutzt sie ab jetzt.
 Ohne Parameter: zeigt die aktuelle Kodierung.
+Ohne UM erkennt PoPT die Kodierung selbst an deinen ersten Umlauten:
+gültiges UTF-8 gilt als UTF-8, sonst CP437. UM und ENCODER setzen sie
+von Hand; das ändert die Erkennung nie mehr.
 Beispiel:
   UM ä

@@ -43,7 +43,7 @@ class DirewolfTopic(unittest.TestCase):
                     text = f.read()
                 self.assertTrue(all(len(line) <= 79 for line in text.splitlines()))
                 self.assertIn('DCD GPIO n', text)
-                self.assertIn('doc/direwolf_dcd_gpio.md', text)
+                self.assertIn('doc/anleitungen/direwolf_dcd_gpio.md', text)
                 self.assertEqual(lint_help(text), [])
 
     def test_store_lists_topic(self):

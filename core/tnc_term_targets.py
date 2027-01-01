@@ -59,6 +59,10 @@ class TermTarget:
         """ who has the port now ('' = free) """
         return ''
 
+    def mycalls(self) -> list:
+        """ DIREWOLF-74: the own calls the TNC takes with I ([] = any or unknown, e.g. a real TNC) """
+        return []
+
     # -- connection (GUI thread)
     def attach(self) -> tuple:
         """ () when connected, else the message (text key, args) why not """
@@ -122,6 +126,11 @@ class EmuTarget(TermTarget):
 
     def occupant(self) -> str:
         return self.port.occupant()
+
+    def mycalls(self) -> list:
+        """ 'Callsigns of the client' of the port (TF command I takes only these) """
+        cmds = getattr(self._session(), 'cmds', None)
+        return sorted(str(c) for c in (getattr(cmds, 'allowed_calls', None) or ()))
 
     def attach(self) -> tuple:
         local, why = self.port.attach_local()

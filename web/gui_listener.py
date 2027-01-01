@@ -134,7 +134,11 @@ class GuiHTTPServer(AreaHTTPServer):
         if not super()._verify(request, client_address):
             return False
         with self._conn_lock:
-            unbound = [st for st in self._conns.values() if not listener.api.store.bound(st.key)]
+            # E11.23b: a connection that had a login (its session ended: replaced, password_changed, account_changed,
+            # logout) is no connection "without a login" - reap closes it at the deadline; counted, the old event
+            # connections of a relogin refused every new login of the address for login_deadline_s
+            unbound = [st for st in self._conns.values()
+                       if not getattr(st, 'was_bound', False) and not listener.api.store.bound(st.key)]
         # SECURITY>CORE-45 KANN 1: one connection without a login per address (the new one is counted already);
         # all addresses together max_unauth, plus one free place for an address that logged in within 24 h
         # (loopback is exempt from the per-address rule: every local client has the same address)

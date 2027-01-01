@@ -17,6 +17,7 @@ from gui.settings import printer_model as pm
 from gui.settings.port_settings.common import STATE_SYMBOL, show_state
 from gui.settings.settings_base import SettingsTab
 from gui.settings import remote_fields
+from gui.gui_classes.guiCL_wrap import follow_wrap
 
 WRAP = 560
 ERROR_LINES = 3             # errors shown at once below the tabs (the page must not grow, B-0400)
@@ -41,7 +42,7 @@ class PrinterSettings(SettingsTab):
         error_label = ttk.Label(foot, wraplength=WRAP, justify='left')
         error_label.pack(anchor='w', fill='x')
         # GUI>TNC-5: wrap at the width the page really has, so a long error never widens it
-        foot.bind('<Configure>', lambda e: error_label.configure(wraplength=max(WRAP, e.width - 10)))
+        follow_wrap(foot, (error_label,), lambda w: max(WRAP, w - 10), add=None)
         self.set_error_label(error_label)
         self._show_target()
         self._show_control()
@@ -63,11 +64,26 @@ class PrinterSettings(SettingsTab):
             hint = ttk.Label(page, text=self._get('prn_hint_rights'), wraplength=WRAP, justify='left')
             hint.grid(row=row + 1, column=0, columnspan=3, sticky='w', pady=(4, 0))
             # wrap at the width of the page: fewer lines, the target tab is the tallest (B-0400)
-            page.bind('<Configure>', lambda e: hint.configure(wraplength=max(WRAP, e.width - 30)), add='+')
+            follow_wrap(page, (hint,), lambda w: max(WRAP, w - 30))
         elif tab_key == 'prn_tab_echo':
+            # N22 (KOORDINATION R83): echo printing has no effect yet (printer stage 2 after the release) - every
+            # field grey, the stored values stay as they are (a disabled field saves its value unchanged)
+            self._grey(page)
             ttk.Label(page, text=self._get('prn_hint_echo'), wraplength=WRAP, justify='left').grid(
                 row=row, column=0, columnspan=3, sticky='w', pady=(8, 0))
         return page
+
+    @classmethod
+    def _grey(cls, widget):
+        for child in widget.winfo_children():
+            try:
+                child.state(['disabled'])
+            except (AttributeError, tk.TclError):
+                try:
+                    child.configure(state='disabled')
+                except tk.TclError:
+                    pass
+            cls._grey(child)
 
     def _build_field(self, frame, key, typ, row) -> int:
         text = pm.label(key, self._lang)

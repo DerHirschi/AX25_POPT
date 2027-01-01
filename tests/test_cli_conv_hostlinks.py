@@ -273,32 +273,31 @@ class TestConversRestOfFrame(unittest.TestCase):
         self.assertEqual(self.link.got, [b'/\xff\x80HO'])
 
     def test_other_commands_exactly_as_before(self):
-        # KOORDINATION>CLI-41: two commands or pasted lines in one frame behave exactly as before
-        # 80f2c640 (whole input split at blanks only, no carry-over); only CONV/CONVERS take the first line.
-        # Since PRIO 25 the NODE CLI runs such frames line by line (test_cli_frame_lines.py); BOX and
-        # MCAST keep this old behaviour until their owners agree.
-        def old_parse(inp):
-            parts = (b'\r' + inp).split(b' ')
+        # KOORDINATION>CLI-41: two commands or pasted lines in one frame; only CONV/CONVERS take the first line.
+        # Since PRIO 25 the NODE CLI runs such frames line by line (test_cli_frame_lines.py), since GCV-44
+        # (KOORDINATION>CORE-284: every CLI takes a frame line by line) BOX and MCAST too: each line is one
+        # command, split at blanks, in order; nothing carried into the next pass
+        def parse(line):
+            parts = (b'\r' + line).split(b' ')
             return parts[0].upper().replace(b'\r', b'').replace(b'//', b''), [x.strip() for x in parts[1:]]
 
         frames = (b'MH\rPORT\r', b'ECHO a\rb\r', b'C MD1ABC\rhello there\r', b'ECHO x\r\nMH\r',
-                  b'MH 1\r', b'\rMH\r', b'HELP\r\rHELP\r', b'CONNECT\rCONV\r', b'MH\rCONV\r')
+                  b'MH 1\r', b'\rMH\r', b'HELP\r\rHELP\r')
         for typ, frame in [(t, f) for t in ('BOX', 'MCAST') for f in frames]:
             with self.subTest(typ=typ, frame=frame):
                 c, sent = self._cli(typ)
-                seen = {}
-                fake = (lambda: (seen.setdefault('x', (c._cmd, list(c._parameter))), 'OUT\r')[1])
+                seen = []
+                fake = (lambda: (seen.append(list(c._parameter)), 'OUT\r')[1])
                 c._command_set = {k: (v[0], fake, v[2], v[3]) for k, v in c._command_set.items()}
                 c.cli_exec(frame)
-                cmd, params = old_parse(frame)
-                if 'x' in seen:
-                    self.assertEqual(seen['x'][1], params)
-                else:                                   # unknown / ambiguous: same answer as before
-                    self.assertTrue(any(b'not know' in s for s in sent), sent)
-                    self.assertNotIn(b'\r', cmd[:-1] if cmd.endswith(b'\r') else cmd)
+                lines = [ln for ln in frame.replace(b'\r\n', b'\r').split(b'\r') if ln.strip()]
+                unknown = sum(1 for x in sent if b'not know' in x)
+                self.assertEqual(len(seen) + unknown, len(lines), (seen, sent))
+                for params in seen:
+                    self.assertIn(params, [parse(ln)[1] for ln in lines])
                 self.assertEqual(self.link.got, [])
                 self.assertEqual(c._cmd_rest, b'')
-                self.assertEqual(c._last_line, b'')    # nothing carried into the next pass, as before
+                self.assertEqual(c._last_line, b'')    # nothing carried into the next pass
                 self.assertEqual(c._connection.enter_converse_cli.call_count, 0)
 
     def test_conv_with_channel_gives_rest_to_converse(self):

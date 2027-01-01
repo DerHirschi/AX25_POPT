@@ -142,7 +142,7 @@ def write_pack(folder: str, info: dict, texts_by_area: dict):
     cfg.lang_packs (the test checks the round trip) """
     from cfg.lang_packs import EXT, INFO_FILE
     os.makedirs(folder, exist_ok=True)
-    head = '# PoPT language pack - data only, never code (doc/specs/sprachpakete.md, doc/sprachpaket_neu.md)\n'
+    head = '# PoPT language pack - data only, never code (doc/specs/sprachpakete.md, doc/anleitungen/sprachpaket_neu.md)\n'
     with open(os.path.join(folder, INFO_FILE), 'w', encoding='utf-8') as f:
         f.write(head + 'INFO = {' + ', '.join(f'{k!r}: {info[k]!r}' for k in ('code', 'name', 'flag', 'index'))
                 + '}\n')
@@ -239,4 +239,9 @@ def main(argv=None) -> int:
 
 
 if __name__ == '__main__':
+    # GCV-93 (blackbox E17.30): 'python tools/lang_gen.py ...' as in sprachpaket_neu.md, without PYTHONPATH -
+    # the script's folder is tools/, cfg lives one up (as tools/popt_dbtool.py)
+    _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if _ROOT not in sys.path:
+        sys.path.insert(0, _ROOT)
     sys.exit(main())

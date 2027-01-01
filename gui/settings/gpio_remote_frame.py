@@ -181,7 +181,7 @@ class RemoteGpioFrame(ttk.LabelFrame):
         ttk.Label(pin, text=get('rg_s_sens_pin')).pack(side='left')
         self._sens_pin = ttk.Combobox(pin, values=[], state='readonly', width=4)
         self._sens_pin.pack(side='left', padx=(4, 0))
-        self._sens_pin.bind('<<ComboboxSelected>>', lambda _e: self._sens_pin_chosen())
+        self._sens_pin.bind('<<ComboboxSelected>>', lambda _e=None: self._sens_pin_chosen())
         # value, count and note on a line of their own (wraps; the row above keeps the width of the pin grid)
         self._sens_info = ttk.Label(grid, text='', wraplength=STATUS_WRAP - 100, justify='left')
         self._sens_info.grid(row=row + 1, column=0, columnspan=6, sticky='w')
@@ -194,7 +194,7 @@ class RemoteGpioFrame(ttk.LabelFrame):
         ttk.Label(grid, text=self._get(model.FIELD_KEY[key])).grid(row=row, column=col, sticky='w')
         entry = ttk.Entry(grid, textvariable=self._vars[key], width=width)
         entry.grid(row=row, column=col + 1, sticky='w', padx=(4, GAP), pady=1)
-        entry.bind('<FocusOut>', lambda _e: self._show_status())
+        entry.bind('<FocusOut>', lambda _e=None: self._show_status())
         self._entries[key] = entry
 
     def _greys(self):
@@ -236,10 +236,8 @@ class RemoteGpioFrame(ttk.LabelFrame):
             self._dw_report = core_link.NO_CORE
 
     def _ask_sensors(self):
-        """ gpio.remote_sensors (admin, local only): the names, kinds and values of the store; the remote GUI is
-        refused there - it keeps the released ones of the config """
-        if self._remote:
-            return
+        """ gpio.remote_sensors (admin, read only, R83 GCV-29: also in the remote GUI): the names, kinds and values
+        of the store - the same list on both sides; releasing stays at the core's computer (core rule) """
 
         def done(ok, _error, answer=None):
             got = ok and hasattr(answer, 'get')

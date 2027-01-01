@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 
 from ax25aprs.aprs_dec import parse_aprs_fm_aprsframe
 from ax25aprs.aprs_checks import wx_keep_days_of
-from ax25aprs.aprs_limits_constant import WX_KEEP_DAYS_DEFAULT  # noqa: F401  (re-exported)
+from ax25aprs.aprs_limits_constant import WX_IS_MAX_KM, WX_KEEP_DAYS_DEFAULT  # noqa: F401  (re-exported)
 from cfg.logger_config import logger
 
 # Common station bugs: humidity 100 % sent as 'h100' (spec: 'h00'),
@@ -43,6 +43,18 @@ def wx_purge_old(db, keep_days: int = None, now: datetime = None, should_stop=No
     return deleted
 
 
+
+def wx_too_far(aprs_pack) -> bool:
+    """ C1: a weather report that came over APRS-IS from farther than WX_IS_MAX_KM (an unknown distance: kept) """
+    from ax25aprs.aprs_constant import APRS_INET_PORT_ID
+    if str(aprs_pack.get('port_id', '')) != APRS_INET_PORT_ID:
+        return False
+    try:
+        distance = float(aprs_pack.get('distance', -1))
+    except (TypeError, ValueError):
+        return False
+    return distance > WX_IS_MAX_KM
+
 class APRSwx:
     def __init__(self, aprs_main, port_handler):
         logger.info("APRS-WX: Init")
@@ -56,6 +68,8 @@ class APRSwx:
     def aprs_wx_msg_rx(self, aprs_pack):
         if not aprs_pack.get("weather", False):
             return False
+        if wx_too_far(aprs_pack):
+            return True                 # C1: a WX report of APRS-IS from farther than WX_IS_MAX_KM - not stored
         new_aprs_pack = self._correct_wrong_wx_data(aprs_pack)
         from_aprs = new_aprs_pack.get('from', '')
         if from_aprs:

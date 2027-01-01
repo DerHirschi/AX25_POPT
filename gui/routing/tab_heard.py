@@ -90,12 +90,21 @@ class HeardTab(ttk.Frame):
             ('action', 'rt_btn_check_route', self._win.check_route, self._is_known_node),
             ('action', 'rt_btn_trace', lambda call: self._win.show('network', 'trace', select=call))] + l4 + [
             ('sep',), ('action', 'rt_btn_add_as_link', self._add_l3mh_link, lambda v: not is_empty(v.get('port'))),
+            ('sep',)] + self._calls(window, self.l3mh) + [
             ('sep',), ('copy', 'rm_copy_call', 'call'), ('copy_rows', 'rm_copy_rows')])
-        self.heard.row_menu([('action', 'rt_btn_add_as_link', lambda _iid: self._add_link()), ('sep',),
+        self.heard.row_menu([('action', 'rt_btn_add_as_link', lambda _iid: self._add_link()), ('sep',)] +
+                            self._calls(window, self.heard) + [('sep',),
                              ('copy', 'rm_copy_call', 'call', call_from_shown), ('copy', 'rm_copy_via', 'digis'),
                              ('copy_rows', 'rm_copy_rows')])
-        self.refused.row_menu([('action', 'rt_btn_add_as_link', lambda _iid: self._add_refused()), ('sep',),
+        self.refused.row_menu([('action', 'rt_btn_add_as_link', lambda _iid: self._add_refused()), ('sep',)] +
+                              self._calls(window, self.refused) + [('sep',),
                                ('copy', 'rm_copy_call', 'call', call_from_shown), ('copy_rows', 'rm_copy_rows')])
+
+    @staticmethod
+    def _calls(window, table) -> list:
+        """ PRIO 149 stage 2: connect (New connection prefilled) and user DB on the call of the row """
+        from gui.routing.node_menu import table_calls
+        return table_calls(window, table, 'call', 'port')
 
     def _is_known_node(self, values) -> bool:
         return values.get('#iid') in {n.get('call') for n in self._snap.get('nodes', [])}

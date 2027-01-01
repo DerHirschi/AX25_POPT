@@ -216,6 +216,21 @@ class SinkTest(unittest.TestCase):
                 sinks.write_device(path, b'x')            # ENXIO: printer not there
             self.assertEqual(ctx.exception.key, 'offline')
 
+    def test_windows_device_never_created(self):
+        """ CORE-321 (Win VM): the Windows branch opened the device with 'wb' and made a plain file for a name that
+            is not there - the job counted as printed. Played on every computer (os.name 'nt'): missing, no file """
+        path = os.path.join(self.dir, 'printer.dev')        # no reserved Windows name (LPT9 is a device there)
+        with mock.patch.object(sinks.os, 'name', 'nt'):
+            with self.assertRaises(sinks.PrintError) as ctx:
+                sinks.write_device(path, b'x')
+        self.assertEqual(ctx.exception.key, 'missing')
+        self.assertFalse(os.path.exists(path), 'no file made for the device name')
+        open(path, 'wb').close()                            # counter-check: an existing device takes the job
+        with mock.patch.object(sinks.os, 'name', 'nt'):
+            sinks.write_device(path, b'job')
+        with open(path, 'rb') as handle:
+            self.assertEqual(handle.read(), b'job')
+
     def test_device_denied(self):
         if hasattr(os, 'geteuid') and os.geteuid() == 0:
             self.skipTest('root may write anything')

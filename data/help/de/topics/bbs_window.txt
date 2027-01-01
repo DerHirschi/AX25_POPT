@@ -1,0 +1,78 @@
+# PoPT CLI-Hilfe (bbs_window, de) - Zeilen <= 79, siehe data/help/README.txt
+@short BBS-Fenster: Übersicht und Diagnose der Box
+@see BBS_SETTINGS, FWDNEG
+Menü PMS/BBS > „BBS-Fenster …“. Nur als admin, auch über die Fern-GUI.
+Das Fenster zeigt und prüft; die Einstellungen bleiben in den
+BBS-Einstellungen, die Mails im Nachrichten-Center.
+Betrieb > Übersicht: der Stand der Box wie in der Seitenleiste, mit allen
+  Partnern. Klick auf „neu“ oder „Hold“ öffnet das Nachrichten-Center,
+  Rechtsklick auf einen Partner: FWD jetzt, Block, Block aufheben. Klick
+  auf einen Partner springt nach Betrieb > Partner.
+Betrieb > Warteschlange: die Forward-Warteschlange (FWD-ID, BID, von, an,
+  an BBS, Typ, Betreff, Größe, Flag, Zeit), Filter aktiv/alle/given up.
+  Knöpfe in der Leiste über der Liste: FWD starten (gewählte Zeilen, sonst
+  alle Partner), Löschen, WP-Abfrage, Hinweise ohne Weg; rechts der
+  Filter; „Erneut anbieten“ unter der Liste. Die Zeile über der
+  Statuszeile sagt, warum ein Forward (nicht) startete.
+  Rechtsklick auf eine Zeile: „BID kopieren“, „Absenderadresse kopieren“
+  (in die Zwischenablage dieses Rechners), „Halten“ und „Feste Route für
+  diese Box …“. Halten hält die Mail von Hand an, wie im
+  Nachrichten-Center: Ihre offenen Forwards an alle Partner gehen aus der
+  Warteschlange, die Mail wartet im Hold (Grund „von Hand“) auf Freigeben
+  oder Verwerfen. Das geht nur mit offenem Forward und nicht, während
+  ein Forward der Mail läuft; dann ist die Zeile grau und nennt den
+  Grund. Was der Kern antwortet, steht in der Zeile unter den Knöpfen.
+  „Feste Route …“ öffnet den Dialog „Feste Routen …“ mit der Ziel-Box
+  der Mail (ohne Box: dem Ziel-Rufzeichen).
+  Aufgegeben (Flag EL): der Partner antwortete 24 h lang oder 120 Mal mit
+  „=“ (später) oder gar nicht auf das Angebot; die Mail wird ihm nicht mehr
+  angeboten, der Sysop bekommt eine PN. Ebenso EO (Fortsetzen ab Offset)
+  und EE (Fehler). Filter „given up“ zeigt diese Zeilen, „Erneut anbieten“
+  gibt die gewählten wieder frei.
+Betrieb > Partner: links die Partnerliste (Rufzeichen, Port, Zustand als
+  Wort, Q PN/BL, Fehler), sortiert nach Port und Rufzeichen. Klick auf
+  einen Partner zeigt rechts Port-Block, Zähler, Angaben des Partners
+  und die Ansicht Next-Q / FWD-Q / Verbindungen. Nächster und letzter
+  Lauf stehen in der Übersicht. Rechtsklick: Routen im Audit zeigen.
+Betrieb > Statistik: je Partner oder der Verbindungsverlauf (BOX/FWD).
+  „Statistik löschen …“ fragt vorher.
+  Spalten je RX/TX: M Mails, P persönliche, B Bulletins, H gehaltene,
+  R abgelehnte, E fehlerhafte; M-kB Maildaten, kB alle Daten der Sitzungen;
+  Conn Verbindungen, C-E davon mit Fehler.
+Diagnose > Ereignisse: das Ereignisprotokoll der Box (Forward, Fehler,
+  Block, Hold, Freigabe, Ablehnung, passiver Forward, Import), die neuesten
+  2000. Filter nach Art, Partner und Stufe; „Pause“ hält die Liste an,
+  „Leeren“ blendet das Bisherige aus. Darunter die Einzelheiten.
+Diagnose > Hold-Protokoll: jede gehaltene, freigegebene, verworfene oder
+  zurückgeholte Mail mit Grund, je 100 Einträge eine Seite. Doppelklick
+  öffnet den Hold-Ordner im Nachrichten-Center.
+  Grund „von Hand“: Der Sysop hat die Mail im Nachrichten-Center mit
+  „Halten“ angehalten (Knopf oder Rechtsklick, nur mit offenem Forward).
+  Ihre offenen Forwards stehen als „aus Warteschlange“ mit Partner und
+  Flag darunter. Nach dem Freigeben wird neu geleitet; die Wege können
+  sich geändert haben. Läuft gerade ein Forward der Mail, geht Halten
+  nicht: später erneut versuchen.
+Diagnose > Empfangsfehler: Mails, die wir mit „+“ angenommen, aber nicht
+  speichern konnten (data/bbs/rx_error). „Ansehen“ zeigt den Text (lange
+  Mails gekürzt), „Löschen …“ fragt vorher. Ansehen und Löschen stehen im
+  Sicherheits-Audit, nur mit dem Dateinamen.
+Diagnose > Zähler: die Zähler des passiven Forwards (übernommen, verworfen
+  nach Grund) und die Port-Blocks.
+Koordinierung > WP: links die WP-Abfrage bei einem Forward-Partner wie im
+  Dialog „WP-Abfrage …“: Partner, Rufzeichen oder Muster (leer = alle),
+  Start, Lauf beenden, Neu starten und die Zähler des Laufs. Start und Neu
+  starten gehen nur, wenn „WP-Abfragen bei Partnern senden“ unter
+  „Austausch / Umleiten …“ an ist (ab Werk aus). Rechts die eigenen
+  WP-Updates je Partner: Modus, Intervall, zuletzt gesendet, zuletzt WP
+  erhalten, Auto-Abfrage. „Partner bearbeiten …“ öffnet dessen NETX-Dialog
+  in den BBS-Einstellungen, dort wird es eingestellt.
+Koordinierung > PoPT-Boxen: Läufe und Ergebnisse der Aushandlung (FWDNEG),
+  darunter die Schritte des gewählten Laufs (sonst aller) und die Entwürfe.
+  „Partner aushandeln …“ öffnet den Dialog der BBS-Einstellungen; Start,
+  Einmal-Code und Übernahme eines Entwurfs bleiben dort.
+  „Feste Routen …“ (nur Admin): feste BBS-Routen „Ziel über Partner“.
+  Die Liste zeigt Art (Rufzeichen oder Box), Ziel und Partner. Setzen
+  legt eine Route an oder ändert sie, „Löschen …“ fragt vorher. Für PN
+  geht eine feste Route vor H-Regeln, Rückweg und AutoPath.
+Nur der sichtbare Reiter fragt den Kern, alle 2 Sekunden. Die Statuszeile
+unten zeigt die Uhrzeit der letzten Antwort oder den Fehler.

@@ -7,6 +7,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from gui.guiToplevelBase import PoPTToplevel
+from gui.gui_classes.guiCL_wrap import follow_wrap
 from gui.guiMain.mon_filter_model import (MODES, CALL_FIELDS, S_TYPES, PID_NAMES, normalize, parse_patterns,
                                           default_config)
 
@@ -63,7 +64,7 @@ class MonFilterWin(PoPTToplevel):
         ent.pack(fill='x')
         hint = ttk.Label(calls, text=self._getTabStr('monf_calls_hint'), foreground='gray')
         hint.pack(anchor='w', fill='x')
-        hint.bind('<Configure>', lambda e: hint.configure(wraplength=max(100, e.width - 4)))
+        follow_wrap(hint, (hint,), lambda w: max(100, w - 4), add=None)
         fields = ttk.Frame(calls)
         fields.pack(anchor='w', pady=(2, 0))
         for f in CALL_FIELDS:

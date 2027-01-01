@@ -511,6 +511,12 @@ class TestWindow(unittest.TestCase):
         entry = [w for w in _all(win._key_dialog) if isinstance(w, tk.ttk.Entry)][0]
         self.assertEqual(str(entry.cget('show')), '*')
         entry.insert(0, KEY)
+        # R83 (TESTWACHE Win desktop): a generated key event goes to the window with the focus; on the Win VM desktop
+        # the dialog of a withdrawn root is not activated, so the Return never reached the entry (a user's is there:
+        # the dialog sets the focus into the entry). Give it the focus first, as the activation would
+        entry.focus_force()
+        self.root.update()
+        self.assertEqual(entry.focus_get(), entry)
         entry.event_generate('<Return>')
         self.root.update()
         self.assertEqual(port.calls[-1], ('udbsync.key_set', {'call': 'MD2BBB', 'key': KEY}))

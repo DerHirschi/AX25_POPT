@@ -12,7 +12,7 @@ from gui.guiMH.mh_facade import ConnHistSource, hist_mirror
 from gui.gui_classes.conn_hist_model import ConnHistFeed, SIDE_MAX_ROWS, side_row, image_key
 from gui.gui_classes.guiCL_tables import BoundedTree, feed_rows
 from gui.gui_classes import call_menu
-from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, remote_gpio_entry, station_monitor_entry
+from gui.gui_classes.guiCL_row_menu import RowMenu, remote_gpio_entry, station_monitor_entry, userdb_entry
 from gui.gui_classes.table_models import connect_rows, side_mh_rows, trace_rows
 from gui.schema.frame import SystemSchemaFrame
 from gui.guiMain.mon_filter_model import describe
@@ -553,6 +553,11 @@ class SideTabbedFrame:
             return
         self._mon_filter_on_var.set(bool(mon_filter.cfg['enabled']))
         text = describe(mon_filter, self._getTabStr)
+        if getattr(self._root_class, 'mon_locked', False):
+            # A12 (GUI-2-178): this remote login has no monitor - the line says so, the tooltip why
+            self._mon_filter_info_var.set(self._getTabStr('mon_locked_short'))
+            self._mon_filter_tip.set_text(self._getTabStr('mon_admin_only'))
+            return
         self._mon_filter_info_var.set(text if len(text) <= 24 else text[:23] + '\u2026')
         self._mon_filter_tip.set_text(text)
 
@@ -565,6 +570,9 @@ class SideTabbedFrame:
         vals = self._port_ids()
         if vals:
             self._mon_call_ent.configure(values=vals)
+        changed = getattr(self._root_class, 'mon_ports_changed', None)
+        if callable(changed):
+            changed()           # GCV-21: ports set up or deleted in the settings - the filter's port boxes too
 
     def _set_t2(self, event):
         ch_id = self._ch_with_link()
@@ -584,6 +592,8 @@ class SideTabbedFrame:
         page = self._page_now()
         if page is None:
             return False
+        if self._page_refused(page):
+            return False                    # GCV-31/36: the note covers the page, nothing asked into a refusal
         if page == 'prp':
             return self._prp_control.tasker()
         if page == 'routing':
@@ -598,8 +608,40 @@ class SideTabbedFrame:
             return self._update_aprs_msgs()
         if page in self._tasker_dict:
             self._tasker_dict[page]()
+            if page == 'kanal':
+                self._kanal_follow()
             return True
         return False
+
+    # GCV-26: the fields of the page Kanal that on_ch_stat_change sets from the core's state row
+    KANAL_KEYS = ('max_frame', 'pac_len', 'rnr', 'link_holder', 'cli_remote', 't2_set_ms', 't2_auto')
+
+    def _kanal_follow(self):
+        """ GCV-26 (Testwache, remote GUI: T2-Auto, MaxFrame, PacLen stayed old > 20 s): on_ch_stat_change sets
+            them at a status event - the remote GUI's snapshot of that moment is the held old one (it comes without
+            waiting), nothing set them again. Now also when the core's values of the channel changed (or it got / lost
+            its connection); a value only the user changes in the field is not set back by the counters' rounds """
+        ch_id = int(self._root_class.channel_index or 0)
+        conn = channel_state(self._root_class, ch_id)
+        key = (ch_id, None if not conn else tuple(conn.get(k) for k in self.KANAL_KEYS))
+        if key != getattr(self, '_kanal_key', None):
+            self._kanal_key = key
+            self.on_ch_stat_change()
+
+    def _kanal_refused(self, ch_id) -> bool:
+        """ GCV-27 (CORE-GCV26, the user 31.12.: rights as they are): a remote operator / viewer may not read
+        channel_states (local_only) - with a connection on the channel the tab showed its fields greyed with the
+        values of its build (MaxFrame 1, PacLen 128) as if they were the channel's. Now neutral (the coordination:
+        'nicht freigegeben bzw. neutral'): the fields empty, greyed as before - no line more (the side frame keeps
+        its width); without a connection, locally and for admin as before """
+        from gui.guiMain.ui_access import channel_snap, login_reads_snapshot
+        if login_reads_snapshot('channel_states') is not False or not channel_snap(self._root_class, ch_id):
+            return False
+        if self._max_frame_var.get() == '' and self._t2_var.get() == '':
+            return False
+        for var in (self._max_frame_var, self._pac_len_var, self._t2_var):
+            tk.Variable.set(var, '')            # no value: not one of the build time
+        return True
 
     def _update_aprs_msgs(self):
         """ APRS tab shown: its list is seen, so the APRS mail alarm sign goes off (as with the message window) """
@@ -699,7 +741,7 @@ class SideTabbedFrame:
 
     # RM2 menu actions (open / switch only)
     def _rm_userdb(self, column: str):
-        return 'action', 'rm_open_userdb', lambda call: open_userdb(self._root_class, call), column
+        return userdb_entry(self._root_class, column)          # P149: greyed for a call without entry
 
     def _rm_goto_channel(self, ch_text: str):
         try:
@@ -798,6 +840,41 @@ class SideTabbedFrame:
             else:
                 self._connects_iid_map[key] = self._connects_tree.insert('', 'end', **opts)
 
+    # GCV-31/36 (TESTWACHE-204/449/451, the user 31.12.: rights as they are): side pages whose data the remote
+    # login may not read (local_only below admin) - (kind, name) of the query / snapshot the page lives on; bbs.state
+    # and aprs.traces are queries too: the login's query_names know them (area snapshots are registered in the core)
+    PAGE_SOURCES = {'connects': ('snapshot', 'connections'), 'routing': ('query', 'routing.status'),
+                    'bbs': ('query', 'bbs.state'), 'tracer': ('query', 'aprs.traces'),
+                    'prp': ('query', 'prp.chan')}
+
+    def _page_refused(self, page) -> bool:
+        """ True: the page's source is refused for this remote login - a cover with the shared note text of
+        GCV-20/31 ('Not released remotely for this role: <page>.') lies over the whole page (no empty table, no
+        false 'no station'), and the page asks nothing. Locally, for admin, or a source it may read: False """
+        from gui.guiMain.ui_access import login_offers, login_reads_snapshot
+        kind, name = self.PAGE_SOURCES.get(page, (None, None))
+        if kind is None:
+            return False
+        refused = (login_reads_snapshot(name) if kind == 'snapshot' else login_offers(name)) is False
+        covers = self.__dict__.setdefault('_role_covers', {})
+        cover = covers.get(page)
+        if not refused:
+            if cover is not None:
+                cover.place_forget()
+            return False
+        frame = getattr(self, '_pages', {}).get(page)
+        if frame is None:
+            return True
+        if cover is None:
+            from gui.guiMain.unread_note import role_text
+            cover = covers[page] = ttk.Frame(frame, name='gcv_role_cover')
+            ttk.Label(cover, text=role_text(self._full_text(page)), foreground='red', wraplength=260,
+                      justify='center', anchor='center').place(relx=0.5, rely=0.4, anchor='center')
+        if not cover.winfo_manager():
+            cover.place(relx=0, rely=0, relwidth=1, relheight=1)
+            cover.lift()
+        return True
+
     def _update_conn_his(self):
         rebuild, entries = self._conn_hist_feed.poll(self._conn_hist_src)
         rows = feed_rows(entries, side_row, self._conn_typ_icon_tab, image_key)
@@ -865,6 +942,8 @@ class SideTabbedFrame:
         if page is None:
             return False
         if page == 'prp':
+            if self._page_refused(page):
+                return False                # GCV-36: never 'No PRP station' for a login that may not read prp.chan
             if hasattr(self, '_prp_control'):
                 self._prp_control.refresh(sync_vars=True)
             return True
@@ -923,6 +1002,7 @@ class SideTabbedFrame:
                 self._tx_count_var.set('TX: --- kb')
                 self._rx_count_var.set('RX: --- kb')
                 ret = True
+            ret = self._kanal_refused(ch_id) or ret
 
         if self._t2speech_var.get() != self._root_class.get_ch_var().t2speech:
             self._t2speech_var.set(self._root_class.get_ch_var().t2speech)
@@ -1189,7 +1269,7 @@ class SideTabbedFrame:
                                  command=lambda p=page, v=var: self.show_page(p, v.get()))
         self._add_bars_menu(menu)
         self._tab_menu_vars = menu          # keeps the BooleanVars alive while the menu is open
-        popup_menu(menu, event.x_root, event.y_root)
+        popup_menu(menu, event.x_root, event.y_root, once=True)     # GUI-612: built per click
         return 'break'
 
     def _add_bars_menu(self, menu):

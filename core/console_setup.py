@@ -48,9 +48,10 @@ def _ask(prompt, default='', input_fnc=input):
 SETUP_CLI = {'SYSOP': (CLI_TYP_SYSOP, 'SYSOP'), 'NODE': (CLI_TYP_NODE, 'NODE'), 'BOX': (CLI_TYP_BOX, 'BBS')}
 
 
-def save_setup(call: str, name='', locator='', qth='', lang=None, cli=None):
-    """ Writes the sysop station like the GUI wizard. Returns False on an invalid call or CLI.
-        cli: 'SYSOP' (default), 'NODE' or 'BOX' (H5) """
+def save_setup(call: str, name='', locator='', qth='', lang=None, cli=None, regio=None, out=None):
+    """ Writes the sysop station like the GUI wizard. Returns False on an invalid call, CLI or region.
+        cli: 'SYSOP' (default), 'NODE' or 'BOX' (H5). GCV-106: with BOX the BBS call (= call, if none is set) and
+        regio (--regio, hierarchical address) are set as well; out gets the note when the region is missing """
     from UserDB.UserDBmain import USER_DB
     cli_word = str(cli or 'SYSOP').strip().upper()
     if cli_word not in SETUP_CLI:
@@ -60,6 +61,13 @@ def save_setup(call: str, name='', locator='', qth='', lang=None, cli=None):
     call = _clean_call(call)
     if not validate_ax25Call(call):
         logger.error(f"Console-Setup: invalid call '{call}'")
+        return False
+    from bbs import bbs_console_box as box
+    regio, error = box.check(regio)
+    if regio and cli_word != 'BOX':
+        error = '--regio only goes with --cli BOX'
+    if error:
+        logger.error(f"Console-Setup: {error}")
         return False
     if lang is not None:
         POPT_CFG.set_guiCFG_language(int(lang))
@@ -86,9 +94,14 @@ def save_setup(call: str, name='', locator='', qth='', lang=None, cli=None):
             user_db_ent.Language = int(lang_ind)
             # CORE>CLI-11: with a console tool PoPT ends without its own UserDB save - save here (twice is harmless)
             USER_DB.save_data()
+    notes = box.set_box(POPT_CFG, call, regio) if cli_word == 'BOX' else []     # GCV-106: bbs_main in the main cfg
     POPT_CFG.set_first_setup(True)
     POPT_CFG.save_MAIN_CFG_to_file()
     logger.info(f"Console-Setup: done, station {call} ({cli_word})")
+    for note in notes:
+        logger.warning(f"Console-Setup: {note}")
+        if out is not None:
+            print(f"Note: {note}", file=out)
     return True
 
 
@@ -131,4 +144,5 @@ def run_console_setup(args=None, interactive=None, input_fnc=input, out=None):
                      "(optional --name --locator --qth --lang) or with the GUI.")
         return False
 
-    return save_setup(call, name=name, locator=locator, qth=qth, lang=lang, cli=getattr(args, 'cli', None))
+    return save_setup(call, name=name, locator=locator, qth=qth, lang=lang, cli=getattr(args, 'cli', None),
+                      regio=getattr(args, 'regio', None), out=out)

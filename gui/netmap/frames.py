@@ -24,12 +24,16 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.gui_classes.guiCL_popup import popup_menu
+from gui.gui_classes.guiCL_info import elide
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.guiMain import ui_access
 from gui.guiMain.ask_again import AskAgain
 from gui.netmap import model, styles
 from gui.netmap.canvas import LegendBox, NetCanvas
+from gui.netmap.chain_panel import Chain, ChainPanel, dial_of
 from gui.netmap.map_view import NetMap
+from gui.gui_classes.guiCL_wrap import follow_wrap
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 TICK_MS = 2000              # look for a new version
 MIN_ASK_S = 15.0            # net.graph is slow (JobRunner): not more often than this
@@ -42,7 +46,7 @@ def _fmt_time(ts) -> str:
     if not ts:
         return '-'
     try:
-        return time.strftime('%d.%m. %H:%M', time.localtime(float(ts)))
+        return date_fmt.strftime('%d.%m. %H:%M', time.localtime(float(ts)))
     except (TypeError, ValueError, OverflowError, OSError):
         return '-'
 
@@ -132,6 +136,7 @@ class _NetFrame(ttk.Frame):
         if not ok:
             self._fail_again.failed()
             self.set_status(self.s('nm_refused').format(error=error or '-'))
+            self.refused(error)
             return
         self._fail_again.answered()
         self.answer = value
@@ -160,6 +165,9 @@ class _NetFrame(ttk.Frame):
 
     def answered(self, value):
         raise NotImplementedError
+
+    def refused(self, error):
+        """ the query failed or was refused; the last picture stays (NETMAP-LEER: unknown, not empty) """
 
     def set_status(self, text: str):
         try:
@@ -205,6 +213,7 @@ GRAPH_ARGS = {'since_h': SINCE_H, 'port_id': -1, 'layers': ['ax25', 'onward', 'l
 
 class LagebildFrame(_NetFrame):
     def send(self, done, args: dict) -> int:
+        self._asked_args = dict(args)
         return ui_access.core_query_async(self, 'net.graph', done, **args)
 
     VIEWS = ('all', 'ax25', 'netrom', 'live')
@@ -218,8 +227,12 @@ class LagebildFrame(_NetFrame):
         s = self.s
         self._compact = compact
         self.graph = model.Graph()
-        self._route = None                   # RouteResult of the last search
+        self._route = None                   # RouteResult of the last search, on the port of the filter
+        self._route_all = None               # ... as net.route gave it (every port)
         self._route_ticket = 0
+        self._asked_args = None              # the args of the net.graph on the way
+        self._graph_args = None              # R83: the args the picture shown was asked with (not the typed filter)
+        self._station_call = ''              # the station the details line is about
         self.view = None
         bar = ttk.Frame(self)
         bar.pack(fill=tk.X, padx=2, pady=2)
@@ -268,6 +281,9 @@ class LagebildFrame(_NetFrame):
         self.copy_btn.pack(side=tk.LEFT)
         self.route_lbl = ttk.Label(find, text='', anchor=tk.W)
         self.route_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=4)
+        self._route_text = ''               # the whole way line; the label may show it cut with … (set_route_text)
+        self.route_lbl.bind('<Configure>', self._fit_route_text, add='+')
+        Tooltip(self.route_lbl, self._route_tip)
         self._station_ticket = 0
         self.station = None                  # the last net.station answer (dict) of the chosen station
         self.station_lbl = ttk.Label(self, text='', anchor=tk.W)
@@ -441,6 +457,8 @@ class LagebildFrame(_NetFrame):
 
     def filter_changed(self):
         self.keep_filters()
+        if self._route_all is not None and hasattr(self, 'route_lbl'):
+            self.show_route(self._route_all)            # R83: the way under the same port filter as the picture
         self.ask(force=True)
 
     def near_clear(self):
@@ -483,11 +501,42 @@ class LagebildFrame(_NetFrame):
         return args
 
     def answered(self, value):
+        if self._graph_args is not None and self._asked_args != self._graph_args:
+            self._drop_station()        # R83 (user): a new filter - no details of a station chosen before
+        self._graph_args = self._asked_args
         self.graph = model.parse_graph(value)
         self._ports |= {e.port for e in self.graph.edges if isinstance(e.port, int) and 0 <= e.port <= 255}
         if hasattr(self, 'port_box'):
             self.port_box.configure(values=(self.s('nm_f_port_all'),) + tuple(str(p) for p in sorted(self._ports)))
         self.redraw()
+
+    def refused(self, error):
+        """ R83 (user): a refused or failed picture for a filter other than the one shown (surroundings, port,
+        span changed): the old picture goes - it would stand for the new filter. The same filter (a tick): kept """
+        args = self.query_args()
+        if self._graph_args is None or args == self._graph_args:
+            return
+        self._graph_args = args
+        self.graph = model.Graph()
+        self.redraw()
+        self.set_status(self.s('nm_refused').format(error=error or '-'))
+
+    def shown_center(self) -> str:
+        """ the call of 'surroundings of' the picture shown was asked with ('' all) """
+        return str((self._graph_args or {}).get('call') or '')
+
+    def shown_port(self) -> int:
+        """ the port filter of the picture shown (-1 all) """
+        try:
+            return int((self._graph_args or {}).get('port_id', -1))
+        except (TypeError, ValueError):
+            return -1
+
+    def shown_depth(self) -> int:
+        try:
+            return int((self._graph_args or {}).get('depth') or 0)
+        except (TypeError, ValueError):
+            return 0
 
     # ---------------------------------------------------------------- tooltips and menu of the schema (A3)
     def tip_text(self, kind, obj) -> str:
@@ -546,7 +595,7 @@ class LagebildFrame(_NetFrame):
         if not self._compact and self.near_var.get():
             menu.add_command(label=self.s('nm_f_near_clear'), command=self.near_clear)
         menu.add_command(label=self.s('nm_zoom_fit'), command=self.schema.zoom_fit)
-        popup_menu(menu, event.x_root, event.y_root)       # keeps the grab on X11: a click beside closes it
+        popup_menu(menu, event.x_root, event.y_root, once=True)       # keeps the grab on X11: a click beside closes it
 
     def route_to(self, call: str):
         self.dest_var.set(call)
@@ -588,6 +637,7 @@ class LagebildFrame(_NetFrame):
         """ net.station of the chosen station (short query, without waiting): one line of details """
         if self._compact or not call:
             return
+        self._station_call = call
         if self._station_ticket:
             ui_access.core_query_cancel(self, self._station_ticket)
 
@@ -625,8 +675,9 @@ class LagebildFrame(_NetFrame):
         if self.rep_var.get():
             layers.add('rep')
         return model.ViewFilter(view=self.view_var.get(), layers=frozenset(layers),
-                                show_uncertain=self.uncertain_var.get(),
-                                max_nodes=60 if self._compact else model.MAX_NODES)
+                                show_uncertain=self.uncertain_var.get(), center=self.shown_center(),
+                                port=self.shown_port(),
+                                depth=self.shown_depth(), max_nodes=60 if self._compact else model.MAX_NODES)
 
     def redraw(self):
         self.keep_filters()                 # view, layers: kept when they changed
@@ -639,6 +690,14 @@ class LagebildFrame(_NetFrame):
                            else self.view.rings[call], _fmt_time(st.last),
                            ('≈' if st.approx else '✓') if st.has_pos else '-')
                           for call, st in self.view.stations.items()])
+        self._keep_station()
+        if self.view.no_hit:
+            # R83 (user): no hit - said in the details line and the status, the list and pictures are empty
+            text = self.s('nm_no_hit').format(call=self.view.no_hit) if self.view.no_hit_port < 0 else \
+                self.s('nm_no_hit_port').format(call=self.view.no_hit, port=self.view.no_hit_port)
+            self.station_lbl.configure(text=text)
+            self.set_status(text)
+            return
         text = self.s('nm_status').format(n=len(self.view.stations), e=len(self.view.edges),
                                           t=_fmt_time(self.graph.built))
         if self.view.cut:
@@ -648,6 +707,78 @@ class LagebildFrame(_NetFrame):
         if self.netmap is not None and self.mode_var.get() == 'map' and self.netmap.missing:
             text += ' · ' + self.s('nm_map_missing').format(n=self.netmap.missing)
         self.set_status(text)
+
+    def set_route_text(self, text: str):
+        """ the way line: cut with … to the label's room (long calls / digis in a wide language, NL clam 1280:
+        16 px too wide, fit R83), the whole line in the tooltip """
+        self._route_text = text or ''
+        self._fit_route_text()
+
+    def _fit_route_text(self, _event=None):
+        lbl = getattr(self, 'route_lbl', None)
+        if lbl is None:
+            return
+        self._elide_route(lbl)
+        if _event is None and str(lbl.cget('text')) != self._route_text:
+            # the room was taken with the old text: once more after Tk laid the label out again
+            lbl.after_idle(lambda: lbl.winfo_exists() and self._elide_route(lbl))
+
+    def _elide_route(self, lbl):
+        """ cut with …, the "  (+n)" at the end (more ways, R83 user) stays readable; the room is the label's width
+        less its own padding (theme), measured on the text it shows now """
+        import tkinter.font as tkfont
+        try:
+            font = tkfont.nametofont(str(lbl.cget('font') or 'TkDefaultFont'))
+        except Exception:       # noqa: BLE001 - a font given as a tuple, not a named font (as guiCL_info.elide)
+            font = tkfont.Font(root=lbl, font=lbl.cget('font') or 'TkDefaultFont')
+        text, width = self._route_text, lbl.winfo_width()
+        pad = max(0, lbl.winfo_reqwidth() - font.measure(str(lbl.cget('text'))))
+        room = width - pad
+        if width <= 1 or font.measure(text) <= room:
+            lbl.configure(text=text)
+            return
+        head, sep, more = text.rpartition('  (+')
+        if not sep or not more.endswith(')') or not more[:-1].isdigit():
+            elide(lbl, text, room)
+            return
+        tail = sep + more
+        shown = elide(lbl, head, room - font.measure(tail))
+        lbl.configure(text=shown + tail)
+
+    def _route_tip(self) -> str:
+        """ R83 (user): what "(+n)" of the way line means, and the ways a port filter leaves out; '' (no tooltip)
+        with one way or none; a line cut with … first gets its whole text """
+        paths = getattr(self._route, 'paths', None) or ()
+        tip = [self.s('nm_path_more').format(n=len(paths) - 1)] if len(paths) > 1 else []
+        if self._route_text and str(self.route_lbl.cget('text')) != self._route_text:
+            tip.insert(0, self._route_text)
+        other = len(getattr(self._route_all, 'paths', None) or ()) - len(paths)
+        if other > 0:
+            tip.append(self.s('nm_route_other_ports').format(n=other, port=self.port_id()))
+        return '\n'.join(tip)
+
+    def _keep_station(self):
+        """ R83 (user): the details line belongs to the chosen station - chosen again in the new list, or the
+        line is emptied when the station is no longer shown """
+        call = self._station_call
+        if not call:
+            return
+        iid = next((i for i in self.list.get_children('') if self.list.item(i, 'values')[0] == call), None)
+        if call in self.view.stations:
+            if iid is not None and self.list.selection() != (iid,):
+                self.list.selection_set(iid)
+            return
+        self._drop_station()
+
+    def _drop_station(self):
+        if self._station_ticket:
+            ui_access.core_query_cancel(self, self._station_ticket)
+            self._station_ticket = 0
+        self._station_call = ''
+        self.station = None
+        self.station_lbl.configure(text='')
+        if self.list.selection():
+            self.list.selection_remove(*self.list.selection())
 
     def _nearest(self) -> str:
         """ A6 (R71): no way found - the node the search reached nearest to the target (not the target itself) """
@@ -672,16 +803,21 @@ class LagebildFrame(_NetFrame):
             if not self._alive:
                 return
             if not ok:
-                self.route_lbl.configure(text=self.s('nm_refused').format(error=error or '-'))
+                self.set_route_text(self.s('nm_refused').format(error=error or '-'))
                 return
             self.show_route(model.parse_route(value, dest))
         self._route_ticket = ui_access.core_query_async(self, 'net.route', done, dest=dest, mode='all',
                                                         since_h=int(self.span_var.get()), max_hops=12)
-        self.route_lbl.configure(text=self.s('nm_waiting') if self._route_ticket else self.s('nm_no_core'))
+        self.set_route_text(self.s('nm_waiting') if self._route_ticket else self.s('nm_no_core'))
 
     def show_route(self, result: model.RouteResult):
-        self._route = result
-        if not result.paths:
+        self._route_all = result
+        port = self.port_id()
+        result = self._route = model.on_port(result, port)
+        if not result.paths and self._route_all.paths:
+            # R83 (user): ways only over other ports - said so (the tooltip says how many), never the other port's
+            text = self.s('nm_no_route_port').format(dest=result.dest, port=port)
+        elif not result.paths:
             text = self.s('nm_no_route').format(dest=result.dest)
             if result.nearest_reason:
                 text += ' · ' + self.s('nm_reason_' + result.nearest_reason) \
@@ -692,8 +828,10 @@ class LagebildFrame(_NetFrame):
             path = result.paths[0]
             text = self.s('nm_path').format(n=len(path.hops), u=path.uncertain) + ':  ' + model.connect_hint(path)
             if len(result.paths) > 1:
+                # R83 (user): "(+1)" - more ways the search found; the tooltip of the line says so (the line has no
+                # room for the words at 1280 px)
                 text += '  (+%d)' % (len(result.paths) - 1)
-        self.route_lbl.configure(text=text)
+        self.set_route_text(text)
         self._buttons()
         self.redraw()
 
@@ -723,7 +861,7 @@ class LagebildFrame(_NetFrame):
     def _selected(self, call):
         self.dest_var.set(call)
         if self.netmap is not None and self.mode_var.get() == 'map':
-            self.route_lbl.configure(text=self.origin_text(call))
+            self.set_route_text(self.origin_text(call))
         self._buttons()
         self.ask_station(call)
 
@@ -731,6 +869,8 @@ class LagebildFrame(_NetFrame):
         sel = self.list.selection()
         if sel:
             call = self.list.item(sel[0], 'values')[0]
+            if call == self._station_call and self.station_lbl.cget('text'):
+                return                      # the same station chosen again after a new list: no new query
             self.dest_var.set(call)
             self._buttons()
             self.ask_station(call)
@@ -788,7 +928,7 @@ class NetromFrame(_NetFrame):
         # PRIO 143 (user 28.12.): the list was empty until a search - it shows every node now, the target orders it
         hint = ttk.Label(self, text=s('nm_nr_hint'), anchor=tk.W, justify=tk.LEFT, wraplength=500)
         hint.pack(fill=tk.X, padx=2)        # wrapped from the start: never asks the window for more width
-        self.bind('<Configure>', lambda e: hint.configure(wraplength=max(200, e.width - 8)), add='+')
+        follow_wrap(self, (hint,), lambda w: max(200, w - 8))
         self.status.pack(side=tk.BOTTOM, fill=tk.X, padx=2)
         pane = ttk.PanedWindow(self, orient=tk.HORIZONTAL)
         pane.pack(fill=tk.BOTH, expand=True)
@@ -799,25 +939,15 @@ class NetromFrame(_NetFrame):
         self.nodes.pack(fill=tk.BOTH, expand=True)
         self.nodes.bind('<<TreeviewSelect>>', self._node_selected)
         pane.add(left, weight=1)
-        right = ttk.LabelFrame(pane, text=s('nm_nr_chain'))
-        top = ttk.Frame(right)
-        top.pack(fill=tk.X)
-        self.chain_var = tk.StringVar(self)
-        self.chain_box = ttk.Combobox(top, textvariable=self.chain_var, state='readonly', width=22)
-        self.chain_box.pack(side=tk.LEFT)
-        self.chain_box.bind('<<ComboboxSelected>>', lambda _e: self.show_chain(self.chain_box.current()))
-        self.nrr_btn = ttk.Button(top, text=s('nm_nr_nrr'), command=self.nrr_check, state='disabled')
-        self.nrr_btn.pack(side=tk.RIGHT)
-        self.links = _tree(right, [('cmd', s('nm_nr_cmd'), 100), ('alias', s('nm_c_alias'), 60),
-                                   ('cert', s('nm_c_cert'), 80), ('reason', s('nm_c_reason'), 200)])
-        self.links.pack(fill=tk.BOTH, expand=True)
-        row = ttk.Frame(right)
-        row.pack(fill=tk.X)
-        ttk.Button(row, text=s('nm_nr_copy'), command=self.copy).pack(side=tk.LEFT)
-        self.first_btn = ttk.Button(row, text=s('nm_nr_connect_first'), command=self.connect_first, state='disabled')
-        self.first_btn.pack(side=tk.LEFT, padx=(4, 0))
-        self.chain_lbl = ttk.Label(row, text='', anchor=tk.W)
-        self.chain_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=4)
+        # PRIO 144 A16 (R83): the chain panel shared with the route audit's AX.25 area (gui/netmap/chain_panel.py);
+        # the old names stay for the readers of this frame
+        self.panel = right = ChainPanel(
+            pane, s('nm_nr_chain'), [('cmd', s('nm_nr_cmd'), 100), ('alias', s('nm_c_alias'), 60),
+                                     ('cert', s('nm_c_cert'), 80), ('reason', s('nm_c_reason'), 200)],
+            s('nm_nr_copy'), s('nm_nr_connect_first'), root_win=self._root_win, check_text=s('nm_nr_nrr'),
+            on_check=self.nrr_check, on_select=self._chain_shown, height=8, box_width=22)
+        self.chain_var, self.chain_box, self.nrr_btn = right.chain_var, right.chain_box, right.check_btn
+        self.links, self.first_btn, self.chain_lbl = right.tree, right.connect_btn, right.label
         pane.add(right, weight=2)
 
     def query_args(self) -> dict:
@@ -875,70 +1005,63 @@ class NetromFrame(_NetFrame):
 
     def show_result(self, result: model.NrResult):
         self.result = result
-        self.chain_box.configure(values=[self.s('nm_nr_chain_n').format(i=i + 1, mode=c.mode or '-',
-                                                                           n=len(c.links))
-                                         for i, c in enumerate(result.chains)])
-        self.nrr_btn.configure(state='normal' if result.nrr_possible and result.nrr_node else 'disabled')
+        self.chain = None
+        self.panel.set_check(result.nrr_possible and bool(result.nrr_node))
         if result.ambiguous:
             _fill(self.nodes, [(c, getattr(self.graph.stations.get(c), 'alias', ''), '-', '-', '-')
                                for c in result.ambiguous])
-            self.chain_var.set('')
-            _fill(self.links, [])
-            self.chain = None
-            self.chain_lbl.configure(text=self.s('nm_nr_ambiguous').format(dest=result.dest,
-                                                                          calls=', '.join(result.ambiguous)))
+            self.panel.set_chains([], self.s('nm_nr_ambiguous').format(dest=result.dest,
+                                                                      calls=', '.join(result.ambiguous)))
             return
         if not result.chains:
-            self.chain_var.set('')
-            _fill(self.links, [])
-            self.chain = None
             text = self.s('nm_nr_no_chain').format(dest=result.resolved or result.dest)
             key = 'nm_reason_' + result.nearest_reason
             if key in REASONS:
                 text += ' · ' + self.s(key)
             if result.nearest:
                 text += ' · ' + self.s('nm_nearest').format(call=result.nearest)
-            self.chain_lbl.configure(text=text)
+            self.panel.set_chains([], text)
             return
-        self.chain_box.current(0)
-        self.show_chain(0)
+        self.panel.set_chains([self._panel_chain(i, c) for i, c in enumerate(result.chains)])
 
-    def show_chain(self, index: int):
-        if self.result is None or not 0 <= index < len(self.result.chains):
-            return
-        self.chain = self.result.chains[index]
+    def _panel_chain(self, i: int, chain) -> Chain:
         rows = []
-        for link in self.chain.links:
+        for link in chain.links:
             key = 'nm_reason_' + link.reason
             reason = self.s(key) if key in REASONS else link.reason
             if link.args:
                 reason += ' (' + _args_text(link.args) + ')'
             rows.append((link.connect, link.alias, self.s('nm_cert_' + link.cert), reason))
-        _fill(self.links, rows)
-        self.first_btn.configure(state='normal' if self.first_link() is not None else 'disabled')
-        text = ' → '.join(self.chain.steps)
-        if self.chain.uncertain:
+        text = ' → '.join(chain.steps)
+        if chain.uncertain:
             text += '  ' + self.s('nm_nr_has_uncertain')
-        self.chain_lbl.configure(text=text)
+        first = chain.links[0] if chain.links else None
+        # A16: the whole first connect with its digis ('C MD2NBA via MD9DIG' -> 'MD2NBA MD9DIG'), not only the call
+        dial = (dial_of(first.connect) or first.to) if first is not None else ''
+        return Chain(title=self.s('nm_nr_chain_n').format(i=i + 1, mode=chain.mode or '-', n=len(chain.links)),
+                     rows=rows, calls=[link.to for link in chain.links], dial=dial,
+                     port=first.port if first is not None else -1, copy='\n'.join(chain.steps), text=text)
+
+    def _chain_shown(self, index: int):
+        if self.result is not None and 0 <= index < len(self.result.chains):
+            self.chain = self.result.chains[index]
+
+    def show_chain(self, index: int):
+        self.panel.show(index)
 
     def first_link(self):
         return self.chain.links[0] if self.chain is not None and self.chain.links else None
 
     def connect_first(self):
-        """ D1 (R71): the first link of the chain into the connect dialog - by hand, nothing is sent """
-        from gui.netmap.open import connect_dialog
-        link = self.first_link()
-        if link is not None:
-            connect_dialog(self._root_win, link.to, link.port)
+        """ D1 (R71): the first connect of the chain into the connect dialog - by hand, nothing is sent; A16: with
+        the digis of the first link """
+        self.panel.connect()
 
     def chain_text(self) -> str:
         return '\n'.join(self.chain.steps) if self.chain is not None else ''
 
     def copy(self):
-        text = self.chain_text()
-        if text:
-            self.clipboard_clear()
-            self.clipboard_append(text)
+        self.panel.copy()
 
     def nrr_check(self):
         """ spec 6.6: on this click only - the existing command routing.trace sends the NRR frames """
@@ -986,8 +1109,10 @@ def _queue_text(queue) -> str:
 
 class FwdFrame(_NetFrame):
     """ the BBS forward network (bbs.fwd_net, BBS sketch 4): schema of the boxes and edges, the partner list """
-    VIEWS = {'schema': 'nm_mode_schema', 'list': 'nm_fwd_v_boxes', 'edges': 'nm_fwd_v_edges',
-             'origins': 'nm_fwd_v_origins'}
+    # A18 (SKIZZE_PRIO101 3.2): the map (places of the boxes) and the partners (read only, double click: the forward
+    # window on the partner) next to schema, boxes, edges and origins
+    VIEWS = {'schema': 'nm_mode_schema', 'map': 'nm_mode_map', 'list': 'nm_fwd_v_boxes', 'edges': 'nm_fwd_v_edges',
+             'origins': 'nm_fwd_v_origins', 'partners': 'nm_fwd_v_partners'}
     WATCH_VERSION = False           # no version snapshot: asked when shown, on reload and on new days
 
     def send(self, done, args: dict) -> int:
@@ -1025,7 +1150,7 @@ class FwdFrame(_NetFrame):
         self._why_ticket = 0
         self.why = None                      # the last bbs.route_why_box answer
         self.why_lbl = ttk.Label(self, text='', anchor=tk.W, justify=tk.LEFT)
-        self.why_lbl.bind('<Configure>', lambda e: self.why_lbl.configure(wraplength=max(200, e.width - 8)))
+        follow_wrap(self.why_lbl, (self.why_lbl,), lambda w: max(200, w - 8), add=None)
         self.why_open = ttk.Button(self, text=s('nm_fwd_why_open'), command=self._why_partner)
         self.status.pack(side=tk.BOTTOM, fill=tk.X, padx=2)
         self.body = ttk.Frame(self)
@@ -1043,6 +1168,12 @@ class FwdFrame(_NetFrame):
                                        ('med', s('nm_fwd_med'), 90, tk.E), ('last', s('nm_c_last'), 100)])
         self.origins = _tree(self.body, [('origin', s('nm_fwd_origin'), 110), ('via', s('nm_fwd_via'), 110),
                                          ('n', s('nm_c_n'), 60, tk.E), ('hops', s('nm_c_hops'), 70, tk.E)])
+        self.partners = _tree(self.body, [('call', s('nm_c_call'), 100), ('bps', s('nm_c_bps'), 70, tk.E),
+                                          ('runs', s('nm_c_runs'), 70, tk.E), ('aborts', s('nm_c_aborts'), 70, tk.E),
+                                          ('down', s('nm_c_down'), 100), ('good', s('nm_c_last_good'), 100),
+                                          ('pn', s('nm_fwd_balance_pn'), 90), ('bl', s('nm_fwd_bl_group'), 90)])
+        self.partners.bind('<Double-Button-1>', lambda _e: self._list_double(self.partners))
+        self.netmap = None                  # A18: built when the map is first shown (tiles only then)
         self._mode()
 
     def query_args(self) -> dict:
@@ -1072,13 +1203,28 @@ class FwdFrame(_NetFrame):
         _fill(self.edges, [(a, b, n, n_bl, _fmt_dur(med), _fmt_time(last))
                            for a, b, n, n_bl, med, last in sorted(self.net.edge_rows, key=lambda r: -r[2])])
         _fill(self.origins, [(o, v, n, '-' if h is None else f'{h:.1f}') for o, v, n, h in self.net.origins])
+        yes, no = self.s('yes'), self.s('no')
+        _fill(self.partners, [(call, '-' if bps is None else int(bps), runs, aborts,
+                               _fmt_time(since) if down else '', _fmt_time(good), yes if pn else no, bl or '-')
+                              for call, bps, runs, aborts, down, since, good, pn, bl, _held, _q
+                              in model.partner_rows(self.net)])
+        if self.netmap is not None and self.mode_var.get() == 'map':
+            self.netmap.show(view)
         k = self.net.kpi()
         self.kpi_lbl.configure(text=self.s('nm_fwd_kpi').format(b=k['boxes'], e=k['edges'], p=k['partners'],
                                                                m=_fmt_dur(k['med_s']), d=k['down']))
         self._mark_row()
+        self._status()
+
+    def _status(self):
+        view = self._view
+        if view is None:
+            return
         text = self.s('nm_fwd_status').format(n=len(view.stations), e=len(view.edges), d=self.net.days)
         if self.net.more:
             text += ' · ' + self.s('nm_fwd_more')
+        if self.netmap is not None and self.mode_var.get() == 'map' and self.netmap.missing:
+            text += ' · ' + self.s('nm_map_missing').format(n=self.netmap.missing)    # BBS 4: no place sent yet
         self.set_status(text)
 
     def mark(self, call: str):
@@ -1226,7 +1372,17 @@ class FwdFrame(_NetFrame):
         return open_in_route_audit(main, NET_LAGEBILD, call=self.chosen or self.marked)
 
     def _mode(self):
-        for widget in (self.schema, self.list, self.edges, self.origins):
-            widget.pack_forget()
-        {'list': self.list, 'edges': self.edges, 'origins': self.origins}.get(
-            self.mode_var.get(), self.schema).pack(fill=tk.BOTH, expand=True)
+        mode = self.mode_var.get()
+        for widget in (self.schema, self.list, self.edges, self.origins, self.partners, self.netmap):
+            if widget is not None:
+                widget.pack_forget()
+        if mode == 'map':
+            if self.netmap is None:
+                self.netmap = NetMap(self.body, self._root_win, on_select=self._chosen)
+            self.netmap.pack(fill=tk.BOTH, expand=True)
+            if self._view is not None:
+                self.netmap.show(self._view)
+        else:
+            {'list': self.list, 'edges': self.edges, 'origins': self.origins, 'partners': self.partners}.get(
+                mode, self.schema).pack(fill=tk.BOTH, expand=True)
+        self._status()

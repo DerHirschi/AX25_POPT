@@ -13,6 +13,7 @@ from cfg.popt_config import POPT_CFG
 from core.routing.traffic import KINDS
 from fnc.str_fnc import get_strTab
 from gui.routing.common import SortableTree, fmt_bytes, palette, theme_background, is_dark
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 PORT_COLUMNS = [('port', 'rt_col_port', 50, tk.CENTER), ('name', 'rt_col_name', 110),
                 ('baud', 'rt_col_baud', 60, tk.E), ('load', 'rt_col_load_last', 80, tk.E),
@@ -84,7 +85,7 @@ class TrafficTab(ttk.Frame):
         over = [sum(v[d] for k, v in totals.items() if k not in ('l4data', 'ip')) for d in (0, 1)]
         pay = [sum(v[d] for k, v in totals.items() if k in ('l4data', 'ip')) for d in (0, 1)]
         self._info.configure(text=s('rt_traffic_info').format(
-            minutes=minutes, since=time.strftime('%d.%m. %H:%M', time.localtime(traffic.get('started', 0)))
+            minutes=minutes, since=date_fmt.strftime('%d.%m. %H:%M', time.localtime(traffic.get('started', 0)))
             if traffic.get('started') else '-', over=fmt_pair(over), pay=fmt_pair(pay)))
         rows = []
         for port in traffic.get('ports', []):

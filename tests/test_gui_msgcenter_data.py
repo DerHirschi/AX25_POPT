@@ -202,7 +202,8 @@ class TestContract(unittest.TestCase):
         from gui.msgcenter import write_model as wm
         writer = BbsCenterWrite(lambda: None)
         missing = [a for a in wm.METHOD if not wm.can(writer, a)]
-        self.assertEqual(missing, [fm.A_HOLD])          # BBSHold has no hold by hand: that button stays grey
+        self.assertEqual(missing, [])                   # BBS-295 (b): hold by hand is there (bbs_hold_hand)
+        self.assertTrue(wm.can(writer, fm.A_HOLD))
 
     def test_search_query_shape_taken_by_the_facade(self):
         from bbs.bbs_center_facade import _query

@@ -14,7 +14,7 @@ class TestParse(unittest.TestCase):
     def test_6pack_like_kissser(self):
         from core.console_port import parse_spec, PortSpecError, PORT_TYPES
         self.assertEqual(parse_spec('6pack,/dev/ttyUSB0,19200,TNC2'), ('6PACK', '/dev/ttyUSB0', 19200, 'TNC2'))
-        self.assertEqual(parse_spec('6PACK,COM3,9600'), ('6PACK', 'COM3', 9600, '6PACK'))
+        self.assertEqual(parse_spec('6PACK,COM3,9600'), ('6PACK', 'COM3', 9600, '6PAK'))     # N20: short name
         self.assertEqual(PORT_TYPES['6PACK'][0], 'Serial device')
         for bad in ('6PACK,,9600', '6PACK,/dev/ttyUSB0,0', '6PACK,/dev/ttyUSB0,x', '6PACK,/dev/ttyUSB0'):
             with self.assertRaises(PortSpecError, msg=bad):

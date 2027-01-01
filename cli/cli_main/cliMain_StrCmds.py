@@ -5,6 +5,7 @@ from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from cli.cli_modulBase import CliModulBase
+from fnc.line_end import to_cr
 
 
 # string commands that write the user DB: only with the right of the matching command (R43 C2, rights hunt R42:
@@ -27,19 +28,25 @@ class CliStrCommands(CliModulBase):
     # =========================================
     # API
     def exec_str_cmd(self, inp_lines: bytes):
-        inp_lines = inp_lines.replace(b'\n', b'\r')
-        inp_lines = inp_lines.split(b'\r')
-        ret = ''
+        """ Control lines (#NAM#, #QTH#, #LOC#, #REQUESTNAME:, #RTT#): each line of the input counts on its own
+            (KOORDINATION>CORE-290, 'je Zeile'; before only the first one of a frame - PoPT's own answer to
+            #REQUESTNAME sends #NAM#, #QTH# and #LOC# in one frame, only the name was stored). A line refused by
+            the rights gets no answer and stores nothing; the others still run. Line ends: fnc/line_end. """
+        inp_lines = to_cr(inp_lines).split(b'\r')
+        out = []
+        found = False
         for li in inp_lines:
             for str_cmd, cmd_fnc in self._str_cmd_exec.items():
                 if li.startswith(str_cmd):
-                    if not self._str_cmd_allowed(str_cmd):
-                        return ''          # automatic exchange between stations: no answer, nothing stored
-                    self._cliMain.set_parameter([li[len(str_cmd):]])
-                    ret = cmd_fnc()
-                    return ret
-        self._cliMain.new_last_line = inp_lines[-1]
-        return ret
+                    found = True
+                    if self._str_cmd_allowed(str_cmd):
+                        self._cliMain.set_parameter([li[len(str_cmd):]])
+                        out.append(cmd_fnc() or '')
+                    # else: automatic exchange between stations - no answer, nothing stored
+                    break
+        if not found:
+            self._cliMain.new_last_line = inp_lines[-1]
+        return ''.join(out)
 
     def _str_cmd_allowed(self, str_cmd: bytes) -> bool:
         """ STR_CMD_RIGHT: the command must be in get_allowed_cmds(); an error refuses (fail closed) """

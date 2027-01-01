@@ -9,7 +9,8 @@ from cfg.constant import ENCODINGS, DEV_PRMAIL_ADD, COLOR_MAP, CLI_TYP_SYSOP, CL
 import cfg.pms_compose_cfg as compose_cfg     # pure (IMPORT_PURE): sender choice, R63
 from bbs.bbs_subject import reply_subject  # pure (IMPORT_PURE): PRIO 174 Re^n
 from gui.gui_classes.f_keys import f_key_number, ftext_binds
-from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import ENC_AUTO, decode_body, out_encoding
+from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import ENC_AUTO, decode_body, is_auto
+from gui.bbs_gui.compose_charset import ComposeCharset, addressee_call
 from fnc.gui_fnc import get_typed, detect_pressed
 from gui.bbs_gui.bbs_async_snap import COMPOSE_CFG_KEPT
 from gui.guiMain import ui_access
@@ -21,6 +22,7 @@ from fnc.str_fnc import format_number, zeilenumbruch, zeilenumbruch_lines, get_s
 from gui.guiMsgBoxes import open_file_dialog, save_file_dialog, WarningMsg
 from gui.gui_classes.guiRightClick_Menu import ContextMenu
 from gui import fonts
+from gui.gui_classes.guiCL_wrap import follow_wrap
 
 
 SAVE_WAIT_S = 30           # no job_done after this long: the save counts as failed (core gone or stuck)
@@ -193,7 +195,13 @@ class BBS_newMSG(tk.Toplevel):
         self._to_call_var       = tk.StringVar(self)
         self._to_cc_call_var    = tk.StringVar(self)
         self._subject_var       = tk.StringVar(self)
-        self._var_encoding      = tk.StringVar(self, 'UTF-8')
+        self._var_encoding      = tk.StringVar(self, 'UTF-8')      # the charset the mail is written in
+        # PRIO 211: Auto or the hand choice (ComposeCharset); the choice shows 'Auto (CP437)' or the hand value
+        self._enc = ComposeCharset()
+        self._var_enc_show      = tk.StringVar(self, self._enc.label('P'))
+        self._enc_menu          = None
+        self._enc_asked         = ''            # the call whose user DB entry was asked last
+        self._enc_after         = None
         self._var_msg_size      = tk.StringVar(self, ' Size: 0 Bytes')
 
         # PRIO 86 E7: the address book first (favourites in front), then the BBS sysops as before
@@ -243,6 +251,10 @@ class BBS_newMSG(tk.Toplevel):
             self._text.focus_set()
         # PRIO 90 E6: the mail footer the core adds at sending, grey below the text (never in it)
         self._footer = FooterPreview(self._ask_footer, self._show_footer)
+        self._enc_refresh()
+        self._msg_typ_var.trace_add('write', lambda *_a: self._enc_refresh())
+        self._to_call_var.trace_add('write', lambda *_a: self._enc_addressee_soon())
+        self.after_idle(self._enc_addressee_soon)
         for var in (self._msg_typ_var, self._var_encoding):
             var.trace_add('write', lambda *_a: self._update_footer())
         for var in (self._msg_typ_var, self._from_call_var):
@@ -527,7 +539,7 @@ class BBS_newMSG(tk.Toplevel):
         ttk.Label(self._attach_frame, text=self._getTabStr('mc_att_label')).pack(side=tk.LEFT, expand=False)
         self._attach_lbl = ttk.Label(self._attach_frame, text='', anchor='w', justify='left', width=1)
         # wraps at its own width: a long reason never widens the window, it takes a second line from the text
-        self._attach_lbl.bind('<Configure>', lambda e: self._attach_lbl.configure(wraplength=max(80, e.width - 4)))
+        follow_wrap(self._attach_lbl, (self._attach_lbl,), lambda w: max(80, w - 4), add=None)
         self._attach_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(8, 8))
         self._attach_tip = self._add_tip(self._attach_lbl, '')
         ttk.Button(self._attach_frame, text=self._getTabStr('mc_att_remove'), command=self._btn_attach_remove
@@ -665,13 +677,9 @@ class BBS_newMSG(tk.Toplevel):
     def _init_footer_frame(self, root_frame):
         footer_frame = ttk.Frame(root_frame, height=15)
         footer_frame.pack(side=tk.TOP, fill=tk.BOTH, expand=False)
-        opt = ENCODINGS
-        txt_encoding_ent = tk.OptionMenu(
-            footer_frame,
-            self._var_encoding,
-            *opt,
-            # command=self._update_PN_msg
-        )
+        # PRIO 211: the entries are set by _enc_refresh ('Auto (..)' first, then the fixed charsets)
+        txt_encoding_ent = tk.OptionMenu(footer_frame, self._var_enc_show, *ENCODINGS)
+        self._enc_menu = txt_encoding_ent['menu']
         fg, bg = self._get_colorMap()
         txt_encoding_ent.configure(
             font=(None, 6),
@@ -726,7 +734,8 @@ class BBS_newMSG(tk.Toplevel):
         self._msg_typ_var.set(self._reply_msg['typ'])
         self._to_call_var.set(to_add)
         self._subject_var.set(reply_subject(self._reply_msg.get('subject', '')))     # PRIO 174: Re^n
-        self._var_encoding.set(out_encoding(self._reply_msg.get('enc', ENC_AUTO)))     # 'Auto' reads, never writes
+        # PRIO 211: Auto follows the mail answered (rule 2 b) - 'Auto' reads, never writes
+        self._enc = ComposeCharset(self._reply_msg.get('msg', b''), self._reply_msg.get('enc', ENC_AUTO))
         self._text.insert('1.0', rep_msg)
         self._text.focus_set()
 
@@ -741,7 +750,7 @@ class BBS_newMSG(tk.Toplevel):
         self._msg_typ_var.set(self._reply_msg['typ'])
         self._to_call_var.set(to_add)
         self._subject_var.set(self._reply_msg['subject'])
-        self._var_encoding.set(out_encoding(self._reply_msg.get('enc', ENC_AUTO)))     # 'Auto' reads, never writes
+        self._enc = self._draft_charset(self._reply_msg)       # shown by the first _enc_refresh after the build
         self._text.insert('1.0', rep_msg)
         self._text.focus_set()
 
@@ -845,6 +854,7 @@ class BBS_newMSG(tk.Toplevel):
         if not self.winfo_exists():
             return
         if ok:
+            self._tell_center()
             messagebox.showinfo(title=self._getTabStr('save_draft_hint1'), message=self._getTabStr('save_draft_hint2'),
                                 parent=self)
         else:
@@ -867,6 +877,7 @@ class BBS_newMSG(tk.Toplevel):
             if ok:
                 self._template_mid = got
                 self._remember_signature('T', got)
+                self._tell_center()
                 messagebox.showinfo(title=self._getTabStr('mc_f_templates'),
                                     message=self._getTabStr('mc_template_saved'), parent=self)
             else:
@@ -1020,6 +1031,72 @@ class BBS_newMSG(tk.Toplevel):
             else:
                 after_again(self, again, lambda: self._ask_soon(name, done, **args))
         return came
+
+    # ---------------------------------------------------------------- PRIO 211: the charset of the mail
+    @staticmethod
+    def _draft_charset(reply_msg) -> ComposeCharset:
+        """ a reply of the message center (flag E, the quote as text) carries what the answered mail was read in;
+            a draft or template keeps the charset it was saved in as chosen by hand """
+        reply_msg = dict(reply_msg or {})
+        if 'answered_charset' in reply_msg:
+            cc = ComposeCharset()
+            cc.answered = str(reply_msg.get('answered_charset') or '')
+            return cc
+        enc = reply_msg.get('enc', ENC_AUTO)
+        return ComposeCharset(hand='' if is_auto(enc) else enc)
+
+    def _enc_refresh(self):
+        """ the charset of the mail and the choice after a change (type, addressee, a pick) """
+        typ = self._msg_typ_var.get()
+        enc = self._enc.effective(typ)
+        if self._var_encoding.get() != enc:
+            self._var_encoding.set(enc)
+        self._var_enc_show.set(self._enc.label(typ))
+        menu = self._enc_menu
+        if menu is None:
+            return
+        try:
+            menu.delete(0, 'end')
+            for value in self._enc.entries(typ):
+                menu.add_command(label=value, command=lambda v=value: self._enc_pick(v))
+        except tk.TclError:
+            return                          # the window is going
+
+    def _enc_pick(self, value: str):
+        """ rule 4: a hand choice holds for this mail (never into the user DB); 'Auto (..)' is automatic again """
+        self._enc.pick(value)
+        self._enc_refresh()
+
+    def _enc_addressee_soon(self):
+        """ rule 3: the addressee was typed - its user DB entry, asked once the typing pauses """
+        if self._enc_after is not None:
+            try:
+                self.after_cancel(self._enc_after)
+            except tk.TclError:
+                pass                        # already run or the window is going
+        try:
+            self._enc_after = self.after(400, self._enc_ask_addressee)
+        except tk.TclError:
+            self._enc_after = None
+
+    def _enc_ask_addressee(self):
+        self._enc_after = None
+        call = addressee_call(self._to_call_var.get())
+        if call == self._enc_asked:
+            return
+        self._enc_asked = call
+        if not call:
+            self._enc.station_came('', None)
+            self._enc_refresh()
+            return
+        self._ask_footer('bbs.addressee_charset', lambda ok, _e, entry=None: self._enc_entry_came(call, ok, entry),
+                         call=call)
+
+    def _enc_entry_came(self, call: str, ok: bool, entry):
+        if call != addressee_call(self._to_call_var.get()):
+            return                          # the addressee changed meanwhile: its own answer comes
+        self._enc.station_came(call, entry if ok else None)
+        self._enc_refresh()
 
     def _ask_footer(self, name: str, done, /, **args) -> int:
         """ FooterPreview's ask: query_async; a stand-in without it the way before (core_query_then) """
@@ -1276,6 +1353,25 @@ class BBS_newMSG(tk.Toplevel):
         got = ui_access.core_query(self._owner, 'text.expand', text=text) if '$' in text else text
         return got if isinstance(got, str) else text
 
+    def _center(self):
+        """ the open message center: the window this one was opened from, else the one of the main window """
+        parent = self._root_win
+        if hasattr(parent, 'on_bbsTab_select'):
+            return parent
+        return getattr(getattr(parent, 'toplevel_manager', None), 'MSG_Center_win', None)
+
+    def _tell_center(self):
+        """ GCV-105: an open message center shows the new state at once (tree with counts, the open list) - after
+            a draft or template saved and when this window closes; before only on closing, and only when the
+            center was the window this one was opened from """
+        center = self._center()
+        if center is None or not hasattr(center, 'on_bbsTab_select') or not _alive(center):
+            return
+        try:
+            center.on_bbsTab_select()
+        except tk.TclError as ex:       # gone between the check and the call
+            logger.warning(f"PMS-newMSG: message center not refreshed: {ex}")
+
     def _close(self):
         """ GUI-210 (a): the window always goes - before, a message center closed meanwhile raised in
         on_bbsTab_select and the window stayed open; the center is told only while it is there """
@@ -1285,11 +1381,7 @@ class BBS_newMSG(tk.Toplevel):
             if getattr(self, '_footer', None) is not None:
                 self._footer.close()
             parent = self._root_win
-            if hasattr(parent, 'on_bbsTab_select') and _alive(parent):
-                try:
-                    parent.on_bbsTab_select()
-                except tk.TclError as ex:       # gone between the check and the call
-                    logger.warning(f"PMS-newMSG: message center not refreshed: {ex}")
+            self._tell_center()
             if hasattr(parent, 'toplevel_manager'):
                 parent.toplevel_manager.newPMS_MSG_win = None
             else:

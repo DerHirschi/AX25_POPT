@@ -4,7 +4,7 @@ import time
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
-from cfg.constant import CLI_TYP_SYSOP
+from cfg.constant import CLI_TYP_SYSOP, CLI_TYP_NO_CLI, VER
 from cli.cliStationIdent import get_station_id_obj
 from prp.prp_const import PRP_OPT_20, PRP_NACK
 
@@ -129,12 +129,16 @@ class PRPHandshakeHandler:
             self._attempt_failed()
             return False
 
+        # CORE-345 (audit PRP 3, prp.md 3.1): an answer is never answered - neither the short form (before: our short
+        # answer went back) nor a broken one (before: F back). A broken answer ends our attempt as a NACK does
         if b'\x00' not in payload:
-            success = self._handle_short_format(payload)
+            success = self._handle_short_format(payload, is_response=True)
         else:
             success = self._handle_long_format(payload, is_response=True)
         if success:
             self._finish_handshake()
+        else:
+            self._attempt_failed()
         return success
 
     def _send_response(self, success: bool, short_format=False):
@@ -171,14 +175,16 @@ class PRPHandshakeHandler:
         except UnicodeDecodeError:
             log_throttled(logger, logging.WARNING, ('prp_hs_ascii', str(self._prp_root.uid)),
                           f"PRP Handshake: identity not ASCII ({self._prp_root.uid})")
-            self._send_response(False)
+            if not is_response:
+                self._send_response(False)
             return False
 
         remote_identy = get_station_id_obj(identy_str)
         if remote_identy is None:
             log_throttled(logger, logging.WARNING, ('prp_hs_identity', str(self._prp_root.uid)),
                           f"PRP Handshake: invalid identity received ({self._prp_root.uid})")
-            self._send_response(False)
+            if not is_response:
+                self._send_response(False)
             return False
 
         logger.info(f"PRP Handshake: {self._prp_root.uid} identity {remote_identy.software} {remote_identy.version}")
@@ -199,14 +205,16 @@ class PRPHandshakeHandler:
         except UnicodeDecodeError:
             log_throttled(logger, logging.WARNING, ('prp_hs_ascii', str(self._prp_root.uid)),
                           f"PRP Handshake: identity not ASCII ({self._prp_root.uid})")
-            self._send_response(False)
+            if not is_response:
+                self._send_response(False)
             return False
 
         remote_identy = get_station_id_obj(identy_str)
         if remote_identy is None:
             log_throttled(logger, logging.WARNING, ('prp_hs_identity', str(self._prp_root.uid)),
                           f"PRP Handshake: invalid identity received ({self._prp_root.uid})")
-            self._send_response(False)
+            if not is_response:
+                self._send_response(False)
             return False
 
         self._set_remote_identy(remote_identy)
@@ -248,11 +256,17 @@ class PRPHandshakeHandler:
     # Helper
     # ===================================================================
     def get_own_stat_identy(self):
-        """ Holt eigens Stat Identy Obj von CLI """
+        """ Holt eigens Stat Identy Obj von CLI. GCV-77: a station without CLI (NO-CLI, the operator's terminal) has
+        no identity of its own, so 'Handshake' did nothing there and an incoming handshake got a NACK. Handbook
+        (PRP-Handshake senden): such stations never send on their own, but incoming handshakes are always answered
+        and 'Handshake starten' always works - they speak as a PoPT terminal ({PoPT-<VER>-4}, UTF-8) """
         if not hasattr(self._prp_root.cli, 'get_own_stat_identy'):
             logger.error("PRP: CLI has no get_own_stat_identy")
             return None
-        return self._prp_root.cli.get_own_stat_identy()
+        own = self._prp_root.cli.get_own_stat_identy()
+        if own is None and self._cli_name() == CLI_TYP_NO_CLI:
+            own = get_station_id_obj('{' + f'PoPT-{VER}-4' + '}')
+        return own
 
     # ===================================================================
     # CLI-Integration

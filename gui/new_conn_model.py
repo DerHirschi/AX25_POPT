@@ -9,7 +9,8 @@ Tk-free part. Decisions (Koordination 28.12., berichte/SKIZZE_PRIO142C_NEUE_VERB
 
 A favourite has the form of a history entry (guiNewConnWin.getNew_ConnHistory: own_call, ssid, dest_call,
 address_str, port_id, 'local' for a local connect). It lives in gui_main_parm 'gui_parm_connect_favs' (a list,
-RUNTIME_SUBKEYS: always the local values, an import keeps them; in the remote GUI on the remote computer).
+RUNTIME_SUBKEYS: always the local values, an import keeps them). R83: they are the station's - the remote GUI
+reads and writes those of the remote station (gui/new_conn_lists.py, newconn.*), never its own computer's.
 History entries get 'last' (time of the connect) when written; old ones without it stand at the end.
 Python >= 3.8.
 """

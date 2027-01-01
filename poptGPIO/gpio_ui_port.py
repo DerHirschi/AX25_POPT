@@ -1,15 +1,19 @@
 """
 S2 facade area 'gpio' (Fern-GUI, R56, KOORDINATION>CONFIG-76): what the GPIO settings page and its pin setup window
-read from the running GPIO part and have it do (core/ui_port/REGISTRIEREN.md). All admin and local only.
+read from the running GPIO part and have it do (core/ui_port/REGISTRIEREN.md). All admin and local only, except
+the read-only gpio.remote_sensors and gpio.live (R83 GCV-29).
 
     gpio.state            query: {device: a GPIO device runs, backend: its info text, levels: {pin: physical level
                           (bool) | None} of the pins set up in gpio_cfg - from the hardware thread's snapshot,
                           errors: {pin: 'read' | 'write'} of the alarm pins the rule core stopped (L11)}
     gpio.pin_val(pin)     query: the logical value of a set up pin from the snapshot, None (unknown / not set up)
     gpio.pin_live(pin)    query, slow (R72 remote GPIO): 'gpio', the ALT function or None (not known)
-    gpio.remote_sensors   query (R72 #6, frame "Remote GPIO"): {'sensors': [{name, kind, value, released, pin}] of
+    gpio.remote_sensors   query (R72 #6, frame "Remote GPIO"; R83 GCV-29: also from the network, read only): {'sensors': [{name, kind, value, released, pin}] of
                           every store value PRP may offer (sensor_kind), 'max': NSENS_MAX, 'onewire_pins': [BCM]
                           | None (1-Wire in use, pins not known)} - the GUI never reads the store itself
+    gpio.live             snapshot (R83 GCV-29, admin, also from the network, read only, every LIVE_S): {'levels': {pin:
+                          level | None}, 'errors': {pin: kind}, 'w1': {sensor name: [°C | None, status, reason]}} -
+                          the GPIO page and the 1-Wire page follow it without asking (snapshot_changed)
     gpio.check_pin(pin)   query, slow (asks the hardware thread, up to 2 s): [[kind, detail]] why taking the pin may
                           break a bus or a device ('bus', 'alt', 'busy'); [] if nothing is known against it
     gpio.init_pin(pin_conf)   command, slow: sets up one new pin (pin setup window); JobFailed if the hardware
@@ -20,7 +24,7 @@ Tk-free (Python >= 3.8).
 """
 from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
-from core.ui_port.queries import query
+from core.ui_port.queries import query, snapshot
 
 PIN_MAX = 64            # BCM numbers of the boards PoPT knows stay well below
 
@@ -68,18 +72,52 @@ def _errors(core) -> dict:
     return {int(pin): str(kind) for pin, kind in dict(got or {}).items()}
 
 
-@query('gpio.state', role='admin', local_only=True)
-def _state(core):
-    """ the GPIO device (there or not, backend), the levels of the pins set up in the settings, alarm pin errors """
+def _levels(gpio) -> dict:
+    """ {pin: physical level | None} of the pins set up, from the hardware thread's snapshot (no hardware access) """
     from cfg.popt_config import POPT_CFG
-    gpio = _gpio(core)
-    if gpio is None:
-        return {'device': False, 'backend': '', 'levels': {}, 'errors': _errors(core)}
     levels = {}
     level = getattr(gpio, 'get_pin_level', None)
     for pin in configured_pins(POPT_CFG.get_gpio_cfg()):
         value = level(pin) if callable(level) else None
         levels[int(pin)] = None if value is None else bool(value)
+    return levels
+
+
+LIVE_S = 1.0                # gpio.live: built at most this often (the hardware thread's snapshot, the sensor store)
+W1_PREFIX = '1wire-'
+
+
+def _w1_live(store=None) -> dict:
+    """ {sensor name: [°C | None, status, reason]} of the 1-Wire values in the sensor store """
+    if store is None:
+        from automation.sensors import STORE as store
+    out = {}
+    for name in store.names():
+        if not name.startswith(W1_PREFIX):
+            continue
+        rd = store.get(name)
+        if rd is None:
+            continue
+        value = store.value(name)
+        value = value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+        out[name] = [value, str(rd.status), str(getattr(rd, 'reason', '') or '')]
+    return out
+
+
+@snapshot('gpio.live', role='admin', local_only=False, refresh_s=LIVE_S)
+def _live(core):
+    """ R83 GCV-29: pin levels, alarm pin errors and 1-Wire values for the pages that follow the core live """
+    gpio = _gpio(core)
+    return {'levels': {} if gpio is None else _levels(gpio), 'errors': _errors(core), 'w1': _w1_live()}
+
+
+@query('gpio.state', role='admin', local_only=True)
+def _state(core):
+    """ the GPIO device (there or not, backend), the levels of the pins set up in the settings, alarm pin errors """
+    gpio = _gpio(core)
+    if gpio is None:
+        return {'device': False, 'backend': '', 'levels': {}, 'errors': _errors(core)}
+    levels = _levels(gpio)
     info = getattr(gpio, 'get_backend_info', None)
     return {'device': True, 'backend': str(info() if callable(info) else ''), 'levels': levels,
             'errors': _errors(core)}
@@ -117,10 +155,11 @@ def _pin_live(core, pin):
     return live(_pin(pin)) if callable(live) else None
 
 
-@query('gpio.remote_sensors', role='admin', local_only=True)
+@query('gpio.remote_sensors', role='admin', local_only=False)
 def _remote_sensors(core, store=None):
     """ R72 #6 (GUI-2): the sensors of the store that may be released for remote GPIO and their release as
-        remote_gpio.released_sensors reads it. Local only; reads the store and the firmware config, no hardware.
+        remote_gpio.released_sensors reads it. R83 GCV-29: also from the network (the remote GUI saw 'no sensors'),
+        read only - releasing stays at the core's computer (net_admin.gpio_local_only_hits); reads the store and the firmware config, no hardware.
         pin: the BCM pin of the release (PIN_NONE 255: none). Values as numbers (display only) """
     from cfg.popt_config import POPT_CFG
     from poptGPIO.remote_gpio import SENSORS_KEY, onewire_pins, sensor_kind

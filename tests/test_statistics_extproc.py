@@ -84,7 +84,7 @@ class TestExtProcProvider(unittest.TestCase):
         self.assertEqual(rows['dw-hf'][9], '-11')
         self.assertEqual(rows['soundmodem'][2], 'stat_ext_state_foreign')
         self.assertEqual(rows['dw-old'][1:4], ['', 'stat_ext_state_removed', ''])
-        self.assertEqual(table.total[4:9], [2, 5, 6, 1, 7200])
+        self.assertIsNone(table.total)          # WEB-76: the KPIs crashes / restarts; runtime was summed
         self.assertNotIn('secret', repr(table.rows))                    # last_error never shown
         past = {r[0]: r for r in self.prov.table('instances', H0, H0 + 3600).rows}
         self.assertEqual(past['dw-vhf'][3], '')                         # no 'up now' for a past period
@@ -174,7 +174,7 @@ class TestExtProcWindow(unittest.TestCase):
         self.assertEqual(sorted([e.id for e in self.win._entity_list]), ['dw-hf', 'dw-old', 'dw-vhf', 'soundmodem'])
         tree = self.win._widgets[max(self.win._widgets)].tree.tree
         rows = [tree.item(i, 'values') for i in tree.get_children()]
-        self.assertEqual(len(rows), 5)                                  # 4 programs + total
+        self.assertEqual(len(rows), 4)                                  # 4 programs (WEB-76: no total)
         self.assertNotIn('stat_ext_state', ' '.join(str(v) for r in rows for v in r))
         self.assertTrue(self.win._widgets[1].fig.axes[0].patches)       # runtime per program
 

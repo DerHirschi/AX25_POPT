@@ -32,7 +32,7 @@ class TestModel(unittest.TestCase):
         new, errors = hm.collect(cfg, form)
         self.assertEqual(errors, [])
         area = new['bbs_hk_cfg']
-        self.assertEqual(area['hk_portion'], 100)               # not shown: kept
+        self.assertEqual(area['hk_portion'], 100)               # shown since N1: the stored value
         self.assertEqual(area['hk_rules'], [{'match': 'from', 'value': 'MD9*', 'days': 7},
                                             {'match': 'subject', 'value': 'daily report', 'days': 3}])
         self.assertIs(area['hk_dry_run'], False)
@@ -66,6 +66,39 @@ class TestModel(unittest.TestCase):
     def test_part_counts_a_wrong_value_as_a_change(self):
         self.assertNotEqual(hm.part({'bbs_hk_cfg': {'hk_bl_days': 'x'}}), hm.part({}))
         self.assertEqual(hm.part({'bbs_hk_cfg': {'hk_bl_days': 60}}), hm.part({}))
+
+
+class TestLimitsN1(unittest.TestCase):
+    """ Luecken-Audit R82 N1: the return limits and the portions have fields (were only in the spec table) """
+    KEYS = ('hk_return_lines', 'hk_return_per_day', 'hk_portion', 'hk_max_portions')
+
+    def test_shown_with_defaults(self):
+        form = hm.form_from_cfg({})
+        self.assertEqual([form[k] for k in self.KEYS], ['10', '20', '200', '50'])
+        self.assertEqual(set(self.KEYS), set(hm.RETURN_FIELDS + hm.PORTION_FIELDS))
+        self.assertTrue(set(self.KEYS) <= set(hm.FIELDS))
+
+    def test_saved_and_out_of_range_reported(self):
+        form = hm.form_from_cfg({})
+        form.update(hk_return_lines='0', hk_return_per_day='5', hk_portion='50', hk_max_portions='9')
+        new, errors = hm.collect({}, form)
+        self.assertEqual(errors, [])
+        self.assertEqual([new['bbs_hk_cfg'][k] for k in self.KEYS], [0, 5, 50, 9])
+        form.update(hk_return_lines='51', hk_portion='9', hk_max_portions='0', hk_return_per_day='201')
+        new, errors = hm.collect({}, form)
+        self.assertEqual(sorted(e[0] for e in errors), sorted(f'bbs_hk_cfg.{k}' for k in self.KEYS))
+        self.assertEqual(new['bbs_hk_cfg']['hk_portion'], 9)              # never cut to its range
+        for err in errors:
+            self.assertEqual(bss.tab_of(err[0]), 'hk_settings')
+
+    def test_texts_in_every_language(self):
+        from cfg.string_tab import STR_TABLE
+        for key in self.KEYS:
+            for kind in ('bbs_lbl_', 'bbs_tip_'):
+                row = STR_TABLE[kind + key]
+                self.assertEqual(len(row), 11, kind + key)
+                self.assertTrue(all(str(t).strip() for t in row), kind + key)
+        self.assertTrue(bss.field_label('bbs_hk_cfg.hk_portion', 0).startswith('Mails je Portion'))
 
 
 if __name__ == '__main__':

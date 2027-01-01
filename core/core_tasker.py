@@ -483,10 +483,17 @@ class PoPTCoreTasker:
             self._add_task_to_q(self._popt_handler.mon_drop_report_task)
             self._add_task_to_q(self._popt_handler.db_nightjob_task)
             self._add_task_to_q(self._station_dump_task)
+            self._add_task_to_q(self._afk_task)
             """"""
             self._task_timer_30sec = time.monotonic() + 30
             return True
         return False
+
+    @staticmethod
+    def _afk_task():
+        """ PRIO 184 (rest b2): the AFK text variant (core/text_variant_ui_port.afk_tick, never raises) """
+        from core.text_variant_ui_port import afk_tick
+        afk_tick()
 
     def _release_request_task(self):
         """ R44 --release-ports: popt_core.release_request_task (returns at once without the start block) """

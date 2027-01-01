@@ -5,7 +5,7 @@ mach besser.
 """
 from cfg.bundled import bundled_dir    # R53: shipped files also from a one-file exe (sys._MEIPASS)
 
-VER = '2.127.101'
+VER = '2.127.102'
 
 CONSOLE_LOG     = True
 DEBUG_LOG       = False
@@ -33,7 +33,7 @@ MAX_PORTS           = 10       #
 MAX_SYSOP_CH        = 30       #
 SERVICE_CH_START    = 11       # Service Channels Start Channel
 MAX_MCAST_CH        = 30       # Max Virtual MCast Channels
-""" doc/PoPT/mysql_setup.txt """
+""" doc/anleitungen/mysql_setup.txt """
 MYSQL       = False    # MYSQL/SQLITE
 MYSQL_USER  = 'popt'
 MYSQL_PASS  = '83g6u45908k91HG2jhj5jeGG'
@@ -485,6 +485,7 @@ TASK_TYP_FWD            = 'FWD'
 TASK_TYP_BEACON         = 'BEACON'
 TASK_TYP_APRS_BEACON    = 'APRS-BEACON'
 TASK_TYP_MAIL           = 'AUTOMAIL'
+TASK_TYP_PLOT           = 'PLOT'           # PRIO 184 rest e: timed plot export (cfg/plot_export_cfg.py)
 #######################################################
 # Local Converse Mode
 LO_CONV_DEF_CH_NAME = 'Default'

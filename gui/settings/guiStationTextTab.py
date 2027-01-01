@@ -140,6 +140,7 @@ class StationTextTab(ttk.Frame):
         self._load_editor()
         self._refresh_port_values()
         self._rebuild_schedule()
+        self._refresh_afk_values()
         self._refresh_preview_values()
 
     def _ask_name(self, initial=''):
@@ -244,11 +245,36 @@ class StationTextTab(ttk.Frame):
         top.pack(fill='x', padx=5, pady=2)
         ttk.Button(top, text=self._t('stx_add_win'), command=self._add_window).pack(side='left')
         info_icon(top, self._t('stx_sched_hint')).pack(side='left', padx=8)
+        self._build_afk(top)
         self._sched_frame = ttk.Frame(sched)
         self._sched_frame.pack(fill='x', padx=5, pady=2)
         self._state_label = ttk.Label(frm, text='')
         # small gaps: in UA with the built-in themes and +10 % fonts the tab scrolled by 6 px (GUI-2, 22.12.)
         self._state_label.grid(row=2, column=0, sticky='w', padx=5, pady=(2, 5))
+
+    def _build_afk(self, parent):
+        """ PRIO 184 (rest b2): 'AFK' variant ('-' = off) after n minutes without key or mouse in PoPT """
+        afk = ttk.Frame(parent)
+        afk.pack(side='left', padx=(12, 0))
+        ttk.Label(afk, text=self._t('stx_afk')).pack(side='left')
+        self._afk_var = tk.StringVar(self, value=self.form.get('afk_variant') or '-')
+        self._afk_box = ttk.Combobox(afk, textvariable=self._afk_var, state='readonly', width=10,
+                                     values=('-', *M.names(self.form)))
+        self._afk_box.pack(side='left', padx=(3, 3))
+        self._afk_box.bind('<<ComboboxSelected>>', lambda e: self._changed())
+        self._afk_min_var = tk.StringVar(self, value=str(self.form.get('afk_min', '')))
+        spin = ttk.Spinbox(afk, textvariable=self._afk_min_var, from_=M.AFK_MIN_RANGE[0], to=M.AFK_MIN_RANGE[1],
+                           increment=5, width=4, command=self._changed)
+        spin.pack(side='left')
+        spin.bind('<KeyRelease>', lambda e: self._changed())
+        ttk.Label(afk, text=self._t('stx_afk_min')).pack(side='left', padx=(2, 0))
+        info_icon(afk, self._t('stx_afk_tip')).pack(side='left', padx=(6, 0))
+
+    def _refresh_afk_values(self):
+        if not hasattr(self, '_afk_box'):
+            return
+        self._afk_box.configure(values=('-', *M.names(self.form)))
+        self._afk_var.set(self.form.get('afk_variant') or '-')
 
     def _refresh_port_values(self):
         values = self._port_display()
@@ -297,6 +323,10 @@ class StationTextTab(ttk.Frame):
                                   'to': r['to'].get().strip(),
                                   'days': [d for d, v in enumerate(r['days']) if v.get()]}
                                  for r in self._sched_rows]
+        if hasattr(self, '_afk_var'):
+            afk = self._afk_var.get()
+            self.form['afk_variant'] = '' if afk == '-' else afk
+            self.form['afk_min'] = self._afk_min_var.get().strip()
 
     def _add_window(self):
         self._sync_ports_schedule()

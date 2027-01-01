@@ -35,6 +35,12 @@ def paclen_auto_max(port_cfg) -> int:
     return max(PACLEN_AUTO_LOW, min(value, PORT_LIMITS['parm_PacLen'][1]))
 
 
+# R83 N3: carrier protection - factory seconds and the range besides 0 (= off); one source for the guard
+# (carrier_guard) and the settings (protocol_model)
+CARRIER_MAX_S = 60
+CARRIER_MIN_S = 5
+CARRIER_MAX_RANGE = (CARRIER_MIN_S, 600)
+
 PORT_LIMITS = dict(
     parm_PacLen=(30, 256),            # same lower limit as the port settings window
     parm_PacLen_auto_max=(0, 256),    # C4: learnt PacLen up to this, 0 = by port kind (PACLEN_AUTO_BY_KIND)
@@ -48,6 +54,7 @@ PORT_LIMITS = dict(
     parm_T1_max=(5000, 300000),       # ms, upper limit of the grown T1 (R42 c2, factory 30000)
     parm_T1_jitter=(0, 50),           # percent, random addition to T1 (AX-HT1, R42, factory 30)
     parm_T1_hold_total=(0, 3600),     # s, total T1 hold per link (TX confirmation rule 6, R42, factory 300, 0 = off)
+    parm_carrier_max_s=(0, 600),      # s, carrier protection (R83 N3, factory 60, 0 = off; 1-4 count as 5)
     parm_dcd_gpio_pin=(-1, 511),      # BCM number of the GPIO DCD input, -1 = none (P99 B step 2)
     parm_dcd_gpio_debounce_ms=(0, 1000),  # ms
     parm_dcd_gpio_hold_ms=(0, 5000),  # ms

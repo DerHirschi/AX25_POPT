@@ -124,7 +124,7 @@ class TelnetLogView(_View):
         self._filter = tk.StringVar(self.frame)
         entry = ttk.Entry(bar, textvariable=self._filter, width=16)
         entry.grid(row=0, column=1, sticky='w', padx=(6, 12))
-        entry.bind('<Return>', lambda _e: self._show())
+        entry.bind('<Return>', lambda _e=None: self._show())
         self._fail_only = tk.BooleanVar(self.frame, value=False)
         ttk.Checkbutton(bar, text=get('tn_log_fail_only'), variable=self._fail_only, command=self._show
                         ).grid(row=0, column=2, sticky='w', padx=(0, 12))

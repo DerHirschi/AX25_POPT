@@ -42,7 +42,7 @@ class TestHelpTopics(unittest.TestCase):
 
 class TestDocs(unittest.TestCase):
     def test_umstieg(self):
-        text = _read('doc', 'umstieg_tnn_bbs_popt.md')
+        text = _read('doc', 'umstieg', 'umstieg_tnn_bbs_popt.md')
         self.assertNotIn('`TEXT AUTO`', text)                       # H6
         self.assertIn('PoPT.py --setup --call', text)               # H7 (since K12: --setup without --nogui)
         self.assertNotIn('TNN-Befehle wie CQ und', text)           # H9

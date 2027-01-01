@@ -37,7 +37,8 @@ MORE_RUBRICS = f'{RUBRIC_PREFIX}*'      # PRIO 130: unfolds into the rest; click
 THEME_PREFIX = 'theme:'
 NEW_COUNTS = ('pms_in', 'pms_bl', 'bbs_pn', 'bbs_bl')     # folders whose bold count is 'new'; else total
 
-# ---- actions (toolbar, keys); N5: row menus never send, delete or hold - these run from the toolbar only
+# ---- actions (toolbar, keys); N5: row menus never send or delete - these run from the toolbar only. Hold: also
+# in the row menu since BBS-295 (b, user decision 31.12.; reversible over Hold > Release)
 A_NEW, A_REPLY, A_FORWARD, A_DELETE, A_RESTORE = 'new', 'reply', 'forward', 'delete', 'restore'
 A_STAR, A_UNREAD, A_ARCHIVE, A_FROM_TEMPLATE = 'star', 'unread', 'archive', 'from_template'
 A_EDIT, A_HOLD, A_RELEASE, A_DEQUEUE, A_SEND_NOW = 'edit', 'hold', 'release', 'dequeue', 'send_now'

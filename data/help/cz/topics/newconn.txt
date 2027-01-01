@@ -11,3 +11,6 @@ Vpravo dva seznamy. Klik vyplní formulář, dvojklik spojí. Oblíbené (nejvý
 poslední cíle, nejnovější nahoře. Menu Historie smaže vše. Místní (interní):
 vlastní stanice přímo k jiné vlastní stanici tohoto PoPT, bez portu a bez
 vysílání. Do seznamu MH nejde nic.
+Oba seznamy patří stanici: místní okno i každé vzdálené GUI je sdílejí.
+Ve vzdáleném GUI přicházejí ze vzdálené stanice (od role operator; viewer
+nevidí nic), nikdy z konfigurace vlastního počítače.

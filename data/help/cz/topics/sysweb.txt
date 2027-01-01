@@ -1,21 +1,30 @@
 # PoPT CLI help (sysweb, cz) - lines <= 79 chars, see data/help/README.txt
 @short Systémový web: přihlášení sysopa v prohlížeči
 @see WEBUSER, WEBCODE, SYS, FERN_GUI
-Systémový web ukazuje sysopovi stav stanice v prohlížeči.
-Ve výchozím stavu je vypnutý a běží jen na počítači stanice
-(Nastavení › Web › Systémový web, výchozí http://127.0.0.1:10082/).
-Přístup se nastavuje jen u programu: databáze uživatelů, základní značka
-sysopa, záložka "Vzdálená práva", rámeček "Přístup sysopa: vzdálené GUI a
-systémový web" (platí i pro vzdálené GUI): role admin, operator nebo viewer,
-potom "Nastavit heslo …" (10 až 128 znaků, pro admin nejméně 12, bez značky,
-samostatné heslo). Bez GUI (PoPT zastavený):
-PoPT.py --set-password <call> --for web --role admin (--clear odstraní roli
-i heslo). Nikdy přes rádio, Telnet ani web.
-Přihlášení značkou a tímto heslem. Nové heslo nebo nová role ukončí běžící
-relace. Když je dálkové ovládání zamčené, systémový web odmítne každé
-přihlášení sysopa.
-S volbou "Povolit akce" (výchozí vypnuto, jen zde u programu) umí také
-akce a nastavení, která přístup jen zpřísní (admin, někdy znovu heslo).
+Systémový web ukazuje sysopovi stav stanice v prohlížeči a umožňuje ji
+spravovat, jako vzdálené GUI. Ve výchozím stavu je vypnutý a běží jen na
+počítači stanice (Nastavení › Web › Systémový web, výchozí
+http://127.0.0.1:10082/).
+Přístup jen v programu: databáze uživatelů, základní značka sysopa, karta
+„Remote Rechte“, rámec „Přístup sysopa: vzdálené GUI a systémový web“: role
+admin, operator nebo viewer, pak „Nastavit heslo …“ (10 až 128 znaků, pro admin
+nejméně 12). Bez GUI: PoPT.py --set-password <call> --for web --role admin.
+Nikdy přes rádio, Telnet ani web. Je-li dálkové ovládání zamčeno, systémový web
+odmítne každé přihlášení sysopa.
+„Ze sítě“ (jen v programu) je ve výchozím stavu „Vypnuto (jen tento počítač)“.
+„Domácí síť (soukromé adresy)“ přijme jen soukromé zdroje, „I veřejné adresy“
+každý zdroj; teprve pak platí jiná adresa než 127.0.0.1 a „Povolené názvy
+hostitelů“. S TLS (vlastní certifikát a klíč nebo „Převzít soubory vzdáleného
+GUI“) je spojení šifrované a admin vidí adresy v čitelné podobě. Bez TLS jdou
+heslo a obsah sítí nešifrovaně: červené varování, nikdy tajemství; u „I veřejné
+adresy“ je každé přihlášení z veřejné adresy v auditu.
+„Za reverzní proxy“: připojit se smí jen důvěryhodná proxy bezpečnostního
+systému, a jen s TLS u ní - každý požadavek musí hlásit https, jinak 403.
+S „Povolit akce“ (výchozí vypnuto, jen zde v programu) nabízí stránka akce, pod
+„Befehle“ příkazy podle oblasti, akce řádků v tabulkách a nastavení (skupina
+„Einstellungen“, jen admin): povoleno je to, co stanice povolí vzdálenému GUI;
+místní přepínače, hesla a skryté hodnoty (***) zůstávají pevné. Každá akce se
+nejprve ptá a je v auditu; někdy stránka znovu žádá heslo (step-up).
 Podrobnosti: anglická nebo německá nápověda.
-Uživatelé schránky používají web BBS: tam se zaregistrují a pak zde potvrdí
-kód příkazem WEBCODE <code>.
+Uživatelé schránky používají BBS web: tam se zaregistrovat, pak kód potvrdit
+zde příkazem WEBCODE <code>.

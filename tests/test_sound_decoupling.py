@@ -119,7 +119,8 @@ class TestSetDestCallSpeech(unittest.TestCase):
             src = f.read()
         # since CORE-54 (R49) the connect-script hop speaks through connection_manager.announce_call: tolerant
         # lookup on the handler, the sound module only in the connection manager (user channels 1-10 only)
-        self.assertIn("getattr(getattr(self._popt_handler, 'connection_manager', None), 'announce_call', None)", src)
+        # GCV-76: the detection is the module function onward_rx(conn, ...) (also for L4 / local sessions)
+        self.assertIn("getattr(getattr(conn._popt_handler, 'connection_manager', None), 'announce_call', None)", src)
         self.assertNotIn(".sprech(", src)
         with open(os.path.join(ROOT, 'core', 'connection_manager.py'), encoding='utf-8') as f:
             self.assertIn("self._sound().sprech(text, wait=False)", f.read())

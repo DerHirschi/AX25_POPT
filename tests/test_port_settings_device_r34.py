@@ -121,7 +121,10 @@ class TestModel(unittest.TestCase):
         self.assertEqual(form['device'], dict(serial_apply_lines=False, dev_reconnect=True, dev_backoff='30',
                                               tnc_probe=False, tnc_probe_kiss_exit=False,       # 45a fields
                                               tnc_auto_kiss=False, tnc_store_ok=False,          # 45b fields
-                                              tcp_connect='3'))                                 # TNC S2, R78
+                                              tcp_connect='3',                                  # TNC S2, R78
+                                              serial_bytesize='8', serial_parity='N', serial_stopbits='1',   # B25
+                                              serial_rtscts=False, serial_write_timeout='0',
+                                              kiss_banner_wait='1000', kiss_close_wait='2000', tcp_send='200'))
         form['device'].update(serial_apply_lines=True, dev_reconnect=False, dev_backoff=' 5 ')
         new, errors = model.collect(cfg, form)
         self.assertEqual(errors, [])

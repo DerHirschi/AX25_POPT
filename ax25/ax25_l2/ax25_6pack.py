@@ -213,11 +213,13 @@ class SixPackLink:
     """ Link state of one 6PACK serial line (a ring of up to 8 TNCs, one channel each).
         The PC does the channel access (6PACK has none in the TNC): p-persistence with the DCD of the TNC.
         rx_bytes() -> received frames [(ch, data)]; poll() -> bytes to write now. No device, no thread. """
-    def __init__(self, txd=30, persist=63, slot=10, full_duplex=False, clock=None, rng=None, on_tx_done=None):
+    def __init__(self, txd=30, persist=63, slot=10, full_duplex=False, clock=None, rng=None, on_tx_done=None,
+                 tx_stuck_s=TX_STUCK_S):
         self.txd = int(txd)                 # 10 ms units, also the first byte of every packet
         self.persist = int(persist)         # 0..255
         self.slot = int(slot)               # 10 ms units
         self.full_duplex = bool(full_duplex)
+        self.tx_stuck_s = float(tx_stuck_s)     # R83 N3: the port's parm_carrier_max_s (0 there: TX_STUCK_S)
         self._clock = clock or time.monotonic
         self._rng = rng or random.Random()
         self.on_tx_done = on_tx_done        # fn(channel, t): the TNC finished a packet on air (DAMA, X8b)
@@ -341,7 +343,7 @@ class SixPackLink:
             self.stats['resync'] += 1
             out += self.start()
         for n, c in enumerate(self.ch):
-            if c.tx_pending and c.tx_since is not None and now - c.tx_since > TX_STUCK_S:
+            if c.tx_pending and c.tx_since is not None and now - c.tx_since > self.tx_stuck_s:
                 self.stats['tx_stuck'] += 1
                 c.tx_pending, c.tx_since = 0, None
             if c.queue and self._may_send(c, now):

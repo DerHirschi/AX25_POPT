@@ -34,6 +34,9 @@ OWN = 'own'         # an own retry of its own (with its own test)
 INVENTORY = {
     'gui/aprs/aprs_ui.py': (WRAP, 'ask/query_async/call_then: show(None) without answer, nothing kept'),
     'gui/aprs/guiAPRS_Monitor/guiAPRSmon.py': (TICK, 'aprs.mon_text: the next batch goes out'),
+    'gui/aprs/guiAPRS_Monitor/guiAPRSmon_DIGI_Tab.py': (AGAIN, 'aprs.digi_mon: the first fill (A15 R83)'),
+    'gui/aprs/guiAPRS_Monitor/guiAPRSmon_IGate_Tab.py': (AGAIN, 'aprs.igates: the first fill (A15 R83)'),
+    'gui/aprs/guiAPRS_Monitor/guiAPRSmon_ownIGate_Mon.py': (AGAIN, 'aprs.igate_mon: the first fill (A15 R83)'),
     'gui/aprs/guiAPRS_Settings/guiAPRS_Settings_AIS.py': (USER, 'aprs.filter_limited: asked on each input'),
     'gui/aprs/guiAPRS_Settings/guiAPRS_Settings_BlnTx.py': (AGAIN, 'aprs.bln_tx_list'),
     'gui/aprs/guiAPRS_Settings/guiAPRS_Settings_Server.py': (AGAIN, 'aprs.srv_status'),
@@ -43,16 +46,21 @@ INVENTORY = {
     'gui/bbs_gui/bbs_async_snap.py': (TICK, 'asked on each round, the last answer kept'),
     'gui/bbs_gui/bbs_settings/bbs_link.py': (WRAP, 'query_then/when_done: a Request, nothing kept'),
     'gui/bbs_gui/bbs_settings/footer_group.py': (AGAIN, 'cfg.get pms_footer, bbs.footer_info'),
+    'gui/bbs_gui/bbs_settings/guiBBS_AutoChanges.py': (AGAIN, 'bbs.netx_state (auto changes, R83 A6)'),
     'gui/bbs_gui/bbs_settings/guiBBS_General_Settings.py': (AGAIN, 'bbs.mid'),
     'gui/bbs_gui/bbs_settings/guiBBS_Netx.py': (AGAIN, 'bbs.netx_state (the partner\'s SID, KOORDINATION>BBS-265)'),
     'gui/bbs_gui/bbs_settings/guiBBS_MailAccess_Settings.py': (AGAIN, 'bbs.mailsrv_users'),
     'gui/bbs_gui/bbs_settings/guiBBS_Passive_Settings.py': (AGAIN, 'bbs.passive_stats'),
     'gui/bbs_gui/bbs_settings/guiBBS_Suggest.py': (AGAIN, 'bbs.suggestions'),
     'gui/bbs_gui/bbs_settings/import_line.py': (AGAIN, 'bbs.import_state'),
+    'gui/bbs_gui/bbs_window/man_route_dlg.py': (USER, 'bbs.man_routes on open and after each set/delete (B39): no answer - said in the status line, the next action asks'),
+    'gui/bbs_gui/bbs_window/window.py': (TICK, 'every tab asked again on each refresh (REFRESH_MS), PRIO 120'),
     'gui/bbs_gui/guiBBS_fwd_q.py': (TICK, 'the connect history asked on each refresh'),
     'gui/bbs_gui/guiBBS_fwd_start.py': (AGAIN, 'bbs.fwd_partners of the start dialog; fwd all: one-shot'),
     'gui/bbs_gui/guiBBS_newMSG.py': (AGAIN, 'bbs.compose_cfg, addressbook.list, userdb.prmail_all; footer'),
     'gui/boxmail/view.py': (TICK, 'boxmail.boxes/list on the tasker, read per selection'),
+    'gui/cmdlog/window.py': (USER, 'cmdlog.page: error in the status line, Reload / Load older ask again '
+                                   '(PRIO 184 rest c)'),
     'gui/converse_win/user_store.py': (AGAIN, 'converse.user_store: a read without answer asked again'),
     'gui/converse_win/window.py': (TICK, 'converse.trace each tick, win_state on each get()'),
     'gui/ft/guiFT_Manager.py': (TICK, 'ft.uploads every SLOW_EVERY_S'),
@@ -68,12 +76,14 @@ INVENTORY = {
                                                       'same seq (test_dw_monitor_remote_p180)'),
     'gui/guiMain/frames/guiMain_TabbedSideFrame.py': (TICK, 'routing.status (Audit 122): the next tasker round '
                                                            'asks again, the view stays'),
+    'gui/guiMain/frames/side_global.py': (TICK, 'text.variants: asked again on the 10 s round of sync() (P184 b1)'),
     'gui/guiMain/gpio_status_view.py': (TICK, 'ext.gpio_status (P182): no answer - the rows stay grey and "stale", '
                                               'the next POLL_MS tick asks again (test_gpio_status_view_p182)'),
     'gui/guiMain/qso_comp_menu.py': (USER, 'conn.comp_state: each time the menu opens'),
     'gui/guiMain/ui_round.py': (WRAP, 'the round query helper'),
     'gui/guiMain/ui_streams_tk.py': (OWN, 'qso / monitor pages (A3): a failed page keeps the position, asked again '
-                                          'the next round (test_gui_streams_async_a3)'),
+                                          'the next round - a qso channel after its ask_again wait (GCV-79, '
+                                          'test_gui_streams_async_a3, test_qso_large_gcv79)'),
     'gui/UserDB/guiUserDB_ftpcode.py': (USER, 'userdb.ftp_code_state per entry: unknown shown, the next entry asks'),
     'gui/guiMH/guiMH.py': (USER, 'PRIO 162 row tooltip Signal: mh.rxq + ext.rx_quality per hover, without answer '
                                  'asked again at the next hover after RXQ_TIP_S (test_gui_mh_signal_p162)'),
@@ -85,6 +95,8 @@ INVENTORY = {
     'gui/msgcenter/center_win.py': (USER, 'bbs.template_save: row menu one-shot, failure in the status line'),
     'gui/msgcenter/port_model.py': (TICK, 'tree every REFRESH_MS, lists per selection'),
     'gui/netmap/frames.py': (AGAIN, 'net.graph & co (_NetFrame)'),
+    'gui/new_conn_lists.py': (USER, 'newconn.lists: asked at each opening of the connect dialog; a failure is '
+                                    'logged, the lists kept, the next opening asks'),
     'gui/planner/window.py': (TICK, 'sched.history on refresh, old records kept'),
     'gui/plots/guiLiveConnPath.py': (AGAIN, 'net.live_edges'),
     'gui/plots/statistic/facade_hub.py': (TICK, 'the statistics hub asks per round'),
@@ -92,6 +104,8 @@ INVENTORY = {
     'gui/prp/guiPRP_control.py': (TICK, 'the channel rows asked on each refresh'),
     'gui/prp/admin/station_proxy.py': (TICK, 'prp.mon_text (PRIO 167): one at a time, a failed or timed-out one '
                                              'ends the ticket, the next tasker round asks again from the same seq'),
+    'gui/route_audit/window.py': (USER, 'A16 chain panel: net.route per chosen station, net.station on "check"; '
+                                       'a failure says so in the panel note, the next choice / check asks'),
     'gui/routing/linkprobe_win.py': (AGAIN, 'linkprobe.* lists and ports (PRIO 112), every READ_EVERY_MS too'),
     'gui/routing/tab_network.py': (TICK, 'userdb.locations (PRIO 167): refused / failed / timed out - unknown '
                                          'until POSITION_TTL, then asked again with the next draw'),
@@ -105,6 +119,8 @@ INVENTORY = {
     'gui/security/tab_analysis.py': (TICK, 'reloaded after STATS_RELOAD'),
     'gui/security/tab_overview.py': (TICK, 'web.status every RGUI_EVERY_S on the snapshot, last answer kept'),
     'gui/security/tab_rules.py': (TICK, '_load() again on the next snapshot'),
+    'gui/settings/cfg_source.py': (TICK, 'settings.port_live (GCV-11 ask_port_later): no answer - the port page\'s 2 s '
+                                         'round of the wait state asks again, state unknown meanwhile'),
     'gui/settings/core_link.py': (WRAP, 'query_then/query_async of the settings: nothing kept'),
     'gui/settings/guestbook_window.py': (USER, 'guestbook.entries at the opening: error shown, Refresh asks again '
                                                '(GUI-2-160)'),
@@ -116,14 +132,25 @@ INVENTORY = {
     'gui/settings/guiGPIO_PinSetup.py': (USER, 'gpio.check_pin: user action'),
     'gui/settings/guiNotifySettings.py': (USER, 'notify.report_preview: button'),
     'gui/settings/guiWebSettings.py': (AGAIN, 'map.tile_source'),
+    'gui/settings/port_settings/carrier_views.py': (AGAIN, 'ext.carrier (read on open and by its button; '
+                                                           'ext.carrier_release: USER, the error shown)'),
     'gui/settings/port_settings/direwolf_views.py': (AGAIN, 'ext.dw_check (dw_audio button, dw_conf per input)'),
     'gui/settings/port_settings/tab.py': (USER, 'ext.dw_gpio_pins: again when GPIO is chosen again'),
     'gui/settings/port_settings/telnet_views.py': (USER, 'telnet.access_log: refresh button, filter'),
+    'gui/settings/port_settings/txlock_views.py': (AGAIN, 'ext.txlock (the read on open; ext.txlock_set: USER, '
+                                                          'the error shown, the next OK sends)'),
     'gui/settings/speech_block.py': (AGAIN, 'sound.voices (PRIO 193; voice_set / voice_test: USER, error shown)'),
     'gui/settings/web_apply.py': (WRAP, 'web.status None = unknown, read again by the callers'),
     'gui/UserDB/guiUserDB.py': (USER, 'per selection; userdb.sys_profiles at the next show'),
     'gui/UserDB/guiUserDB_connHistory.py': (USER, 'per selection'),
     'gui/UserDB/userdb_access.py': (WRAP, 'the UserDB link'),
+    # VOLLLAUF R83a (KOORDINATION>GUI-2-184): looked at on c0180717f
+    'gui/UserDB/userdb_known.py': (AGAIN, 'userdb.stations (P149 grey call menu): a timeout keeps the older answer, '
+                                          'asked again once due; a refusal for good (role, local) is "not known"'),
+    'gui/guiMain/pre_share.py': (AGAIN, 'pre.get (A12): a timeout asked again at the tick once due; pre.set: '
+                                        'written again (dirty) - a refusal for the session closes the channel'),
+    'gui/settings/guiMqttSettings.py': (USER, 'mqtt.paho: the note line when the page opens; no answer: no line, '
+                                              'the next opening asks'),
     'gui/wizard/modules_app.py': (AGAIN, 'sched.plan of the modules window'),
 }
 

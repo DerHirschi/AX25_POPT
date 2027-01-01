@@ -3,13 +3,21 @@ System-Web W1 views of the areas (PRIO 100, SKIZZE_SYSWEB_P100 §4): read only, 
 Which login sees a view decides the facade (names_for('net', role) and each query's own check). Only queries whose
 read changes nothing (test: READ_ONLY_FREE).
 """
-from web.sys_views import FORMATS, PAGE_ROWS, add, cell, fmt, keyed, rows_view, table
+from web.sys_views import (FORMATS, PAGE_ROWS, RowAct, add, alias, cell, fmt, keyed, mask_addresses, mask_row,
+                           row_act, rows_view, table)
 
 T, I, B, TIME, L = 'text', 'int', 'bool', 'time', 'list'
 
 
 def state(name, titles=None):
     """ a dict of state values as a two-column table: the keys in titles first (with their title), then the rest """
+    fnc = state_fnc(titles)
+    fmt(name)(fnc)
+    return fnc
+
+
+def state_fnc(titles=None):
+    """ the table of state() without a name (not registered) """
     titles = dict(titles or {})
 
     def fnc(value, offset=0):
@@ -24,7 +32,6 @@ def state(name, titles=None):
                                              else 'text')] for k in page]
         return {'cols': ['Feld', 'Wert'], 'rows': rows, 'total': len(keys), 'offset': first,
                 'more': first + len(page) < len(keys)}
-    fmt(name)(fnc)
     return fnc
 
 
@@ -34,7 +41,14 @@ AUTO_COLS = 10      # columns of an automatic table: the keys in the order they 
 def auto(name, key_title='Schlüssel'):
     """ a view without a fixed shape: a list of dicts as a table (columns: the keys as they come), a dict of dicts
     as a table with its key first, anything else as field / value """
-    as_state = state(name)
+    fnc = auto_fnc(key_title)
+    FORMATS[name] = fnc
+    return fnc
+
+
+def auto_fnc(key_title='Schlüssel'):
+    """ the table of auto() without a name (not registered): W2-2 shows the result of a command with it """
+    as_state = state_fnc()
 
     def fnc(value, offset=0):
         rows = None
@@ -52,8 +66,10 @@ def auto(name, key_title='Schlüssel'):
         cols = tuple((k, key_title if k == '_key' else str(k), 'time' if str(k).endswith(('_ts', 'since', 'until'))
                       else 'text') for k in keys)
         return table(rows, cols, offset)
-    FORMATS[name] = fnc
     return fnc
+
+
+RESULT_VIEW = auto_fnc('Schlüssel')     # W2-2: the result of a command (result=True), rows of text only
 
 
 # ------------------------------------------------------------------ Betrieb
@@ -189,6 +205,66 @@ add('ui_ft', 'Dateiübertragungen', 'System', ('ft.rows',))
 rows_view('ft.rows', (('key', 'Nr', T), ('ch', 'Kanal', I), ('call', 'Gegenstation', T), ('name', 'Datei', T),
                       ('dir', 'Richtung', T), ('proto', 'Protokoll', T), ('state', 'Zustand', T), ('pct', '%', T),
                       ('size', 'Größe', T), ('left', 'Rest', T)))
+
+# ------------------------------------------------------------------ W2-3 row actions (the row is the target)
+# key: the columns that name the row; the facade decides each command again (role, net_admin, step-up)
+# fp_cols: what makes the row this target - not its counters and timestamps (W2-3 review B: no 409 on every beat)
+row_act('channels', ('ch_id',), (RowAct('disconnect', 'Trennen', 'chan.disconnect',
+                                        {'ch_id': 'ch_id', 'uid': '?uid', 'gen': '?gen'}),),
+        fp_cols=('my_call', 'to_call', 'port_id', 'port_name', 'uid', 'gen'))
+row_act('bbs.fwd_queue', ('fwdid',), (RowAct('dequeue', 'Aus der Warteschlange', 'bbs.msg_dequeue',
+                                             {'fwd_ids': ['fwdid']}),))
+row_act('bbs.partner_states', ('call',), (RowAct('fwd', 'Forward starten', 'bbs.fwd_start', {'call': 'call'}),),
+        fp_cols=('mode',))
+row_act('automation.rules_list', ('id',), (RowAct('off', 'Ausschalten', 'automation.rules_switch_off',
+                                                  {'rule_id': 'id'}, when=lambda r: r.get('enabled') is True),))
+row_act('linkprobe.blocked', ('call',), (RowAct('unblock', 'Freigeben', 'linkprobe.unblock', {'call': 'call'}),))
+
+# ------------------------------------------------------------------ W2-5 logs and audit (security.archive)
+# the core's archive page (up to ARCHIVE_PAGE_ROWS rows, oldest first): shown newest first, PAGE_ROWS rows per page
+# by offset; past the page's end the core's cursor (until, skip) - the page sends it back as args
+ARCHIVE_DAYS = 30                   # since: this far back (the core caps at its ARCHIVE_SPAN_MAX)
+
+
+def _archive_fnc(cols):
+    def fnc(value, offset=0, plain=False):
+        value = value if isinstance(value, dict) else {}
+        rows = value.get('rows') if isinstance(value.get('rows'), list) else []
+        rows = [r for r in reversed(rows) if isinstance(r, dict)]
+        try:
+            first = max(int(offset), 0)
+        except (TypeError, ValueError):
+            first = 0
+        page = rows[first:first + PAGE_ROWS]
+        out = []
+        for row in page:
+            if plain is True:           # W3-1: an admin with TLS sees what the facade sent
+                out.append([cell(row.get(key), kind) for key, _title, kind in cols])
+                continue
+            row = mask_row(row)
+            out.append(['***'] * len(cols) if row is None else
+                       [mask_addresses(cell(row.get(key), kind)) for key, _title, kind in cols])
+        view = {'cols': [title for _key, title, _kind in cols], 'rows': out, 'total': len(rows), 'offset': first,
+                'more': first + len(page) < len(rows), 'page': PAGE_ROWS}
+        until, skip = value.get('until'), value.get('skip')
+        if first + len(page) >= len(rows) and value.get('more') is True \
+                and isinstance(until, (int, float)) and not isinstance(until, bool) and type(skip) is int:
+            view['cursor'] = {'until': float(until), 'skip': skip}     # older: the core's next page
+        return view
+    fnc.plain_ok = True
+    return fnc
+
+
+_CURSOR = ('until', 'skip')
+add('ui_audit', 'Audit', 'Sicherheit', ('sec.audit',))
+alias('sec.audit', 'security.archive', {'kind': 'audit'}, _CURSOR)
+FORMATS['sec.audit'] = _archive_fnc((('t', 'Zeit', TIME), ('service', 'Dienst', T), ('action', 'Aktion', T),
+                                     ('call', 'Rufzeichen', T), ('ip', 'Adresse', T), ('detail', 'Details', T)))
+add('ui_sec_events', 'Sicherheits-Ereignisse', 'Sicherheit', ('sec.events',))
+alias('sec.events', 'security.archive', {'kind': 'events'}, _CURSOR)
+FORMATS['sec.events'] = _archive_fnc((('t', 'Zeit', TIME), ('service', 'Dienst', T), ('kind', 'Art', T),
+                                      ('port', 'Port', T), ('n', 'Anzahl', I), ('ip', 'Adresse', T),
+                                      ('detail', 'Details', T)))
 
 # queries whose read changes something: never a view (test)
 READ_SIDE_EFFECTS = ('aprs.tracer_rows', 'monitor', 'mh.conn_hist', 'routing.frames', 'converse.trace')

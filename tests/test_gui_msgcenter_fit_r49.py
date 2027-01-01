@@ -34,6 +34,10 @@ def _minsize(win) -> tuple:
     return (w, h) if w > 1 and h > 1 and (w, h) != default else None
 
 
+# KOORDINATION 31.12. (Win VM under load): the fit measures room, not speed - the window's reads may take longer than
+# the 3 s of the window tests (test_gui_msgcenter_window.pump) on a slow host
+PUMP_S = 30
+
 @unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestMessageCenterFit(_ab._Base):
     def each(self, check):
@@ -84,15 +88,18 @@ class TestMessageCenterFit(_ab._Base):
                 if not win._tree.exists(folder):
                     continue
                 win.show(folder)
-                self.pump(win)
+                self.pump(win, timeout=PUMP_S)
                 if folder == 'pms_in' and win._list.get_children():
                     win._list.selection_set(win._list.get_children()[0])
-                    self.pump(win, until=lambda: win._mail is not None)
+                    self.pump(win, until=lambda: win._mail is not None, timeout=PUMP_S)
+                    # B9 (R83): with the red line 'text incomplete' under the head as well
+                    win._show_incomplete({'text_incomplete': True})
                     for route_on in (True, False):
                         win._route_var.set(route_on)
                         win._toggle_route()
-                        bad.extend(dict(r, win='center', folder=f'pms_in mail way={route_on}', theme=theme,
-                                        lang=lang) for r in guiCL_fit.fit_report(win, sizes=sizes))
+                        bad.extend(dict(r, win='center', folder=f'pms_in mail way={route_on} incomplete',
+                                        theme=theme, lang=lang) for r in guiCL_fit.fit_report(win, sizes=sizes))
+                    win._show_incomplete(win._mail)
                     win._route_var.set(True)
                     win._toggle_route()
                     continue
@@ -184,6 +191,13 @@ class TestMessageCenterFit(_ab._Base):
             self.assertTrue(win._footer_lbl.winfo_ismapped())
             own = (win.winfo_width(), win.winfo_height())
             bad.extend(dict(r, win='compose', theme=theme, lang=lang)
+                       for r in guiCL_fit.fit_report(win, sizes=self.sizes(win, own=_minsize(win) or own)))
+            # PRIO 211: the charset choice with its widest Auto entry
+            from bbs.bbs_msg_charset import auto_label
+            from cfg.constant import ENCODINGS
+            win._var_enc_show.set(max((auto_label(e) for e in ENCODINGS), key=len))
+            win.update()
+            bad.extend(dict(r, win='compose+auto', theme=theme, lang=lang)
                        for r in guiCL_fit.fit_report(win, sizes=self.sizes(win, own=_minsize(win) or own)))
             # PRIO 88 stage 5 (GUI-200): with the attachment line, its longest texts (a bulletin the sysop has
             # off; too big for a bulletin)

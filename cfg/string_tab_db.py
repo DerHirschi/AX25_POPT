@@ -89,6 +89,31 @@ _ROWS = {
         '{} : chemin absolu ou vide', '{}: absolutní cesta nebo prázdné', '{}: ścieżka bezwzględna lub puste',
         '{}: caminho absoluto ou vazio', '{}: percorso assoluto o vuoto', '{}: абсолютный путь или пусто',
         '{}: абсолютний шлях або порожньо', '{}: ruta absoluta o vacío'),
+    # R83 (cfg/dir_rule): target folders of received files (Settings > File transfer) and of the DB backup
+    'dir_err_inside': (
+        '{}: Ein Ordner im PoPT-Ordner oder in data/ ist nicht erlaubt (auch nicht über einen Link)',
+        '{}: a folder inside the PoPT folder or data/ is not allowed (not over a link either)',
+        '{}: een map in de PoPT-map of in data/ is niet toegestaan (ook niet via een link)',
+        '{} : un dossier dans le dossier PoPT ou dans data/ n’est pas autorisé (pas non plus par un lien)',
+        '{}: složka uvnitř složky PoPT nebo v data/ není povolena (ani přes odkaz)',
+        '{}: folder w folderze PoPT lub w data/ jest niedozwolony (również przez dowiązanie)',
+        '{}: uma pasta dentro da pasta do PoPT ou em data/ não é permitida (nem por um link)',
+        "{}: una cartella dentro la cartella di PoPT o in data/ non è consentita (nemmeno tramite un collegamento)",
+        '{}: папка внутри папки PoPT или в data/ не разрешена (и через ссылку тоже)',
+        '{}: тека всередині теки PoPT або в data/ не дозволена (і через посилання теж)',
+        '{}: una carpeta dentro de la carpeta de PoPT o en data/ no está permitida (tampoco mediante un enlace)'),
+    'dir_warn_outside': (
+        '{}: Der Ordner liegt außerhalb des PoPT-Ordners, PoPT schreibt dort Dateien hinein:\n{}',
+        '{}: the folder lies outside the PoPT folder, PoPT writes files into it:\n{}',
+        '{}: de map ligt buiten de PoPT-map, PoPT schrijft er bestanden in:\n{}',
+        '{} : le dossier est en dehors du dossier PoPT, PoPT y écrit des fichiers :\n{}',
+        '{}: složka leží mimo složku PoPT, PoPT do ní zapisuje soubory:\n{}',
+        '{}: folder leży poza folderem PoPT, PoPT zapisuje w nim pliki:\n{}',
+        '{}: a pasta fica fora da pasta do PoPT, o PoPT escreve ficheiros nela:\n{}',
+        '{}: la cartella è fuori dalla cartella di PoPT, PoPT vi scrive dei file:\n{}',
+        '{}: папка находится вне папки PoPT, PoPT записывает в неё файлы:\n{}',
+        '{}: тека лежить поза текою PoPT, PoPT записує в неї файли:\n{}',
+        '{}: la carpeta está fuera de la carpeta de PoPT, PoPT escribe archivos en ella:\n{}'),
     # L2: the database was lost in operation; {} = reason (from the driver, may be English)
     'db_lost_msg': (
         'Datenbank ausgefallen ({}): BBS-Mails, APRS-Daten und Statistik werden nicht mehr gespeichert. '

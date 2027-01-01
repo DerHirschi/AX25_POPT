@@ -47,11 +47,12 @@ Der gespeicherte OP-Wert bleibt dabei unverändert.
 | Input | `_ss_state` 0 (normal output) | `_ss_state` 1 (mail list) |
 |---|---|---|
 | Return (empty line) | next page | next page |
+| several Returns in one frame, nothing else (GCV-43) | one page per Return; spare Returns after the last page do nothing | same |
 | `A` | buffer dropped, prompt, state 1 | same |
 | `O` | rest without a stop, state 1 | – |
 | `R …` | – | buffer dropped, the line runs as a command (read) |
 | an abort command (`_check_abort_cmd`) | state 1 | state 1 |
-| **anything else** | **nothing happens, the line is dropped, the stop stays** | same |
+| anything else (NB12.01) | the stop ends, the rest of the output is dropped, the line runs as a command (also Returns with a command in the same frame) | same |
 
 - NODE and MCAST page only in state 1 (the command state). BOX pages in every state (`BoxCLI.send_output`), which is
   why the states without a person switch `can_sidestop` off themselves (section 3, rule 4).
@@ -90,10 +91,10 @@ of the same pair is still refused.
 
 ## 5. Open points (for the review)
 
-- **O1, dropped input in state 7** (table in 2, "anything else"): a line that is neither Return, `A`, `O` nor
-  `R` is dropped, and the stop stays. For a person that is a lost command; for a program that 3 did not catch it
-  is the PRIO 115 failure again. Proposal: end the stop (drop the buffer) and run the line as a command, as `R`
-  already does in mail lists. DEV-Coordination decides (open for the TNN comparison), DEV-Core is for it; needs a test with a foreign station.
+- **O1, input in state 7 - decided** (NB12.01, handbook OP, GCV-43/46): a line that is neither Return, `A`, `O` nor
+  `R` ends the stop (the buffer is dropped) and runs as a command, as `R` does in mail lists; Returns only (also
+  several in one frame) page once each. Tests: `test_cli_states_paging_tw.py`, `test_cli_sidestop_returns_gcv42_43.py`
+  (foreign station over the node, mock/real/delay).
 - **O2, "known" by the user DB:** TYP BBS is a claim of the user DB (from the station ID or entered by hand).
   It switches only the paging off, no right and no trust; so no security question. Security may confirm.
 - **O3, MCAST:** has a side stop, but no session type of its own is excluded; probably correct (people read it).
@@ -108,6 +109,6 @@ Exists:
   (`test_cli_sidestop_known_p116.py`).
 
 Missing:
-- a test for every row of the table in 2, above all "anything else" (O1);
+- a test for every row of the table in 2 (O1 "anything else" and Returns: done, see O1);
 - NODE paging only in state 1 versus BOX in every state;
 - FWDNEG and the BOX login with `cli_sidestop` set (regression of TESTBBS>BBS-65).

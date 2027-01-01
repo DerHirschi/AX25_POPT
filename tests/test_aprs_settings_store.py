@@ -30,7 +30,8 @@ class TestStorePage(_TkCase):
         page = self.page()
         shown = {k: v.get() for k, v in page.vars.items()}
         self.assertEqual(shown, {'aprs_msg_retry_first': '30', 'aprs_msg_retry_cap': '480', 'aprs_msg_retry_max': '6',
-                                 'aprs_msg_keep_days': '90', 'aprs_msg_max': '5000', 'aprs_bln_keep_days': '7',
+                                 'aprs_msg_keep_days_own': '365', 'aprs_msg_keep_days': '7',     # C2
+                                 'aprs_msg_max': '5000', 'aprs_bln_keep_days': '7',
                                  'be_tracer_runs_max': '200', 'be_tracer_keep_days': '30', 'be_tracer_ways_max': '500'})
         self.assertFalse(page.save_config())        # never a reinit
         self.assertEqual(self.root_win.cfg, {})

@@ -38,6 +38,7 @@ from gui.bbs_gui.bbs_settings.guiBBS_Partner_Settings import HINT_WRAP as WRAP, 
 from gui.gui_classes.guiCL_tooltip import attach_texts
 from gui.settings.port_settings.common import STATE_SYMBOL, show_state
 from gui.settings.settings_base import SettingsTab
+from gui.gui_classes.guiCL_wrap import follow_wrap
 from fnc.str_fnc import get_strTab
 
 REFRESH_MS = 2000                   # window state, like the partner tab
@@ -143,9 +144,7 @@ class BBSRoutingSettings(SettingsTab):
         self._err_label = ttk.Label(ed, justify='left', wraplength=700)
         self._err_label.grid(row=4, column=0, columnspan=2, sticky='w')
         # the long lines wrap at the editor's width (no fixed width, DEV-GUI NIT on BS2)
-        ed.bind('<Configure>', lambda e: [lbl.configure(wraplength=max(200, e.width - 16))
-                                          for lbl in (self._pms_label, self._warn_label, self._err_label)],
-                add='+')
+        follow_wrap(ed, (self._pms_label, self._warn_label, self._err_label), lambda w: max(200, w - 16))
         self._none_label = ttk.Label(page, text=self._get('bbs_route_none'))
 
     def _build_group(self, ed, col, group, switch, rows, more):

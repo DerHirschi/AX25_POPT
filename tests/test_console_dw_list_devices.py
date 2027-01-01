@@ -4,6 +4,7 @@ K14 (Pi node audit, R43, KOORDINATION 22.12.): '--dw-list-devices' lists the sou
 list_audio_devices). Reads only: no audit, no data folder, no instance lock.
 """
 import os
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -145,7 +146,10 @@ class TestEndToEnd(unittest.TestCase):
     def test_no_arecord(self):
         res = self.run_popt('--dw-list-devices', arecord=False, aplay=True)
         self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
-        self.assertIn('alsa-utils', res.stdout)
+        if os.name == 'posix' and sys.platform != 'darwin':
+            self.assertIn('alsa-utils', res.stdout)
+        else:                       # Windows/macOS: no arecord there, the hint names --dw-adevice instead
+            self.assertIn('--dw-adevice', res.stdout)
 
     def test_one_tool_only(self):
         for argv in (['--dw-list-devices', '--extproc', '0'], ['--dw-list-devices', '--dw-adevice', 'plughw:1,0'],

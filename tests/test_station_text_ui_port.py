@@ -234,11 +234,12 @@ class PageTest(unittest.TestCase):
         gss.StatSetTab._save_to_file(tab, f'{CALL}.ctx', 'Neu')
         gss.StatSetTab._delete_file(tab, f'{CALL}.utx')
         gss.StatSetTab._save_to_file(tab, f'{CALL}.v.ctx', 'x')
-        gss.StatSetTab._delete_file(tab, f'{CALL}.v.ctx')              # deleted after all: only deleted
+        gss.StatSetTab._delete_file(tab, f'{CALL}.v.ctx')              # deleted after all: not written
         tx = mock.Mock()
         gss.StatSetTab._send_texts(tab, tx, CALL)
+        # GCV-14 (KOORDINATION>GUI-323): a delete only for a file the core gave (.utx), never for one it does not have
         tx.call.assert_called_once_with('stat.texts_save', call=CALL, writes={f'{CALL}.ctx': 'Neu'},
-                                        deletes=[f'{CALL}.utx', f'{CALL}.v.ctx'])
+                                        deletes=[f'{CALL}.utx'])
         self.assertEqual(tab._texts, {f'{CALL}.ctx': 'Neu'})
         tx.reset_mock()
         gss.StatSetTab._send_texts(tab, tx, CALL)                      # counter-check: nothing new, nothing sent

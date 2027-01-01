@@ -19,10 +19,11 @@ class BoxKeys(TestWindow):
 
     def test_shows_old_values_of_a_kept_config(self):
         _hk, dlg = self.dialog()
-        self.assertEqual(dlg.form_now(), {'wp_server': False, 'fwd_auto_reroute': False, 'noroute_reroute': False,
+        self.assertEqual(dlg.form_now(), {'wp_server': False, 'wp_ask': False, 'fwd_auto_reroute': False, 'noroute_reroute': False,
                                           'noroute_block_days': 30, 'netx_change_update': True,
                                           'netx_change_quiet_min': 30, 'netx_tell_ip_links': False,
-                                          'pn_auto_path_pn_only': True, 'pn_auto_path_days': 90})
+                                          'pn_auto_path_pn_only': True, 'pn_auto_path_days': 90,
+                                          'route_auto': 0})                     # R83 A6: kept config = off
 
     def test_ok_writes_the_change_and_the_window_saves_it(self):
         _hk, dlg = self.dialog()

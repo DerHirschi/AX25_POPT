@@ -41,8 +41,9 @@ class TestK1Form(unittest.TestCase):
 
 
 class TestNetxModel(unittest.TestCase):
-    def test_keys_and_udb_hidden(self):
-        self.assertNotIn('netx_udb', nm.KEYS)
+    def test_keys_and_udb_shown_r83(self):
+        self.assertIn('netx_udb', nm.KEYS)              # R83 A6: the kind udb is built
+        self.assertIn('netx_udb', nm.NETX_SUB)
         self.assertEqual(set(nm.KEYS) <= set(NEW_KEYS), True)
         self.assertTrue(all(NEW_KEYS[k]['scope'] == 'partner' for k in nm.KEYS))
 
@@ -51,8 +52,9 @@ class TestNetxModel(unittest.TestCase):
         self.assertEqual((form['netx'], form['netx_interval'], form['wp_ask_auto'], form['wp_ask_gap_h']),
                          (False, 'weekly', False, 6))
         self.assertEqual(nm.check_form(dict(form, wp_ask_gap_h=0)), [('wp_ask_gap_h', 'bbs_err_k1_range', '0')])
-        self.assertEqual(nm.check_form(dict(form, netx_interval='daily')),
-                         [('netx_interval', 'bbs_err_k1_value', 'daily')])
+        self.assertEqual(nm.check_form(dict(form, netx_interval='daily')), [])         # R83 BBS-302: allowed
+        self.assertEqual(nm.check_form(dict(form, netx_interval='hourly')),
+                         [('netx_interval', 'bbs_err_k1_value', 'hourly')])
         self.assertEqual(nm.check_form(form), [])
 
     def test_sub_active(self):
@@ -73,17 +75,19 @@ class TestNetxModel(unittest.TestCase):
 
 class TestBoxKeysModel(unittest.TestCase):
     def test_keys_are_the_box_keys_without_gui(self):
-        self.assertEqual(set(bm.KEYS), {'wp_server', 'fwd_auto_reroute', 'noroute_reroute', 'noroute_block_days',
+        self.assertEqual(set(bm.KEYS), {'wp_server', 'wp_ask', 'fwd_auto_reroute', 'noroute_reroute', 'noroute_block_days',
                                         'netx_change_update', 'netx_change_quiet_min', 'netx_tell_ip_links',
-                                        'pn_auto_path_pn_only', 'pn_auto_path_days'})       # PRIO 185 G
+                                        'pn_auto_path_pn_only', 'pn_auto_path_days',        # PRIO 185 G
+                                        'route_auto'})                                      # R83 A6
         self.assertTrue(all(NEW_KEYS[k]['scope'] == 'box' for k in bm.KEYS))
         self.assertEqual(bm.NUMBERS, ('noroute_block_days', 'pn_auto_path_days', 'netx_change_quiet_min'))
 
     def test_kept_config_shows_old_values(self):
         form = bm.form_from_cfg({})
-        self.assertEqual(form, {'wp_server': False, 'fwd_auto_reroute': False, 'noroute_reroute': False,
+        self.assertEqual(form, {'wp_server': False, 'wp_ask': False, 'fwd_auto_reroute': False, 'noroute_reroute': False,
                                 'noroute_block_days': 30, 'netx_change_update': True, 'netx_change_quiet_min': 30,
-                                'netx_tell_ip_links': False, 'pn_auto_path_pn_only': True, 'pn_auto_path_days': 90})
+                                'netx_tell_ip_links': False, 'pn_auto_path_pn_only': True, 'pn_auto_path_days': 90,
+                                'route_auto': 0})                               # R83 A6
 
     def test_apply_and_errors(self):
         cfg = {'user': 'MD1BBS'}
@@ -104,8 +108,12 @@ class TestBoxKeysModel(unittest.TestCase):
         keys += ['bbs_netx_grp_netx', 'bbs_netx_netx', 'bbs_netx_routes', 'bbs_netx_links', 'bbs_netx_monthly',
                  'bbs_netx_ask_auto', 'bbs_netx_ask_gap', 'bbs_netx_ask_all', 'bbs_netx_ask_all_done',
                  'bbs_netx_netx_help']
+        from cfg.string_tab_netx_auto import STR_TABLE_NETX_AUTO     # R83 A6: full rows of stage 2
         for key in keys:
             with self.subTest(key=key):
+                if key in STR_TABLE_NETX_AUTO:
+                    self.assertEqual(len(STR_TABLE_NETX_AUTO[key]), 11)
+                    continue
                 self.assertEqual(len(STR_TABLE_BBS[key]), 11)
                 self.assertIn(key, _TR_BBS)
 

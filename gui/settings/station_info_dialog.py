@@ -70,7 +70,7 @@ class StationInfoDialog:
         ttk.Button(buttons, text=get('OK'), command=self.ok).pack(side='left', padx=(0, 6))
         ttk.Button(buttons, text=get('cancel'), command=self.close).pack(side='left')
         win.protocol('WM_DELETE_WINDOW', self.close)
-        win.bind('<Escape>', lambda _e: self.close())
+        win.bind('<Escape>', lambda _e=None: self.close())
 
     def form(self) -> dict:
         return {key: (public.get(), addr.get()) for key, (public, addr) in self.vars.items()}

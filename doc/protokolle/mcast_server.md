@@ -336,6 +336,8 @@ Config `POPT_CFG['mcast_cfg']` unless a port parameter is named.
 Logging:
 - No IPs at INFO level.
 - In DEBUG lines addresses appear only masked as `host-<hash>:port` (`_fmt_add`, `mask_host`).
+- Statistics provider `mcast` (R83 point 6): the member table shows the host plain in the local window; a
+  remote client without standing (admin on TLS / loopback) gets `***` (`core/statistics/stats_ui_port`).
 - Messages about new stations at most once per call and IP in 10 min.
 
 ### 5.1 AXIP transport below the server (DEV-AX25)

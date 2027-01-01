@@ -29,7 +29,7 @@ Dateien
   Python-Paket „meshtastic“ (zieht „pypubsub“ nach) – OPTIONAL, nur für
   MESHTASTIC. In requirements.txt nur als Kommentar (die Install-Skripte
   installieren sonst alles); eigene Datei requirements-meshtastic.txt,
-  Anleitung für Nutzer: doc/meshtastic_install.txt (venv, Raspberry Pi OS,
+  Anleitung für Nutzer: doc/anleitungen/meshtastic_install.txt (venv, Raspberry Pi OS,
   nach Update erneut). Die Fehlerzeile beim Port-Start und die
   Port-Einstellungen nennen den pip-Befehl für den laufenden Python.
   Entscheidung Nutzer 2026-12-20: Lib optional nur mit Anleitung und
@@ -304,7 +304,7 @@ Dateien
   driver und die Gerätezähler als dev_*. MS3b (builtin als Standard) ist
   zurückgestellt (Nutzer 2026-12-22: kein Gerät zum Testen; warten auf
   Fehlerberichte). Für Berichte gibt es tools/meshtastic_probe.py
-  (nur lesen, Anleitung doc/meshtastic_install.txt §6).
+  (nur lesen, Anleitung doc/anleitungen/meshtastic_install.txt §6).
 
   Herkunft der Feldnummern (nur Quellenangabe; keine .proto im Repo,
   nichts davon kopiert oder generiert, abgerufen 2026-12-20):

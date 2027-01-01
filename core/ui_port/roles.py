@@ -23,18 +23,28 @@ KIND_ROLE = {
     'job_done': 'viewer',               # only of the client's own jobs (events.Subscription._wants)
     'snapshot_changed': 'viewer',
     'aprs_ais_changed': 'viewer',
+    # GCV-30 (KOORDINATION>CORE-GCV30 31.12.): the APRS packets in the APRS wire form (events.WIRE_KINDS); the
+    # monitor, the trees and the node table are what every station on the frequency hears
+    'aprs_monitor': 'viewer',
+    'aprs_tree': 'viewer',
+    'aprs_tab': 'viewer',
+    'aprs_msg': 'operator',             # messages and acks for the message window (aprs.msg_pool is operator)
     'sysmsg': 'operator',               # QSO lines carry what was said
     'prp': 'admin',                     # remote monitor and PRP answers of another station
     'cfg_changed': 'admin',             # names config areas (cfg.* is local only anyway)
     'qso_new': 'operator',              # channel and sequence number only (qso() itself is operator)
-    'mon_new': 'viewer',
+    'pre_changed': 'operator',          # A12: channel, rev, writer id, sent - the text only via pre.get (net_chan)
+    'mon_new': 'admin',                 # A12 (KOORDINATION>CORE-271): the monitor is admin only from the net
     'port_cfg_applied': 'admin',        # answer to port.* (admin, local only)
     'bbs_attach_changed': 'operator',
     'bbs_changed': 'operator',          # forward partners and their state (calls)
     'bbs_msg_saved': 'operator',   # the snapshots behind it carry calls of senders
     'stats_ready': 'operator',          # names a statistic only; stats.cached itself is operator
     'boxmail_changed': 'operator',      # own call and box call; boxmail.* itself is operator
+    'charset_auto': 'operator',         # GCV-55: a station call and its charset (userdb data: operator)
     'peer_ansi': 'operator',            # R82: a channel's peer shows ANSI (its own channels only, net_chan)
+    'text_variant': 'operator',         # PRIO 184 (rest b1): own call and a variant name (text.variants: operator)
+    'cmd_log': 'admin',                 # PRIO 184 (rest c): who sent which command (cmdlog.page is admin as well)
     'notify_waiting': 'admin',          # S3.4b: a count only; notify.popup_take itself is admin and local only
 }
 # kinds of KIND_ROLE that never go over the network, whatever the role (the command behind them is local only)
@@ -51,9 +61,6 @@ NET_ADMIN_KINDS = frozenset({'save_all'})              # LOCAL_KINDS a network a
 REMOTE_SYSTEM_KINDS = frozenset({'station_dump_done'})  # ... only with gui.remote_system (S4)
 NOT_FOR_CLIENTS = frozenset({
     'resync',                           # comes from the bus itself, to every subscription
-    # APRS packs still carry rx_time as datetime (not plain data, no JSON): for clients only after U8d
-    # (DEV-APRS, epoch seconds). Then: aprs_monitor/aprs_tree/aprs_tab viewer, aprs_msg operator
-    'aprs_monitor', 'aprs_tree', 'aprs_tab', 'aprs_msg',
 })
 
 

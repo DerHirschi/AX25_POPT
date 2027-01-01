@@ -123,6 +123,7 @@ class LocalCfgSource:
     def __init__(self, win=None):
         self._win = win             # settings window or tab window: its main window's client asks the core
         self._live = None           # the last settings.port_live row (Multi-CH masters, dual primary, MCast port)
+        self._no_answer = set()     # GCV-11: port ids the core gave no answer for (state unknown, not 'not set up')
 
     def _cfg(self):
         """ PRIO 172: in a remote GUI the core's config (the main window's mirror holds its copy; each read a copy
@@ -166,8 +167,34 @@ class LocalCfgSource:
         row = core_link.query(self._win, 'settings.port_live', port_id=port_id)
         if isinstance(row, dict):
             self._live = row
+            self._no_answer.discard(port_id)
             return row
+        if core_link.owner_of(self._win) is not None:
+            self._no_answer.add(port_id)        # a core was asked, no answer (remote GUI under load: x10)
         return None
+
+    def state_unknown(self, port_nr) -> bool:
+        """ GCV-11: the core was asked for port_nr and gave no answer - its state is unknown, not 'not set up' """
+        try:
+            return int(port_nr) in self._no_answer
+        except (TypeError, ValueError):
+            return False
+
+    def ask_port_later(self, port_nr, done) -> bool:
+        """ GCV-11: settings.port_live of port_nr without waiting; done(LivePort or None) in a later collector
+        round (Tk thread) once the core answered. False when it cannot be asked so (no client / no async way) """
+        try:
+            port_id = int(port_nr)
+        except (TypeError, ValueError):
+            return False
+
+        def answered(ok, _error, row):
+            if not ok or not isinstance(row, dict):
+                return                          # still no answer: the state stays unknown, asked again later
+            self._live = row
+            self._no_answer.discard(port_id)
+            done(LivePort(row) if row.get('exists') else None)
+        return bool(core_link.query_async(self._win, 'settings.port_live', answered, port_id=max(port_id, 0)))
 
     def _last(self) -> dict:
         return self._live if self._live is not None else (self._row(0) or {})

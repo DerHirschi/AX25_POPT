@@ -14,7 +14,7 @@ die lange nicht gehört wurden.
 NET/ROM (N1-N5): häufige Wechsel der besten Route, tote Nachbarn,
 Ping-Pong zwischen zwei Nachbarn.
 APRS (P1-P2): zu lange Bakenpfade, Digis mit großem Anteil, die schweigen.
-BBS-Forward (B1-B10):
+BBS-Forward (B1-B12):
 B1  Ziel nicht gesehen: über keinen Weg kam so lange Forward-Mail zu diesem
     Ziel, der Weg gilt als tot. Partner ohne Erfolg: ein Partner mit
     wartenden Mails hatte so lange keine gute Sitzung.
@@ -29,3 +29,15 @@ B9  Mails langsamer als, Mails mindestens: die Mails eines Partners brauchen
     im Mittel so lange bis hierher (erst ab so vielen Mails in 30 Tagen).
 B10 FWDNEG-Entwurf wartet seit: ein ausgehandelter Entwurf wartet so lange
     auf den Sysop.
+B11 Kürzerer gemeldeter Weg, B12 toter Weg: nur mit dem NETX-Automodus
+    "vorschlagen" (BBS-Einstellungen, "Austausch / Umleiten ..."). B11: ein
+    Partner meldet in zwei NETX-Läufen hintereinander (30 Tage) ein Ziel mit
+    weniger Hops, als der eigene Weg braucht (mehr als 1 Hop Gewinn).
+    B12: wir schicken ein Ziel über einen Partner, der seinen Link dorthin
+    als down meldet. Gemeldet ist gemeldet: geändert wird nichts.
+Geklärt: „Als geklärt markieren“ (Knopf oder Rechtsklick) nimmt einen
+Vorschlag ohne Frist weg. Er kommt erst wieder bei einem neuen Vorfall nach
+der Markierung (B3: ein neuer Pfad mit der Schleife) oder wenn sich seine
+Grundlage ändert. Ein alter Fund, der nur neu eingelesen wird, zählt nicht.
+„Geklärte zeigen“ listet sie, „Nicht mehr geklärt“ nimmt das zurück.
+Geklärte zählen nicht und gehen in keinen Bericht an andere Sysops.

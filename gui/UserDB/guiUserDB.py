@@ -15,11 +15,12 @@ from gui.UserDB.guiUserDB_connHistory import GuiUserDbConnHistory
 from gui.UserDB.guiUserDB_peer_params import GuiPeerParams
 from gui.UserDB.guiUserDB_prp import GUI_PRP_Options
 from gui.UserDB.guiUserDB_rights import GUI_PRP_Rights
-from gui.UserDB.userdb_access import UserDbAccess
-from UserDB.userdb_fields import ANSI_MODES
+from gui.UserDB.userdb_access import NOT_SENT, UserDbAccess
+from UserDB.userdb_fields import ANSI_MODES, OWN_CALL_BLOCK
 from gui.UserDB import overview_model as ovm
 from gui.guiMsgBoxes import AskMsg, InfoMsg, WarningMsg
 from gui.gui_classes.guiCL_row_menu import RowMenu, remote_gpio_entry, station_monitor_entry
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 
 def udb_heading_font(widget):
@@ -43,6 +44,12 @@ def int_from_var(var, old):
         except tk.TclError:
             pass
         return old
+
+def ui_access_local_only(error) -> bool:
+    """ GCV-31: the core's refusal of a local only query for this login """
+    from gui.guiMain.ui_access import LOCAL_ONLY
+    return LOCAL_ONLY in str(error)
+
 
 MAP_RETRY_MS = 1000         # USERDB-137: first new ask after a failed map_points, doubled up to
 MAP_RETRY_MAX_MS = 30000    # this
@@ -181,6 +188,7 @@ class UserDB(tk.Toplevel):
         main_f_button   = ttk.Frame(main_f)
         main_f_upper.pack( fill='both', expand=True)
         main_f_button.pack(fill='x',    expand=False, pady=10)
+        self._btn_bar = main_f_button
         ##########################
         # OK, Save, Cancel - as in the settings window (R43 N141: fixed widths cut 'Speichern'/'Abbrechen')
         main_f_button.pack_configure(padx=10)
@@ -447,6 +455,13 @@ class UserDB(tk.Toplevel):
         self._prp_tab.on_entry_selected()
         self._update_map()
         self._conn_history_tab.update_conn_his()
+        if self._role_locked():
+            # GCV-31: remote operator / viewer - the note of GCV-20's line instead of an empty window without a word
+            from gui.guiMain.unread_note import role_refused
+            if role_refused(self, self._getTabStr('user_db')):
+                # the note line costs its height: the button row gives it back (pady 10 -> 2/4) - the window fits
+                # 1280x720 in classic at +10 % as before (fit test GCV-31)
+                self._btn_bar.pack_configure(pady=(2, 4))
         root.toplevel_manager.userdb_win = self
 
     ######################################################
@@ -500,8 +515,8 @@ class UserDB(tk.Toplevel):
 
     def _ask_map_points(self):
         self._map_retry_cancel()
-        if self._quit:
-            return
+        if self._quit or self._role_locked():
+            return                      # GCV-31: refused for the role - not asked again and again
         limit = ovm.norm_map_max(POPT_CFG.get_guiPARM_main_param_by_key(ovm.MAP_MAX_KEY))
         self._map_ask += 1
         ask = self._map_ask
@@ -515,6 +530,9 @@ class UserDB(tk.Toplevel):
             if ask != self._map_ask or self._quit:
                 return
             self._map_fails += 1
+            if 'needs role' in str(error) or ui_access_local_only(error):
+                logger.info(f"User-DB window: map points refused ({error}) - not asked again")
+                return                  # GCV-31: a refusal that stays is no reason to ask every 30 s
             delay = min(MAP_RETRY_MAX_MS, MAP_RETRY_MS * 2 ** min(self._map_fails - 1, 5))
             logger.info(f"User-DB window: map points not loaded ({error}), again in {delay} ms")
             try:
@@ -646,12 +664,20 @@ class UserDB(tk.Toplevel):
 
     def _select_entry_fm_ch_id(self):
         """ the entry of the station on the current channel (the link made it: userdb.entry of its call) """
-        from gui.guiMain.ui_access import core_query
-        row = core_query(self._root_win, 'channel', ch_id=int(getattr(self._root_win, 'channel_index', 0) or 0))
+        from gui.guiMain.ui_access import channel_snap
+        # A15 (N165, R83): the snapshot 'channels' has to_call - no waiting query 'channel' in the Tk thread
+        row = channel_snap(self._root_win, int(getattr(self._root_win, 'channel_index', 0) or 0))
         if row:
             self._select_entry_fm_key(row.get('to_call', ''))
 
+    def _role_locked(self) -> bool:
+        """ GCV-31: the remote login may not read userdb.* (userdb_access.role_locked); a facade without the
+        question (local, an older one) is not locked """
+        ask = getattr(self._user_db, 'role_locked', None)
+        return bool(ask()) if callable(ask) else False
+
     def _select_entry_fm_key(self, key: str):
+        asked = str(key or '').strip().upper()
         keys = set(self._user_db.keys())
         if key not in keys and '-' in str(key):   # RM1: call with SSID, entry without
             key = str(key).split('-')[0]
@@ -659,6 +685,16 @@ class UserDB(tk.Toplevel):
         if ent is not None:
             self.current_ent = ent
             self._set_var_to_ent()
+        elif asked:
+            # P149 (user): a call without entry - an empty form and a hint, never the entry shown before
+            self._clean_ent()
+            self._show_unknown_call(asked)
+
+    def _show_unknown_call(self, call: str):
+        """ P149: the heading row says the call has no entry - in the place of the software (empty without entry), no
+            extra row (the window is at its height at 1280x720); the next entry shown writes its software there """
+        lang = POPT_CFG.get_guiCFG_language()
+        self._software_var.set(get_strTab('userdb_unknown_call', lang).format(call))
 
     def _update_tree(self, event=None):
         tree_filter = self._filter_var.get().upper()
@@ -778,7 +814,8 @@ class UserDB(tk.Toplevel):
             if type(self.current_ent.last_conn) == str:
                 self._last_conn_var.set(self.current_ent.last_conn)
             else:
-                self._last_conn_var.set('---' if self.current_ent.last_conn is None else conv_time_DE_str(self.current_ent.last_conn))
+                last = self.current_ent.last_conn
+                self._last_conn_var.set('---' if last is None else date_fmt.de_str(last))
             self._conn_count_var.set(str(self.current_ent.Connects))
             self._show_net_seen(self.current_ent.call_str)
 
@@ -937,8 +974,27 @@ class UserDB(tk.Toplevel):
             (userdb.save waits for userdb.entry_set), then after(ok) in the Tk thread. """
         self._rights_tab.save()
         self._prp_tab.save()
-        self._save_vars(done=lambda ok, _err: self._user_db.call(
-            'save', (lambda ok_, _e: after(ok_)) if after else None, distances=distances))
+
+        def fields_done(ok, _err):
+            # GCV-45 siblings: after(ok) only for a save that stored all - the fields refused (said by
+            # _fields_sent in a dialog) or the file not written make after(False): no praise, no 'saved'
+            answered = []
+
+            def file_done(ok_, error=''):
+                answered.append(ok_)
+                if not ok_:
+                    self._say_not_saved(error)
+                if after:
+                    after(bool(ok and ok_))
+            if not self._user_db.call('save', file_done, distances=distances) and not answered:
+                file_done(False, NOT_SENT)          # refused at once: done is not called - say it now
+        self._save_vars(done=fields_done)
+
+    def _say_not_saved(self, error):
+        """ GCV-45 siblings: the file save was refused - the dialog of R71 #6, said even after OK (window gone) """
+        call = getattr(self.current_ent, 'call_str', '') or ''
+        WarningMsg(self._getTabStr('user_db'),
+                   self._getTabStr('userdb_entry_not_saved').format(call, str(error or '')[:160]))
 
     def _save_btn_cmd(self):
         call = getattr(self.current_ent, 'call_str', None)
@@ -951,7 +1007,7 @@ class UserDB(tk.Toplevel):
             self._draw_connection()
             if self._user_db.save_blocked():
                 self._root_win.sysMsg_to_monitor(self._getTabStr('userdb_save_off'))      # L5: not 'saved'
-            elif call:
+            elif call and _ok:      # GCV-45 siblings: 'saved' only when it was (a refusal is said in a dialog)
                 self._root_win.sysMsg_to_monitor(self._getTabStr('userdb_save_hint').format(call))
             if call:
                 self._reload_entry(call)        # distance and last edit as the core computed them
@@ -1104,6 +1160,8 @@ class UserDB(tk.Toplevel):
         self.current_ent.PRmail = str(self._prmail_var.get())
         self.current_ent.Email = str(self._email_var.get())
         self.current_ent.HTTP = str(self._http_var.get())
+        if str(self._encoding_var.get()) != str(self.current_ent.Encoding):
+            self.current_ent.encoding_src = 'manual'    # GCV-55: changed by hand, never by the automatic finding
         self.current_ent.Encoding = str(self._encoding_var.get())
         self.current_ent.ansi = {v: k for k, v in self._ansi_texts.items()}.get(self._ansi_var.get(), 'auto')
         self.current_ent.ZIP = str(self._zip_var.get())
@@ -1157,6 +1215,12 @@ class UserDB(tk.Toplevel):
         def fields_sent(ok, error):
             if not ok and error == 'userdb_bbs_pw_short' and not self._quit:
                 WarningMsg(self._getTabStr('userdb_bbs_pw'), self._getTabStr('userdb_bbs_pw_short'))
+            elif not ok and error == OWN_CALL_BLOCK:
+                # E12.58: said even on 'OK' (window closing) - the other changes go with the next save
+                WarningMsg(self._getTabStr('user_db'), self._getTabStr(OWN_CALL_BLOCK).format(
+                    getattr(self.current_ent, 'call_str', '') or ''))
+                if not self._quit:
+                    self._reload_entry(getattr(self.current_ent, 'call_str', '') or '')
             elif not ok and not self._quit:     # R71 #6: never a silent loss (own account or last admin from afar)
                 call = getattr(self.current_ent, 'call_str', '') or ''
                 WarningMsg(self._getTabStr('user_db'),
@@ -1239,7 +1303,7 @@ class UserDB(tk.Toplevel):
             root.ConnStatusBar.update_station_info()
             if blocked:
                 root.sysMsg_to_monitor(self._getTabStr('userdb_save_off'))      # L5
-            else:
+            elif _ok:               # GCV-45 siblings: no praise for a refused save (said in a dialog)
                 root.sysMsg_to_monitor(lob_gen(POPT_CFG.get_guiCFG_language()))
         self._save_all(saved)
         self.destroy_win()

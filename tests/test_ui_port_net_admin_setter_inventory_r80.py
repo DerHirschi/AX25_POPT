@@ -12,7 +12,7 @@ area modules loaded, core/ui_port/areas.load) is in exactly one of three cases:
 or it is a known gap: net_admin.KNOWN_GAPS {name: owner / finding} - a ratchet: never longer than KNOWN_GAPS_MAX
 here, and empty for the R80 candidate (POPT_FUNK_R80_CANDIDATE=1).
 A new admin command in none of them is red - the place to decide is net_admin.py (DEV-Core), the lists are Core's,
-this test is the Testwache's. doc/fern_gui_setter_inventar.md (made from the lists) names every listed
+this test is the Testwache's. doc/specs/fern_gui_setter_inventar.md (made from the lists) names every listed
 command. Tk-free, ~2 s (the area modules).
 """
 import os
@@ -25,7 +25,7 @@ from core.ui_port.commands import COMMANDS
 # the ratchet: the number of KNOWN_GAPS may only go down - 23 on 42c1130ba (CORE>TESTWACHE-15), 1 on 21be96b67
 # (CORE>TESTWACHE-17); lower it with Core
 KNOWN_GAPS_MAX = 0
-DOC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'doc', 'fern_gui_setter_inventar.md')
+DOC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'doc', 'specs', 'fern_gui_setter_inventar.md')
 CANDIDATE = bool(os.environ.get('POPT_FUNK_R80_CANDIDATE'))
 
 
@@ -113,7 +113,7 @@ class TestSetterInventory(unittest.TestCase):
         for key, entries in self.lists.items():
             with self.subTest(list=key):
                 self.assertEqual([], sorted(n for n in entries if f'`{n}`' not in doc),
-                                 f'{key}: not in doc/fern_gui_setter_inventar.md (made from the lists)')
+                                 f'{key}: not in doc/specs/fern_gui_setter_inventar.md (made from the lists)')
 
     def test_known_gaps_only_shrink(self):
         gaps = self.lists['KNOWN_GAPS']

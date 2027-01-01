@@ -28,7 +28,8 @@ antwortet. Was andere Programme auf dem Interface senden, zeigt PoPT ab Werk nur
   with `DIR/bin/python3` (KOORDINATION R71, test on a test server). A normal venv links to the system interpreter,
   so the right would land there. If the right is missing, the log says this, with the path of the own copy when
   PoPT runs in one.
-- **Console.** `--add-port AX25KERNEL,INTERFACE[,NAME]` (the GUI's fields: the interface, second value 0). It reads
+- **Console.** `--add-port AX25KERNEL,INTERFACE[,NAME]` (the GUI's fields: the interface, second value 0);
+  without NAME the short name is the interface, cut to 4 characters (N20, R83). It reads
   the interface call and warns when it equals a PoPT station call (without SSID), notes a missing interface and
   gives the rights hint.
 - **Peer window.** The kernel sends with its own MaxFrame (e.g. 7 in a row); PoPT's MaxFrame is only its own

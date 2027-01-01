@@ -26,8 +26,9 @@ OBJ_AVAILABLE = UI_OBJ_AVAILABLE
 # R72 fit (KOORDINATION, test_gui_settings_pages_fit_p5): wide wraps keep the hint and the closed-objects note
 # at one or two lines, so the section fits 1280x720 with 10 % wider fonts in every theme without a scroll bar.
 # The page is at least 1000 px wide there: hint (padx 30) and the box right of the mode (from ~270 px) fit.
-HINT_WRAP = 860
+HINT_WRAP = 800     # R83 F7: 860 made the page 18-22 px too wide on the Mac (aqua, two notebooks, PT/NL +10 %)
 CLOSED_WRAP = 640
+CLOSED_WRAP_MIN = 240     # px: a very narrow box (short texts) still leaves the note readable lines
 
 
 def check_pair(own, peer, key_text):
@@ -84,9 +85,13 @@ class PRPUISection(ttk.LabelFrame):
         self.hint = ttk.Label(self, text=get_str('prp_ui_hint') if AVAILABLE else get_str('prp_ui_r43'),
                               wraplength=HINT_WRAP, foreground='' if AVAILABLE else '#b00020')
         self.hint.grid(row=1, column=0, columnspan=4, sticky='w', padx=30, pady=(0, 6))
-        ttk.Label(self, text=get_str('prp_ui_mode')).grid(row=2, column=0, sticky='w', padx=15, pady=4)
-        ttk.Combobox(self, textvariable=self.mode_var, values=self._mode_texts, state='readonly',
-                     width=max(len(t) for t in self._mode_texts) + 2).grid(row=2, column=1, sticky='w', pady=4)
+        mode_lbl = ttk.Label(self, text=get_str('prp_ui_mode'))
+        mode_lbl.grid(row=2, column=0, sticky='w', padx=15, pady=4)
+        mode_box = ttk.Combobox(self, textvariable=self.mode_var, values=self._mode_texts, state='readonly',
+                                width=max(len(t) for t in self._mode_texts) + 2)
+        mode_box.grid(row=2, column=1, sticky='w', pady=4)
+        self._col0 = [mode_lbl]             # R83 F7: the widths left of the objects box (its note's room)
+        self._col1 = [mode_box]
         self._build_objects(row=2)          # gap audit r53: ui_obj_* (right of the mode, no extra row)
 
         ttk.Label(self, text=get_str('prp_ui_pairs')).grid(row=3, column=0, columnspan=2, sticky='w', padx=15,
@@ -95,14 +100,18 @@ class PRPUISection(ttk.LabelFrame):
         self.tree.heading('a', text=get_str('prp_ui_call'))
         self.tree.heading('b', text=get_str('prp_ui_call'))
         self.tree.grid(row=4, column=0, columnspan=4, sticky='we', padx=15)
-        self.tree.bind('<<TreeviewSelect>>', lambda _e: self._on_select())
+        self.tree.bind('<<TreeviewSelect>>', lambda _e=None: self._on_select())
 
-        ttk.Label(self, text=get_str('prp_ui_own')).grid(row=5, column=0, sticky='w', padx=15, pady=2)
-        ttk.Combobox(self, textvariable=self.own_var, values=sorted(own_calls), width=10).grid(
-            row=5, column=1, sticky='w', pady=2)
+        own_lbl = ttk.Label(self, text=get_str('prp_ui_own'))
+        own_lbl.grid(row=5, column=0, sticky='w', padx=15, pady=2)
+        own_box = ttk.Combobox(self, textvariable=self.own_var, values=sorted(own_calls), width=10)
+        own_box.grid(row=5, column=1, sticky='w', pady=2)
         ttk.Label(self, text=get_str('prp_ui_peer')).grid(row=5, column=2, sticky='w', padx=(10, 4), pady=2)
         ttk.Entry(self, textvariable=self.peer_var, width=10).grid(row=5, column=3, sticky='w', pady=2)
-        ttk.Label(self, text=get_str('prp_ui_key')).grid(row=6, column=0, sticky='w', padx=15, pady=2)
+        key_lbl = ttk.Label(self, text=get_str('prp_ui_key'))
+        key_lbl.grid(row=6, column=0, sticky='w', padx=15, pady=2)
+        self._col0 += [own_lbl, key_lbl]
+        self._col1.append(own_box)
         ttk.Entry(self, textvariable=self.key_var, width=44).grid(row=6, column=1, columnspan=3, sticky='w',
                                                                   pady=2)
         buttons = ttk.Frame(self)
@@ -112,9 +121,22 @@ class PRPUISection(ttk.LabelFrame):
         ttk.Button(buttons, text=get_str('prp_ui_key_remove'), command=self.remove_key).grid(row=0, column=2)
         self.msg = ttk.Label(self, text='', wraplength=600)
         self.msg.grid(row=8, column=0, columnspan=4, sticky='w', padx=15, pady=(0, 8))
+        self._wrap_closed_note()
         if not AVAILABLE:
             self._grey_out(self)
         self.refresh()
+
+    def _wrap_closed_note(self):
+        note = getattr(self, '_closed_note', None)
+        if note is None:
+            return
+        note.grid_remove()
+        self.update_idletasks()
+        col0 = max(w.winfo_reqwidth() for w in self._col0) + 30
+        col1 = max(w.winfo_reqwidth() for w in self._col1)
+        room = HINT_WRAP + 30 - col0 - col1 - 10
+        note.configure(wraplength=min(CLOSED_WRAP, max(self._closed_box.winfo_reqwidth(), room, CLOSED_WRAP_MIN)))
+        note.grid()
 
     def _build_objects(self, row: int):
         """ objects over UI (spec appendix C): switch, passive, mode beside the datagram mode; broadcast senders
@@ -149,8 +171,15 @@ class PRPUISection(ttk.LabelFrame):
             text = self._get(key)
             Tooltip(widget, text.format(BC_FROM_MAX) if '{}' in text else text)
         if not OBJ_AVAILABLE:
-            ttk.Label(box, text=self._get('prp_ui_obj_closed'), wraplength=CLOSED_WRAP,
-                      foreground='#b00020').grid(row=2, column=0, columnspan=2, sticky='w', pady=(2, 0))
+            # R83 F7 (Mac, aqua +10 %, PT/CS): the note wraps in the room the hint row leaves right of the mode
+            # (columns 0 and 1), at least as wide as the switches and the mode above it: it never widens the box
+            # and with it the page (one line it was 496 px in PT, the page 18 px too wide), and it takes no more
+            # lines than it needs (RU clam/classic: the box width alone made the page 22 px too tall)
+            # (set in _wrap_closed_note, when the rows below are there: tab order stays the order of the rows)
+            self._closed_note = ttk.Label(box, text=self._get('prp_ui_obj_closed'), wraplength=CLOSED_WRAP_MIN,
+                                          foreground='#b00020')
+            self._closed_note.grid(row=2, column=0, columnspan=2, sticky='w', pady=(2, 0))
+            self._closed_box = box
             self._grey_out(box)
             self._grey_out(bc)
 

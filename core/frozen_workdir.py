@@ -59,6 +59,7 @@ def show_and_exit(text: str, code: int = 2):
         root = tkinter.Tk()
         root.withdraw()
         messagebox.showerror('PoPT', text, parent=root)
+        root.update_idletasks()     # R83 Mac: an event round before destroy (Tk 9 aqua, showRootWindow)
         root.destroy()
     except Exception:       # noqa: no display: stderr is all there is
         pass

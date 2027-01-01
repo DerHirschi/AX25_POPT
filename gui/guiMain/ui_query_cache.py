@@ -9,6 +9,8 @@ bbs.partner_states) asked once and kept, instead of once per read - the statisti
     cache.prime('bbs.partner_states', {})   # PRIO 98 R71: entry with the default, asked over ask_async now - the
                                             # first get() then never waits (default until the answer is there)
     cache.get('stats.providers', [])        # the kept value; the first read of a name (and args) asks at once
+    QueryCache(ask, ask_async, cancel, first_async=True)   # A15 (N165, R83): the first read waits neither - it gives
+                                            # the default and asks over ask_async (prime() for args known late)
     cache.invalidate('stats.providers')     # the event says it changed (stats_ready, bbs_changed): asked again now
     cache.invalidate('stats.describe', now=False, provider='p1')   # only this entry; asked on its next read
     cache.close()                           # the window closes: nothing kept, its renewals on the way cancelled
@@ -63,8 +65,10 @@ class _Entry:
 
 
 class QueryCache:
-    def __init__(self, ask, ask_async=None, cancel=None, clock=time.monotonic, max_age_s: float = MAX_AGE_S):
+    def __init__(self, ask, ask_async=None, cancel=None, clock=time.monotonic, max_age_s: float = MAX_AGE_S,
+                 first_async: bool = False):
         self._ask, self._ask_async, self._cancel, self._clock = ask, ask_async, cancel, clock
+        self._first_async = bool(first_async)
         self._max_age = float(max_age_s)
         self._entries = {}          # (name, args_key) -> _Entry
         self.asked = 0              # synchronous asks (waiting), for tests and the measurement
@@ -77,6 +81,8 @@ class QueryCache:
         entry = self._entries.get(key)
         now = self._clock()
         if entry is None:
+            if self._first_async and self.prime(name, default, **args):
+                return default      # A15: asked over ask_async, the default until its answer (never waits)
             value = self._ask_now(name, default, args)
             # the ask gives the default itself (or None) without an answer: no real answer yet
             self._entries[key] = _Entry(name, args, value, now, good=value is not default and value is not None,
@@ -150,7 +156,8 @@ class QueryCache:
 
     def drop(self, name: str = None, **match) -> int:
         """ the entries of name (all with None) whose args contain match are forgotten: the next read asks at once
-        and waits (a change of the reader's own that it must see in its very next read) """
+        and waits - with first_async (A15) without waiting, the default until the answer (a change of the reader's
+        own that it must see in its very next read) """
         n = 0
         for key, entry in list(self._entries.items()):
             if name is not None and entry.name != name:

@@ -42,7 +42,9 @@ KIND_NONE = 'none'                  # next_kind of an entry that is off
 
 KIND_BEACON, KIND_APRS, KIND_FWD, KIND_MAIL = 'BEACON', 'APRS-BEACON', 'FWD', 'MAIL'
 KIND_CMD, KIND_RULE, KIND_JOB, KIND_MAILBEACON = 'CMD', 'RULE', 'JOB', 'MAIL-BEACON'
-ALLOWED_KINDS = (KIND_BEACON, KIND_APRS, KIND_FWD, KIND_MAIL, KIND_CMD, KIND_RULE, KIND_JOB, KIND_MAILBEACON)
+KIND_PLOT = 'PLOT'                  # PRIO 184 rest e: timed plot export (core/plot_export.py)
+ALLOWED_KINDS = (KIND_BEACON, KIND_APRS, KIND_FWD, KIND_MAIL, KIND_CMD, KIND_RULE, KIND_JOB, KIND_MAILBEACON,
+                 KIND_PLOT)
 OBSERVE_ONLY_KINDS = (KIND_RULE, KIND_JOB, KIND_MAILBEACON)
 
 # reason codes (texts for GUI/CLI later through string_tab)

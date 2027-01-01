@@ -43,6 +43,7 @@ class RouteAuditModel:
         self.route_id = ''
         self.tab = ROUTES_TAB              # sub tab of the provider: 'routes' or one of its tables()
         self.show_hidden = False           # suggestions: list the hidden ones too
+        self.show_resolved = False         # KOORDINATION>BBS-296: list the resolved ones too (to take the mark back)
         self.suggestion_id = ''            # chosen suggestion
         self._rev = 0                      # new suggestions request (cache key) after hide/unhide/open
         self._force = False                # opening the suggestions: run the rules now (not throttled)
@@ -84,6 +85,11 @@ class RouteAuditModel:
     def set_show_hidden(self, on: bool):
         if bool(on) != self.show_hidden:
             self.show_hidden = bool(on)
+            self._changed('filter')
+
+    def set_show_resolved(self, on: bool):
+        if bool(on) != self.show_resolved:
+            self.show_resolved = bool(on)
             self._changed('filter')
 
     def select_suggestion(self, suggestion_id: str):
@@ -165,6 +171,7 @@ class RouteAuditModel:
         if self.area in (OVERVIEW, SUGGESTIONS):
             # the suggestions do not depend on the period (rules read their own window, route_audit_cfg)
             sug = RouteRequest('suggestions', '', {'with_hidden': self.area == SUGGESTIONS and self.show_hidden,
+                                                   'with_resolved': self.area == SUGGESTIONS and self.show_resolved,
                                                    'force': self._force, 'rev': self._rev})
             self._force = False
             if self.area == SUGGESTIONS:

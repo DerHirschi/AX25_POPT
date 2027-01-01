@@ -8,6 +8,7 @@ from cfg.popt_config import POPT_CFG
 from fnc.ax25_fnc import get_list_fm_viaStr
 from fnc.str_fnc import get_strTab
 from gui.aprs import aprs_ui
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 
 class BeaconTracer(ttk.Frame):
@@ -243,7 +244,7 @@ class BeaconTracer(ttk.Frame):
         for row in aprs_ui.kept(self, 'aprs.tracer_rows', None, self._rows_came) or []:   # R68: no waiting
             rx_time = row.get('rx_time') or ''
             if rx_time:
-                rx_time = datetime.fromtimestamp(rx_time).strftime('%d.%m.%y %H:%M:%S')
+                rx_time = date_fmt.strftime('%d.%m.%y %H:%M:%S', datetime.fromtimestamp(rx_time))
             self._tree_data.append(((
                 rx_time,
                 row.get('call', ''),
@@ -299,7 +300,7 @@ class BeaconTracer(ttk.Frame):
         ais_cfg = dict(aprs_ui.cfg(self).get_CFG_aprs_ais())        # the mirror's copy is shared: never in place
         ais_cfg['be_tracer_port']           = int(self._be_port_var.get())
         ais_cfg['be_tracer_station']        = self._be_stat_var.get()
-        ais_cfg['be_tracer_wide']           = self._be_wide_var.get()
+        ais_cfg['be_tracer_wide']           = int(self._be_wide_var.get())     # GCV-8: a number, as stored
         path = get_list_fm_viaStr(self._be_via_var.get())
         ais_cfg['be_tracer_via']            = list(path)
         ais_cfg['be_tracer_interval']       = int(self._be_interval_var.get())

@@ -4,6 +4,7 @@ folders and waits for both. run_pair(keys, mode) -> (base, out, rc_station, rc_r
 station.log and remote.log; base is the temporary folder (the caller removes it).
 """
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -15,16 +16,29 @@ RUN_S = 900
 PORT_S = 120
 
 
+def _link(src: str, dst: str):
+    """ a symlink; where the system refuses one (Windows without the right: WinError 1314) a plain copy instead -
+        never a junction or hard link, so removing the work folder cannot reach outside it (KOORDINATION 31.12.) """
+    try:
+        os.symlink(src, dst)
+    except OSError:
+        if os.path.isdir(src):
+            shutil.copytree(src, dst, ignore=shutil.ignore_patterns('__pycache__'))
+        else:
+            shutil.copy2(src, dst)
+
+
 def _work_dir(base: str, name: str) -> str:
-    """ a fresh PoPT folder: the code by link, data/ new with help, image and sound only (no real data) """
+    """ a fresh PoPT folder: the code by link (or copy, _link), data/ new with help, image and sound only (no real
+        data) """
     work = os.path.join(base, name)
     os.makedirs(os.path.join(work, 'data'))
     for entry in os.listdir(ROOT):
         if entry not in ('data', '.git') and not entry.startswith('.'):
-            os.symlink(os.path.join(ROOT, entry), os.path.join(work, entry))
+            _link(os.path.join(ROOT, entry), os.path.join(work, entry))
     for sub in ('help', 'image', 'sound'):
         if os.path.isdir(os.path.join(ROOT, 'data', sub)):
-            os.symlink(os.path.join(ROOT, 'data', sub), os.path.join(work, 'data', sub))
+            _link(os.path.join(ROOT, 'data', sub), os.path.join(work, 'data', sub))
     return work
 
 
@@ -33,7 +47,7 @@ class Pair:
     """ both processes in serve mode for a whole test class (KOORDINATION>TESTWACHE-132): ask(key) opens one
     window on both sides and returns (local take, remote take, seconds); stop() ends both """
 
-    def __init__(self, line_s: float = 0.0, role: str = '', open_query: str = ''):
+    def __init__(self, line_s: float = 0.0, role: str = '', open_query: str = '', env: dict = None):
         self.base = tempfile.mkdtemp(prefix='gc176_')
         self.out = os.environ.get('GC_OUT') or os.path.join(self.base, 'out')
         os.makedirs(os.path.join(self.out, 'cmd'), exist_ok=True)
@@ -44,6 +58,7 @@ class Pair:
             self.env['GC_ROLE'] = role
         if open_query:          # B32 SOLL counter check: station.py opens these queries for every role
             self.env['GC_OPEN_QUERY'] = open_query
+        self.env.update(env or {})      # value comparison: GC_SEED=values, GC_BLOAT
         self.clear_net = bool(os.environ.get('GC_CLEAR_NET'))   # station.py: the listener as clear_net (N199)
         self.n = 0
         self.broken = ''

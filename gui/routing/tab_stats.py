@@ -17,6 +17,8 @@ from fnc.str_fnc import get_strTab
 from gui import FigureCanvasTkAgg
 from gui.plots.compact_toolbar import CompactToolbar
 from gui.routing.common import SortableTree, palette, theme_background, is_dark, fmt_bytes
+from gui.gui_classes.guiCL_wrap import follow_wrap
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 RANGES = (1, 7, 30, 90)
 VIEWS = ('timeline', 'profile', 'heatmap')
@@ -74,7 +76,7 @@ class StatsTab(ttk.Frame):
         self._info = ttk.Label(self, text=s('rt_stats_hint'), justify=tk.LEFT)
         self._info.pack(fill=tk.X, padx=6)
         # wrap at the tab width: long hints (FR, wider fonts) must not widen the window (GUI-2>NETROM-6)
-        self._info.bind('<Configure>', lambda e: self._info.configure(wraplength=max(200, e.width - 4)))
+        follow_wrap(self._info, (self._info,), lambda w: max(200, w - 4), add=None)
         pane = ttk.PanedWindow(self, orient=tk.VERTICAL)
         pane.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
         chart = ttk.Frame(pane)
@@ -206,7 +208,7 @@ class StatsTab(ttk.Frame):
         if view == 'timeline':
             points = hs.series(hours, metric, link)
             xs = [time.localtime(t) for t, _v in points]
-            labels = [time.strftime('%d.%m. %H', lt) for lt in xs]
+            labels = [date_fmt.strftime('%d.%m. %H', lt) for lt in xs]
             ys = [v for _t, v in points]
             ax.bar(range(len(ys)), ys, width=0.85, color=self._colors['static'])
             step = max(1, len(labels) // 12)
@@ -254,7 +256,7 @@ class StatsTab(ttk.Frame):
         hours = self._hours
         recurring = hs.recurring_hours(hours, metric, link)
         text = s('rt_stats_info').format(
-            hours=len(hours), since=time.strftime('%d.%m.%Y %H:%M', time.localtime(data.get('since', 0))),
+            hours=len(hours), since=date_fmt.strftime('%d.%m.%Y %H:%M', time.localtime(data.get('since', 0))),
             events=len(data.get('events', [])))
         if recurring:
             text += '   ' + s('rt_stats_recurring').format(hours=', '.join(f'{h:02d}' for h in recurring))
@@ -284,7 +286,7 @@ class StatsTab(ttk.Frame):
             line = f"{ev.get('k', '')} {ev.get('l', '')} {ev.get('x', '')}".upper()
             if needle and needle not in line:
                 continue
-            rows.append((str(index), (time.strftime('%d.%m. %H:%M:%S', time.localtime(ev.get('t', 0))),
+            rows.append((str(index), (date_fmt.strftime('%d.%m. %H:%M:%S', time.localtime(ev.get('t', 0))),
                                       ev.get('k', ''), ev.get('l', ''), ev.get('x', '')), ()))
         rows = rows[-2000:]
         self.events.set_rows(rows)

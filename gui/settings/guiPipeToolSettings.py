@@ -529,7 +529,7 @@ class PipeToolSettings(tk.Toplevel):
 
         self.tabControl = ttk.Notebook(main_f)
         self.tabControl.grid(row=1, column=0, sticky='nsew', padx=20)
-        self.tabControl.bind('<<NotebookTabChanged>>', lambda _e: self.fit_size(), add='+')
+        self.tabControl.bind('<<NotebookTabChanged>>', lambda _e=None: self.fit_size(), add='+')
         ##########################
         # OK, Save, Cancel
         bottom_f = ttk.Frame(main_f)

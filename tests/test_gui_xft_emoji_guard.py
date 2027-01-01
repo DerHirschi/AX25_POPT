@@ -182,7 +182,8 @@ def tk_roots():
                          or (isinstance(c.func, ast.Name) and c.func.id == 'Tk')]
                 guards = [c.lineno for c in calls if isinstance(c.func, ast.Name) and c.func.id == 'xft_guard']
                 for line in roots:
-                    rows.append((os.path.relpath(path, ROOT), fnc.name, line, guards))
+                    # '/' on every computer: EXEMPT names the files so (Windows relpath gives '\\')
+                    rows.append((os.path.relpath(path, ROOT).replace(os.sep, '/'), fnc.name, line, guards))
     return rows
 
 

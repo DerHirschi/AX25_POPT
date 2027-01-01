@@ -10,7 +10,8 @@ from ax25aprs.aprs_constant import APRS_SW_ID, is_special_addressee
 from ax25aprs.aprs_port_id import has_port
 from ax25aprs.aprs_msg_store import BULLETIN_FORMATS, MSG_FINAL_STATES, bulletin_id, can_resend, clean_tx_path, \
     INET_PORT_IDS, bln_alarm_params, bln_groups, bulletin_key, bulletin_wanted, log_bulletin, \
-    msg_default_path, prune, reply_ack_field, reply_ack_on, retry_interval, retry_params, split_msg_no, store_limits, upsert_bulletin
+    msg_default_path, own_keep_days, prune, prune_messages, reply_ack_field, reply_ack_on, retry_interval, \
+    retry_params, split_msg_no, store_limits, upsert_bulletin
 from ax25aprs.aprs_runtime import aprs_store, get_runtime, put_if_changed
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
@@ -120,15 +121,19 @@ class APRSsms:
     # Pool (E8: limits after store_limits(), user decision Q6)
     def _pool_add(self, typ: str, pack: dict):
         max_n = store_limits()[1] if typ == 'message' else 0      # read outside the lock (review N1)
+        own_calls = POPT_CFG.get_stat_CFG_keys() if max_n else ()
         with self._pool_lock:
             self.aprs_msg_pool[typ].append(pack)
             if max_n and len(self.aprs_msg_pool[typ]) > max_n:
-                self.aprs_msg_pool[typ] = self.aprs_msg_pool[typ][-max_n:]
+                # C2: the count limit drops the oldest messages of others, never an own one (OWN_MSG_MAX)
+                self.aprs_msg_pool[typ] = prune_messages(self.aprs_msg_pool[typ], 0, max_n, 0, own_calls)
 
     def _prune_pool(self):
         msg_days, msg_max, bln_days = store_limits()
+        own_days, own_calls = own_keep_days(), POPT_CFG.get_stat_CFG_keys()
         with self._pool_lock:
-            self.aprs_msg_pool['message'] = prune(self.aprs_msg_pool['message'], msg_days, msg_max)
+            self.aprs_msg_pool['message'] = prune_messages(self.aprs_msg_pool['message'], msg_days, msg_max,
+                                                           own_days, own_calls)
             old = self.aprs_msg_pool['bulletin']
             self.aprs_msg_pool['bulletin'] = prune(old, bln_days)
             kept = {id(b) for b in self.aprs_msg_pool['bulletin']}

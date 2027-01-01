@@ -69,11 +69,11 @@ class TestWithRing(unittest.TestCase):
     def test_tables(self):
         types = self.prov.table('types', H0, NOW)
         self.assertEqual([r[:2] for r in types.rows], [['pos', 3], ['msg', 2], ['wx', 1]])
-        self.assertEqual(types.total[:2], ['', 6])
+        self.assertIsNone(types.total)          # WEB-76: KPI rx shows the sum (6)
         dec = self.prov.table('decisions', H0, NOW)
         self.assertEqual(dec.rows[0], ['stat_aprs_part_igate', 'aprs_dec_ig_is_ok', 2])
         self.assertIn(['stat_aprs_part_digi', 'aprs_dec_digi_ok', 1], dec.rows)
-        self.assertEqual(dec.total, ['', '', 5])
+        self.assertIsNone(dec.total)            # WEB-76: a sum of decision codes means nothing
         self.assertEqual(self.prov.table('stations', H0, NOW).rows, [['MD1AAA', 2], ['MD2BBB', 1], ['MD3CCC', 1]])
         self.assertEqual(self.prov.table('digis', H0, NOW).rows, [['MD9DIG', 2], ['MD8DIG', 1]])
 

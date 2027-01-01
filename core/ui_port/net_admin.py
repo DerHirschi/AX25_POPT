@@ -65,6 +65,9 @@ REMOTE_SYSTEM = frozenset({
     # terminal, its bytes to the TNC (may change the TNC's own settings); send asks nothing more while the
     # step-up window runs; the audit keeps port and length, never the bytes (commands.AUDIT_REDACT)
     'tncterm.attach', 'tncterm.send',
+    # GCV-4 (KOORDINATION>CORE-270): opening / closing every port of the station; the release of --start-blocked
+    # asks confirm=True besides (actions._port_unblock_all) and is audited as the console's
+    'port.unblock_all', 'port.block_all',
 })
 
 # local_only entries the guard test would flag (argument path/file/cmd..., or dump/run/file... in the name) that
@@ -153,7 +156,9 @@ STEP_UP = frozenset({
     # KOORDINATION>CORE-232 (the user's decision 29.12., Security's proposal): releasing an AXIP address lock by
     # hand lets a peer that held it, or a new one, take the AXIP address - each call, as the other 22
     'routing.axip_unlock',
-}) | REMOTE_SYSTEM
+}) | (REMOTE_SYSTEM - frozenset({'port.unblock_all', 'port.block_all'}))
+# GCV-4 (KOORDINATION>CORE-270): the two port names of REMOTE_SYSTEM ask no step-up - the user's decision 29.12.
+# (no new step-up rules): the switch, confirm=True for --start-blocked, warning and audit instead
 
 
 # SECURITY>CORE-173 (2): a step-up 'switch' only when the call opens - name: predicate over the checked arguments
@@ -540,12 +545,13 @@ FACADE_ITEMS['wizard.apply'] = _wizard_items
 # SAFE_REMOTE: it only says 'no file, no program') stands in exactly one of these three, with its reason
 # (tests/test_ui_port_net_admin_setter_inventory_r80, Testwache).
 # Every network command gets its audit line in commands._audit_net (name, arguments redacted). doc: see
-# doc/fern_gui_setter_inventar.md
+# doc/specs/fern_gui_setter_inventar.md
 NOT_A_SETTER = {    # writes no config area: running state, a reload of the stored config, a file of its own data
     'aprs.wx_delete_all': 'deletes the stored WX packets (APRS data, no setting)',
     'aprs.wx_delete_call': 'deletes the stored WX packets of one call',
     'bbs.action': 'forward block / unblock of a partner in memory (the stored partner unchanged)',
     'bbs.fwd_q_delete': 'deletes forward queue entries (BBS data)',
+    'bbs.fwd_q_reoffer': 'offers given-up forward queue entries again (BBS data, R83 user finding)',
     'bbs.fwd_queue_load': 'reads the forward queue',
     'bbs.fwd_start': 'starts an outgoing forward connect to a stored partner',
     'bbs.fwdneg_code': 'a one-time code; it reaches the net only through the secret_read gate (421)',
@@ -657,10 +663,15 @@ SELF_CHECKED = {    # writes a setting, but nothing it can set opens the station
     'automation.rules_delete': 'removes a rule (fingerprint, built-in rules refused, audited) - closes',
     'automation.rules_switch_off': 'a rule off (built-in refused, audited) - closes',
     'bbs.reach_apply': 'the call window of a forward partner from the current suggestion (timing only)',
+    # BBS-295 (b, KOORDINATION>BBS-HOLD-FREIGABE 31.12.): a remote admin may (N172: warning and audit, no lock)
+    'bbs.hold_by_hand': 'mails with an open forward into Hold (their open forward rows removed, each one in the '
+                        'hold log and the audit); reversible over the release - no route, no right, no address',
     'dx.set_cfg': 'dx_mode_cfg: display and alarm settings (normalized, clamped) - no endpoint, no right',
     'mh.set_alarm_cfg': 'MH alarm settings (range checked) - no endpoint, no right',
     'routeaudit.hide': 'hides a route audit suggestion for 1..n days (no route changed)',
     'routeaudit.unhide': 'shows a hidden suggestion again',
+    'routeaudit.resolve': 'marks a route audit suggestion resolved (no route changed, KOORDINATION>BBS-296)',
+    'routeaudit.unresolve': 'takes the mark resolved of a suggestion back',
     'routing.audit_set': 'route_audit_cfg thresholds of suggestions - nothing is applied (Security 29.12.)',
     'security.call_block': 'a call block added (stricter; bounds, audited)',
     'security.fix_hint': 'security on / a key file 0600 (stricter, audited)',
@@ -822,8 +833,9 @@ def _closing(area, key, new, old=None) -> bool:
 #     bypassed by writing ext_process.exe and restarting
 #   NET_AREAS (network endpoints): admin may (N172), with step-up 'switch' and a notice
 # a field of NET_AREAS listed in FILE_FIELDS is a file (TLS certificate and key) and counts as FILE_AREAS
+# db_maint_cfg (R83, DEV-Web review): backup_dir is the folder of the DB backup with rotation - a file field
 FILE_AREAS = frozenset({'pipe_cfgs', 'ext_process', 'printer_cfg', 'ft_cfg', '1wire_cfg', 'planner_cfg',
-                        'beacon_tasks'})
+                        'beacon_tasks', 'db_maint_cfg'})
 # mqtt_cfg (PRIO 107, SECURITY>WEB-53 SOLL 1): broker, port, TLS and login are an endpoint; tls_ca is a file
 # converse (R73, SECURITY>KOORDINATION-593 S1): the TCP server of the host links and the partners' addresses
 NET_AREAS = frozenset({'aprs_srv', 'bbs_mail_servers', 'mcast_cfg', 'bbs_main', 'aprs_ais', 'db_cfg', 'notify',
@@ -1653,7 +1665,8 @@ def onewire_device_hits(old, new) -> list:
 # A rule with a GPIO output or radio action switches hardware past the remote GPIO line (no ALT/unknown/collision
 # lock) and, with an mqtt trigger, from Home Assistant. From the net a rule that has such an action needs
 # gui.remote_system when it is added, changed or switched on; switching off, deleting and a rule without one stay
-# free. mqtt_radio_ok (F13, 'MQTT may transmit') is a release: set only at the core's computer (CORE_ONLY).
+# free. mqtt_radio_ok (F13, 'MQTT may transmit') is a release: from the net only with gui.remote_system and a
+# notice (D13.18, user line N172 "switch + warning + audit, no lock"; before: CORE_ONLY).
 AUTOMATION_AREA = 'automation_rules_cfg'
 # an allow-list (SECURITY>CORE-100 KANN 1): every other action type - gpio_*, RADIO_ACTIONS, a new or unknown
 # one - counts as hardware. dx_mode too, in both directions: ending the DX mode lets beacons, forward and transfers
@@ -1682,14 +1695,23 @@ def _without_switch(rule) -> dict:
 def rule_change(old, new) -> tuple:
     """ (core_only, remote_system) of a rule old (None: new) -> new from the net """
     was = old if isinstance(old, dict) else None
-    core = (not isinstance(new, dict) or bool(new.get('mqtt_radio_ok'))) and not (
-        was is not None and was.get('mqtt_radio_ok') is True and isinstance(new, dict)
-        and new.get('mqtt_radio_ok') is True)
+    if not isinstance(new, dict):
+        return True, True
+    if mqtt_release_on(was, new):
+        return False, True                  # D13.18: the release needs gui.remote_system (was core only)
     if not rule_hardware(new):
-        return core, False
+        return False, False
+    core = False
     closing = (was is not None and isinstance(new, dict) and _without_switch(new) == _without_switch(was)
                and (new.get('enabled') is not True or was.get('enabled') is True))
     return core, not closing
+
+
+def mqtt_release_on(old, new) -> bool:
+    """ D13.18: new switches 'MQTT may transmit' on (or keeps a value old did not have) """
+    if not isinstance(new, dict) or not new.get('mqtt_radio_ok'):
+        return False
+    return not (isinstance(old, dict) and old.get('mqtt_radio_ok') is True and new.get('mqtt_radio_ok') is True)
 
 
 def _rules_by_id(area_value) -> dict:
@@ -1800,7 +1822,7 @@ def _cfg_item_rule(area, old, value) -> str:
     if area == PRP_AREA and new_leaves(old, value, _is_shell_key):
         return CORE_ONLY_TEXT               # the console: never from the net, also with remote_system
     if area == AUTOMATION_AREA and automation_cfg_hits(old, value)[0]:
-        return CORE_ONLY_TEXT               # mqtt_radio_ok: a release at the core's computer only (F13)
+        return CORE_ONLY_TEXT               # a rules value of an unknown shape
     if area == 'web':
         why = area_rule('web', old, value)
         if why:
@@ -1984,6 +2006,9 @@ WEB_TLS_FILES = ('tls_cert', 'tls_key')     # REMOTE_SYSTEM (cfg_hits), not coun
 WEB_LIMITS_UP = ('max_gui', 'max_unauth', 'max_conn', 'max_conn_ip', 'idle_s', 'max_s', 'login_deadline_s',
                  'keepalive', 'max_body', 'max_head', 'head_timeout', 'body_timeout', 'abs_hours', 'idle_minutes')
 WEB_LISTS_WIDER = ('allowed_hosts', 'private_nets')     # an entry added (or the list emptied: no limit any more)
+# P100 W3-2 (9a10bf764): who reaches the System-Web (web.sys.net off / home / public) - set only at the core's
+# computer: area_rule refuses any change from the net (web_sys_net_changed), the import keeps the local value
+WEB_CORE_ONLY = ('net',)
 GUI_META_ON = ('remote_system',)        # on from the net: never (it is the gate of the rest)
 GUI_META_OFF = ('step_up',)             # off from the net: never
 # N201: neither on nor off from the net; result_max (fern_gui.md §5.3, SECURITY>CORE-122 KANN 1): no change from the
@@ -2090,9 +2115,32 @@ def area_rule(area: str, old, new) -> str:
     value). web: only the switches of the remote control itself (gui_change); a wider listener is allowed with
     step-up and notice (web_widened via _endpoint_hits) """
     if area == 'web':
+        if web_sys_net_changed(old, new):
+            return CORE_ONLY_TEXT       # P100 (KOORDINATION): System-Web from the network - set only at the core
         return gui_change((old or {}).get('gui') if isinstance(old, dict) else None,
                           (new or {}).get('gui') if isinstance(new, dict) else None)
     return ''
+
+
+_MISSING_NET, _BAD_NET = object(), object()
+
+
+def web_sys_net_changed(old, new) -> bool:
+    """ web.sys.net (P100 W3-2: which sources reach the System-Web) differs between old and new - added, removed or
+        changed; an unreadable shape counts as changed (fail closed) """
+    def net(value):
+        if not isinstance(value, dict):
+            return _MISSING_NET
+        sys_cfg = value.get('sys', _MISSING_NET)
+        if sys_cfg is _MISSING_NET:
+            return _MISSING_NET
+        if not isinstance(sys_cfg, dict):
+            return _BAD_NET         # no dict: unreadable
+        return sys_cfg.get('net', _MISSING_NET)
+    before, after = net(old), net(new)
+    if after is _BAD_NET:
+        return True
+    return before != after
 
 
 # ---------------------------------------------------------------------------------------------- the decision
@@ -2206,6 +2254,24 @@ _remote_system_said = collections.OrderedDict()     # login ids that got their f
 SAID_MAX = 1024
 
 
+RULE_ON_CMDS = ('automation.rules_add', 'automation.rules_update', 'automation.rules_switch_on')
+
+
+def rule_switched_on(name, args) -> bool:
+    """ D13.17: the command leaves a rule switched on (add/update with enabled True, switch_on) """
+    if name == 'automation.rules_switch_on':
+        return True
+    rule = args.get('rule') if isinstance(args, dict) else None
+    return name in RULE_ON_CMDS and isinstance(rule, dict) and rule.get('enabled', False) is True
+
+
+# R83 (KOORDINATION point 7, DEV-Web review W2-1): web.sys.sys_actions on from the net stays allowed (existing
+# step-up, user line "remote admin may do everything"), but the core says what it means - in the notice, the log
+# and an audit line of its own (sys_actions_on), not only among the keys of remote_listener
+SYS_ACTIONS_KEY = 'web.sys.sys_actions'
+SYS_ACTIONS_TEXT = ' - System-Web actions are ON: a System-Web login may now run system actions of this computer'
+
+
 class _Plan(tuple):
     """ (kind, text) of plan_notice, with the keys for the audit line (decided before the job runs) """
     def __new__(cls, kind, text, keys=()):
@@ -2252,12 +2318,28 @@ def plan_notice(entry, args, rec):
         if not kind and name == 'security.unban' and own_address_hit((args or {}).get('target'),
                                                                      getattr(rec, 'peer', '')):
             kind = 'remote_own_unban'                   # the login's own address (or its net) unbanned
+        if not kind and name in ('automation.rules_add', 'automation.rules_update') and mqtt_release_on(
+                _stored_rule((args or {}).get('rule_id')) if name == 'automation.rules_update' else None,
+                (args or {}).get('rule')):
+            # D13.18: 'MQTT may transmit' from the net (gui.remote_system was checked before): notice + audit
+            kind = 'remote_mqtt_radio'
+            rule = (args or {}).get('rule')
+            target = safe_text(str((args or {}).get('rule_id') or (rule.get('id') if isinstance(rule, dict) else '')
+                                   or 'new'), 40)
+        if not kind and rule_switched_on(name, dict(args or {})):
+            # D13.17 (user line N172: warning + audit, no lock): a rule comes on from the net at once
+            kind = 'remote_rule_on'
+            rule = (args or {}).get('rule')
+            target = safe_text(str((args or {}).get('rule_id') or (rule.get('id') if isinstance(rule, dict) else '')
+                                   or 'new'), 40)
         if not kind:
             return None
         what = f' ({target})' if target else ''
         if kind == 'remote_listener':
-            return _Plan(kind, f'Remote GUI: {name} opens a listener{what} by {account} from the network',
-                         [e[len('web.'):] for e in ends])
+            text = f'Remote GUI: {name} opens a listener{what} by {account} from the network'
+            if SYS_ACTIONS_KEY in ends:     # R83 (KOORDINATION point 7): said on its own, the core's warning
+                text += SYS_ACTIONS_TEXT
+            return _Plan(kind, text, [e[len('web.'):] for e in ends])
         return kind, f'Remote GUI: {name}{what} by {account} from the network'
     except Exception as ex:     # noqa: BLE001  in doubt the notice (fail-closed for visibility)
         log_throttled(logger, logging.WARNING, ('net_admin_plan',), f'net admin: notice not decided: {ex!r}')
@@ -2276,6 +2358,9 @@ def after_dispatch(entry, args, rec, plan=None):
             keys = getattr(plan, 'keys', None)
             if keys:                                    # CORE-158: the audit line names the keys, never a value
                 get_security().audit('gui', plan[0], by=account, keys=[safe_text(k, 40) for k in keys[:16]])
+            if SYS_ACTIONS_KEY[len('web.'):] in (keys or ()):
+                logger.warning(f'net admin: web.sys.sys_actions switched on from the network by {account}')
+                get_security().audit('web', 'sys_actions_on', by=account)
         if name in REMOTE_SYSTEM:
             login = str(getattr(rec, 'id', ''))
             with _lock:

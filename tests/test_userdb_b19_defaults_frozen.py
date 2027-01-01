@@ -17,6 +17,7 @@ FROZEN = {
     'Distance': 0,
     'Email': '',
     'Encoding': 'CP437',
+    'encoding_src': '',             # GCV-55: new field, '' = not known how the value came (old entries too)
     'HTTP': '',
     'Info': '',
     'LOC': '',

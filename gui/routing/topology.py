@@ -65,6 +65,7 @@ class Network:
     own: str
     nodes: dict = field(default_factory=dict)       # call -> NetNode
     edges: list = field(default_factory=list)
+    hidden: dict = field(default_factory=dict)      # view_prune measured_only: {'dests': n, 'routes': n} it hid
 
 
 def _peer_state(peer: dict) -> str:
@@ -233,7 +234,7 @@ def view_prune(net: Network, snap: dict, measured_only: bool = False, hide_no_ro
     if not measured_only and not hide_no_route:
         return net
     measured = measured_routes(snap) if measured_only else {}
-    gone = set()
+    gone, unmeasured = set(), set()
     for call, node in net.nodes.items():
         if node.kind != 'dest':
             continue
@@ -241,17 +242,32 @@ def view_prune(net: Network, snap: dict, measured_only: bool = False, hide_no_ro
             gone.add(call)
         elif measured_only and not measured.get(call):
             gone.add(call)
+            unmeasured.add(call)
     for call in gone:
         del net.nodes[call]
-    edges = []
+    edges, routes_hidden = [], 0
     for e in net.edges:
+        way = e.kind in ('best', 'alt', 'check')
         if e.a in gone or e.b in gone:
+            routes_hidden += way and e.b in unmeasured
             continue
-        if measured_only and e.kind in ('best', 'alt', 'check') and e.a not in measured.get(e.b, ()):
+        if measured_only and way and e.a not in measured.get(e.b, ()):
+            routes_hidden += 1
             continue
         edges.append(e)
     net.edges = edges
+    if measured_only:       # user find R83: the switch said nothing when every route was measured
+        net.hidden = {'dests': len(unmeasured), 'routes': routes_hidden}
     return net
+
+
+def measured_note(hidden: dict, tr) -> str:
+    """ the count line's tail with 'only measured routes' on (user find R83): what it hid, or that every route
+    already runs over measured links - before the switch seemed to do nothing """
+    dests, routes = int((hidden or {}).get('dests', 0)), int((hidden or {}).get('routes', 0))
+    if not dests and not routes:
+        return tr('rt_net_measured_all')
+    return tr('rt_net_measured_hidden').format(dests=dests, routes=routes)
 
 
 EDGE_LOCK_MARKS = ('E<', 'E>', 'T')          # the marks of a link that belong on its edge; R/P are per destination

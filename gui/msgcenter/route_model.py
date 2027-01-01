@@ -11,6 +11,7 @@ from typing import List, Optional
 
 from bbs.bbs_constant import STAMP
 from bbs.bbs_path import parse_path_line   # pure (IMPORT_PURE, R62)
+from fnc.line_end import to_cr
 
 ROUTE_MAX_HOPS = 8              # a long forward chain: the origin, '…', the last hops (fits 1280 px with times)
 TIME_FMT_IN = '%Y-%m-%d %H:%M:%S'
@@ -35,7 +36,7 @@ def header_lines(header) -> List[bytes]:
         header = header.encode('ASCII', 'ignore')
     if not isinstance(header, (bytes, bytearray)):
         return []
-    return [line.strip() for line in bytes(header).replace(b'\r\n', b'\r').replace(b'\n', b'\r').split(b'\r')]
+    return [line.strip() for line in to_cr(bytes(header)).split(b'\r')]
 
 
 def path_hops(header) -> List[dict]:

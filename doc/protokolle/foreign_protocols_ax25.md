@@ -87,7 +87,9 @@ answering every repeated I frame with REJ.
   RR without F was polled for ever.
 - *Peer busy (round 41b, AX-S2).* After RNR T1 runs; on expiry PoPT polls (RR P, or RNR P while busy itself,
   S12 / S13). A final RNR means: alive, still busy (RC 0, poll again after T1); a final RR ends the busy state.
-  Up to round 41 PoPT waited for T3 (180 s) when the peer's RR got lost.
+  Up to round 41 PoPT waited for T3 (180 s) when the peer's RR got lost. S16 (REJ sent, both busy) polls on T1
+  and T3 with RNR P and goes to S13 (R83, AX83-2); up to R83 it polled with RR P - as if we were ready again -
+  and went to S11, where the peer's busy state was forgotten.
 - *N2 polls without a final* end in a link reset (SABM) that keeps the data: open frames go out again as new
   ones from N(S) 0 after the UA, the user's send buffer stays, no new session (as the reset after FRMR). Up to
   round 41 the UA went through the connect path, which cleared the send buffer (AX-D3).
@@ -112,6 +114,10 @@ answering every repeated I frame with REJ.
   fresh N(R) there).
 - *T1 and T3 in the same tick.* When T1 has just polled and changed the state, the T3 check of that tick is left
   out: one poll, not two (up to round 40 also in S6 and S14–S16).
+- *T1 stopped is no timeout in the REJ states (R83, AX83-1).* S6, S14 and S15 restart a stopped T1 (nothing
+  outstanding) as the REJ recovery timer; S16 starts it as well (its busy poll). Up to R83 the cron took t1 = 0
+  in S14 / S15 as expired: a poll at once after the own busy change, S11 / S12 instead of S14 / S16, the REJ
+  state lost.
 - Code: `ax25Connection.py` `AX25Conn.set_T1`, `t1_min_s`; `ax25_L3_StateTab.py` `DefaultStat._t1_recovery`
   (S5, S8), `DefaultStat.cron`. Tests: `tests/test_ax25_fbb_live_2212.py` (replay of the
   capture).
@@ -197,7 +203,11 @@ the link up again. PoPT does not, because copies of a UA are real on AXIP: up to
 call again (SABM) and the next copy took the link as a new session and cleared the user's send buffer (Testwache
 AX-D3; decision DEV-Koordination). Two SABM that cross (both call at once): PoPT answers the peer's SABM with UA and
 takes the link at once (2.0 2.4.3.5.2; the 2.2 SDL stays in "awaiting connection" until the UA to its own SABM -
-the same result, the peer has our UA); the peer's UA to ours then comes in S5 and is ignored. Up to round 41 PoPT took the link without a UA (AX-S1). Code: `ax25_L3_StateTab.py` `DefaultStat._rx_UA`,
+the same result, the peer has our UA); the peer's UA to ours then comes in S5 and is ignored. Up to round 41 PoPT took the link without a UA (AX-S1).
+SABM and SABME that cross (R83, AX83-3): modulo 8, the smaller one both can do. The side that sent SABME answers
+the peer's SABM with UA and runs modulo 8; the side that sent SABM leaves the peer's SABME unanswered and waits
+for the UA to its SABM. Two SABME that cross: UA, modulo 128 on both sides. Up to R83 each side took the other's
+command with its own modulus (one side 8, the other 128): the link was up on both sides, nothing passed. Code: `ax25_L3_StateTab.py` `DefaultStat._rx_UA`,
 `S2Aufbau._rx_SABM`, `DefaultStat._ack_stop_t1`, `_busy_poll`, `_n2_reset`; `ax25Connection.py`
 `process_I_frame`. Tests: `tests/test_proto_ax25_spec20.py`, `tests/test_proto_ax25_disturb.py` (DEV-Testwache),
 `tests/test_ax25_r41b.py`.
@@ -383,7 +393,9 @@ extended-sequence-number note commonly used by TNN; Dire Wolf source (public, re
     acknowledges up to N(R)−1.
   - With modulo 8 SREJ is ignored.
   - PoPT **does not offer SREJ in its XID** and never sends SREJ. On its own gaps it sends REJ; thanks to
-    resequencing the peer still only repeats what was lost.
+    resequencing the peer still only repeats what was lost. A poll (I with P) that comes while that REJ still
+    waits for T2 is answered by the REJ itself with F (R83, AX83-4). Up to R83 an RR F replaced the waiting REJ:
+    on a long burst (T2 restarts with every I frame) the REJ never went out, the peer heard only RR F N(R).
 - **Digipeater.** An SABME is passed on like an SABM. Everything after the address field stays byte for byte
   unchanged, so foreign modulo-128 links pass through as well.
 - **Display.** Monitor and MH show SABME and EAX; the port statistics count EAX links.
@@ -428,6 +440,9 @@ public source read). DAMA mark as used by TNN: a master clears bit 0x20 in the S
   - If nothing is heard from the master for `parm_dama_lost_s`, PoPT returns to CSMA or to the next master of the
     list. PoPT switches back to a preferred master only after `parm_dama_back_s` without interruption, so it does
     not flip back and forth.
+  - While the master is active T1 rests (R83, AX83-6): an expiry while the slave waits for the poll sends no poll
+    and uses up no N2. After `parm_dama_lost_s` T1 counts again (CSMA; poll, N2, give up). Up to R83 T1 ran out on
+    an idle send buffer, the slave polled into the silence and counted N2 while the master was quiet.
   - Rejected masters are listed with the reason ("heard, not taken: …").
 - **Master** (`parm_dama_master`), procedure as in TNN:
   - PoPT polls the users of the channel in turn, in order of arrival, one per step. If PoPT has data for a user,

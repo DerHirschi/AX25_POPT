@@ -1,0 +1,33 @@
+# PoPT CLI-Hilfe (onewire, de) - Zeilen <= 79, s. data/help/README.txt
+@short 1-Wire-Fühler (DS18B20): Zustände, Fehler und was hilft
+@see GPIO, AUTOMATION, FERN_GPIO
+Einstellungen > 1-Wire zeigt je Fühler Temperatur und Zustand, lokal und in
+der Fern-GUI gleich. Die Seite folgt den neuen Werten von selbst (im
+Leseintervall). Jeder Fühler wird für sich gelesen: Ein defekter Fühler
+nimmt den anderen ihre Werte nicht.
+Zustände:
+ gefunden          Der Wert ist gültig.
+ Fehler: CRC       Die Prüfsumme stimmt nicht (w1_slave "NO"). Die Daten
+                   kamen gestört an.
+ Fehler: Lesen     Das Lesen scheiterte (meist EIO, so meldet der Kernel
+                   einen CRC-Fehler; sonst Rechte oder Bus weg).
+ Fehler: Wert      In der Datei steht keine Zahl.
+ 85 °C verworfen   85,0 °C ist der Wert nach dem Einschalten oder einem
+                   Reset des DS18B20, ohne Messung. Er gilt nur, wenn der
+                   Fühler vorher schon nahe 85 °C war (5 °C) oder der Wert
+                   dreimal hintereinander kommt.
+ nicht gefunden    Der Fühler fehlt am Bus (abgezogen, Kabel, defekt).
+Ohne gültigen Wert zeigt die Textvariable $1wire-<n> "n/a". Regeln sehen
+keinen Wert und lösen darauf nicht aus. MQTT sendet nur gültige Werte. Die
+Statistik zeigt den Zustand mit Grund, z. B. "error (eio)".
+Was hilft:
+ - Verkabelung prüfen: feste Kontakte, kurze Leitungen, kein Kabel neben
+   Netz- oder Sendeleitungen. Lange Leitungen verdrillt führen.
+ - Pull-up: 4,7 kOhm zwischen Daten und 3,3 V. Bei langen Leitungen oder
+   vielen Fühlern kleiner (z. B. 2,2 kOhm).
+ - Versorgung: Parasitär gespeiste Fühler liefern öfter 85 °C. Besser
+   VDD fest an 3,3 V legen.
+ - Kommt bei einem Fühler immer wieder ein Fehler, obwohl die anderen am
+   selben Bus gut sind: den Fühler tauschen.
+ - "nicht gefunden" nach einem Tausch: der neue Fühler hat eine neue
+   Kennung. "Bus lesen", dann "Fehlende entfernen".

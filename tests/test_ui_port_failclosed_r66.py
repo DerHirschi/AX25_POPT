@@ -31,6 +31,9 @@ NET_NAMES = frozenset((
     # (the four link setters and conn.comp_set stay local only: grey in the remote GUI, KOORDINATION 27.12.)
     'chan.send', 'chan.disconnect', 'chan.disconnect_all', 'chan.linkholder', 'chan.cli_remote',   # commands, operator
     'qso',                                                  # query, operator
+    'qso.history_index',                                    # A12 (PRIO 169, F2): query, admin only
+    'monitor',                  # A12 (KOORDINATION>CORE-271, N172): query, admin, audited, addresses masked
+    'pre.get', 'pre.set',                                   # A12: operator, net_chan + own connection
     'chan.mine',        # query, viewer: G1, the channels of the PRIO 108 rule (SECURITY>CORE-110)
     'chan.connect',     # command, operator: PRIO 108 c, below admin only the account's call with remote_system
     # SECURITY>CORE-116 (R73): the stored converse nicks / personal texts, admin (N172), audited, no addresses
@@ -48,19 +51,48 @@ NET_NAMES = frozenset((
     'rgui.status',
     # SECURITY>DIREWOLF-39 (P182 F6): the GPIO status without pin numbers, viewer, never a program
     'ext.gpio_state',
+    # KOORDINATION R83 N3: the carrier protection's state and the release of a locked port, admin, audited
+    # (Security reads R84)
+    'ext.carrier', 'ext.carrier_release',
+    'gpio.live', 'gpio.remote_sensors',   # snapshot + query, admin, read only (R83 GCV-29, poptGPIO/gpio_ui_port)
     # GUI-315 (user bug, KOORDINATION>CORE-256, Security reads): the own stations' QSO colours only, viewer
     'stat.qso_colors',
+    # R83 user bug (KOORDINATION release, DEV-Security reads in R84): the connect dialog's favourites / history of
+    # the station, operator (viewer nothing), each entry checked - calls, ports, SSIDs, no secret
+    'newconn.lists', 'newconn.favs_store', 'newconn.history_add', 'newconn.history_del', 'newconn.history_clear',
+    # KOORDINATION DW-150 (R83 N2): the TX lock rules of the Dire Wolf ports, admin, audited (Security reads R84)
+    'ext.txlock', 'ext.txlock_set',
+    # PRIO 184 rest b1 (KOORDINATION, sketch DEV-GUI/SKIZZE_P184_REST.md; release of DEV-Security asked before the
+    # pick): the active station text variant of an own station, operator, logged and audited, no addresses
+    'text.variants', 'text.variant_set',
+    # PRIO 184 rest b2 (sketch answer 2: a remote operator or admin counts as there; Security release asked): no
+    # arguments, ends an AFK text variant
+    'text.sysop_active',
+    # PRIO 120 BBS window (cut 1-3, KOORDINATION>BBS-588/590, Security reads R84) and R83 A6: admin, the diagnose
+    # tables over the net (hold log, receive errors, FWDNEG steps); deleting a receive error file and undoing an
+    # automatic route change audited
+    'bbs.hold_log', 'bbs.rx_errors', 'bbs.rx_error_read', 'bbs.rx_error_delete', 'bbs.fwdneg_log',
+    'bbs.route_auto_undo',
 ))
 LINKPROBE = tuple(n for n in NET_NAMES if n.startswith('linkprobe.'))
 PRIO108 = ('chan.send', 'chan.disconnect', 'chan.disconnect_all', 'chan.linkholder', 'chan.cli_remote')
 NET_ROLES = {'alarm.reset': 'operator', 'chan.bell_ack': 'operator', 'chan.set_rnr': 'operator',
+             'ext.carrier': 'admin', 'ext.carrier_release': 'admin',      # KOORDINATION R83 N3
+             'gpio.live': 'admin', 'gpio.remote_sensors': 'admin',     # R83 GCV-29 (KOORDINATION 31.12.)
              'channels': 'viewer', 'ports': 'viewer', 'channel': 'viewer',
              'onewire.available': 'operator', 'onewire.sensors': 'operator', 'gui.own_password_set': 'viewer',
-             'qso': 'operator', 'chan.connect': 'operator', 'chan.mine': 'viewer', **{n: 'operator' for n in PRIO108},
+             'qso': 'operator', 'qso.history_index': 'admin', 'monitor': 'admin', 'pre.get': 'operator',
+             'pre.set': 'operator',
+             'chan.connect': 'operator', 'chan.mine': 'viewer', **{n: 'operator' for n in PRIO108},
              'converse.user_store': 'admin', 'converse.user_store_set': 'admin', 'converse.user_store_del': 'admin',
              **{n: 'admin' for n in LINKPROBE}, 'netrep.list': 'admin', 'netrep.get': 'admin',
              'bbs.mailsrv_state': 'admin', 'rgui.status': 'viewer', 'ext.gpio_state': 'viewer',
-             'stat.qso_colors': 'viewer'}
+             'stat.qso_colors': 'viewer', 'text.variants': 'operator', 'text.variant_set': 'operator',
+             'ext.txlock': 'admin', 'ext.txlock_set': 'admin',     # KOORDINATION DW-150 (R83 N2)
+             **{n: 'operator' for n in NET_NAMES if n.startswith('newconn.')},
+             'text.sysop_active': 'operator',
+             **{n: 'admin' for n in NET_NAMES if n.startswith(('bbs.hold_log', 'bbs.rx_error', 'bbs.fwdneg_log',
+                                                               'bbs.route_auto_undo'))}}
 
 
 def _load_registry():

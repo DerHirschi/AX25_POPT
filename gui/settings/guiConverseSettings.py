@@ -26,6 +26,7 @@ from gui.settings import converse_model as model
 from gui.settings.port_settings.common import show_state, state_color
 from gui.settings.port_settings.radio_ports import radio_cfg_ids
 from gui.settings.settings_base import SettingsTab
+from gui.gui_classes.guiCL_wrap import follow_wrap, set_wrap
 
 _MODES = ('l2', 'l4', 'accept', 'tcp')
 _FALLBACKS = ('', 'l2', 'l4')
@@ -205,7 +206,7 @@ class ConverseSettings(SettingsTab):
         """ U7-8: the host link limits (host_limits), each with its built-in value beside it """
         hint = ttk.Label(parent, text=self._get('cv_limits_hint'), anchor='w', justify='left', wraplength=600)
         hint.grid(row=0, column=0, sticky='we')
-        hint.bind('<Configure>', lambda e: hint.configure(wraplength=max(200, e.width - 8)))
+        follow_wrap(hint, (hint,), lambda w: max(200, w - 8), add=None)
         grid = ttk.Frame(parent)
         grid.grid(row=1, column=0, sticky='w', pady=(6, 0))
         self._limit_vars = {}
@@ -234,7 +235,8 @@ class ConverseSettings(SettingsTab):
         ttk.Button(grid, text=self._get('cv_lim_reset'), command=self.reset_limits).grid(
             row=half + 1, column=0, columnspan=3, sticky='w', pady=(6, 0))
         self._lim_fitting = False
-        parent.bind('<Configure>', lambda _e: self._fit_limits(), add='+')   # only the tab's size (no loop over the grid)
+        # only the tab's size (no loop over the grid)
+        parent.bind('<Configure>', lambda _e=None: self._fit_limits(), add='+')
 
     def _fit_limits(self):
         """ GUI-2-131 (R79 fit at 1200x660, +10 % fonts): the two columns of GUI-2-101 were 13-58 px too wide at the
@@ -272,8 +274,7 @@ class ConverseSettings(SettingsTab):
                 limit = max(120, widest[col] - (-(-excess * widest[col] // share)) - 4) if excess > 0 else 0
                 for name in lst:
                     wrap = limit if limit and own[name] > limit else 0
-                    if int(float(str(name.cget('wraplength') or 0))) != wrap:
-                        name.configure(wraplength=wrap)
+                    set_wrap(name, wrap, room)      # GUI-2-200: never swings (0 = no wrap, as before)
         except (tk.TclError, ValueError):
             pass
 
@@ -387,7 +388,7 @@ class ConverseSettings(SettingsTab):
         scroll = ttk.Scrollbar(frame, orient='vertical', command=self._tree.yview)
         scroll.grid(row=0, column=1, sticky='ns')
         self._tree.configure(yscrollcommand=scroll.set)
-        self._tree.bind('<<TreeviewSelect>>', lambda _e: self._on_select())
+        self._tree.bind('<<TreeviewSelect>>', lambda _e=None: self._on_select())
         # the columns share the width of the list: with wider fonts they were 13-34 px wider than the list and
         # the state cut off unseen (GUI-2 tree fit R45)
         base = [(col, width) for col, _key, width in columns]

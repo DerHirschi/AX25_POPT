@@ -75,8 +75,22 @@ class GuiKeysFit(TestWindow):
                                                                        gen.winfo_height() - gen.winfo_reqheight()))
                             self.assertGreaterEqual(btn.winfo_width(), btn.winfo_reqwidth(), (lang, theme, w))
                             seen += 1
-                        rows += self._dialog_rows('box dialog', gen.open_box_keys(), theme, lang)
+                        box = gen.open_box_keys()
+                        rows += self._dialog_rows('box dialog', box, theme, lang)
+                        from gui.bbs_gui.bbs_settings import box_keys_model as bkm     # R83: the note shows
+                        err = max((box._tr(k) for k in ('bbs_err_k1_range', 'bbs_err_k1_value')), key=len)
+                        box._note.set(max((f'{box._tr(bkm.label_key(k))}: {err} (abc; 1-3650)' for k in bkm.KEYS),
+                                          key=len))     # only with an error: the longest one (worst case)
+                        rows += self._dialog_rows('box dialog note', box, theme, lang)
+                        auto = box.open_auto_changes()          # R83 A6 stage 2: 12 rows, the longest note
+                        auto.show([{'id': i, 'ts': 1766900000 + i, 'target': 'MD9BBS', 'partner': 'MD22BBS',
+                                    'state': ('active', 'kept', 'undone', 'by_hand')[i % 4],
+                                    'reason': ('stuck', 'worse', 'switch_off')[i % 3]} for i in range(1, 13)])
+                        auto._note.set(max((auto._tr(k) for k in ('bbs_ac_err_by_hand', 'bbs_ac_err_failed',
+                                                                  'bbs_ac_err_unknown', 'bbs_ac_no_answer')), key=len))
+                        rows += self._dialog_rows('auto changes', auto, theme, lang)
                         gen._box_keys_win.close()
+                        self.assertIsNone(box._auto_win)
                         route = win._tab_list['routing_settings']           # BBS-267 1: the longer hints
                         win._tabControl.select(route)
                         win.update()
@@ -93,11 +107,12 @@ class GuiKeysFit(TestWindow):
                         part._netx()
                         dlg = part._netx_win              # the longer note of BBS-265 4 shown (worst case)
                         longest = max(('not_capable', 'no_sid'), key=lambda k: len(dlg._tr('bbs_netx_' + k)))
-                        dlg.show_capability({'partners': [{'call': 'MD2BBS', 'capable': False,
-                                                           'sid_known': longest == 'not_capable',
-                                                           'kinds': {'routes': {'seq': 1, 'ts': 1766900000},
-                                                                     'links': {'seq': 2, 'ts': 1766900000}},
-                                                           'throttle': {'last_change': 1766900000}}]})
+                        dlg.show_capability({'box': {'wp_ask': False},      # R83 F5: the hint shown
+                                             'partners': [{'call': 'MD2BBS', 'capable': False,
+                                                            'sid_known': longest == 'not_capable',
+                                                            'kinds': {'routes': {'seq': 1, 'ts': 1766900000},
+                                                                      'links': {'seq': 2, 'ts': 1766900000}},
+                                                            'throttle': {'last_change': 1766900000}}]})
                         # GUI-308 (1): both state lines and the longest line beside 'Send now' (worst case)
                         hint = max(('send_wait', 'send_save_first', 'send_not_sendable', 'sent_none',
                                     'send_failed'), key=lambda k: len(dlg._tr('bbs_netx_' + k)))

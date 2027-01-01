@@ -11,14 +11,17 @@ AX25DeviceERROR, the port thread reopens the device with backoff (parm_dev_recon
 """
 import logging
 import threading
+import time
 from collections import deque
 
 from ax25.ax25_ports.serial_opt import (serial, require_serial, tnc_write_timeout, serial_write_timeout,  # noqa: F401
                                         serial_format_kwargs)  # F5
 
 from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR, log_device_fail, log_close_error
-from ax25.ax25_l2.ax25_6pack import SixPackLink, led_cmd
+from ax25.ax25_l2.ax25_6pack import SixPackLink, TX_STUCK_S, led_cmd
 from .ax25Port import AX25Port, RX_POLL_S
+from . import carrier_guard as cg
+from .carrier_port import CarrierPortMixin, SRC_6PACK
 from .device_reopen import DeviceReopenMixin
 from .ax25Port_Classes import RxBuf
 from cfg.logger_config import logger
@@ -28,7 +31,7 @@ SIXPACK_READ_TIMEOUT = RX_POLL_S    # short: the channel access runs in the read
                                     # R29: the common driver read limit (was 0.05 s)
 
 
-class SixPackSerial(DeviceReopenMixin, AX25Port):
+class SixPackSerial(CarrierPortMixin, DeviceReopenMixin, AX25Port):
     DAMA_TX_FEEDBACK = True     # the TX counter gives the real end of our transmission (DAMA master, P11)
 
     def __init__(self, port_id: int, popt_handler):
@@ -45,9 +48,17 @@ class SixPackSerial(DeviceReopenMixin, AX25Port):
         self.sixpack = SixPackLink(txd=cfg.get('parm_kiss_TXD', 30), persist=cfg.get('parm_kiss_Pers', 80),
                                    slot=cfg.get('parm_kiss_Slot', 40),
                                    full_duplex=bool(cfg.get('parm_kiss_F_Duplex', 0)),
-                                   on_tx_done=self._sixpack_tx_done)
+                                   on_tx_done=self._sixpack_tx_done, tx_stuck_s=self._sixpack_stuck_s())
         self._sixpack_rx = deque()
         self._sixpack_lock = threading.RLock()
+        self._cg_silent_until = None        # R83 N3 stage 2: nothing is written to the TNC before this (monotonic)
+        self._cg_stuck_n = 0
+        self._cg_done_n = 0
+        self._cg_resync = False
+
+    def _sixpack_stuck_s(self) -> float:
+        """ R83 N3: TX_STUCK_S follows parm_carrier_max_s; 0 (protection off) keeps TX_STUCK_S as bookkeeping """
+        return float(cg.carrier_max_s(self._port_cfg) or TX_STUCK_S)
 
     # ------------------------------------------------------------------ device
     def _open_serial(self):
@@ -67,6 +78,8 @@ class SixPackSerial(DeviceReopenMixin, AX25Port):
             with self._sixpack_lock:
                 self._sixpack_rx.clear()
                 self.device.write(self.sixpack.start())     # LEDs, ring setup: also after a restart
+            self._cg_silent_until = None
+            self._cg_start()                                # R83 N3 carrier protection (factory 60 s)
         except Exception as e:
             self._init_failed(self._logTag + f'6PACK serial device {self._port_param[0]} open failed: {e}')
             self._close_handle(final=False)
@@ -78,6 +91,7 @@ class SixPackSerial(DeviceReopenMixin, AX25Port):
             self.sixpack.set_params(txd=cfg.get('parm_kiss_TXD', 30), persist=cfg.get('parm_kiss_Pers', 80),
                                     slot=cfg.get('parm_kiss_Slot', 40),
                                     full_duplex=bool(cfg.get('parm_kiss_F_Duplex', 0)))
+            self.sixpack.tx_stuck_s = self._sixpack_stuck_s()
 
     def _reset_rx(self):
         with self._sixpack_lock:
@@ -124,8 +138,10 @@ class SixPackSerial(DeviceReopenMixin, AX25Port):
         device = self.device
         if device is None:
             raise AX25DeviceERROR('no serial device', self)
+        self._cg_round()
         with self._sixpack_lock:
-            self._write(self.sixpack.poll())
+            if not self._cg_silent():
+                self._write(self.sixpack.poll())
         try:
             try:
                 to_read = max(1, int(device.in_waiting))
@@ -145,13 +161,16 @@ class SixPackSerial(DeviceReopenMixin, AX25Port):
                 buf.tnc_channel = int(ch)
                 self._sixpack_rx.append(buf)
             # the DCD may have dropped right now: channel access at once, not after the next read
-            self._write(self.sixpack.poll())
+            if not self._cg_silent():
+                self._write(self.sixpack.poll())
         return self._sixpack_rx.popleft() if self._sixpack_rx else None
 
     # ------------------------------------------------------------------ TX
     def _tx_device(self, frame, tnc_channel=0):
         if self.device is None:
             raise AX25DeviceERROR('no serial device', self)
+        if self._cg_hold(frame):                # R83 N3: trip, pause or locked - dropped, T1 repeats it
+            return
         with self._sixpack_lock:
             dropped = self.sixpack.queue_tx(frame.data_bytes, tnc_channel)
             self._write(self.sixpack.poll())
@@ -178,3 +197,52 @@ class SixPackSerial(DeviceReopenMixin, AX25Port):
     def sixpack_snapshot(self) -> dict:
         with self._sixpack_lock:
             return self.sixpack.snapshot(self.tnc_channel)
+
+    # ------------------------------------------------------------------ carrier protection (R83 N3)
+    def _cg_source(self) -> str:
+        return SRC_6PACK            # the TX counter of the link: always there
+
+    def _cg_silent(self) -> bool:
+        until = self._cg_silent_until
+        return until is not None and time.monotonic() < until
+
+    def _cg_poll_source(self, guard):
+        """ the trip comes from the link's own TX_STUCK_S (= parm_carrier_max_s): no TX counter back for so long.
+            Its reset of tx_pending is bookkeeping, no PTT off: the carrier counts as ended only when the TNC
+            reports a finished packet (TX counter + 1) or answers the resync after stage 2 """
+        ch = int(getattr(self, 'tnc_channel', 0) or 0)
+        with self._sixpack_lock:
+            if self._cg_silent_until is not None and not self._cg_silent():
+                self._cg_silent_until = None
+                self._write(self.sixpack.start())      # stage 2: resync after the silence, the port stays open
+                self._cg_resync = True
+                logger.warning(f"Port {self.port_id}: carrier protection: 6PACK resync after the silence")
+            snap = self.sixpack.snapshot(ch)
+            stuck = int(self.sixpack.stats.get('tx_stuck', 0))
+        if stuck > self._cg_stuck_n:
+            self._cg_stuck_n = stuck
+            if guard.stuck(self.sixpack.tx_stuck_s):
+                self._cg_done_n = snap['tx_done']
+                self._cg_resync = False
+            return
+        if guard.state()['state'] == cg.ST_CHECK and (snap['tx_done'] > self._cg_done_n
+                                                      or (self._cg_resync and snap['synced'])):
+            guard.ptt(False)
+
+    def _cg_drop_waiting(self):
+        """ stage 1: the frames still in the link's queue of our channel are dropped (count in the log) """
+        ch = int(getattr(self, 'tnc_channel', 0) or 0)
+        with self._sixpack_lock:
+            queue = self.sixpack.ch[ch].queue
+            dropped = len(queue)
+            queue.clear()
+        if self._cg is not None:
+            self._cg.dropped += dropped
+
+    def _cg_device_release(self):
+        """ stage 2: PoPT says nothing on the line for half the check time (no LED watchdog either) - the TNC ends
+            the transmission by itself (spec) -, then a resync (_cg_poll_source); the port stays open.
+            Not tried on hardware (R83) """
+        self._cg_silent_until = time.monotonic() + cg.CHECK_S / 2
+        logger.warning(f"Port {self.port_id}: carrier protection stage 2: 6PACK silent for {cg.CHECK_S / 2:g} s, "
+                       f"then resync")

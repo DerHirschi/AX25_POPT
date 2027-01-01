@@ -210,7 +210,7 @@ def _set_web(user_db, base_call, password, role, notes=None) -> str:
     if error:
         return error
     watch = FileWatch([CFG_user_db_json])
-    error = rights_manager.set_gui_access(base_call, role, password, user_db=user_db)
+    error = rights_manager.set_gui_access(base_call, role, password, user_db=user_db, by='console')
     password = None     # noqa: F841  (B: no reference kept)
     if error:
         return f'web: {SYSWEB_ERRORS.get(error, error)}'
@@ -242,7 +242,7 @@ def clear_web_access(call: str, user_db=None, notes=None) -> str:
     if error:
         return error
     watch = FileWatch([CFG_user_db_json])
-    error = rights_manager.set_gui_access(base_call, '', user_db=user_db)
+    error = rights_manager.set_gui_access(base_call, '', user_db=user_db, by='console')
     if error:
         return f'web: {SYSWEB_ERRORS.get(error, error)}'
     _save_now(user_db)

@@ -23,6 +23,7 @@ import time
 
 from ax25.ax25_ft.ft_fmt import fmt_size
 from cfg.ft_cfg import MAX_CALLS, PB_MAX_DEST, PB_MAX_TYPES, RANGES, base_call, dest_entries, normalize_ft_cfg, tx_path
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 BAR_CELLS = 10
 STATE_KEYS = {'provisional': 'ft_pb_st_provisional', 'active': 'ft_pb_st_active'}
@@ -158,7 +159,7 @@ def received_rows(state: dict, get) -> dict:
     for r in (state or {}).get('received') or ():
         call, name = str(r.get('call', '')), str(r.get('name', ''))
         stamp = float(r.get('time') or 0)
-        when = time.strftime('%d.%m. %H:%M', time.localtime(stamp)) if stamp > 0 else ''
+        when = date_fmt.strftime('%d.%m. %H:%M', time.localtime(stamp)) if stamp > 0 else ''
         rows[f'{call}/{name}'] = (call, name, fmt_size(r.get('size'), get), when)
     return rows
 
@@ -194,7 +195,7 @@ def own_rows(state: dict, get) -> dict:
         fid = ids.get(name)
         owner = str(f.get('owner') or '')       # R72 PRIO 110: a user's broadcast (FS PACSAT) shows its call
         rows[name] = (f'{name} ({owner})' if owner else name, f'0x{fid:04X}' if fid is not None else get('ft_pb_id_wait'), fmt_size(f.get('size'), get),
-                      time.strftime('%d.%m. %H:%M', time.localtime(stamp)) if stamp > 0 else '')
+                      date_fmt.strftime('%d.%m. %H:%M', time.localtime(stamp)) if stamp > 0 else '')
     return rows
 
 

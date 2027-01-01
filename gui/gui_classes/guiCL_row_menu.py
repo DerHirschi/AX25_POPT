@@ -154,8 +154,26 @@ class RowMenu:
 
     def _post(self, iid, column, x_root, y_root):
         self.last_iid = iid
+        self._shown_at = (iid, column)
         menu = self.build(iid, column)
+        # P149: a line greyed until the core answered (userdb_known) comes alive in the open menu
+        from gui.UserDB import userdb_known
+        userdb_known.on_answer(self._answer_came)
         popup_menu(menu, x_root, y_root)
+
+    def _answer_came(self):
+        """ P149: an answer changed what a line may do - the menu drawn again while it is open, else nothing """
+        try:
+            open_now = bool(self._menu.winfo_ismapped())
+        except tk.TclError:
+            open_now = False
+        if not open_now:
+            from gui.UserDB import userdb_known
+            userdb_known.off_answer(self._answer_came)
+            return
+        iid, column = getattr(self, '_shown_at', ('', ''))
+        if iid and self._tree.exists(iid):
+            self.build(iid, column)
 
     def _popup(self, event):
         iid = self._tree.identify_row(event.y)
@@ -259,6 +277,19 @@ def open_userdb(gui_root, call: str):
     call = str(call or '').strip().rstrip('*').upper()
     if call:
         gui_root.toplevel_manager.open_user_db_win(ent_key=call)
+
+
+def userdb_known(gui_root, call) -> bool:
+    """ P149 (user): the call (or its base call) has a User-DB entry - from the main window's cache, never waiting;
+        unknown or not answered yet: False (gui/UserDB/userdb_known.py) """
+    from gui.UserDB import userdb_known as _known
+    return _known.known(gui_root, call)
+
+
+def userdb_entry(gui_root, column: str) -> tuple:
+    """ P149: the row menu entry 'In User-DB anzeigen' on a call column - greyed when the call has no entry """
+    return ('action', 'rm_open_userdb', lambda call: open_userdb(gui_root, call), column,
+            lambda values: userdb_known(gui_root, values.get(column)))
 
 
 def open_station_monitor(gui_root, call: str):

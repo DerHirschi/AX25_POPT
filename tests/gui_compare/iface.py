@@ -176,7 +176,7 @@ class IfaceDrive:
         self.root.after(50, lambda: self._wait(name, way, box, t0))
 
 
-def compare(cat: dict, local: dict, remote: dict) -> dict:
+def compare(cat: dict, local: dict, remote: dict, has_standing: bool = False) -> dict:
     """ {'name way': (verdict, detail)}: same | shape (type and keys equal, value differs) | refused (local_only
     refused remotely, as it must) | masked (a listed wanted mask, masks.py) | leak (a listed mask shows the plain
     value) | diff | error (both failed) """
@@ -188,7 +188,7 @@ def compare(cat: dict, local: dict, remote: dict) -> dict:
         name = key.split(' ')[0]
         lo = cat.get(name, {}).get('local_only')
         from gui_compare import masks
-        mask = masks.query_verdict(name, a, b)
+        mask = masks.query_verdict(name, a, b, has_standing)
         remote_masked = '***' in b.get('value', '') and '***' not in a.get('value', '')
         if mask == 'leak':
             verdict = 'leak'

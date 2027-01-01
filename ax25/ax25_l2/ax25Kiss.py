@@ -162,8 +162,10 @@ class Kiss:
 
         # one INFO line (TXD/Pers/... are in the port init line), TNC commands at DEBUG
         fcs_note = ' (Direwolf default)' if port_cfg.get('parm_kiss_fcs_mode', 'auto') == 'off' else ''
-        logger.info(f"Port {self._port_id}: KISS init, enabled={self.is_enabled}, tnc_ch={self._tnc_ch}, "
-                    f"fcs={self._fcs_mode.upper()}{fcs_note}, smack={self._smack_mode}, set_params={self.set_param}")
+        # DIREWOLF-74: a codec only (the TNC2 emulator, built new at each client) sends nothing - DEBUG there
+        log = logger.info if port_cfg.get('parm_kiss_log_init', True) else logger.debug
+        log(f"Port {self._port_id}: KISS init, enabled={self.is_enabled}, tnc_ch={self._tnc_ch}, "
+            f"fcs={self._fcs_mode.upper()}{fcs_note}, smack={self._smack_mode}, set_params={self.set_param}")
         logger.debug(f"Port {self._port_id}: KISS start_cmd={self._START_TNC_KISS} end_cmd={self._END_TNC_KISS}")
 
     def reset_link(self):

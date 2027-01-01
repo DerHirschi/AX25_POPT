@@ -1,6 +1,6 @@
 """
 Testwache P99 B GPIO (KOORDINATION): blind spec tests for TX_BESTAETIGUNG 5c "second source: GPIO" and
-doc/direwolf_dcd_gpio.md (feature/direwolf-p99-gpio, steps 1, 2, 4). Synthetic, no real pin: a false GPIO kernel
+doc/anleitungen/direwolf_dcd_gpio.md (feature/direwolf-p99-gpio, steps 1, 2, 4). Synthetic, no real pin: a false GPIO kernel
 (opener / ioctl / reader / selector) that writes every ioctl down - so it also proves that nothing is ever set
 as output, with a bias or written. Points: edges and debounce, active high / low, hold, parm_dcd_source
 dw_lines|gpio|off, the pin check (bus, PoPT GPIO tool, Dire Wolf's PTT / DCD GPIO, another port, EBUSY), the

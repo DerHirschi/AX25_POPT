@@ -449,7 +449,10 @@ applied leaves the cursor where it was, and the next fetch is a full one again (
     level by default** – the sysop gives it to whom he wants (KOORDINATION 2026-12-25; before: "extended by
     default", no longer valid). The switch in the BBS settings is off by default (E8). `UDB PRIVAT` may be used
     by anyone whose call is proven; an objection (ON) is written to the user DB at once – if that fails the
-    user gets an error line and the objection is not reported as kept (SECURITY-334 SOLL 2).
+    user gets an error line and the objection is not reported as kept (SECURITY-334 SOLL 2). Not proven: a
+    Telnet guest and a Telnet login with access "call only" (no password), also behind a local link, unless the
+    BBS password login passed. `UDB PRIVAT OFF` only after the BBS login and only if a BBS password is stored
+    for the call (handbook; E12.76, R83 – before, OFF without a stored password was allowed unchecked).
 - **Never sent:** passwords and hashes, rights, lock, Telnet/GUI/web access, PRP options, AXIP, system profile, station type `SYSOP`;
   private notes, own C text, statistics, source and time as fields of their own (they only travel as `@…`).
   The receiver checks the field list itself and does not trust the sender.

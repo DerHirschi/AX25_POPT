@@ -9,19 +9,27 @@ from ax25.ax25_util.ax25monitor import eax_mon_view
 from cfg.popt_config import POPT_CFG
 from fnc.mon_decode import payload_text
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab
-from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, station_monitor_entry
+from gui.gui_classes import call_menu
+from gui.gui_classes.guiCL_row_menu import RowMenu, station_monitor_entry, userdb_entry
 from gui.guiMain.mon_filter_model import only_call_config
-from gui.guiMain.ui_access import core_query, mirror_of, snapshot
+from gui.guiMain.ui_access import core_query, mirror_of, remote, snapshot
 
 DIST_CALLS_MAX = 200        # userdb.distance takes at most so many calls a query (DEV-UserDB, USERDB-67)
 
 
-def batch_lookups(owner, calls) -> tuple:
+def batch_lookups(owner, calls, confs=()) -> tuple:
     """ S2 (GUI-177): ({call: km or None}, {calls in DX alarm}) for a monitor batch - the distances over
         userdb.distance (one query per DIST_CALLS_MAX calls), the DX alarm from the snapshot mh_recent (the
-        stations heard last; refreshed every 2 s). Empty without an answer: the rows show no km, no DX icon """
+        stations heard last; refreshed every 2 s). Empty without an answer: the rows show no km, no DX icon.
+        A12 (GUI-2-178): the remote GUI takes the distances the core put into each monitor entry ('mon_dist',
+        core.ui_port.dualport.mon_distances) - no query waited for in the Tk thread per tree update """
     calls = sorted({str(c).upper() for c in calls if c})
     dist = {}
+    if remote(owner):
+        for conf in confs:
+            for call, km in (conf.get('mon_dist') or {}).items():
+                dist.setdefault(str(call).upper(), km)
+        calls = ()
     for i in range(0, len(calls), DIST_CALLS_MAX):
         got = core_query(owner, 'userdb.distance', calls=calls[i:i + DIST_CALLS_MAX])
         if got:
@@ -121,7 +129,8 @@ class MonitorTreeFrame(ttk.Frame):
         self._row_menu = RowMenu(self._mon_tree, (
             ('copy', 'rm_copy_from', 'from'), ('copy', 'rm_copy_to', 'to'), ('copy', 'rm_copy_via', 'via'),
             ('copy', 'rm_copy_data', 'data'), ('copy_rows', 'rm_copy_rows'), ('sep',),
-            ('action', 'rm_open_userdb', lambda call: open_userdb(self._gui_root, call), 'from'),
+            *call_menu.call_entries(self._gui_root, 'from', ('connect', 'route')),           # PRIO 149 stage 2
+            userdb_entry(self._gui_root, 'from'),           # P149: greyed for a call without entry
             ('action', 'rm_filter_call', self._filter_only_call, 'from'),
             station_monitor_entry(self._gui_root, 'from'),
         ), self._getTabStr)
@@ -194,7 +203,7 @@ class MonitorTreeFrame(ttk.Frame):
             (fm_call_filter and conf.get('from_call_str', '') not in fm_call_filter) or
             (to_call_filter and conf.get('to_call_str', '') not in to_call_filter))]
         distances, dx_calls = batch_lookups(self._gui_root, [c.get(k) for c in shown
-                                                             for k in ('from_call_str', 'to_call_str')]) \
+                                                             for k in ('from_call_str', 'to_call_str')], shown) \
             if shown else ({}, set())
         for ax25pack_conf in shown:
             from_call = ax25pack_conf.get('from_call_str', '')

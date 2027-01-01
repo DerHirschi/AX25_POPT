@@ -35,7 +35,9 @@ class TestDigiPathElements(unittest.TestCase):
         with LogCapture() as cap:
             self.rx(['WIDE1-1-X', 'WIDE2-1'])
         self.assertFalse([r for r in cap.records if r.levelname in ('ERROR', 'WARNING')])
-        self.assertEqual(self.port.sent[0]['add_str'], 'APRS WIDE1-1-X MD9DIG*')
+        # digipeater.md 5.2 (CORE-337 DG83-4): the invalid element is the first one without H - nothing behind it
+        # is ours (before: 'WIDE1-1-X MD9DIG*', H behind an unrepeated element)
+        self.assertEqual(self.port.sent, [])
 
 
 if __name__ == '__main__':

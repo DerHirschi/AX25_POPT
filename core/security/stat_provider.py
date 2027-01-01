@@ -4,22 +4,24 @@
 
     Read only. Sources: the published snapshot of the security worker (memory: hours since start, active
     bans, traffic) and the archive (core/security/store.py: hours, actions, events - blocking file reads,
-    so only in the hub thread, never in the Tk thread). Sysop area (public = False). Hosts appear only
-    masked (cfg/log_helpers.mask_host), also in tables, events and therefore in the CSV export.
+    so only in the hub thread, never in the Tk thread). Sysop area (public = False). KOORDINATION R83 point 6:
+    hosts plain like the Security Center (the local window); masked for a remote client without standing
+    (core/statistics/stats_ui_port, the 'host' columns; the answer's redaction, the 'host' argument of an event)
+    and in every export (core/statistics/audit.export_event: the CSV, the audit file, the CLI lines).
     Agreed with DEV-Statistik: DEV-Statistik/berichte/ABSTIMMUNG_SECURITY_ANBIETER.md
 """
 import logging
 import time
 from datetime import datetime
 
-from cfg.log_helpers import log_throttled, mask_host
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from core.security.stats import GROUP_IDS, NOT_COUNTED, group_of
 from core.security.traffic import split_key
 from core.statistics.periods import bucket_of, bucket_seconds, bucket_starts
 from core.statistics.provider import StatProvider
-from core.statistics.types import (ColumnDef, Entity, Event, Kpi, MetricDef, PanelDef, Series, SeriesSet,
-                                   Snapshot, Table, TableDef, ViewDef)
+from core.statistics.types import (ROW_MANUAL, ROW_NO_SERVICE, TOTAL_KEY_SEP, ColumnDef, Entity, Event, Kpi, MetricDef,
+                                   PanelDef, Series, SeriesSet, Snapshot, Table, TableDef, ViewDef)
 try:
     from core.statistics.types import Condition     # hub contract C6 (feature/statistik 20d76c23)
 except ImportError:                                 # older hub: no states NOW
@@ -296,7 +298,8 @@ class SecurityStatProvider(StatProvider):
             total = sum(counts.values())
             rows = [[kind, group_of(kind), n, round(n / total * 100.0, 2) if total else 0.0]
                     for kind, n in sorted(counts.items(), key=lambda kv: -kv[1])]
-            return Table('kinds', rows[:limit], total=['Total', '', total, 100.0 if total else 0.0])
+            # WEB-76 (user): no total row - the KPI events of the overview shows the same sum (same filter)
+            return Table('kinds', rows[:limit])
         if table_id == 'services':
             counts = self._service_counts(self._hours(start, end))
             acts = {}
@@ -309,7 +312,7 @@ class SecurityStatProvider(StatProvider):
                     continue
                 ev, con = counts.get(service, (0, 0))
                 al, bn = acts.get(service, (0, 0))
-                rows.append([_label(service) if service else '-', ev, con, al, bn])
+                rows.append([_label(service) if service else ROW_NO_SERVICE, ev, con, al, bn])     # WEB-76
             rows.sort(key=lambda r: (-r[1], r[0]))
             total = ['Total'] + [sum(r[i] for r in rows) for i in range(1, 5)]
             return Table('services', rows[:limit], total=total)
@@ -323,7 +326,7 @@ class SecurityStatProvider(StatProvider):
                     continue
                 rows.append([datetime.fromtimestamp(rec.get('t', 0)).strftime('%Y-%m-%d %H:%M:%S'), _label(service),
                              rec.get('action') or '', rec.get('call') or '',
-                             mask_host(rec.get('ip')) if rec.get('ip') else ''])
+                             str(rec.get('ip') or '')])
             return Table('audit', rows[:limit], total=[f'Total {len(rows)}', '', '', '', ''])
         if table_id == 'login_waits':
             if not self._is_now(end):
@@ -335,7 +338,11 @@ class SecurityStatProvider(StatProvider):
         if table_id == 'ban_rules':
             counts = {}
             for rec in self._actions(start, end, ('ban',)):
-                ent = counts.setdefault(rec.get('rule') or rec.get('source') or 'manual', [0, 0])
+                # WEB-76: a ban without rule - by hand (source 'manual', the default of admin / CLI) or of no
+                # source - is the labelled row ROW_MANUAL, not the raw 'manual'
+                source = rec.get('source') or ''
+                key = rec.get('rule') or (source if source not in ('', 'manual') else ROW_MANUAL)
+                ent = counts.setdefault(key, [0, 0])
                 ent[0] += 1
                 ent[1] += 1 if not rec.get('until') else 0
             rows = [[rule, n, perm] for rule, (n, perm) in sorted(counts.items(), key=lambda kv: -kv[1][0])]
@@ -378,10 +385,14 @@ class SecurityStatProvider(StatProvider):
         rows = []
         for ip, (num, services) in sorted(counts.items(), key=lambda kv: -kv[1][0])[:limit]:
             state = ('yes' if sec.is_banned(ip) else 'no') if now else ''     # all bans, also networks
-            rows.append([mask_host(ip), num, ', '.join(_label(s) for s in sorted(services) if s), state])
-        # cut: only the newest records were counted, the total says so
-        total = ['Total' if not cut else f'Total (newest {read - 1} events)', sum(r[1] for r in rows), '', '']
-        return Table('top_hosts', rows, total=total)
+            rows.append([str(ip), num, ', '.join(_label(s) for s in sorted(services) if s), state])
+        # WEB-76 (user): the sum of the shown top hosts only - labelled as such ("Summe der Top N"), translated; cut:
+        # only the newest records were counted, the label says so
+        if not rows:
+            return Table('top_hosts', rows)
+        label = (TOTAL_KEY_SEP.join(('stat_sec_top_sum', str(len(rows)))) if not cut else
+                 TOTAL_KEY_SEP.join(('stat_sec_top_sum_cut', str(len(rows)), str(read - 1))))
+        return Table('top_hosts', rows, total=[label, sum(r[1] for r in rows), '', ''])
 
     def kpis(self, start, end):
         hours = self._hours(start, end)
@@ -408,7 +419,7 @@ class SecurityStatProvider(StatProvider):
         out = []
         for rec in self._actions(start, end, want):
             action = rec.get('action')
-            host = mask_host(rec.get('key') if action == 'ban' else rec.get('ip'))
+            host = str((rec.get('key') if action == 'ban' else rec.get('ip')) or '')
             args = {'host': host, 'rule': rec.get('rule') or '', 'service': rec.get('service') or ''}
             if action == 'ban':
                 args['permanent'] = not rec.get('until')

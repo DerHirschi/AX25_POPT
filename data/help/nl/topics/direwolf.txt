@@ -18,4 +18,4 @@ GPIO-automatisering of van een regel, PTT/DCD-pin van Dire Wolf, pin van een
 andere poort. Is hij bij de start toch bezet, dan neemt de poort de
 DCD-regels van Dire Wolf; het beveiligingscentrum noemt poort, pin en reden.
 Nooit 5 V of 12 V direct op een pin: gebruik een optocoupler, zie de
-handleiding doc/direwolf_dcd_gpio.md.
+handleiding doc/anleitungen/direwolf_dcd_gpio.md.

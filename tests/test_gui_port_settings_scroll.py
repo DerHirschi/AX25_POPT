@@ -144,6 +144,12 @@ class TestTabFitsWithoutScrolling(_Tk):
         for typ in ('KISSTCP', 'DIREWOLF', 'TELNET'):
             with self.subTest(typ=typ):
                 top = self.window(1300, 1300)
+                # R83 (Mac, Win VM 1536x864): the window manager keeps a window on a lower screen (634 px body);
+                # only a window that got its 1300 px tells (xvfb has no window manager: there it always does)
+                top.update()
+                if top.winfo_height() < 1300:
+                    self.skipTest(f'the window got {top.winfo_height()} px of 1300 (screen '
+                                  f'{self.root.winfo_screenheight()} px)')
                 tab = self.tab_in(top, typ)
                 self.assertGreater(tab._body.winfo_height(), 1000)
                 top.destroy()

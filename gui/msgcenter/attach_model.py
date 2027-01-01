@@ -30,6 +30,7 @@ from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from gui.guiMain import ui_access
 from gui.guiMain.ui_access import snapshot_version   # S3.4a: the version from the event stream
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 HELP_TOPIC = 'attachments'  # data/help/<lang>/topics/attachments.txt: both windows (send and receive)
 FILES = 'bbs.attach_files'
@@ -63,7 +64,7 @@ def fmt_time(epoch) -> str:
     if not isinstance(epoch, (int, float)) or isinstance(epoch, bool) or epoch <= 0:
         return ''
     try:
-        return time.strftime(TIME_FMT, time.localtime(epoch))
+        return date_fmt.strftime(TIME_FMT, time.localtime(epoch))
     except (OverflowError, OSError, ValueError):
         return ''
 

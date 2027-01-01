@@ -27,7 +27,8 @@ ATTR = {('aprs_ui', 'query'), ('aprs_ui', 'query_paged')}
 # facade names too general to follow across files (a dict's get, a widget's update ...)
 GENERIC = {'get', 'query', 'run', 'call', 'update', 'set', 'items', 'values', 'keys', 'read', 'load', 'refresh',
            'show', 'close', 'fill', 'build', 'value', 'state', 'name', 'tasker', 'apply', 'save', 'check', 'open',
-           'text', 'rows', 'data', 'page', 'list', '_ask', '_query', '_get', 'ask', 'get_entry'}
+           'text', 'rows', 'data', 'page', 'list', '_ask', '_query', '_get', 'ask', 'get_entry',
+           'after'}       # Tk's widget.after: a nested callback named after (userdb_access) made every .after() look blocking
 
 # audit R79 (AUDIT_BLOCKIERENDE_ABFRAGEN_R79.md): (file, function with the loop, what it calls) -> audit item
 ALLOWED = {

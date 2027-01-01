@@ -32,6 +32,12 @@ _DE_EN = {
     'cli_rule_head': ('Regeln mit CLI-Auslöser (RULE FIRE <Befehl>):', 'Rules with a CLI trigger (RULE FIRE <command>):'),
     'cli_rule_radio': ('(Funk)', '(radio)'),
     'cli_rule_fired': ('{} ausgelöst: {} Regel(n), sie laufen im nächsten Takt.', '{} fired: {} rule(s), they run in the next tick.'),
+    # E13.50: the refusals of RULE FIRE (automation/rule_api.fire_cli codes)
+    'cli_rule_rs_no_right': ('kein Sysop-Recht', 'no sysop right'),
+    'cli_rule_rs_bad_command': ('Befehl: 1-12 Buchstaben/Ziffern', 'command: 1-12 letters/digits'),
+    'cli_rule_rs_no_core': ('keine Regel-Automatik', 'no rule core'),
+    'cli_rule_rs_no_rule': ('keine eingeschaltete Regel mit diesem Befehl', 'no switched-on rule with this command'),
+    'cli_rule_rs_busy': ('zu viele Ereignisse, gleich noch einmal', 'too many events, try again'),
     'cli_rule_refused': ('Nicht ausgelöst: {}', 'Not fired: {}'),
     'cli_rule_usage': ('RULE oder RULE FIRE <Befehl> - siehe HELP RULE', 'RULE or RULE FIRE <command> - see HELP RULE'),
     'cli_line_too_long': ('Befehlszeile zu lang.', 'Command line too long.'),
@@ -174,6 +180,17 @@ _DE_EN = {
     'stx_save_err': ('Station {}: Die Textvarianten haben Fehler (Reiter „Textvarianten“). Es wurde nichts '
                      'gespeichert.',
                      'Station {}: the text variants have errors (tab "Text variants"). Nothing was saved.'),
+    # PRIO 184 (rest b2): the AFK variant - Settings > Station > Texts > Ports & schedule
+    'stx_afk': ('AFK', 'AFK'),
+    'stx_afk_min': ('min', 'min'),
+    'stx_afk_tip': ('Diese Variante setzt PoPT, wenn so viele Minuten keine Taste und keine Maus in einem '
+                    'PoPT-Fenster benutzt wurde (auch Fern-GUI). Bei der nächsten Eingabe gilt wieder die Variante '
+                    'von vorher. DX-Modus und Automation haben Vorrang. Ohne GUI kein AFK. „-“ = aus.',
+                    'PoPT sets this variant after that many minutes without a key or the mouse in a PoPT window '
+                    '(remote GUI too). With the next input the variant from before is back. DX mode and '
+                    'automation come first. No GUI, no AFK. "-" = off.'),
+    'stx_err_afk_variant': ('AFK: Variante fehlt', 'AFK: variant missing'),
+    'stx_err_afk_min': ('AFK: {}–{} min', 'AFK: {}–{} min'),
 }
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
@@ -268,6 +285,28 @@ _TR = {
     'cli_rule_head': ('Regels met CLI-trigger (RULE FIRE <opdracht>):', 'Règles avec déclencheur CLI (RULE FIRE <commande>) :', 'Pravidla se spouštěčem CLI (RULE FIRE <příkaz>):', 'Reguły z wyzwalaczem CLI (RULE FIRE <polecenie>):', 'Regras com gatilho CLI (RULE FIRE <comando>):', 'Regole con trigger CLI (RULE FIRE <comando>):', 'Правила с CLI-триггером (RULE FIRE <команда>):', 'Правила з CLI-тригером (RULE FIRE <команда>):', 'Reglas con disparador CLI (RULE FIRE <comando>):'),
     'cli_rule_radio': ('(radio)', '(radio)', '(rádio)', '(radio)', '(rádio)', '(radio)', '(радио)', '(радіо)', '(radio)'),
     'cli_rule_fired': ('{} gestart: {} regel(s), ze lopen in de volgende tik.', '{} déclenché : {} règle(s), au prochain cycle.', '{} spuštěno: {} pravidel, běží v dalším taktu.', '{} wyzwolono: {} reguł(y), ruszą w następnym takcie.', '{} disparado: {} regra(s), correm no próximo ciclo.', '{} attivato: {} regola/e, partono al prossimo ciclo.', '{} запущено: правил {}, сработают в следующем такте.', '{} запущено: правил {}, спрацюють у наступному такті.', '{} disparado: {} regla(s), corren en el próximo ciclo.'),
+    'cli_rule_rs_no_right': ('geen sysop-recht', 'pas de droit sysop', 'chybí právo sysop', 'brak prawa sysop',
+                             'sem direito de sysop', 'nessun diritto sysop', 'нет права sysop', 'немає права sysop',
+                             'sin derecho de sysop'),
+    'cli_rule_rs_bad_command': ('opdracht: 1-12 letters/cijfers', 'commande : 1-12 lettres/chiffres',
+                                'příkaz: 1-12 písmen/číslic', 'polecenie: 1-12 liter/cyfr',
+                                'comando: 1-12 letras/dígitos',
+                                'comando: 1-12 lettere/cifre', 'команда: 1-12 букв/цифр', 'команда: 1-12 літер/цифр',
+                                'comando: 1-12 letras/dígitos'),
+    'cli_rule_rs_no_core': ('geen regelautomaat', 'pas de moteur de règles', 'žádné jádro pravidel',
+                            'brak silnika reguł',
+                            'sem motor de regras', 'nessun motore di regole', 'нет ядра правил', 'немає ядра правил',
+                            'sin motor de reglas'),
+    'cli_rule_rs_no_rule': ('geen ingeschakelde regel met deze opdracht', 'aucune règle active avec cette commande',
+                            'žádné zapnuté pravidlo s tímto příkazem', 'brak włączonej reguły z tym poleceniem',
+                            'nenhuma regra ligada com este comando', 'nessuna regola attiva con questo comando',
+                            'нет включённого правила с этой командой', 'немає увімкненого правила з цією командою',
+                            'ninguna regla activa con este comando'),
+    'cli_rule_rs_busy': ('te veel gebeurtenissen, probeer opnieuw', "trop d'événements, réessayez",
+                         'příliš mnoho událostí, zkuste znovu', 'zbyt wiele zdarzeń, spróbuj ponownie',
+                         'demasiados eventos, tente de novo', 'troppi eventi, riprova',
+                         'слишком много событий, повторите',
+                         'забагато подій, спробуйте ще', 'demasiados eventos, inténtelo de nuevo'),
     'cli_rule_refused': ('Niet gestart: {}', 'Non déclenché : {}', 'Nespuštěno: {}', 'Nie wyzwolono: {}', 'Não disparado: {}', 'Non attivato: {}', 'Не запущено: {}', 'Не запущено: {}', 'No disparado: {}'),
     'cli_rule_usage': ('RULE of RULE FIRE <opdracht> - zie HELP RULE', 'RULE ou RULE FIRE <commande> - voir HELP RULE', 'RULE nebo RULE FIRE <příkaz> - viz HELP RULE', 'RULE lub RULE FIRE <polecenie> - zob. HELP RULE', 'RULE ou RULE FIRE <comando> - ver HELP RULE', 'RULE o RULE FIRE <comando> - vedi HELP RULE', 'RULE или RULE FIRE <команда> - см. HELP RULE', 'RULE або RULE FIRE <команда> - див. HELP RULE', 'RULE o RULE FIRE <comando> - ver HELP RULE'),
     'cli_line_too_long': ('Opdrachtregel te lang.', 'Ligne de commande trop longue.', 'Příkazový řádek je příliš dlouhý.', 'Linia polecenia za długa.', 'Linha de comando muito longa.', 'Riga di comando troppo lunga.', 'Командная строка слишком длинная.', 'Командний рядок задовгий.', 'Línea de comandos demasiado larga.'),
@@ -736,6 +775,41 @@ _TR = {
                      'Станція {}: у варіантах текстів є помилки (вкладка «Варіанти текстів»). Нічого не збережено.',
                      'Estación {}: las variantes de texto tienen errores (pestaña "Variantes de texto"). No se guardó '
                      'nada.'),
+    # PRIO 184 (rest b2): the AFK variant - Settings > Station > Texts > Ports & schedule
+    'stx_afk': ('AFK', 'AFK', 'AFK', 'AFK', 'AFK', 'AFK', 'AFK', 'AFK', 'AFK'),
+    'stx_afk_min': ('min', 'min', 'min', 'min', 'min', 'min', 'min', 'min', 'min'),
+    'stx_afk_tip': ('PoPT zet deze variant na zoveel minuten zonder toets of muis in een PoPT-venster (ook remote '
+                    'GUI). Bij de volgende invoer geldt weer de variant van ervoor. DX-modus en automatisering gaan '
+                    'voor. Zonder GUI geen AFK. "-" = uit.',
+                    'PoPT active cette variante après autant de minutes sans touche ni souris dans une fenêtre '
+                    'PoPT (GUI distante aussi). À la prochaine saisie, la variante d\'avant revient. Le mode DX et '
+                    "l'automatisation passent avant. Sans GUI pas d'AFK. « - » = arrêt.",
+                    'PoPT nastaví tuto variantu po tolika minutách bez klávesy a myši v okně PoPT (i vzdálené '
+                    'GUI). Při dalším vstupu platí opět předchozí varianta. Režim DX a automatizace mají přednost. '
+                    'Bez GUI žádné AFK. „-“ = vypnuto.',
+                    'PoPT ustawia ten wariant po tylu minutach bez klawisza i myszy w oknie PoPT (także zdalne '
+                    'GUI). Przy następnym wejściu wraca poprzedni wariant. Tryb DX i automatyzacja mają '
+                    'pierwszeństwo. Bez GUI brak AFK. „-” = wył.',
+                    'O PoPT ativa esta variante após tantos minutos sem tecla nem rato numa janela PoPT (também '
+                    'GUI remota). Na próxima entrada volta a variante anterior. O modo DX e a automação têm '
+                    'prioridade. Sem GUI não há AFK. "-" = desligado.',
+                    'PoPT imposta questa variante dopo tanti minuti senza tasti né mouse in una finestra PoPT '
+                    '(anche GUI remota). Al prossimo input torna la variante di prima. Modalità DX e automazione '
+                    'hanno la precedenza. Senza GUI niente AFK. «-» = spento.',
+                    'PoPT включает этот вариант через столько минут без клавиш и мыши в окне PoPT (и удалённый '
+                    'GUI). При следующем вводе снова действует прежний вариант. Режим DX и автоматизация в '
+                    'приоритете. Без GUI нет AFK. «-» = выкл.',
+                    'PoPT вмикає цей варіант через стільки хвилин без клавіш і миші у вікні PoPT (і віддалений '
+                    'GUI). При наступному введенні знову діє попередній варіант. Режим DX і автоматизація мають '
+                    'пріоритет. Без GUI немає AFK. «-» = вимк.',
+                    'PoPT activa esta variante tras tantos minutos sin tecla ni ratón en una ventana de PoPT '
+                    '(también GUI remota). Con la siguiente entrada vuelve la variante de antes. El modo DX y la '
+                    'automatización tienen prioridad. Sin GUI no hay AFK. «-» = apagado.'),
+    'stx_err_afk_variant': ('AFK: variant ontbreekt', 'AFK : variante absente', 'AFK: varianta chybí',
+                            'AFK: brak wariantu', 'AFK: variante em falta', 'AFK: variante mancante',
+                            'AFK: нет варианта', 'AFK: немає варіанта', 'AFK: falta la variante'),
+    'stx_err_afk_min': ('AFK: {}–{} min', 'AFK : {}–{} min', 'AFK: {}–{} min', 'AFK: {}–{} min', 'AFK: {}–{} min',
+                        'AFK: {}–{} min', 'AFK: {}–{} мин', 'AFK: {}–{} хв', 'AFK: {}–{} min'),
 }
 
 

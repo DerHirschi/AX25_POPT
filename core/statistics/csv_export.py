@@ -12,6 +12,8 @@
 import csv
 from datetime import datetime
 
+from core.statistics.types import ROW_CSV
+
 DIALECTS = ('rfc4180', 'excel_de')
 _FORMULA_START = ('=', '+', '-', '@', '\t', '\r')
 
@@ -68,8 +70,13 @@ def write(fileobj, data, dialect: str = 'rfc4180', labels: dict = None) -> int:
     if labels.get('__columns__'):
         out.writerow([_safe_text(c) for c in labels['__columns__']])
     for row in data.rows:
-        out.writerow([_fmt_num(v, dialect) for v in row])
+        out.writerow([_fmt_num(ROW_CSV.get(v, v) if isinstance(v, str) else v, dialect) for v in row])
         rows += 1
-    if data.total:
-        out.writerow([_fmt_num(v, dialect) for v in data.total])
+    if data.total and data.rows and str(data.total[0] or '').strip():
+        # WEB-76: only a labelled total row ('Total ...'), never an unlabelled one, never on no data; a key label
+        # ('stat_sec_top_sum|20') as 'Total'
+        cells = list(data.total)
+        if str(cells[0]).startswith('stat_'):
+            cells[0] = 'Total'
+        out.writerow([_fmt_num(v, dialect) for v in cells])
     return rows

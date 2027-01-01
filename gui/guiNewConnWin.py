@@ -18,11 +18,13 @@ from gui import new_conn_local as nl
 from gui.new_conn_model import FAV_MAX, add_fav, clean_favs, default_own_call, fav_refusal, history_rows, \
     join_target, local_bases, local_call, local_ssids, move_fav, port_label, remove_fav, row_values, \
     split_target, stamp, sysop_call
+from gui.gui_classes import call_menu
 from gui.gui_classes.guiCL_row_menu import bind_menu
 
 CONN_HISTORY_MAX = 100      # cleanup 13g (user decision 2026-12-18): oldest entries drop out
 JOB_POLL_MS = 100           # Fern-GUI S2: how often the dialog looks for the job_done of its connect
 HELP_TOPIC = 'newconn'      # data/help/<lang>/topics/newconn.txt (N191)
+NEW_CONN_CALL_ACTIONS = ('route', 'userdb')     # PRIO 149 stage 2: list rows (connecting is the window's own)
 # PRIO 142: the window and its fonts (named fonts: scale_fonts / +10 % reach them; fixed tuples did not)
 WIN_SIZE = (840, 320)       # F1
 WIN_MAX = (1280, 720)       # the smallest screen of the fit rules
@@ -48,6 +50,12 @@ def radio_port_rows(ports) -> list:
             continue
         out.append(port_id)
     return sorted(out)
+
+
+def is_masked(text) -> bool:
+    """ an address the core masked for a network client ('***', the security area's '***#<hex>' tokens,
+    core/ui_port/leaks.REDACTED): never written back as an address """
+    return str(text or '').strip().startswith('***')
 
 
 def trim_conn_history(hist: dict, limit: int = CONN_HISTORY_MAX) -> dict:
@@ -324,6 +332,35 @@ class NewConnWin(PoPTToplevel):
         self._call_txt_inp.focus_set()
         self._set_port_index(self._port_index)
         self._fit_size()
+        # R83 (user bug): in the remote GUI the lists are the remote station's - asked now, shown when they come
+        refresh = getattr(getattr(self._main, 'conn_lists', None), 'refresh', None)
+        if callable(refresh):
+            refresh(self._lists_came)
+
+    def _lists_came(self):
+        """ the station's lists arrived (remote GUI): favourites, history and the target suggestions anew """
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        self._favs = clean_favs(getattr(self._main, 'connect_favs', None))
+        self._conn_hist = self._main.connect_history
+        self._call_txt_inp.configure(values=self._hist_keys())
+        self._fill_favs()
+        self._fill_hist()
+
+    def _hist_store(self, add=None, delete: str = ''):
+        """ R83: one change of the history stored at once as that change (gui/new_conn_lists.py: the station's
+        lists, in the remote GUI over the facade) - never the dialog's whole copy, which may be older than what
+        another GUI of the station stored meanwhile. A main without conn_lists (stand-ins) keeps the same dict """
+        conn_lists = getattr(self._main, 'conn_lists', None)
+        if conn_lists is None:
+            return
+        if add is not None:
+            conn_lists.add_history(*add)
+        if delete:
+            conn_lists.del_history(delete)
 
     def _fit_size(self):
         """ F1 'about 840x320': larger only when the content asks for it (many ports, wide fonts), never over
@@ -332,7 +369,10 @@ class NewConnWin(PoPTToplevel):
             self.update_idletasks()
             want_w = min(WIN_MAX[0], max(WIN_SIZE[0], self.winfo_reqwidth() + FIT_RESERVE))
             want_h = min(WIN_MAX[1], max(WIN_SIZE[1], self.winfo_reqheight()))
-            if (want_w, want_h) != WIN_SIZE:
+            # R83 (TESTWACHE Win desktop): compared with the window as it is, not with WIN_SIZE - on Windows the
+            # menu bar (built after the size was set) takes its height from the 840x320: the window was 840x300
+            # and the help button cut by 14 px
+            if (want_w, want_h) != (self.winfo_width(), self.winfo_height()):
                 self.geometry(f'{want_w}x{want_h}')
         except tk.TclError:
             pass
@@ -472,6 +512,7 @@ class NewConnWin(PoPTToplevel):
         menu.add_command(label=self._getTabStr('gtab_newcon_down'), command=lambda: self.move_fav(1))
         menu.add_separator()
         menu.add_command(label=self._getTabStr('gtab_newcon_fav_del'), command=self.remove_fav)
+        self._add_call_items(menu, self._fav_tree, iid)
         self._popup(menu, event)
 
     def _hist_menu(self, event):
@@ -483,11 +524,23 @@ class NewConnWin(PoPTToplevel):
         menu = Menu(self, tearoff=False)
         menu.add_command(label=self._getTabStr('gtab_newcon_fav_add'), command=lambda: self.hist_to_fav(key))
         menu.add_command(label=self._getTabStr('gtab_newcon_hist_del'), command=lambda: self.delete_hist(key))
+        self._add_call_items(menu, self._hist_tree, iid)
         self._popup(menu, event)
+
+    def _add_call_items(self, menu, tree, iid):
+        """ PRIO 149 stage 2: route audit and user DB at the target call of the row (call_menu); connecting is
+        this window's own job. A local target (no AX.25 call) and an empty row: greyed """
+        call = tree.set(iid, 'dest') if iid else ''
+        if iid and tree.set(iid, 'port') == self._getTabStr('gtab_newcon_local'):
+            call = ''
+        menu.add_separator()
+        for _kind, key, command in call_menu.call_items(self._main, call, NEW_CONN_CALL_ACTIONS):
+            menu.add_command(label=self._getTabStr(key), command=command,
+                             state='normal' if command else 'disabled')
 
     @staticmethod
     def _popup(menu, event):
-        popup_menu(menu, event.x_root, event.y_root)
+        popup_menu(menu, event.x_root, event.y_root, once=True)     # GUI-612: built per click
 
     def _say(self, text: str):
         """ a note of the lists in the QSO of the chosen channel (the dialog stays open) """
@@ -560,6 +613,7 @@ class NewConnWin(PoPTToplevel):
     def delete_hist(self, key):
         if key in self._conn_hist:
             del self._conn_hist[key]
+            self._hist_store(delete=key)
         self._call_txt_inp.configure(values=self._hist_keys())
         self._fill_hist()
 
@@ -584,11 +638,16 @@ class NewConnWin(PoPTToplevel):
             return
         port_id = ent.get('port_id', None)
         own_call, ssid = self.hist_own_call(ent)
-        if port_id is not None:
-            self._set_port_index(port_id)
         dest, via = split_target(ent.get('address_str', '') or key)
+        # R83 user bug (AXIP IP/port empty for a known station): the target first, then the port - the port's
+        # AXIP lookup (mh_axip: UserDB, MH) asks for the call in the target field; since PRIO 142 (R75) it asked
+        # for the one before (mostly empty). A new pick never keeps the address of the station before
+        self._axip_ip_var.set('')
+        self._axip_port_var.set('')
         self._call_txt_inp_var.set(dest)
         self._via_var.set(' '.join(via))
+        if port_id is not None:
+            self._set_port_index(port_id)
         if own_call:
             self._own_call_var.set(own_call)
             self._set_ssid()
@@ -684,6 +743,7 @@ class NewConnWin(PoPTToplevel):
         if self._pending is not None:
             return                              # Fern-GUI S2: the last connect still waits for its job_done
         axip_address    = ('', 0)
+        axip_store      = None      # (call, host, port) typed by hand: into the UserDB once the core took the connect
         # PRIO 142 F2: the target field (may still hold 'MD7USR MD9DIG') and the via field
         addrs_str       = join_target(self._call_txt_inp_var.get(), [self._via_var.get()])
         try:
@@ -744,9 +804,11 @@ class NewConnWin(PoPTToplevel):
                                 axip_ip = get_ip_by_hostname(ip)     # was the empty axip_ip
                     else:
 
-                        if axip_port.isdigit() and not self._operator:     # the port as int; not from the net
-                            self._call('userdb.set_axip', call=str(dest_call), host=str(axip_ip_inp),
-                                       port=int(axip_port))
+                        # R83 user bug part 2: stored once the core took the connect (_on_ui_event) - its
+                        # connection has made the UserDB entry then; before, a station without one lost the
+                        # address it was typed with (set_axip only writes an existing entry). Never a masked value
+                        if axip_port.isdigit() and not self._operator and not is_masked(axip_ip_inp):
+                            axip_store = (str(dest_call), str(axip_ip_inp), int(axip_port))
 
                     if axip_port.isdigit() and check_ip_add_format(axip_ip):
                         axip_address = axip_ip, int(axip_port)
@@ -768,7 +830,7 @@ class NewConnWin(PoPTToplevel):
                                     port_id=int(self._port_index), axip_host=str(axip_address[0]),
                                     axip_port=int(axip_address[1]), ch_msg=ch_id)
                 if job_id:
-                    self._pending = (job_id, addrs_str, hist_ent, ch_id)
+                    self._pending = (job_id, addrs_str, hist_ent, ch_id, axip_store)
                     self.after(JOB_POLL_MS, self._poll_ui)
 
     # ------------------------------------------------------------ N191 'Local (internal)'
@@ -866,7 +928,7 @@ class NewConnWin(PoPTToplevel):
         job_id = self._call('chan.connect', ch_id=int(ch_id), dest_call=str(dest_call), own_call=str(own_call),
                             via=[], port_id=nl.LOCAL_PORT_ID, local=True, ch_msg=ch_id)
         if job_id:
-            self._pending = (job_id, key, nl.hist_entry(own_call, dest_call, key), ch_id)
+            self._pending = (job_id, key, nl.hist_entry(own_call, dest_call, key), ch_id, None)
             self.after(JOB_POLL_MS, self._poll_ui)
 
     def _help_text(self) -> str:
@@ -921,15 +983,19 @@ class NewConnWin(PoPTToplevel):
     def _on_ui_event(self, kind, fields):
         if kind != 'job_done' or self._pending is None or fields.get('id') != self._pending[0]:
             return
-        _job, addrs_str, hist_ent, ch_id = self._pending
+        _job, addrs_str, hist_ent, ch_id, axip_store = self._pending
         self._pending = None
         if not fields.get('ok'):
             self._main.sysMsg_to_qso(str(fields.get('error') or '*** Error. No connection.'), ch_id)
             return
+        if axip_store is not None:      # the connection is there, its UserDB entry too: the typed address stays
+            call, host, port = axip_store
+            self._call('userdb.set_axip', call=call, host=host, port=port)
         if addrs_str in self._conn_hist:
             del self._conn_hist[addrs_str]      # bring the newest entry up in the list
         self._conn_hist[addrs_str] = stamp(hist_ent)       # PRIO 142: 'last' orders the list 'Recent'
         trim_conn_history(self._conn_hist)
+        self._hist_store(add=(addrs_str, self._conn_hist[addrs_str]))
         self._main.ch_status_update()
         self._destroy_new_conn_win()
 

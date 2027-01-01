@@ -96,7 +96,9 @@ _AREA_DEFAULTS = {
     'bbs': dict(enabled=False, host=LOOPBACK_HOST, port=10081, idle_minutes=60, reg_radio=True, reg_approve=True,
                 converse=False, aprs_map=False, map_max_age_min=120,
                 map_tiles='off', send=False, send_bulletins=False),
-    'sys': dict(enabled=False, host=LOOPBACK_HOST, port=10082, idle_minutes=15, sys_actions=False),
+    # net (PRIO 100 W3-2, KOORDINATION 30.12. question 1): who reaches System-Web - 'off' this computer only,
+    # 'home' also private sources, 'public' every source; set only at the core's computer (net_admin, import)
+    'sys': dict(enabled=False, host=LOOPBACK_HOST, port=10082, idle_minutes=15, sys_actions=False, net='off'),
     # gui: idle_minutes has no effect here. Only the web server base class reads it at start (web/server.py, the
     # cookie session store of bbs/sys); the gui listener replaces that store by an unused one (no cookies). A
     # remote GUI login ends after idle_s without a request (and after max_s in any case) - idle_s alone counts.
@@ -140,7 +142,9 @@ _COMMON_DEFAULTS = dict(
 # allowed values of the choice keys (anything else -> default)
 CHOICES = {
     'map_tiles': ('off', 'cache', 'fetch', 'folder', 'mbtiles'),
+    'net': ('off', 'home', 'public'),
 }
+SYS_NETS = CHOICES['net']
 
 # (min, max) of the numeric keys
 RANGES = {

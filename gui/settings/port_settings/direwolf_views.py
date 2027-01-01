@@ -136,7 +136,7 @@ class DirewolfView:
         self._hint_frame = ttk.Frame(frame)
         self._hint_frame.grid(row=row, column=0, columnspan=3, sticky='we', pady=(4, 0))
         self._hint_frame.columnconfigure(0, weight=1)
-        self._hint_frame.bind('<Configure>', lambda _e: self._fit_hints(), add='+')
+        self._hint_frame.bind('<Configure>', lambda _e=None: self._fit_hints(), add='+')
         row += 1
         return frame
 
@@ -524,7 +524,7 @@ class DirewolfView:
             text = self._get(key).format(*args) + ' – ' + self._get('dw_chk_all')
             show_state(label, 'down' if key == 'dw_chk_more_err' else 'wait', text)
             for seq in ('<Button-1>', '<Return>', '<space>'):
-                label.bind(seq, lambda _e: self._show_all_hints())
+                label.bind(seq, lambda _e=None: self._show_all_hints())
             Tooltip(label, self._get('dw_chk_title'))
             self._hint_rows.append((label, label.cget('text')))
         self._fit_hints()
@@ -554,7 +554,7 @@ class DirewolfView:
         win.title(self._get('dw_chk_title'))
         win.transient(self.prog_frame.winfo_toplevel())
         win.protocol('WM_DELETE_WINDOW', self._close_hints)
-        win.bind('<Escape>', lambda _e: self._close_hints())
+        win.bind('<Escape>', lambda _e=None: self._close_hints())
         self._hints_win = win
         self._fill_hints_win()
 
@@ -609,6 +609,9 @@ class DirewolfView:
             btn.grid(row=0, column=col, padx=(0, 6))
             self._buttons[key] = btn
         self.gpio_btn = self._build_gpio(buttons, col=9)       # after the leftover button's place
+        # R83 N2 (user): the rules of the TX lock between Dire Wolf ports in a dialog - no new tab, no new page
+        self.txlock_btn = ttk.Button(buttons, text=self._get('dw_tl_btn'), command=self.open_txlock)
+        self.txlock_btn.grid(row=0, column=10, padx=(0, 6))
         # only for a Dire Wolf left over from an earlier PoPT run (PID file), local only (KOORDINATION)
         self._leftover_btn = ttk.Button(buttons, text=self._get('dw_btn_end_leftover'), command=self._end_leftover)
         self._leftover_shown = False
@@ -642,6 +645,11 @@ class DirewolfView:
                          command=lambda: self._open_gpio(core_link.owner_of(self._win())))
         btn.grid(row=0, column=col, padx=(12, 6))
         return btn
+
+    def open_txlock(self):
+        """ R83 N2: the dialog with the rules of the TX lock (gui/settings/port_settings/txlock_views.py) """
+        from gui.settings.port_settings.txlock_views import open_dialog
+        return open_dialog(self.prog_frame, self._get, self._win())
 
     @staticmethod
     def _open_gpio(owner):

@@ -75,9 +75,22 @@ class TestDwConf(_Tmp):
     def test_refused_files_name_the_reason_only(self):
         big = self.path('big.conf', 'x' * (ext_ui_port.CONF_MAX_BYTES + 1))
         link = os.path.join(self.tmp.name, 'link.conf')
-        os.symlink(self.conf, link)
-        cases = {self.path('missing.conf'): 'not found', link: 'a link', self.tmp.name: 'not a plain file',
-                 big: 'too large'}
+        cases = {self.path('missing.conf'): 'not found', self.tmp.name: 'not a plain file', big: 'too large'}
+        try:
+            os.symlink(self.conf, link)
+            cases[link] = 'a link'
+        except OSError:
+            # Windows without the symlink right (WinError 1314): no one but an admin or a developer can make one
+            self.assertEqual(os.name, 'nt')
+        if os.name == 'nt':
+            # a junction (reparse point, any user may make one) points to a folder only: never a plain file
+            import _winapi
+            junction = os.path.join(self.tmp.name, 'junction.conf')
+            sub = os.path.join(self.tmp.name, 'sub')
+            os.mkdir(sub)
+            _winapi.CreateJunction(sub, junction)
+            self.addCleanup(os.rmdir, junction)
+            cases[junction] = 'a link' if stat.S_ISLNK(os.lstat(junction).st_mode) else 'not a plain file'
         if hasattr(os, 'mkfifo'):
             fifo = self.path('fifo.conf')
             os.mkfifo(fifo)
@@ -118,16 +131,33 @@ class TestDwCheck(_Tmp):
         inst = self.inst()
         ans = ext_ui_port._dw_check(None, inst)
         self.assertIn('exe: not executable', ans['errors'])
-        os.chmod(inst['exe'], 0o755)
-        ans = ext_ui_port._dw_check(None, inst)
-        self.assertEqual(ans['errors'], [])
-        os.chmod(self.tmp.name, os.stat(self.tmp.name).st_mode | stat.S_IWOTH)
-        self.addCleanup(os.chmod, self.tmp.name, 0o700)
-        ans = ext_ui_port._dw_check(None, inst)
-        self.assertTrue(any('folder of the program' in w for w in ans['warnings']), ans)
+        if os.name == 'nt':
+            # Windows: no X bit, the ending decides (direwolf.WIN_EXE_ENDINGS); no mode bits, no folder warning
+            inst = self.inst(exe=self.path('direwolf.exe', 'MZ'))
+            self.assertEqual(ext_ui_port._dw_check(None, inst)['errors'], [])
+        else:
+            os.chmod(inst['exe'], 0o755)
+            ans = ext_ui_port._dw_check(None, inst)
+            self.assertEqual(ans['errors'], [])
+            os.chmod(self.tmp.name, os.stat(self.tmp.name).st_mode | stat.S_IWOTH)
+            self.addCleanup(os.chmod, self.tmp.name, 0o700)
+            ans = ext_ui_port._dw_check(None, inst)
+            self.assertTrue(any('folder of the program' in w for w in ans['warnings']), ans)
         self.assertNotIn(self.tmp.name, repr(ans))      # no folder, no resolved path
         ans = ext_ui_port._dw_check(None, self.inst(exe=self.path('gone')))
         self.assertEqual(ans['errors'], ['exe: file not found'])
+
+    def test_windows_program_by_its_ending(self):
+        """ Windows (played on every computer): os.access(X_OK) is True there for any file, CreateProcess starts by
+            the ending; a file without one fails at the start (WinError 193), so it is 'not executable' here """
+        from core.ext_process import direwolf as dw
+        for name, ok in (('direwolf', False), ('direwolf.conf', False), ('direwolf.exe', True), ('DIREWOLF.EXE', True),
+                         ('dw.bat', True), ('dw.cmd', True)):
+            with self.subTest(name):
+                errors, _warn = dw._exe_files(self.path(name, 'x'), name='nt')
+                self.assertEqual(errors == [], ok, errors)
+                if not ok:
+                    self.assertTrue(errors[0].startswith('exe: not executable'), errors)
 
     def test_strict_types_and_size(self):
         bad = [{'unknown': 1}, {'exe': 5}, {'autostart': 'yes'}, {'extra_args': ['x'] * 65},
@@ -193,6 +223,28 @@ class TestDwAudio(unittest.TestCase):
             with self.assertRaises(subprocess.TimeoutExpired):
                 ext_ui_port._bounded_run([sys.executable, '-c', 'import time; time.sleep(30)'])
         self.assertLess(time.monotonic() - t0, 5)
+
+    def test_time_limit_ends_the_whole_tree(self):
+        """ CORE-322 (Win VM): a tool that started a child of its own (the venv python on Windows is such a
+            launcher) - after the time limit the child is gone too and the call does not wait for it """
+        from test_direwolf_setup import _alive
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        pidfile = os.path.join(tmp.name, 'child.pid')
+        code = ('import subprocess, sys, time; '
+                'c = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"]); '
+                'open(sys.argv[1], "w").write(str(c.pid)); time.sleep(30)')
+        with mock.patch.object(ext_ui_port, 'AUDIO_TIMEOUT_S', 1.5):
+            t0 = time.monotonic()
+            with self.assertRaises(subprocess.TimeoutExpired):
+                ext_ui_port._bounded_run([sys.executable, '-c', code, pidfile])
+        self.assertLess(time.monotonic() - t0, 8)
+        with open(pidfile) as f:
+            child = int(f.read())
+        end = time.monotonic() + 5
+        while _alive(child) and time.monotonic() < end:
+            time.sleep(0.1)
+        self.assertFalse(_alive(child), 'the child of the tool still runs after the time limit')
 
     def test_one_at_a_time_and_cached(self):
         calls = []

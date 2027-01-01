@@ -30,9 +30,15 @@ class TestCallByAlias(_Base):
         self.conn._reinit_cli.side_effect = lambda: self.seen.append(('cli', self.conn.call_by_alias))
 
     def test_typed_alias_unproven_before_db_and_cli(self):
+        """ GCV-107: an alias with no known call is only a candidate, the prompt of the call confirms it; the
+            call stays unproven on that way too (R43), set before the user DB entry and the CLI """
         self.send(b'C BOX\r')
+        self.assertFalse(self.rx(b'*** connected to MD5BOX\r'))       # candidate: nothing changed yet
+        self.assertEqual(self.seen, [])
+        self.assertIs(self.conn.call_by_alias, False)
         with self.assertLogs('PoPT', 'INFO'):
-            self.assertTrue(self.rx(b'*** connected to MD5BOX\r'))
+            self.assertTrue(self.rx(b'MD5BOX> '))
+        self.assertEqual(self.conn.to_call_str, 'MD5BOX')
         self.assertTrue(self.conn.call_by_alias)
         self.assertEqual(self.seen, [('db', True), ('cli', True)])
 

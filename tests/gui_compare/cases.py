@@ -38,15 +38,17 @@ ROLE_RATCHET = ('error', 'leak', 'crash', 'admin_leak', 'admin_stale')
 CRASH = re.compile(r'Traceback|\b(TypeError|KeyError|AttributeError|ValueError|IndexError|UnboundLocalError|'
                    r'ZeroDivisionError|RecursionError|TclError)\b')
 ALLOWED = {
-    # PRIO 172 (until the rebuild): the remote GUI shows the config of its own computer, not the station's
-    ('settings:mqtt_settings', 'diff'): 'PRIO 172 family: MQTT prefix without the station call (own config)',
-    ('sett:aprs_sett', 'diff'): 'PRIO 172 family: APRS settings without the port rows (own config)',
+    # PRIO 172 done (A13, R83): prefix, port rows and DX port come from the station; an unset password came as
+    # '***' (leaks.redact_result) and read "password is set" - now ''. Left: the remote GUI's own hint line
+    ('settings:mqtt_settings', 'diff'): 'remote GUI hint line only (what is off cannot be switched on, step-up)',
     # local-only parts: the remote window shows a hint instead - Security to read (MASKED or a finding)
     ('window:remote_gpio', 'diff'): 'remote GPIO only at the core computer, Security reading pending',
     ('window:dualPort_monitor', 'empty'): 'dual port monitor without a dual port in the seed',
     # pages that exist only with their hardware: the local page is empty too
     ('settings:1-Wire', 'empty'): '1-Wire page without 1-Wire hardware (test computers)',
     ('settings:GPIO', 'empty'): 'GPIO page without GPIO hardware (test computers)',
+    # GCV-23 (31.12., a finding, not wanted - only shrinks): the remote RX-Echo page always says its core values
+    # (rx_echo_cfg) were not loaded - it reads settings.rx_echo, never the mirror area
 }
 
 
@@ -163,14 +165,17 @@ class CompareCase(unittest.TestCase):
     LINE_S = 0.0
     ROLE = ''           # '' / 'admin': the full comparison; 'operator' / 'viewer': B32, see ROLE_RATCHET
     OPEN_QUERY = ''     # B32 SOLL counter check only: queries the test station opens for every role
+    ENV = {}            # value comparison (test_gui_compare_values_p176): GC_SEED=values for the station
 
     @classmethod
     def setUpClass(cls):
         cls.results = {}
         cls.pair = None
-        if not only(cls.KEYS):
+        if not only(tuple(cls.KEYS) + tuple(f'noapply_{t}' for t in getattr(cls, 'NOAPPLY', ()))
+                    + tuple(f'noapply_{t}' for t in getattr(cls, 'NOAPPLY_LOCAL', ()))
+                    + tuple(getattr(cls, 'STATES', ())) + tuple(getattr(cls, 'CHANGES', ()))):
             raise unittest.SkipTest('no window of POPT_FUNK_GC_ONLY here')
-        cls.pair = Pair(cls.LINE_S, role=cls.ROLE, open_query=cls.OPEN_QUERY)
+        cls.pair = Pair(cls.LINE_S, role=cls.ROLE, open_query=cls.OPEN_QUERY, env=cls.ENV)
         cls.pair.start()
 
     @classmethod

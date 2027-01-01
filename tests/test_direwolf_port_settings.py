@@ -853,12 +853,12 @@ if __name__ == '__main__':
 
 
 class TestDocSecondChannel(unittest.TestCase):
-    """ Lückenprüfung L1: the example of doc/direwolf_zweiter_kanal.md is a conf the port settings accept """
+    """ Lückenprüfung L1: the example of doc/anleitungen/direwolf_zweiter_kanal.md is a conf the port settings accept """
     def test_example_conf(self):
         import tempfile
         from core.ext_process import direwolf_conf as dwc
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        with open(os.path.join(root, 'doc', 'direwolf_zweiter_kanal.md'), encoding='utf-8') as f:
+        with open(os.path.join(root, 'doc', 'anleitungen', 'direwolf_zweiter_kanal.md'), encoding='utf-8') as f:
             text = f.read()
         example = text.split('```\n', 2)[1].split('```', 1)[0]
         self.assertEqual(dwc.conf_channels(example), {0, 1})

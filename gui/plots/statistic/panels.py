@@ -24,11 +24,13 @@ from matplotlib.widgets import SpanSelector
 
 from cfg.logger_config import logger
 from core.statistics.audit import LIST_MAX, event_text, severity
+from core.statistics.types import ROW_KEYS, TOTAL_KEY_SEP
 from gui import FigureCanvasTkAgg
 from gui.plots.compact_toolbar import CompactToolbar
 from gui.plots.statistic import fmt
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.routing.common import SortableTree, is_dark, palette, theme_background
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 TIME_SERIES = ('timeseries', 'stacked', 'bar')
 PIE_TOP = 6
@@ -665,23 +667,28 @@ class ChartPanel(ttk.Frame, _Themed):
         for i, row in enumerate(rows):
             vals = [float(v) if fmt.is_finite(v) else 0.0 for v in row[1:1 + len(cols)]]
             ax.bar([c + (i - (len(rows) - 1) / 2) * width for c in range(len(vals))], vals, width=width,
-                   color=self.colors[i % len(self.colors)], label=self.entity_labels.get(row[0], str(row[0])))
+                   color=self.colors[i % len(self.colors)],
+                   label=self.entity_labels.get(row[0], self._row_label(row[0])))
         ax.set_xticks(range(len(cols)))
         ax.set_xticklabels([c.get('cli_label') or self._tr(c.get('title_key', '')) for c in cols], fontsize=7)
         if len(rows) > 1:
             self._legend(ax, LEGEND_ABOVE, LEGEND_NCOL)       # GUI-2-150: bars up to the top, as lines
 
+    def _row_label(self, value) -> str:
+        """ the first cell of a table row as a chart label: a helper row key (ROW_KEYS, WEB-76) translated """
+        return self._tr(value) if isinstance(value, str) and value in ROW_KEYS else str(value)
+
     # ---------------------------------------------------------------- pie
-    @staticmethod
-    def _pie_rows(table):
-        """ (values, labels) of the wedges (the PIE_TOP biggest, the rest as '…') or None """
+    def _pie_rows(self, table):
+        """ (values, labels) of the wedges (the PIE_TOP biggest, the rest as '…') or None; a labelled helper row
+        (ROW_KEYS, WEB-76) in its text """
         rows = [r for r in (table.rows or []) if len(r) > 1 and fmt.is_finite(r[1]) and r[1] > 0]   # wedges > 0
         if not rows:
             return None
         rows = sorted(rows, key=lambda r: -float(r[1]))
         top, rest = rows[:PIE_TOP], rows[PIE_TOP:]
         values = [float(r[1]) for r in top]
-        labels = [str(r[0]) for r in top]
+        labels = [self._row_label(r[0]) for r in top]
         if rest:
             values.append(sum(float(r[1]) for r in rest))
             labels.append('…')
@@ -750,6 +757,10 @@ class TablePanel(ttk.Frame):
         unit = self._units[idx] if idx < len(self._units) else 'count'
         if unit == 'key' and value:
             return self._tr(str(value))     # string table key of the provider (e.g. a reason code)
+        if isinstance(value, str) and value in ROW_KEYS:    # WEB-76: a labelled helper row ("übrige", ...)
+            return self._tr(value)
+        if isinstance(value, bool):         # R83 (user, MCast channels): yes / no, translated - not 'True'
+            return self._tr('stat_win_yes' if value else 'stat_win_no')
         return raw_cell(value, unit)
 
     def set_chosen(self, chosen):
@@ -769,10 +780,18 @@ class TablePanel(ttk.Frame):
             rows.append((idx, [self._cell(v, i) for i, v in enumerate(row)], mark))
             if row:
                 self._keys[str(idx)] = row[0]
-        if table is not None and table.total:
+        if table is not None and table.total and rows:     # WEB-76 (user): no total row on no data
             cells = [self._cell(v, i) for i, v in enumerate(table.total)]
             if cells and str(cells[0]).startswith('Total'):           # providers write 'Total' / 'Total 12'
                 cells[0] = self._tr('stat_win_total') + str(cells[0])[len('Total'):]
+            elif cells and str(table.total[0]).startswith('stat_'):  # WEB-76: 'key|arg|arg' (e.g. top N)
+                key, *args = str(table.total[0]).split(TOTAL_KEY_SEP)
+                try:
+                    cells[0] = self._tr(key).format(*args)
+                except (IndexError, KeyError, ValueError):     # a text with other fields: the bare text
+                    cells[0] = self._tr(key)
+            elif cells and not str(cells[0]).strip():                # WEB-76: never an unlabelled total row
+                cells[0] = self._tr('stat_win_total')
             rows.append(('total', cells, ('static',)))
         self.tree.set_rows(rows)
 
@@ -905,8 +924,11 @@ class KpiTiles(ttk.Frame):
         if not kpis:
             ttk.Label(self, text=self._tr('stat_win_no_data')).grid(row=0, column=0, padx=8, pady=8)
             return
-        for pid, kpi in kpis:
-            tile = ttk.LabelFrame(self, text=(area_titles or {}).get(pid, pid))
+        # GCV-34: a fixed name per place - a rebuild (one per answer of a provider) gives its tiles the names of the
+        # last one, not Tk's next numbers: the same tiles have the same paths whatever answers came before (local and
+        # remote GUI get them in other steps). The old tiles are destroyed above, the names are free
+        for i, (pid, kpi) in enumerate(kpis):
+            tile = ttk.LabelFrame(self, text=(area_titles or {}).get(pid, pid), name=f'tile{i}')
             title = self._tr(kpi.title_key)
             shown = self._fit_title(title)
             label = ttk.Label(tile, text=shown)
@@ -945,7 +967,7 @@ class EventsPanel(ttk.Frame):
                 text = text.format(**(ev.args or {}))
             except (KeyError, IndexError, ValueError):
                 pass
-            rows.append((idx, [datetime.fromtimestamp(ev.ts).strftime('%d.%m.%Y %H:%M'),
+            rows.append((idx, [date_fmt.strftime('%d.%m.%Y %H:%M', ev.ts),
                                (area_titles or {}).get(pid, pid), text], SEVERITY_TAG.get(ev.severity, ())))
         self.tree.set_rows(rows[:200])
 
@@ -983,7 +1005,7 @@ class AuditPanel(ttk.Frame):
         self.items = list((events or [])[:LIST_MAX])
         for idx, (pid, ev) in enumerate(self.items):
             sev = severity(ev)
-            rows.append((idx, [datetime.fromtimestamp(ev.ts).strftime('%d.%m.%Y %H:%M:%S'),
+            rows.append((idx, [date_fmt.strftime('%d.%m.%Y %H:%M:%S', ev.ts),
                                self._tr(f'stat_audit_sev_{sev}'), (area_titles or {}).get(pid, pid),
                                event_text(ev, self._tr), str(ev.entity_id or '')], SEVERITY_TAG.get(sev, ())))
         self.tree.set_rows(rows)

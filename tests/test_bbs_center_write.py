@@ -174,7 +174,7 @@ class TestHoldQueueForward(unittest.TestCase):
         bbs.fwd_now.assert_called_once_with('MD2BBS')
         bbs.fwd_now.return_value = False
         self.assertEqual(face.send_now('MD2BBS'), (False, 'no forward started'))
-        self.assertFalse(hasattr(face, 'hold'))          # BBSHold has no hand hold: the button stays grey
+        self.assertTrue(callable(face.hold))              # BBS-295 (b): the hold by hand (bbs_hold_hand)
 
 
 class TestFailClosed(unittest.TestCase):

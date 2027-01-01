@@ -710,10 +710,13 @@ class TestStreams(Base):
         conf.update(tx=True, port=1, prp_mon={'dup': False, 'items': [{'k': 'head', 'got': b'\x01'}], 'rest': b''},
                     axip_add=('192.0.2.7', 10093))
         st = self.st_mod.streams(self.core)
+        admin = LocalClient(self.core)      # A12 (CORE-271): the monitor is admin (the local GUI is admin)
+        got_admin = Rec()
+        admin.subscribe(got_admin, kinds={'mon_new'})
         st.feed_monitor(conf)                                              # off: nothing kept
-        self.assertEqual(self.client.query('monitor', since=0)['entries'], [])
+        self.assertEqual(admin.query('monitor', since=0)['entries'], [])
         st.feed_monitor(conf)
-        got = self.client.query('monitor', since=0)
+        got = admin.query('monitor', since=0)
         self.assertEqual(got['seq'], 1)
         entry = got['entries'][0]
         self.assertEqual((entry['port'], entry['tx'], entry['axip']), (1, True, ['192.0.2.7', 10093]))
@@ -721,7 +724,8 @@ class TestStreams(Base):
         self.assertEqual((back['from_call_str'], back['payload'], back['tx'], back['port']), ('MD1ABC', b'mon', True, 1))
         self.assertEqual(back['prp_mon'], {'dup': False, 'items': [{'k': 'head', 'got': b'\x01'}], 'rest': b''})
         self.round()
-        self.assertIn(('mon_new', {'seq': 1}), self.got.got)
+        self.assertIn(('mon_new', {'seq': 1}), got_admin.got)
+        self.assertNotIn('mon_new', [kind for kind, _f in self.got.got])     # the operator: the event as the query
         from core.ui_port import wire
         self.assertEqual(wire.loads(wire.dumps(got)), got)
 
@@ -747,9 +751,11 @@ class TestStreams(Base):
         from core.ui_port.roles import KIND_ROLE
         self.assertEqual((KINDS['qso_new'], KINDS['mon_new']), (('ch_id', 'seq'), ('seq',)))
         self.assertEqual((COALESCE['qso_new'], KIND_ROLE['qso_new'], KIND_ROLE['mon_new']),
-                         ('ch_id', 'operator', 'viewer'))
-        # PRIO 108: qso reaches the net (below admin only the channels of net_chan), monitor and qso.note stay local
-        self.assertTrue(QUERIES['monitor'].local_only and COMMANDS['qso.note'].local_only)
+                         ('ch_id', 'operator', 'admin'))
+        # PRIO 108: qso reaches the net (below admin only the channels of net_chan), qso.note stays local; A12
+        # (KOORDINATION>CORE-271): the monitor reaches the net for an admin (audited, addresses masked)
+        self.assertTrue(COMMANDS['qso.note'].local_only)
+        self.assertEqual((QUERIES['monitor'].local_only, QUERIES['monitor'].role), (False, 'admin'))
         self.assertFalse(QUERIES['qso'].local_only)
         self.assertTrue(QUERIES['qso'].with_client)
 

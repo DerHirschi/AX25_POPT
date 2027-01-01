@@ -175,6 +175,17 @@ _DE_EN = {
                      'Forward after a partner beacon, random delay min/max (s):'),
     'bbs_fwd_on_beacon': ('Forward starten, wenn die MAIL-Bake dieses Partners uns nennt',
                           "Start the forward when this partner's MAIL beacon lists us"),
+    # B38 (decision D5): one choice over noConnect / fwd_only_queue (tab Partner, group Forward)
+    'bbs_fwd_call': ('Anrufen',
+        'Call'),
+    'bbs_fwd_call_always': ('immer',
+        'always'),
+    'bbs_fwd_call_mail': ('bei Mail',
+        'with mail'),
+    'bbs_fwd_call_never': ('nie',
+        'never'),
+    'bbs_tip_fwd_call': ('Immer (ab Werk): der Zeitplan ruft an, auch um Mail abzuholen. Bei Mail: ein geplanter Anruf (auch ein nachgeholter) fällt aus, solange keine PN und kein Bulletin für diesen Partner wartet; der Planer zeigt „keine Mail in der Queue“. Nie: kein ausgehender Connect aus keinem Grund (Queue, Bake, Zeitplan). „Forward jetzt starten“ geht bei immer und bei Mail.',
+        'Always (factory): the schedule calls, also to fetch mail. With mail: a planned call (also a caught-up one) is skipped while no PN and no bulletin waits for this partner; the planner shows "no mail in the queue". Never: no outgoing connect for any reason (queue, beacon, schedule). "Start forward now" goes with always and with mail.'),
     # Main menu PMS/BBS: start the forward now (R34, before 'AutoFWD starten', same action bbs_auto_fwd)
     'bbs_fwd_now': ('Forward jetzt starten …', 'Start forward now …'),
     # passive forward (PRIO 57)
@@ -624,6 +635,9 @@ _DE_EN = {
     'bbs_bk_tip_netx_change_update': ('Ändern sich die eigenen Routen oder Links, geht nach der Ruhezeit ein Delta an die NETX-Partner, sonst nur der wöchentliche oder monatliche Lauf. Ab Werk an.', 'When the own routes or links change, a delta goes to the NETX partners after the quiet time, else only the weekly or monthly run. On by default.'),
     'bbs_bk_tip_netx_change_quiet_min': ('So lange muss es nach der letzten Änderung ruhig sein, bevor das Delta geht. 10–240, ab Werk 30.', 'It must stay quiet this long after the last change before the delta goes. 10-240, default 30.'),
     'bbs_bk_tip_netx_tell_ip_links': ('Mit dem Haken nennen die Link-Daten auch Links über AXIP/IP, aber nur die Art „I“, nie eine Adresse oder einen Port. Ab Werk aus.', 'With the tick the link data also name links over AXIP/IP, but only the kind "I", never an address or a port. Off by default.'),
+    'bbs_bk_route_auto': ('NETX-Automodus', 'NETX automatic mode'),
+    'bbs_bk_route_auto_0': ('aus', 'off'),
+    'bbs_bk_route_auto_1': ('vorschlagen', 'suggest'),
     'bbs_err_k1_range': ('Wert außerhalb des Bereichs', 'Value out of range'),
     'bbs_err_k1_value': ('Wert nicht erlaubt', 'Value not allowed'),
     'bbs_netx_grp_netx': ('Netzdaten (NETX) mit diesem Partner', 'Network data (NETX) with this partner'),
@@ -862,6 +876,8 @@ _DE_EN = {
                          'no CRC'),
     'bbs_hold_r_old': ('alt',
                       'old'),
+    'bbs_hold_r_by_hand': ('von Hand',
+                          'by hand'),        # BBS-295 (b): the sysop held it (bbs_hold_hand)
     # PRIO 119 (a): the reason in plain text with the way to the release and to the switch (tooltip of the way line)
     'bbs_hold_l_rule': ('Gehalten durch Regel {} (Aktion H) im Reiter „{}“ der BBS-Einstellungen.',
                         'Held by rule {} (action H) in the tab "{}" of the BBS settings.'),
@@ -875,6 +891,10 @@ _DE_EN = {
                           'goes on by itself.'),
     'bbs_hold_l_old': ('Vor R41 gehalten, Grund unbekannt.',
                        'Held before R41, reason unknown.'),
+    'bbs_hold_l_by_hand': ('Vom Sysop von Hand gehalten, ihre offenen Forwards sind aus der Warteschlange. Nach dem '
+                           'Freigeben wird neu geleitet; die Wege können sich geändert haben.',
+                           'Held by the sysop by hand, its open forwards are out of the queue. After the release it '
+                           'is routed again; the ways may have changed.'),
     'bbs_hold_l_release': ('Freigeben: Rechtsklick › „{}“ (BOX: RE <Nr>). Verwerfen legt sie in den Papierkorb.',
                            'Release: right click › "{}" (BOX: RE <no>). Discard puts it into the trash.'),
     'bbs_hold_view_head': ('Gehalten: {reason}, seit {since}',
@@ -1478,6 +1498,9 @@ _DE_EN = {
     'bbs_fq_wp_btn': (
         'WP abfragen …',
         'WP query …'),
+    'bbs_fq_reoffer': (
+        'Erneut anbieten',
+        'Offer again'),
     'bbs_fq_hints_btn': (
         'Mögliche Antworten …',
         'Possible answers …'),
@@ -1991,6 +2014,9 @@ _TR_BBS = {
     'bbs_bk_tip_netx_change_update': ('Wijzigen de eigen routes of links, dan gaat na de rusttijd een delta naar de NETX-partners, anders alleen de wekelijkse of maandelijkse ronde. Standaard aan.', 'Quand les routes ou liens propres changent, un delta part vers les partenaires NETX après le temps de calme, sinon seulement l’envoi hebdomadaire ou mensuel. Actif par défaut.', 'Změní-li se vlastní trasy nebo linky, jde po klidové době delta partnerům NETX, jinak jen týdenní nebo měsíční běh. Výchozí zapnuto.', 'Gdy zmienią się własne trasy lub łącza, po czasie ciszy delta idzie do partnerów NETX, inaczej tylko przebieg tygodniowy lub miesięczny. Domyślnie wł.', 'Quando as rotas ou ligações próprias mudam, um delta segue para os parceiros NETX após o tempo de espera, senão só o envio semanal ou mensal. Ligado por omissão.', 'Quando cambiano le proprie rotte o i link, dopo il tempo di quiete un delta va ai partner NETX, altrimenti solo l’invio settimanale o mensile. Attivo di fabbrica.', 'Если меняются свои маршруты или линки, после паузы партнёрам NETX уходит дельта, иначе только еженедельная или ежемесячная рассылка. По умолчанию вкл.', 'Якщо змінюються власні маршрути або лінки, після паузи партнерам NETX іде дельта, інакше лише щотижнева або щомісячна розсилка. Типово увімк.', 'Si cambian las rutas o enlaces propios, tras el tiempo de espera va un delta a los socios NETX, si no solo el envío semanal o mensual. Activo por defecto.'),
     'bbs_bk_tip_netx_change_quiet_min': ('Zo lang moet het na de laatste wijziging rustig zijn voordat de delta gaat. 10–240, standaard 30.', 'Il faut ce temps de calme après le dernier changement avant l’envoi du delta. 10–240, 30 par défaut.', 'Tak dlouho musí být po poslední změně klid, než delta odejde. 10–240, výchozí 30.', 'Tyle musi być spokoju po ostatniej zmianie, zanim delta wyjdzie. 10–240, domyślnie 30.', 'Tanto tempo deve ficar calmo após a última alteração antes de o delta seguir. 10–240, 30 por omissão.', 'Deve restare tranquillo così a lungo dopo l’ultima modifica prima che parta il delta. 10–240, predefinito 30.', 'Столько должно быть тихо после последнего изменения, прежде чем уйдёт дельта. 10–240, по умолчанию 30.', 'Стільки має бути тихо після останньої зміни, перш ніж піде дельта. 10–240, типово 30.', 'Debe estar tranquilo este tiempo tras el último cambio antes de que salga el delta. 10–240, 30 por defecto.'),
     'bbs_bk_tip_netx_tell_ip_links': ('Met het vinkje noemen de linkgegevens ook links via AXIP/IP, maar alleen het soort „I“, nooit een adres of poort. Standaard uit.', 'Coché, les données de liens nomment aussi les liens AXIP/IP, mais seulement le type « I », jamais une adresse ni un port. Arrêt par défaut.', 'Se zaškrtnutím uvádějí data linků i linky přes AXIP/IP, ale jen druh „I“, nikdy adresu ani port. Výchozí vypnuto.', 'Z zaznaczeniem dane łączy podają też łącza przez AXIP/IP, ale tylko rodzaj „I”, nigdy adres ani port. Domyślnie wył.', 'Com a marca os dados de ligações também indicam ligações por AXIP/IP, mas só o tipo «I», nunca um endereço ou porta. Desligado por omissão.', 'Con la spunta i dati dei link indicano anche i link via AXIP/IP, ma solo il tipo «I», mai un indirizzo o una porta. Spento di fabbrica.', 'С галочкой данные линков называют и линки через AXIP/IP, но только вид «I», никогда адрес или порт. По умолчанию выкл.', 'З позначкою дані лінків називають і лінки через AXIP/IP, але лише вид «I», ніколи адресу чи порт. Типово вимк.', 'Con la marca los datos de enlaces también indican enlaces por AXIP/IP, pero solo el tipo «I», nunca una dirección ni un puerto. Apagado por defecto.'),
+    'bbs_bk_route_auto': ('NETX-automodus', 'Mode automatique NETX', 'Automatický režim NETX', 'Tryb automatyczny NETX', 'Modo automático NETX', 'Modalità automatica NETX', 'Автоматический режим NETX', 'Автоматичний режим NETX', 'Modo automático NETX'),
+    'bbs_bk_route_auto_0': ('uit', 'arrêt', 'vypnuto', 'wył.', 'desligado', 'spento', 'выкл.', 'вимк.', 'apagado'),
+    'bbs_bk_route_auto_1': ('voorstellen', 'suggérer', 'navrhovat', 'proponować', 'sugerir', 'suggerire', 'предлагать', 'пропонувати', 'sugerir'),
     'bbs_err_k1_range': ('Waarde buiten bereik', 'Valeur hors limites', 'Hodnota mimo rozsah', 'Wartość poza zakresem', 'Valor fora do intervalo', 'Valore fuori intervallo', 'Значение вне диапазона', 'Значення поза межами', 'Valor fuera de rango'),
     'bbs_err_k1_value': ('Waarde niet toegestaan', 'Valeur non autorisée', 'Hodnota není povolena', 'Wartość niedozwolona', 'Valor não permitido', 'Valore non consentito', 'Значение не допускается', 'Значення не дозволене', 'Valor no permitido'),
     'bbs_netx_grp_netx': ('Netwerkgegevens (NETX) met deze partner', 'Données réseau (NETX) avec ce partenaire', 'Síťová data (NETX) s tímto partnerem', 'Dane sieci (NETX) z tym partnerem', 'Dados de rede (NETX) com este parceiro', 'Dati di rete (NETX) con questo partner', 'Сетевые данные (NETX) с этим партнёром', 'Мережеві дані (NETX) з цим партнером', 'Datos de red (NETX) con este socio'),
@@ -5149,6 +5175,11 @@ _TR_BBS = {
                      'Forward после маяка партнёра, случайная задержка мин/макс (с):',
                      'Forward після маяка партнера, випадкова затримка мін/макс (с):',
                      'Forward tras una baliza de socio, retardo aleatorio mín/máx (s):'),
+    'bbs_fwd_call': ('Bellen', 'Appeler', 'Volat', 'Dzwonić', 'Chamar', 'Chiamare', 'Звонить', 'Дзвонити', 'Llamar'),
+    'bbs_fwd_call_always': ('altijd', 'toujours', 'vždy', 'zawsze', 'sempre', 'sempre', 'всегда', 'завжди', 'siempre'),
+    'bbs_fwd_call_mail': ('bij post', 'si courrier', 's poštou', 'z pocztą', 'com correio', 'con posta', 'при почте', 'з поштою', 'con correo'),
+    'bbs_fwd_call_never': ('nooit', 'jamais', 'nikdy', 'nigdy', 'nunca', 'mai', 'никогда', 'ніколи', 'nunca'),
+    'bbs_tip_fwd_call': ('Altijd (fabriek): de planning belt, ook om post op te halen. Bij post: een geplande oproep (ook een ingehaalde) vervalt zolang geen PN en geen bulletin voor deze partner wacht; de planner toont „geen post in de wachtrij”. Nooit: geen uitgaande connect om welke reden ook (wachtrij, baken, planning). „Forward nu starten” werkt bij altijd en bij post.', 'Toujours (usine) : le planning appelle, aussi pour chercher le courrier. Si courrier : un appel planifié (aussi rattrapé) est sauté tant qu’aucune PN ni bulletin n’attend ce partenaire ; le planificateur affiche « pas de courrier en file ». Jamais : aucun connect sortant (file, balise, planning). « Démarrer le forward maintenant » marche avec toujours et si courrier.', 'Vždy (výchozí): plán volá, i kvůli vyzvednutí pošty. S poštou: plánované volání (i dohnané) odpadne, dokud pro tohoto partnera nečeká žádná PN ani bulletin; plánovač ukáže „žádná pošta ve frontě“. Nikdy: žádný odchozí connect z žádného důvodu (fronta, maják, plán). „Spustit forward hned“ jde u vždy i s poštou.', 'Zawsze (fabrycznie): harmonogram dzwoni, także by odebrać pocztę. Z pocztą: planowe połączenie (także nadrabiane) odpada, dopóki dla tego partnera nie czeka żadna PN ani biuletyn; planista pokazuje „brak poczty w kolejce”. Nigdy: żadnego połączenia wychodzącego (kolejka, latarnia, harmonogram). „Uruchom forward teraz” działa przy zawsze i z pocztą.', 'Sempre (fábrica): o plano chama, também para ir buscar correio. Com correio: uma chamada planeada (também recuperada) é saltada enquanto não houver PN nem boletim à espera deste parceiro; o planeador mostra «sem correio na fila». Nunca: nenhum connect de saída (fila, baliza, plano). «Iniciar forward agora» funciona com sempre e com correio.', 'Sempre (fabbrica): il piano chiama, anche per ritirare la posta. Con posta: una chiamata pianificata (anche recuperata) salta finché per questo partner non attende nessuna PN né bollettino; il pianificatore mostra «nessuna posta in coda». Mai: nessun connect in uscita (coda, beacon, piano). «Avvia forward ora» funziona con sempre e con posta.', 'Всегда (заводское): план звонит, и чтобы забрать почту. При почте: плановый вызов (и догоняющий) пропускается, пока для этого партнёра не ждёт ни PN, ни бюллетень; планировщик показывает «нет почты в очереди». Никогда: никакого исходящего connect (очередь, маяк, план). «Запуск forward сейчас» работает при всегда и при почте.', 'Завжди (заводське): план дзвонить, і щоб забрати пошту. З поштою: плановий виклик (і наздоганяючий) пропускається, поки для цього партнера не чекає ні PN, ні бюлетень; планувальник показує «немає пошти в черзі». Ніколи: жодного вихідного connect (черга, маяк, план). «Запуск forward зараз» працює при завжди і з поштою.', 'Siempre (fábrica): el plan llama, también para recoger correo. Con correo: una llamada planificada (también recuperada) se omite mientras no espere ninguna PN ni boletín para este socio; el planificador muestra «sin correo en la cola». Nunca: ningún connect saliente (cola, baliza, plan). «Iniciar forward ahora» funciona con siempre y con correo.'),
     'bbs_fwd_on_beacon': ('Forward starten als de MAIL-baken van deze partner ons noemt',
                           'Lancer le forward quand la balise MAIL de ce partenaire nous cite',
                           'Spustit forward, když nás MAIL maják tohoto partnera uvádí',
@@ -5714,6 +5745,35 @@ _TR_BBS = {
         'без CRC',
         'без CRC',
         'sin CRC'),
+    'bbs_hold_r_by_hand': (
+        'met de hand',
+        'à la main',
+        'ručně',
+        'ręcznie',
+        'à mão',
+        'a mano',
+        'вручную',
+        'вручну',
+        'a mano'),
+    'bbs_hold_l_by_hand': (
+        'Door de sysop met de hand vastgehouden, de open forwards zijn uit de wachtrij. Na het vrijgeven wordt '
+        'opnieuw gerouteerd; de wegen kunnen veranderd zijn.',
+        "Retenu à la main par le sysop, ses forwards ouverts sont sortis de la file. Après la libération, il est "
+        "routé à nouveau ; les chemins peuvent avoir changé.",
+        'Ručně zadrženo sysopem, jeho otevřené forwardy jsou mimo frontu. Po uvolnění se směruje znovu; cesty se '
+        'mohly změnit.',
+        'Wstrzymane ręcznie przez sysopa, jego otwarte forwardy są poza kolejką. Po zwolnieniu jest trasowane '
+        'ponownie; drogi mogły się zmienić.',
+        'Retido à mão pelo sysop, os forwards abertos saíram da fila. Depois de libertar é encaminhado de novo; '
+        'os caminhos podem ter mudado.',
+        'Trattenuto a mano dal sysop, i forward aperti sono fuori dalla coda. Dopo il rilascio viene instradato di '
+        'nuovo; le vie possono essere cambiate.',
+        'Задержано сисопом вручную, открытые форварды убраны из очереди. После освобождения маршрут строится '
+        'заново; пути могли измениться.',
+        'Затримано сисопом вручну, відкриті форварди прибрано з черги. Після звільнення маршрут будується '
+        'наново; шляхи могли змінитися.',
+        'Retenido a mano por el sysop, sus forwards abiertos salieron de la cola. Tras liberarlo se enruta de '
+        'nuevo; los caminos pueden haber cambiado.'),
     'bbs_hold_r_old': (
         'oud',
         'ancien',
@@ -7750,6 +7810,16 @@ _TR_BBS = {
         'Перенаправлено после отказа {0} – здесь тоже отклонено. Второго перенаправления нет: недоставляемо.',
         'Перенаправлено після відмови {0} – тут теж відхилено. Другого перенаправлення немає: недоставне.',
         'Redirigido tras el rechazo de {0} – rechazado aquí también. Sin segunda redirección: no entregable.'),
+    'bbs_fq_reoffer': (
+        'Opnieuw aanbieden',
+        'Proposer à nouveau',
+        'Nabídnout znovu',
+        'Zaoferuj ponownie',
+        'Oferecer de novo',
+        'Offri di nuovo',
+        'Предложить снова',
+        'Запропонувати знову',
+        'Ofrecer de nuevo'),
     'bbs_fq_wp_btn': (
         'WP opvragen …',
         'Requête WP …',

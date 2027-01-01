@@ -27,8 +27,9 @@ from tkinter import messagebox, ttk
 from cfg.logger_config import logger
 from gui.guiMain import incoming_mode, sound_access
 from gui.guiMain.incoming_mode import MODE_ALLOW, MODE_REJECT
-from gui.guiMain.ui_access import core_call_result, core_call_then, snapshot
+from gui.guiMain.ui_access import channel_snap, core_call_result, core_call_then, core_query_then, snapshot
 from gui.routing.common import Tooltip
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 # compact rows: the themes pad check buttons differently (clam ~30 px a row) - the tab has ~130 px at 1280x720
 CHECK_STYLE = 'SideGlobal.TCheckbutton'
@@ -73,6 +74,11 @@ def set_fwd(bbs, on: bool) -> bool:
 
 DX_WAIT_S = 3.0             # the switch waits this long for the result of dx.start / dx.stop
 DX_SETTLE_S = 0.5           # after the result: until the snapshot dx_state shows it
+VARIANT_EVERY_S = 10.0      # PRIO 184 (rest b1): text.variants asked again at most this often (and after an event)
+VARIANT_QUERY = 'text.variants'
+VARIANT_SET = 'text.variant_set'
+VARIANT_CHARS = 5           # the menu button's width; a longer name is cut with '…' (the menu shows it whole)
+VARIANT_STATIONS_MAX = 20   # submenus (as core/text_variant_ui_port.STATIONS_MAX)
 
 
 def dx_of(root):
@@ -178,6 +184,32 @@ def block_state(_root=None):
 
 
 # ===================================================================== Tk
+# PRIO 184 (rest b1): the variant menu button without vertical padding - the 4th row of its group must not make the
+# tab higher than 130 with clam and 10 % wider fonts (test_gui_side_pages)
+VARIANT_STYLE = 'SideVariant.TMenubutton'
+
+
+def _short_name(name: str) -> str:
+    return name if len(name) <= VARIANT_CHARS else name[:VARIANT_CHARS - 1] + '…'
+
+
+def _variant_entry(one) -> dict:
+    """ one station of the answer of text.variants, cleaned: {call, variants, active, origin} """
+    names = [str(n) for n in one.get('variants') or () if isinstance(n, str)]
+    active = str(one.get('active') or '')
+    if active and active not in names:
+        names.append(active)            # set by the CLI with no variants configured
+    return {'call': str(one.get('call') or ''), 'variants': names, 'active': active,
+            'origin': str(one.get('origin') or '')}
+
+
+def _variant_style(widget):
+    try:
+        ttk.Style(widget).configure(VARIANT_STYLE, padding=(1, -1, 1, -1))
+    except tk.TclError:     # the window is gone: no style needed
+        pass
+
+
 class GlobalTab:
     def __init__(self, parent, side, root):
         self._side = side
@@ -230,6 +262,10 @@ class GlobalTab:
                    ('Bell', root.setting_noty_bell, root.set_noty_bell_active))
         self.speech_box = self._speech(sound)
         self._svc(sound, 'sched', 'gtab_glb_sched', 'gtab_glb_sched_tip')
+        # PRIO 184 (rest b1): the active station text variant - the 4th row of this group (the others are full)
+        self._variant = {'call': '', 'variants': [], 'active': '', 'origin': '', 'all': [], 'asked': 0.0, 'seq': -1,
+                         'busy': False}
+        self.variant_box = self._variant_row(sound)
         # N131 M4 e (gui/gui_modules.OWNER['global']): the rows of switches whose module is hidden
         self._module_rows = {'fwd_on': self.fwd_box.master, 'dx_mode': self.dx_box.master,
                              'tracer': tracer.master, 'auto_tracer': tracer.master,
@@ -318,6 +354,117 @@ class GlobalTab:
         Tooltip(btn, f"{self._tr('gtab_glb_voice_tip')}\n{self._tr('gtab_glb_voice_google')}")
         return box
 
+    def _variant_row(self, parent):
+        """ PRIO 184 (rest b1, KOORDINATION GUI-602): 'Text' and a menu button with the active variant of the
+        channel's own station (else the main station). Its menu: auto and the variants, a check at the active one;
+        with several own stations one submenu per station. The same switch as TEXT VAR <name>|AUTO. Disabled until
+        the core answered (a remote viewer: never) """
+        row = ttk.Frame(parent)
+        row.pack(anchor='w', fill='x')
+        label = ttk.Label(row, text=self._tr('gtab_glb_var'))
+        label.pack(side='left', padx=(4, 2))
+        self.variant_var = tk.StringVar(row, value=self._tr('gtab_glb_var_auto'))
+        self._variant_vars = {}                  # station -> StringVar of its radio entries ('' = auto)
+        _variant_style(row)
+        button = ttk.Menubutton(row, textvariable=self.variant_var, state='disabled', width=VARIANT_CHARS,
+                                style=VARIANT_STYLE)
+        self.variant_menu = tk.Menu(button, tearoff=False)
+        button.configure(menu=self.variant_menu)
+        button.pack(side='left', padx=(0, 2))
+        button.bind('<<ThemeChanged>>', lambda _e: _variant_style(row), add='+')      # a style is per theme
+        for widget in (label, button):
+            Tooltip(widget, self._variant_tip)
+        return button
+
+    def _variant_tip(self) -> str:
+        v = self._variant
+        auto = self._tr('gtab_glb_var_auto')
+        text = self._tr('gtab_glb_var_tip')
+        for one in v['all']:
+            origin = self._tr('gtab_glb_var_by_' + one['origin']) if one['origin'] else ''
+            text += '\n' + self._tr('gtab_glb_var_now').format(call=one['call'], variant=one['active'] or auto)
+            if one['active'] and origin:
+                text += f' ({origin})'
+        return text
+
+    def _variant_call(self) -> str:
+        row = channel_snap(self._root, getattr(self._root, 'channel_index', 0)) or {}
+        return str(row.get('my_call') or '')
+
+    def _ask_variants(self, force=False):
+        v = self._variant
+        seq = getattr(self._root, 'text_variant_seq', 0)
+        call = self._variant_call()
+        now = time.monotonic()
+        if v['busy'] or (not force and seq == v['seq'] and call == v.get('asked_call')
+                         and now - v['asked'] < VARIANT_EVERY_S):
+            return
+        v.update(asked=now, seq=seq, asked_call=call, busy=True)
+        job = core_query_then(self._root, VARIANT_QUERY, self._variants_answer, call=call)
+        if job == 0:
+            v['busy'] = False
+            self._variant_show(None)
+
+    def _variants_answer(self, ok, _error, answer):
+        self._variant['busy'] = False
+        self._variant_show(answer if ok and isinstance(answer, Mapping) else None)
+
+    def _variant_show(self, answer):
+        v = self._variant
+        auto = self._tr('gtab_glb_var_auto')
+        try:
+            if answer is None:
+                self.variant_box.configure(state='disabled')
+                self.variant_var.set(auto)
+                self.variant_menu.delete(0, 'end')
+                v.update(call='', variants=[], active='', origin='', all=[])
+                return
+            stations = [_variant_entry(one) for one in (answer.get('all') or [answer])[:VARIANT_STATIONS_MAX]
+                        if isinstance(one, Mapping) and one.get('call')]
+            here = _variant_entry(answer)
+            v.update(here, all=stations)
+            self.variant_var.set(_short_name(here['active']) if here['active'] else auto)
+            self._variant_menu_build(stations)
+            usable = any(one['variants'] for one in stations)
+            self.variant_box.configure(state='normal' if usable else 'disabled')
+        except tk.TclError:
+            pass                                # the main window closes
+
+    def _variant_menu_build(self, stations):
+        auto = self._tr('gtab_glb_var_auto')
+        menu = self.variant_menu
+        menu.delete(0, 'end')
+        for child in list(menu.winfo_children()):
+            child.destroy()
+        self._variant_vars = {}
+        for one in stations:
+            var = tk.StringVar(menu, value=one['active'])
+            self._variant_vars[one['call']] = var
+            if len(stations) == 1:
+                target = menu
+            else:
+                target = tk.Menu(menu, tearoff=False)
+                menu.add_cascade(label=self._tr('gtab_glb_var_now').format(call=one['call'],
+                                                                           variant=one['active'] or auto),
+                                 menu=target)
+            for name in ['', *one['variants']]:
+                target.add_radiobutton(label=name or auto, value=name, variable=var,
+                                       command=lambda c=one['call'], n=name: self._on_variant(c, n))
+
+    def _on_variant(self, call, name):
+        """ an entry of the menu: the variant name of an own station, '' = auto """
+        v = self._variant
+        now = next((one['active'] for one in v['all'] if one['call'] == call), None)
+        if now is None or name == now:
+            return
+
+        def done(ok, error=''):
+            if not ok:
+                self._report(self._tr('gtab_glb_svc_failed').format(self._tr('gtab_glb_var'), error or 'refused'))
+            self._ask_variants(force=True)
+        if not core_call_then(self._root, VARIANT_SET, done, call=call, variant=name):
+            self._ask_variants(force=True)
+
     def _open_voice_dialog(self):
         from gui.settings.speech_block import open_speech_settings
         return open_speech_settings(self._root)
@@ -341,7 +488,7 @@ class GlobalTab:
             st = _rlock_info(self._root) or {}
             if st.get('locked') and st.get('since'):
                 text += '\n' + self._tr('gtab_glb_rlock_since').format(
-                    time.strftime('%d.%m. %H:%M', time.localtime(st['since'])), st.get('by', ''))
+                    date_fmt.strftime('%d.%m. %H:%M', time.localtime(st['since'])), st.get('by', ''))
             if st.get('error'):
                 text += '\n' + self._tr('gtab_glb_rlock_err').format(st['error'])
         return text
@@ -438,4 +585,5 @@ class GlobalTab:
                 self.svc_vars[name].set(state)
             if name in ALERT_SERVICES:
                 box.configure(style=ALERT_STYLE if state else CHECK_STYLE)
+        self._ask_variants()
         return False

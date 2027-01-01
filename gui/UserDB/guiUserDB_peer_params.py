@@ -19,10 +19,11 @@ from datetime import date, datetime
 from tkinter import ttk
 
 from cfg.logger_config import logger
-from fnc.str_fnc import conv_time_DE_str, get_strTab
+from fnc.str_fnc import get_strTab
 from gui.gui_classes.guiCL_tooltip import Tooltip
 import UserDB.peer_params_view as pv      # pure (IMPORT_PURE), named by its module
 from gui.UserDB import peer_rx_view as rxv
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 COLUMNS = ('param', 'value', 'range', 'level', 'n', 'last')
 COLUMN_KEYS = ('pp_col_param', 'pp_col_value', 'pp_col_range', 'pp_col_level', 'pp_col_n', 'pp_col_last')
@@ -34,14 +35,14 @@ SPAN_W = 100                    # P162 S4: room of the switch Hours | Days - the
 
 def fmt_time(epoch) -> str:
     try:
-        return conv_time_DE_str(datetime.fromtimestamp(int(epoch)))
+        return date_fmt.de_str(datetime.fromtimestamp(int(epoch)))
     except (TypeError, ValueError, OverflowError, OSError):
         return ''
 
 
 def _fmt_day(ordinal) -> str:
     try:
-        return date.fromordinal(int(ordinal)).strftime('%d.%m.%y')
+        return date_fmt.strftime('%d.%m.%y', date.fromordinal(int(ordinal)))
     except (TypeError, ValueError, OverflowError):
         return ''
 

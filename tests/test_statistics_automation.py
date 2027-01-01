@@ -80,7 +80,7 @@ class TestAutomationProvider(unittest.TestCase):
         self.assertEqual(rows['Fan'][2:], ['stat_auto_state_active', 1, 1, 0])
         self.assertEqual(rows['night'][2], 'stat_auto_state_off')
         self.assertEqual(rows['old'][1:], ['', 'stat_auto_state_removed', 0, 1, 0])
-        self.assertEqual(table.total, ['Total', '', '', 4, 5, 1])
+        self.assertIsNone(table.total)          # WEB-76: the KPIs fired / brake show the sums
         past = self.prov.table('rules', H0, H0 + 3600)                  # ring: past periods work
         self.assertEqual({r[0]: r[4] for r in past.rows}['Door'], 3)
 
@@ -187,7 +187,7 @@ class TestAutomationWindow(unittest.TestCase):
             cells = ' '.join(str(v) for row in self._table_cells() for v in row)
             self.assertNotIn('stat_auto_', cells)                       # unit 'key' translated
             self.assertTrue(self.win._widgets[1].fig.axes[0].patches)   # bars per entity
-        self.assertEqual(len(self._table_cells()), 4)                    # 3 action types + total
+        self.assertEqual(len(self._table_cells()), 3)                    # 3 action types (WEB-76: no total)
 
 
 if __name__ == '__main__':

@@ -179,7 +179,7 @@ CATEGORY_TR = {
         ('Eigen roepnaam: controleren (SSID)', 'Propre indicatif : vérifier (SSID)', 'Vlastní značka: ověřit (SSID)',
          'Własny znak: sprawdzić (SSID)', 'Próprio indicativo: verificar (SSID)',
          'Proprio nominativo: verificare (SSID)', 'Свой позывной: проверить (SSID)',
-         'Власний позивний: перевірити (SSID)', 'Indicativo propio: comprobar (SSID)'),
+         'Свій позивний: перевірити (SSID)', 'Indicativo propio: comprobar (SSID)'),
         ('De eigen basisroepnaam is te horen met een vreemde SSID. De melding in het Security Center komt hoe '
          'dan ook altijd, zodra onder Beveiliging > Regels > Systeem de meldingen aan staan.',
          'Le propre indicatif de base est entendu avec un SSID étranger. L\'entrée dans le Security Center '
@@ -203,7 +203,7 @@ CATEGORY_TR = {
     'ft_upload': (
         ('Upload wacht (bestandsgebied)', 'Dépôt en attente (zone de fichiers)', 'Upload čeká (oblast souborů)',
          'Upload czeka (obszar plików)', 'Upload à espera (área de ficheiros)', 'Upload in attesa (area file)',
-         'Загрузка ждёт (файловая область)', 'Завантаження чекає (файлова область)',
+         'Загрузка ждёт (файловая область)', 'Завантаження чекає (файли)',
          'Subida en espera (área de archivos)'),
         ('Een station heeft een bestand naar het bestandsgebied geüpload; het wacht in de quarantaine op '
          'vrijgave (FS RELEASE). Roepnaam en bestandsnaam alleen met details. Standaard aan.',
@@ -273,6 +273,30 @@ CATEGORY_TR = {
          'Теми). Один раз на рубрику; BID і BBS лише в деталях. Увімкнено типово.',
          'Llegó un boletín en una rúbrica sin tema; va al tema predeterminado (ajustes BBS > Temas). Una vez '
          'por rúbrica; BID y BBS solo con detalles. Activado de fábrica.'),
+    ),
+    # B7 (LUECKEN_AUDIT_GESAMT): new held mails, at most once in 'held_every_min' (default 60 min)
+    'bbs_held': (
+        ('Vastgehouden mails', 'Mails retenus', 'Zadržené zprávy', 'Wstrzymane wiadomości', 'Mensagens retidas',
+         'Messaggi trattenuti', 'Задержанные письма', 'Затримані листи', 'Correos retenidos'),
+        ('Nieuwe vastgehouden mails wachten op vrijgave (BOX LH, GUI-tab Hold); hoogstens één keer per ingestelde '
+         'tijd (standaard 60 min), met het aantal. Standaard uit.',
+         'De nouveaux mails retenus attendent la libération (BOX LH, onglet Hold) ; au plus une fois par durée réglée '
+         '(60 min par défaut), avec le nombre. Désactivé par défaut.',
+         'Nové zadržené zprávy čekají na uvolnění (BOX LH, karta Hold); nejvýše jednou za nastavenou dobu '
+         '(výchozí 60 min), s počtem. Ve výchozím stavu vypnuto.',
+         'Nowe wstrzymane wiadomości czekają na zwolnienie (BOX LH, karta Hold); najwyżej raz na ustawiony czas '
+         '(domyślnie 60 min), z liczbą. Domyślnie wyłączone.',
+         'Novas mensagens retidas aguardam a libertação (BOX LH, separador Hold); no máximo uma vez por tempo '
+         'definido (60 min de fábrica), com o número. Desativado de fábrica.',
+         'Nuovi messaggi trattenuti attendono lo sblocco (BOX LH, scheda Hold); al massimo una volta per il tempo '
+         'impostato (60 min di fabbrica), con il numero. Disattivato di fabbrica.',
+         'Новые задержанные письма ждут освобождения (BOX LH, вкладка Hold); не чаще раза за заданное время (по '
+         'умолчанию 60 мин), с числом. '
+         'По умолчанию выключено.',
+         'Нові затримані листи чекають на звільнення (BOX LH, вкладка Hold); не частіше разу за заданий час '
+         '(типово 60 хв), з кількістю. Типово вимкнено.',
+         'Nuevos correos retenidos esperan la liberación (BOX LH, pestaña Hold); como mucho una vez por el tiempo '
+         'ajustado (60 min de fábrica), con el número. Desactivado de fábrica.'),
     ),
     # L18 (STATISTIK>CONFIG-18) and L2 (DEV-Core, key 'db_lost')
     'database': (
@@ -446,6 +470,28 @@ FIELD_TR.update({
                  'Главный выключатель всех целей. По умолчанию выключен.',
                  'Головний вимикач усіх цілей. Типово вимкнено.',
                  'Interruptor principal de todos los destinos. Desactivado de fábrica.'),
+    },
+    'notify.held_every_min': {     # B7 (KOORDINATION): the gap between two held-mail notices
+        'label': ('Herinneren elke', 'Rappeler toutes les', 'Připomenout každých', 'Przypominać co',
+                  'Lembrar a cada', 'Ricordare ogni', 'Напоминать каждые', 'Нагадувати кожні', 'Recordar cada'),
+        'help': ('Vastgehouden mails: hoogstens één melding in deze tijd; nieuwe mails daarbinnen komen in de '
+                 'volgende. 5-1440 min, standaard 60.',
+                 'Mails retenus : au plus une notification dans ce délai ; les nouveaux mails entre-temps viennent '
+                 'dans la suivante. 5-1440 min, 60 par défaut.',
+                 'Zadržené zprávy: nejvýše jedno oznámení za tuto dobu; nové zprávy mezitím přijdou v dalším. '
+                 '5-1440 min, výchozí 60.',
+                 'Wstrzymane wiadomości: najwyżej jedno powiadomienie w tym czasie; nowe w międzyczasie przyjdą w '
+                 'następnym. 5-1440 min, domyślnie 60.',
+                 'Mensagens retidas: no máximo uma notificação neste tempo; as novas entretanto vêm na seguinte. '
+                 '5-1440 min, 60 de fábrica.',
+                 'Messaggi trattenuti: al massimo una notifica in questo tempo; i nuovi nel frattempo arrivano nella '
+                 'successiva. 5-1440 min, 60 di fabbrica.',
+                 'Задержанные письма: не больше одного уведомления за это время; новые за это время придут в '
+                 'следующем. 5-1440 мин, по умолчанию 60.',
+                 'Затримані листи: не більше одного сповіщення за цей час; нові за цей час прийдуть у наступному. '
+                 '5-1440 хв, типово 60.',
+                 'Correos retenidos: como mucho un aviso en este tiempo; los nuevos entretanto llegan en el '
+                 'siguiente. 5-1440 min, 60 de fábrica.'),
     },
     'notify.window_s': {
         'label': ('Gelijke meldingen samenvatten', 'Regrouper les messages identiques', 'Slučovat stejné zprávy',

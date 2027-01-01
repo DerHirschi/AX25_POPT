@@ -97,6 +97,20 @@ schrijft het station in het log (adressen alleen gemaskeerd). De client noemt
 de reden van een weigering: naam niet toegestaan, zonder TLS naar een openbaar
 adres alleen na de waarschuwing, aanmelding geweigerd (wachtwoord, account of
 rem) of al te veel GUI's.
+Monitor: in de GUI op afstand ziet alleen een admin de monitor, met dezelfde
+regels als op de kerncomputer. Bij operator en viewer blijft hij leeg met de
+regel „Monitor vergrendeld: in de GUI op afstand alleen voor admin.”; het
+zijtabblad Monitor en de stationsmonitor zeggen dat ook. Raakt de GUI op
+afstand achter (de kern houdt de laatste 2000 regels), dan staat in de monitor
+„— n monitorregels verloren (buffer van de kern vol) —”.
+Verbinding verloren: eindigt de aanmelding, dan toont het hoofdvenster bovenaan
+een balk „Verbinding met de kern verbroken (reden, tijd) – de getoonde gegevens
+zijn verouderd.” met de knop „Opnieuw verbinden …”. De titels van alle vensters
+zeggen „geen verbinding – stand hh:mm”. Tot dan slaan instellingen niets op
+(„Geen verbinding met de kern – niets opgeslagen. Eerst opnieuw verbinden”).
+„Opnieuw verbinden …” (ook in het menu Verbindingen) opent de wachtwoorddialoog
+voor hetzelfde station; met een nieuw certificaat heet de knop „Opnieuw
+verbinden (nieuw certificaat) …”.
 @sub START
 Start: lokaal of sessie op afstand. De startkeuze staat standaard uit. Als
 die aan staat, vraagt PoPT bij elke start met GUI, ook zonder opgeslagen
@@ -118,6 +132,14 @@ Gestart met --start-blocked start ook een herstart het station lokaal
 en geblokkeerd; de wissel naar een sessie op afstand meldt dat en beëindigt
 het station niet. Schrijf opties volledig uit: --start alleen is
 dubbelzinnig (--start-blocked, --start-local), PoPT stopt dan met een fout.
+Verlopen: de kern houdt de QSO-tekst van elk kanaal, de monitor en de
+voorschrijftekst. Elke GUI, de lokale net als de remote GUI, begint leeg en
+haalt alles bij de kern; beide tonen hetzelfde. De kern bewaart de verlopen in
+data/history/ (alleen leesbaar voor de eigenaar, elke 15 minuten en bij het
+afsluiten, alleen als er iets veranderd is), zo overleven ze een herstart.
+Wachtwoordregels staan daar alleen als ***. Beëindigde verbindingen ziet over
+het net alleen een admin (elke login eenmaal in de audit), een operator alleen
+zijn lopende. De voorschrijftekst delen alle GUI's van een kanaal.
 In het hoofdvenster toont het symbool ⌨ bovenaan in de symboolbalk de toegang
 voor de GUI op afstand: grijs = uit, groen = aan, oranje = minstens één GUI op
 afstand aangemeld. De tooltip noemt het aantal, voor een admin ook roepnaam,

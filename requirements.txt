@@ -28,4 +28,6 @@ requests>=2.32.3
 # mysql-connector-python~=8.1.0
 # MQTT client / Home Assistant (mqtt_client/, PRIO 107): optional, off by default. 2.1.x is the last release for
 # Python 3.8 (2.2 needs 3.9); PoPT uses the 2.x API. Bundled into PoPT.exe.
+# Not installed by default: install_popt.sh asks 'MQTT / Home Assistant?' (POPT_MQTT=1 in .popt_install,
+# update_popt.sh then keeps it); by hand: venv/bin/python -m pip install 'paho-mqtt>=2.1,<2.2'
 # paho-mqtt>=2.1,<2.2

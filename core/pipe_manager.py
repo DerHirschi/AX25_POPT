@@ -161,7 +161,8 @@ class PipeManager:
             DEV-AX25) instead of the CLI. False: no pipe (config missing, backend not buildable, attach refused at
             once). A refusal in the port job comes later through on_end and is cleaned up in task(). """
         if cfg is None:
-            cfg = POPT_CFG.get_pipe_CFG_fm_UID(call=str(getattr(conn, 'my_call_str', '')), port_id=-1)
+            cfg = POPT_CFG.get_conn_pipe_CFG(call=str(getattr(conn, 'my_call_str', '')),
+                                             port_id=getattr(getattr(conn, 'own_port', None), 'port_id', -1))
         if not cfg or self.validate(cfg):       # incomplete config (e.g. imported without own call): no pipe
             return False
         cfg = dict(cfg)

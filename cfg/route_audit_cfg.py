@@ -66,6 +66,7 @@ def getNew_route_audit_cfg() -> dict:
     cfg = dict(DEFAULTS)
     cfg.update(REPORT_DEFAULTS)
     cfg['hidden'] = {}
+    cfg['resolved'] = {}        # KOORDINATION>BBS-296: suggestions marked resolved (engine), runtime state
     return cfg
 
 
@@ -85,4 +86,6 @@ def normalize_route_audit_cfg(raw) -> dict:
         result['report_days'] = min(high, max(low, days))
     if isinstance(raw.get('hidden'), dict):
         result['hidden'] = dict(raw['hidden'])
+    if isinstance(raw.get('resolved'), dict):
+        result['resolved'] = dict(raw['resolved'])
     return result

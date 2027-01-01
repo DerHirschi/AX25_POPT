@@ -102,6 +102,20 @@ nom refusé dans le journal (adresses masquées). Le client donne la raison d'un
 refus : nom non permis, sans TLS vers une adresse publique seulement après
 l’avertissement, connexion refusée (mot de passe, compte ou frein) ou déjà trop
 de GUI à distance.
+Moniteur : dans la GUI distante, seul un admin voit le moniteur, avec les mêmes
+lignes que sur l'ordinateur du noyau. Pour operator et viewer il reste vide
+avec la ligne «Moniteur verrouillé : dans la GUI distante réservé à admin.» ;
+l'onglet latéral Moniteur et le moniteur de station le disent aussi. Si la GUI
+distante prend du retard (le noyau garde les 2000 dernières lignes), le
+moniteur affiche «— n lignes du moniteur perdues (tampon du noyau plein) —».
+Connexion perdue : quand la connexion se termine, la fenêtre principale affiche
+en haut une bande «Connexion au noyau perdue (raison, heure) – les données
+affichées sont périmées.» avec le bouton «Se reconnecter …». Les titres de
+toutes les fenêtres indiquent «pas de connexion – état hh:mm». D'ici là, les
+réglages n'enregistrent rien («Pas de connexion au noyau – rien enregistré. Se
+reconnecter d’abord»). «Se reconnecter …» (aussi dans le menu Connexions) ouvre
+la demande de mot de passe pour la même station ; avec un nouveau certificat le
+bouton s'appelle «Se reconnecter (nouveau certificat) …».
 @sub START
 Démarrage : local ou session distante. Le choix au démarrage est désactivé
 par défaut. Quand il est activé, PoPT demande à chaque démarrage avec GUI,
@@ -125,6 +139,15 @@ local et bloquée ; le passage à une session distante le signale et
 n'arrête pas la station. Écrivez les options en entier : --start seul est
 ambigu (--start-blocked, --start-local), PoPT s'arrête alors sur une
 erreur.
+Historiques : le noyau garde le texte QSO de chaque canal, le moniteur et le
+texte pré-écrit. Chaque GUI, la locale comme la GUI distante, démarre vide et
+prend tout du noyau ; les deux montrent la même chose. Le noyau sauvegarde
+les historiques dans data/history/ (lisible par le propriétaire seul, toutes
+les 15 minutes et à la fin, seulement si quelque chose a changé), ainsi ils
+survivent à un redémarrage. Les lignes de mot de passe n'y sont que ***.
+Les connexions terminées ne sont vues par le réseau que par un admin (chaque
+connexion une fois dans l'audit), un operator ne voit que les siennes en
+cours. Toutes les GUI d'un canal partagent le texte pré-écrit.
 Dans la fenêtre principale, le symbole ⌨ en haut de la barre d'icônes montre
 l'accès GUI distante : gris = coupé, vert = actif, orange = au moins une GUI
 distante connectée. L'infobulle donne le nombre, pour un admin aussi indicatif,

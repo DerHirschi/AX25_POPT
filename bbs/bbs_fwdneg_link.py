@@ -8,6 +8,7 @@ No Tk; the draft goes to the BBS (fwdneg_draft), nothing is stored as partner.
 import time
 
 from bbs import bbs_fwdneg as fn
+from fnc.line_end import to_cr
 
 GREETING_WAIT_S = 90            # connect + C-text of B; then without a PoPT SID: disconnect
 GREETING_MAX    = 4096          # bytes of greeting kept for the SID check
@@ -43,7 +44,7 @@ class FwdNegLink:
             self._buf = b''
             self._send(self.neg.feed('\x00', now))
             return True
-        parts = self._buf.replace(b'\r\n', b'\r').replace(b'\n', b'\r').split(b'\r')
+        parts = to_cr(self._buf).split(b'\r')
         self._buf = parts.pop()
         out = []
         for line in parts:
@@ -74,7 +75,7 @@ class FwdNegLink:
             return
         self._ended = True
         if not self.neg.done:
-            self.neg.log_lines.append('connection lost')
+            self.neg._log('connection lost')        # P120: also in the step log
         self._flush_log()
         self._end(lost=True)
         release = getattr(self._bbs, '_fwdneg_a_release', None)

@@ -6,8 +6,8 @@ Changes take effect without a restart: the hub reads the config every second.
 '*' in notify.targets.* is the name of a target ('log', 'telegram', 'pr_mail', 'popup'). The global 'details' and
 'categories' are the defaults of a target that has none of its own.
 """
-from cfg.notify_cfg import (CALLS_FIELD_MAX, CALLS_MAX, CHAT_ID_RANGE, REPORT_DIST_MAX, REPORT_NOTE_MAX, REPORT_TOPIC_MAX, TELEGRAM_MAX_CHATS,
-                             TOKEN_MAX_LEN, WINDOW_RANGE)
+from cfg.notify_cfg import (CALLS_FIELD_MAX, CALLS_MAX, CHAT_ID_RANGE, HELD_EVERY_RANGE, REPORT_DIST_MAX,
+                             REPORT_NOTE_MAX, REPORT_TOPIC_MAX, TELEGRAM_MAX_CHATS, TOKEN_MAX_LEN, WINDOW_RANGE)
 from cfg.schema import P
 
 OWNER = 'DEV-Plan-Headless'
@@ -65,6 +65,11 @@ CATEGORY_TEXTS = {
                     'Ab Werk an.',
                     'A bulletin came in a rubric no bulletin theme takes; it goes to the default theme (BBS '
                     'settings > Themes). Once per rubric; BID and box only with details. On by default.')),
+    'bbs_held':   (('Gehaltene Mails', 'Held mails'),
+                   ('Neue gehaltene Mails warten auf die Freigabe (BOX LH, GUI-Reiter Hold); höchstens einmal je '
+                    'eingestellter Zeit (ab Werk 60 min), mit der Zahl. Ab Werk aus.',
+                    'New held mails wait for the release (BOX LH, GUI tab Hold); at most once in the set time '
+                    '(60 min by default), with the number. Off by default.')),
     'database':   (('Datenbank', 'Database'),
                    ('Die Datenbank fehlt, läuft nur als Ersatz oder ist ausgefallen; Verlauf und Statistik gehen '
                     'dann verloren. Ab Werk an.',
@@ -109,6 +114,12 @@ def _entries():
     ]
     for cat, (label, help_txt) in CATEGORY_TEXTS.items():
         ret.append(P(f'notify.categories.{cat}', 'notify.events', label, help_txt, 'bool', owner=OWNER))
+    ret.append(P('notify.held_every_min', 'notify.events', ('Erinnern alle', 'Remind every'),     # B7
+                 ('Gehaltene Mails: höchstens eine Meldung in dieser Zeit; neue Mails dazwischen kommen in der '
+                  'nächsten. 5-1440 min, ab Werk 60.',
+                  'Held mails: at most one notice in this time; new mails meanwhile come in the next one. '
+                  '5-1440 min, 60 by default.'),
+                 'int', range=HELD_EVERY_RANGE, unit='min', owner=OWNER))
     ret += [
         P('notify.targets.*.enabled', 'notify.target', ('Ziel eingeschaltet', 'Target enabled'), None,
           'bool', owner=OWNER),

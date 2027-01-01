@@ -1,21 +1,32 @@
 # PoPT CLI help (sysweb, pt) - lines <= 79 chars, see data/help/README.txt
 @short Web do sistema: login do sysop no navegador
 @see WEBUSER, WEBCODE, SYS, FERN_GUI
-A web do sistema mostra ao sysop o estado da estação no navegador.
-Está desligada por omissão e corre só no computador da estação
-(Configurações › Web › Web do sistema, por omissão http://127.0.0.1:10082/).
-Acesso só no programa: base de dados de utilizadores, indicativo base do sysop,
-separador "Direitos Remotos", moldura "Sysop: GUI remota e web do sistema"
-(vale também para a GUI remota): papel admin, operator ou viewer, depois
-"Definir senha …" (10 a 128 caracteres, para admin pelo menos 12, sem o
-indicativo, uma senha própria). Sem GUI (PoPT parado):
-PoPT.py --set-password <call> --for web --role admin (--clear remove papel
-e senha). Nunca por rádio, Telnet ou web.
-O login faz-se com o indicativo e esta senha. Uma nova senha ou um novo
-papel termina as sessões em curso. Enquanto o controlo remoto estiver
-bloqueado, a web do sistema recusa qualquer login de sysop.
-Com "Permitir ações" (desligado por omissão, só aqui no programa) permite
-também ações e configurações que só restringem o acesso (admin, às vezes
-de novo a palavra-passe). Detalhes: a ajuda em inglês ou alemão.
-Os utilizadores da caixa de correio usam a web da BBS: registam-se lá e
-depois confirmam aqui o código com WEBCODE <código>.
+A web do sistema mostra ao sysop o estado da estação no navegador e permite
+geri-la, como a GUI remota. Está desligada por omissão e só corre no computador
+da estação (Definições › Web › Web do sistema, por omissão
+http://127.0.0.1:10082/).
+Acesso só no programa: base de utilizadores, indicativo base do sysop,
+separador "Remote Rechte", quadro "Sysop: GUI remota e web do sistema":
+papel admin, operator ou viewer, depois "Definir palavra-passe …" (10 a 128
+caracteres, para admin pelo menos 12). Sem GUI: PoPT.py --set-password <call>
+--for web --role admin. Nunca por rádio, Telnet ou web. Enquanto o controlo
+remoto estiver bloqueado, a web do sistema recusa qualquer login do sysop.
+"A partir da rede" (só no programa) está em "Desligado (só este computador)"
+por omissão. "Rede doméstica (endereços privados)" aceita só fontes privadas,
+"Também endereços públicos" qualquer fonte; só então contam outro endereço que
+127.0.0.1 e "Nomes de host permitidos". Com TLS (certificado e chave próprios
+ou "Usar os ficheiros da GUI remota") a ligação é cifrada e um admin vê os
+endereços em claro. Sem TLS, palavra-passe e conteúdo passam sem cifra: aviso
+vermelho, nunca segredos; com "Também endereços públicos" cada login de um
+endereço público fica na auditoria.
+"Atrás de reverse proxy": só um proxy de confiança do sistema de segurança pode
+ligar, e só com TLS nele - cada pedido tem de indicar https, senão 403.
+Com "Permitir ações" (desligado por omissão, só aqui no programa) a página
+oferece ações, em "Befehle" os comandos por área, ações de linha nas tabelas e
+as definições (grupo "Einstellungen", só admin): permitido é o que a estação
+permite à GUI remota; interruptores locais, palavras-passe e valores ocultos
+(***) ficam fixos. Cada ação pergunta primeiro e fica na auditoria; por vezes a
+página pede de novo a palavra-passe (step-up). Detalhes: a ajuda inglesa ou
+alemã.
+Os utilizadores da caixa de correio usam a web BBS: registar-se lá, depois
+confirmar o código aqui com WEBCODE <code>.

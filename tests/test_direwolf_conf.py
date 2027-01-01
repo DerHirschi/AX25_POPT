@@ -81,7 +81,8 @@ class TestBuild(unittest.TestCase):
         ]
         for kw, line in cases:
             g = _gen(**kw)
-            self.assertEqual(dwc.check_gen(g, 10093), [], kw)
+            # GPIO is a Linux conf (test_gpio_ptt_linux_only): checked for Linux on every test computer
+            self.assertEqual(dwc.check_gen(g, 10093, platform='linux'), [], kw)
             self.assertIn(line + '\n', dwc.build_conf(g, 10093))
 
     def test_only_the_popt_kiss_port(self):
@@ -348,7 +349,8 @@ class TestProfile(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix='popt_dwp_')
         self.addCleanup(shutil.rmtree, self.tmp, True)
-        self.exe = os.path.join(self.tmp, 'direwolf')
+        # Windows starts a program by its ending (direwolf.WIN_EXE_ENDINGS): the fake program is a '.exe' there
+        self.exe = os.path.join(self.tmp, 'direwolf.exe' if os.name == 'nt' else 'direwolf')
         with open(self.exe, 'w') as f:
             f.write('#!/bin/sh\n')
         os.chmod(self.exe, 0o755)

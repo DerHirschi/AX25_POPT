@@ -9,7 +9,6 @@ from cfg.constant import CFG_TR_DX_ALARM_BG_CLR, CLI_TYP_SYSOP, CLI_TYP_NODE, CL
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from gui.guiMain.ui_access import mirror_of
-from fnc.str_fnc import conv_time_DE_str
 from gui.MapView.tkMapView_override import SafeTkinterMapView
 from gui.gui_classes.conn_hist_model import ConnHistFeed, MH_MAX_ROWS, mh_row, mh_filter, store_hint, \
     image_key
@@ -18,7 +17,8 @@ from gui.guiMH.guiAPRS_be_tracer import BeaconTracer
 from gui.guiMH.dx_alarm_model import alarm_row, alarm_ports, parse_int_field, distance_setting_km
 from gui.guiMH.station_alarm_fields import StationAlarmFields
 from cfg.units import distance_unit, to_display_distance
-from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, remote_gpio_entry, station_monitor_entry
+from gui.gui_classes import call_menu
+from gui.gui_classes.guiCL_row_menu import RowMenu, remote_gpio_entry, station_monitor_entry, userdb_entry
 from gui.guiMH.gui_ConnPath_plot import ConnPathsPlot
 from gui.netmap.frames import LagebildFrame
 from gui.guiToplevelBase import PoPTToplevel
@@ -31,6 +31,7 @@ from gui.gui_classes.guiCL_tooltip import HeadingTip
 from gui.ft.ft_rowtip import RowTip
 from gui.guiMH import rxq_column as rxc
 from gui.guiMain import ui_access
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 
 def _dama_own(root_win, mh=None) -> dict:
@@ -111,7 +112,7 @@ def conn_his_sort_key(flag: str, value):
         return h * 3600 + m * 60 + sec
     if flag == 'time':
         try:
-            return datetime.strptime(value, '%d.%m.%y %H:%M:%S')
+            return date_fmt.strptime(value, '%d.%m.%y %H:%M:%S')
         except ValueError:
             return datetime.min                         # no time: at the end
     return value
@@ -174,6 +175,7 @@ class MHWin(PoPTToplevel):
                             owner=root_win)                          # PRIO 98 (R68): renewed without waiting
         self._mh.on_refused = lambda: self._get_vars()               # alarm settings refused: stored values back
         self._mh.on_hist = self._on_hist                             # R69 (V2): history entries came (no waiting)
+        self._mh.on_rounds = self._on_rounds                         # A15: MH list / DX history came (no waiting)
         # R69 (leak check): destroyed by Tk (end of the program, a failed build) the facade lets go of its
         # subscription and the renewals on the way; hiding (destroy_win) keeps them for the next opening
         self.bind('<Destroy>', lambda e: self._mh.close() if e.widget is self else None, add='+')
@@ -706,13 +708,16 @@ class MHWin(PoPTToplevel):
         self._alarm_tree.bind(  '<<TreeviewSelect>>',   lambda e: self._draw_connection(e, self._alarm_tree))
         self._conn_his_tab.bind('<<TreeviewSelect>>',   lambda e: self._draw_connection(e, self._conn_his_tab))
         # RM1 right-click menus: copy / open only, selection unchanged
-        userdb = ('action', 'rm_open_userdb', lambda call: open_userdb(self._root_win, call))
+        userdb = lambda column: userdb_entry(self._root_win, column)        # noqa: E731 - P149: greyed without entry
         from gui.netmap.open import lagebild_available, show_in_lagebild     # PRIO 101 R71 B1
 
         def lagebild(column):
             return ('action', 'rm_show_lagebild', lambda call: show_in_lagebild(self._root_win, call), column,
                     lambda _values: lagebild_available())
         stmon = lambda column: station_monitor_entry(self._root_win, column)    # PRIO 65 D4
+        # PRIO 149 stage 2: connect (New connection prefilled, nothing sent) and the route audit at the call
+        calls = lambda column, port='', actions=('connect', 'route'): call_menu.call_entries(
+            self._root_win, column, actions, port_column=port)
         # PRIO 46 rest (R42): rows with a DAMA mark open the DAMA window on their port
         dama_diag = mh_menu_entry(self._root_win)
         if not dama_diag_shown():
@@ -724,21 +729,23 @@ class MHWin(PoPTToplevel):
             RowMenu(self._tree, (
                 ('copy', 'rm_copy_call', 'mh_call'), ('copy', 'rm_copy_loc', 'mh_loc'),
                 ('copy', 'rm_copy_route', 'mh_route'), ('copy', 'rm_copy_axip', 'mh_last_ip'),
-                ('copy_rows', 'rm_copy_rows'), ('sep',), userdb + ('mh_call',), stmon('mh_call'),
-                lagebild('mh_call'), remote_gpio_entry(self._root_win, 'mh_call'), dama_diag), self._getTabStr),
+                ('copy_rows', 'rm_copy_rows'), ('sep',), *calls('mh_call', 'mh_port'), userdb('mh_call'),
+                stmon('mh_call'), lagebild('mh_call'), remote_gpio_entry(self._root_win, 'mh_call'), dama_diag),
+                self._getTabStr),
             RowMenu(self._alarm_tree, (
                 ('copy', 'rm_copy_call', 'mh_call'), ('copy', 'rm_copy_loc', 'mh_loc'),
                 ('copy', 'rm_copy_route', 'mh_route'), ('copy_rows', 'rm_copy_rows'), ('sep',),
-                userdb + ('mh_call',), stmon('mh_call'), lagebild('mh_call'),
+                *calls('mh_call', 'mh_port'), userdb('mh_call'), stmon('mh_call'), lagebild('mh_call'),
                 remote_gpio_entry(self._root_win, 'mh_call')), self._getTabStr),
             RowMenu(self._conn_his_tab, (
                 ('copy', 'rm_copy_call', 'call'), ('copy', 'rm_copy_station', 'own_call'),
                 ('copy', 'rm_copy_via', 'via'), ('copy', 'rm_copy_loc', 'loc'), ('copy_rows', 'rm_copy_rows'),
-                ('sep',), userdb + ('call',), stmon('call'), lagebild('call')), self._getTabStr),
+                ('sep',), *calls('call', 'port'), userdb('call'), stmon('call'), lagebild('call')),
+                self._getTabStr),
             RowMenu(tracer_tree, (                                  # RM2: APRS beacon tracer
                 ('copy', 'rm_copy_call', 'call'), ('copy', 'rm_copy_path', 'path'),
                 ('copy', 'rm_copy_loc', 'locator'), ('copy_rows', 'rm_copy_rows'), ('sep',),
-                userdb + ('call',), stmon('call')), self._getTabStr),
+                *calls('call', actions=('route',)), userdb('call'), stmon('call')), self._getTabStr),
         ]
         #################################
         self._init_menubar()
@@ -1000,6 +1007,11 @@ class MHWin(PoPTToplevel):
             rows = sorted(rows, key=lambda row: conn_his_sort_key(flag, row[0][col]), reverse=reverse)
         self._conn_his_rows.show(rows, first_page=first_page)
 
+    def _on_rounds(self):
+        """ A15 (N165, R83): an answer of the MH list, AXIP, DAMA or DX history came - the shown tab is read again
+        in the next tasker round (not after TAB_REFRESH_S) """
+        self._tab_task_timer = 0
+
     def _on_hist(self):
         if not hasattr(self, '_conn_his_rows') or self._withdrawn or self._quit:
             return                  # hidden (lift shows the history), closing, or not built yet
@@ -1074,7 +1086,7 @@ class MHWin(PoPTToplevel):
                 break
             mh_ent = heard.get((ent.get('call_str', ''), port))
             # G7: alarm time and reason columns (gui/guiMH/dx_alarm_model.py)
-            self._alarm_tree_data.append((alarm_row(ent, mh_ent, self._getTabStr, conv_time_DE_str), None))
+            self._alarm_tree_data.append((alarm_row(ent, mh_ent, self._getTabStr, date_fmt.de_str), None))
         return True
     ##########################
     def entry_selected(self, event):
@@ -1152,7 +1164,7 @@ class MHWin(PoPTToplevel):
         def when(value):
             got = times.get(value)
             if got is None:
-                got = times[value] = f'{conv_time_DE_str(value)}'
+                got = times[value] = f'{date_fmt.de_str(value)}'
             return got
         for k, ent in mh_list.items():
 
@@ -1512,7 +1524,8 @@ class MHWin(PoPTToplevel):
 
     def lift(self):
         self._withdrawn = False
-        self._mh.invalidate()               # PRIO 98 (R68): hidden for long - the reopening waits once, fresh
+        # PRIO 98 (R68): hidden for long - renewed at once; A15 (N165): without waiting, the last list shown meanwhile
+        self._mh.invalidate(keep=True)
         self._refresh_mh()                  # PRIO 28: the MH table was the state of the first opening
         self._update_conn_his()
         self._update_dx_his(force_update=True)

@@ -33,7 +33,9 @@ None, dict, list). The config has bytes (KISS init/end commands, AUTOMAIL header
 axip_add, ...) that must come back as they were (a socket address must stay a tuple). get_area hands the value
 out in wire form; set_area / set_areas / apply_set* take the wire form or the plain config value alike (from_wire
 leaves a value without tags as it is). A bytes value becomes {WIRE_BYTES: hex}, a tuple {WIRE_TUPLE: [...]}, a
-config dict that happens to look like a tag {WIRE_DICT: {...}}.
+config dict that happens to look like a tag {WIRE_DICT: {...}}. KOORDINATION>CORE-273 (live: cfg.get failed with
+'not plain data: datetime'): a datetime becomes {WIRE_DATETIME: isoformat}, a date {WIRE_DATE: isoformat}, a
+timedelta {WIRE_TIMEDELTA: [days, seconds, microseconds]} - back as the same type, never a one-way str().
 
 Writing from a window (Fern-GUI S2 Auftrag 4): CfgMirror.transaction().
     with mirror.transaction() as tx:            # nested calls (settings window + its tabs) share one transaction
@@ -47,7 +49,9 @@ the area (set_area -> the area setter). Removing a port or station record is ref
 Without a client (no UI port: tests, a window without the main window) the areas are applied here through
 apply_set, synchronously, the same checks as the core's cfg.set.
 """
+import contextlib
 import copy
+import datetime
 import functools
 import hashlib
 import logging
@@ -62,23 +66,35 @@ logger = logging.getLogger(__name__)
 WIRE_BYTES = '__bytes__'        # wire form (to_wire): {WIRE_BYTES: hex}
 WIRE_TUPLE = '__tuple__'        # {WIRE_TUPLE: [items]}
 WIRE_DICT = '__dict__'          # {WIRE_DICT: {...}}: a config dict whose only key is one of these tags
-WIRE_TAGS = (WIRE_BYTES, WIRE_TUPLE, WIRE_DICT)
+WIRE_DATETIME = '__datetime__'  # {WIRE_DATETIME: isoformat()} (CORE-273)
+WIRE_DATE = '__date__'          # {WIRE_DATE: isoformat()}
+WIRE_TIMEDELTA = '__timedelta__'    # {WIRE_TIMEDELTA: [days, seconds, microseconds]}
+WIRE_TAGS = (WIRE_BYTES, WIRE_TUPLE, WIRE_DICT, WIRE_DATETIME, WIRE_DATE, WIRE_TIMEDELTA)
 
 
 def to_wire(value):
-    """ the config value as plain data for the facade (new objects; see the module text) """
-    kind = type(value)
-    if kind is dict:
+    """ the config value as plain data for the facade (new objects; see the module text).
+    GCV-80 (live: cfg.get 'not plain data: datetime.datetime'): core/ui_port/plain walks every dict, list and tuple
+    (isinstance), so this walks them alike - an OrderedDict / defaultdict, a list subclass or a namedtuple of the
+    config with a datetime in it comes as a plain dict / list / tagged tuple, its datetime tagged; a datetime
+    subclass as a datetime """
+    if isinstance(value, (dict, types.MappingProxyType)):
         out = {key: to_wire(item) for key, item in value.items()}
         if len(out) == 1 and next(iter(out)) in WIRE_TAGS:
             return {WIRE_DICT: out}
         return out
-    if kind is list:
+    if isinstance(value, list):
         return [to_wire(item) for item in value]
-    if kind is tuple:
+    if isinstance(value, tuple):
         return {WIRE_TUPLE: [to_wire(item) for item in value]}
-    if kind in (bytes, bytearray):
+    if isinstance(value, (bytes, bytearray)):
         return {WIRE_BYTES: bytes(value).hex()}
+    if isinstance(value, datetime.datetime):         # before date: a datetime is a date
+        return {WIRE_DATETIME: value.isoformat()}
+    if isinstance(value, datetime.date):
+        return {WIRE_DATE: value.isoformat()}
+    if isinstance(value, datetime.timedelta):
+        return {WIRE_TIMEDELTA: [value.days, value.seconds, value.microseconds]}
     return value
 
 
@@ -94,12 +110,31 @@ def from_wire(value):
                 return tuple(from_wire(x) for x in item)
             if key == WIRE_DICT and type(item) is dict:
                 return {k: from_wire(x) for k, x in item.items()}
+            back = _time_from_wire(key, item)
+            if back is not None:
+                return back
         return {key: from_wire(item) for key, item in value.items()}
     if kind is list:
         return [from_wire(item) for item in value]
     if kind is tuple:
         return tuple(from_wire(item) for item in value)
     return copy.deepcopy(value)
+
+def _time_from_wire(key, item):
+    """ CORE-273: a datetime / date / timedelta tag back as its type; None if it is none (then a plain dict).
+    A malformed one is a ValueError (set_area: ERR_INVALID), as a bytes tag that is no hex """
+    if key == WIRE_DATETIME and type(item) is str:
+        return datetime.datetime.fromisoformat(item)
+    if key == WIRE_DATE and type(item) is str:
+        return datetime.date.fromisoformat(item)
+    if key == WIRE_TIMEDELTA and type(item) in (list, tuple) and len(item) == 3 \
+            and all(type(x) is int for x in item):
+        try:
+            return datetime.timedelta(days=item[0], seconds=item[1], microseconds=item[2])
+        except OverflowError:
+            raise ValueError('timedelta out of range') from None
+    return None
+
 
 VERSION_KEY = 'popt_ver'        # same key as cfg/popt_config.VERSION_KEY (no import: that module loads the config)
 CONST = None                    # reading call that does not depend on any area (factory values)
@@ -119,12 +154,14 @@ READER_AREAS = {
     'get_guestbook_cfg':        'guestbook',
     'get_printer_cfg':          'printer_cfg',
     'get_ext_process_cfg':      'ext_process',
+    'get_txlock_cfg':           'txlock_cfg',
     'get_ft_cfg':               'ft_cfg',
     'get_db_cfg':               'db_cfg',
     'get_db_maint_cfg':         'db_maint_cfg',
     'get_web_cfg':              'web',
     'get_notify_cfg':           'notify',
     'get_mqtt_cfg':             'mqtt_cfg',
+    'get_plot_export_cfg':      'plot_export_cfg',
     'get_cli_alias_cfg':        'cli_alias',
     'get_rx_echo_links':        'rx_echo_cfg',
     'get_CFG_by_key':           ARG0,
@@ -160,6 +197,7 @@ READER_AREAS = {
     'get_digi_default_CFG':     CONST,
     'get_pipe_CFG':             'pipe_cfgs',
     'get_pipe_CFG_fm_UID':      'pipe_cfgs',
+    'get_conn_pipe_CFG':        'pipe_cfgs',
     'get_stat_CFGs_by_typ':     'stat_cfgs',
     'get_stat_CFGs':            'stat_cfgs',
     'get_stat_CFG_fm_call':     'stat_cfgs',
@@ -216,6 +254,7 @@ AREA_SETTERS = {
     'web':                  'set_web_cfg',
     'notify':               'set_notify_cfg',
     'mqtt_cfg':             'set_mqtt_cfg',
+    'plot_export_cfg':      'set_plot_export_cfg',
     'cli_alias':            'set_cli_alias_cfg',
     'rx_echo_cfg':          'set_rx_echo_cfg',
     'first_setup':          'set_first_setup',
@@ -304,10 +343,13 @@ def _same_kind(new, old) -> bool:
     return True
 
 
-def _check_paths(area, value) -> str:
+def _check_paths(area, value, old=None) -> str:
     """ CORE-264 (E13.88): '' or why a pipe area cannot be set - the path rule of core/pipe/paths at every way that
     stores it (cfg.set, cfg.patch, cfg.set_many; the same rule as pipe.save and the local dialog, no more). Only
     the pipe key, the field and the reason, never the path. Errors: refused (fail closed) """
+    from cfg.dir_rule import DIR_FIELDS, area_refusal as dir_refusal
+    if area in DIR_FIELDS:              # R83: rx_dir / backup_dir never inside the PoPT folder or data/
+        return dir_refusal(area, value, old)
     if area != 'pipe_cfgs':
         return ''
     from core.pipe.paths import area_refusal
@@ -389,10 +431,11 @@ def apply_set(area: str, value, base_version: int, cfg=None, save=True) -> tuple
                 if reason:
                     logger.warning(f"Config mirror: cfg.set {area} refused: {reason}")
                     return False, ERR_INVALID, current
-            reason = _check_paths(area, value)
+            reason = _check_paths(area, value, _area_value(cfg, area))
             if reason:
                 logger.warning(f"Config mirror: cfg.set {area} refused: {reason}")
                 return False, f"{ERR_INVALID}: {reason}", current
+            before = copy.deepcopy(_area_value(cfg, area))
             try:
                 ok = _apply(cfg, area, value)
             except (TypeError, ValueError, KeyError, AttributeError) as e:
@@ -405,9 +448,23 @@ def apply_set(area: str, value, base_version: int, cfg=None, save=True) -> tuple
             version = versions.get(area)
     finally:
         versions.leave()
+    _note_dirs([(area, before, value)])
     if save:
         cfg.request_save()
     return True, '', version
+
+
+def _note_dirs(changes):
+    """ R83 (cfg/dir_rule): a new target folder outside the PoPT folder - a warning in the log and the audit """
+    from cfg.dir_rule import DIR_FIELDS, note_set
+    for area, old, new in changes:
+        if area in DIR_FIELDS:
+            try:
+                from core.ui_port.actor import current
+                by = current()
+            except Exception:       # noqa: BLE001  no facade (tools): no name
+                by = ''
+            note_set(area, old, new, by=by)
 
 
 def apply_set_many(items, cfg=None, save=True) -> tuple:
@@ -449,7 +506,7 @@ def apply_set_many(items, cfg=None, save=True) -> tuple:
                     if reason:
                         logger.warning(f"Config mirror: cfg.set_many {area} refused: {reason}")
                         return False, f"{ERR_INVALID}: {area}", current
-                reason = _check_paths(area, value)
+                reason = _check_paths(area, value, _area_value(cfg, area))
                 if reason:
                     logger.warning(f"Config mirror: cfg.set_many {area} refused: {reason}")
                     return False, f"{ERR_INVALID}: {area}: {reason}", current
@@ -470,6 +527,7 @@ def apply_set_many(items, cfg=None, save=True) -> tuple:
             result = {a: versions.get(a) for a in areas}
     finally:
         versions.leave()
+    _note_dirs([(area, old.get(area), value) for area, value in zip(areas, values)])
     if save:
         cfg.request_save()
     return True, '', result
@@ -553,8 +611,64 @@ class CfgMirror:
             return self.cfg
         if area in GUI_AREAS:
             return _main_cfg()
+        for seen in getattr(self, '_watch', ()):
+            if threading.current_thread() is threading.main_thread():
+                seen.add(area)          # GCV-20: a window being built reads it (reads())
         remote.ensure(area)
         return self.cfg
+
+    @contextlib.contextmanager
+    def reads(self):
+        """ GCV-20: the core's areas the GUI thread read meanwhile (a window being built), a set filled while the
+        block runs; locally always empty """
+        seen = set()
+        if self._remote is None:
+            yield seen
+            return
+        watch = self.__dict__.setdefault('_watch', [])
+        watch.append(seen)
+        try:
+            yield seen
+        finally:
+            watch.remove(seen)
+
+    def unread(self, areas) -> list:
+        """ KOORDINATION>GUI-323: of areas (a settings page's) those the remote copy has not read from the core
+            yet - a reader got the factory value (stand-in, or a data area not asked yet). [] locally """
+        remote = self._remote
+        if remote is None:
+            return []
+        return sorted(a for a in areas if isinstance(a, str) and a not in GUI_AREAS and not remote.holds(a))
+
+    def settle(self, areas):
+        """ GCV-23 (KOORDINATION>GUI-327): a settings page that got its values by a query of its own (settings.rx_echo,
+        mcast ...) never read its areas over the mirror - unread() named them for good. The page check reads them
+        here once (as a reader of the page would have); a refused one stays unread (refused()). Locally nothing """
+        remote = self._remote
+        if remote is None:
+            return
+        failed = getattr(remote, 'failed', {}) or {}
+        for area in areas:
+            if isinstance(area, str) and area not in GUI_AREAS and not remote.holds(area) \
+                    and 'needs role' not in str(failed.get(area, '')):      # refused: asked once is enough
+                remote.ensure(area)
+
+    def read_again(self, areas):
+        """ GCV-13: after a Conflict of cfg.patch - the areas are read from the core again (remote GUI) """
+        remote = self._remote
+        if remote is None:
+            return
+        for area in areas:
+            remote.read_again(area)
+            self.drop(area)
+
+    def refused(self, areas) -> list:
+        """ GCV-20: of areas those the core refused to give this login (cfg.get 'needs role ...'); [] locally """
+        remote = self._remote
+        if remote is None:
+            return []
+        failed = getattr(remote, 'failed', {}) or {}
+        return sorted(a for a in self.unread(areas) if 'needs role' in str(failed.get(a, '')))
 
     @property
     def epoch(self):
@@ -684,6 +798,12 @@ class CfgMirror:
             return
         self.drop(area)
 
+    def logged_in_again(self):
+        """ GUI-2-176: a remote GUI's new login (a restarted core counts its versions from 0 again, its cfg_changed
+            would be taken for old ones): every area of the station again from the core """
+        if self._remote is not None:
+            self._remote.prefetch()
+
     def drop(self, area: str = None):
         with self._lock:
             if area is None:
@@ -710,7 +830,8 @@ class CfgMirror:
 TX_NOOP_FUNCS = frozenset(('apply_logging_cfg', 'del_user_data', 'save_station_CFG_to_file',
                            'save_all_port_cfg_to_file', 'write_file_atomic', 'del_port_data',
                            'log_throttled',      # R77 set_ext_process_cfg: the core logs it when it applies
-                           '_audit_station_info'))   # P159: the core audits when it applies, not the GUI's copy
+                           '_audit_station_info',    # P159: the core audits when it applies, not the GUI's copy
+                           'dir_note_set'))          # R83 cfg/dir_rule: log + audit of a folder outside, the core's
 # Main_CFG methods that save or reach the runtime files: no-ops on the copy
 TX_NOOP_METHODS = frozenset(('request_save', 'save_MAIN_CFG_to_file', 'save_PORT_CFG_to_file',
                              '_request_runtime_saves', '_request_port_saves', '_save_runtime_now'))

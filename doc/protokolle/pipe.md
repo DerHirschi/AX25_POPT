@@ -94,7 +94,11 @@ From `getNew_pipe_cfg()` (stored under `pipe_cfgs`, key `<port>-<own call>`):
 S8 keys: `feature/core` 3daf75a9; S9: 507560ae. Limits (`cfg/pipe_cfg.LIMITS`): PacLen 0–256 and
 MaxFrame 0–7 (0 = value of the port), `pipe_parm_pid` 0–255, MaxPacDelay 1–3600 s, `pipe_parm_pipe_loop_timer`
 1–3600 s, `pipe_parm_address_str` at most 120 characters (`ADDRESS_STR_MAX`), `pipe_parm_c_text` and
-`pipe_be_send_at_init` at most 1024 each (`C_TEXT_MAX`, `SEND_AT_INIT_MAX`). Local only (never set remotely,
+`pipe_be_send_at_init` at most 1024 each (`C_TEXT_MAX`, `SEND_AT_INIT_MAX`). They are checked when a pipe is
+stored (`cfg/pipe_cfg.limit_problems`: `cfg.set`/`patch`/`set_many`, `--set-cfg`, PRP SET_CONFIG, import,
+`set_pipe_CFG`, `validate` with `pipe_err_value`); a value outside refuses the whole change. The station settings
+clamp the numbers and cut the texts before they store (`within_pipe_limits`, what the run time did before). E13.102,
+R83: before, only the run time clamped. Local only (never set remotely,
 `LOCAL_FIELDS`): paths, back end, `pipe_be_address`, `pipe_be_send_at_init`; `pipe_parm_own_call` and
 `pipe_parm_rx_max_kib` are ordered.
 
@@ -112,7 +116,10 @@ MaxFrame 0–7 (0 = value of the port), `pipe_parm_pid` 0–255, MaxPacDelay 1�
 - **Connected pipe:** the configuration is made in the station settings (`pipe_parm_Proto = True`). When a
   connection to this own callsign is built, `set_pipe` calls `PipeManager.attach_to_conn`. The connection
   gets a `ConnPipeEndpoint` instead of the CLI. If no back end can be built or the binding is refused, the
-  connection is disconnected.
+  connection is disconnected. The pipe of exactly this port (`<port>-<call>`, e.g. set by `cfg.set` or an import)
+  comes first, then the one of every port (`-1-<call>`, what the station settings write). A station of type
+  `PIPE` without a connected pipe on this port is disconnected too, with a warning in the log (E13.90, R83: before,
+  only `-1-<call>` was asked and such a link stayed open and swallowed the data).
 - The back end opens without blocking: state `starting`, then `up`, `waiting` or `error` (see 4).
 - When the back end is up: `pipe_be_send_at_init` goes to the back end before any air data (tcp-server: when a
   client connects); `pipe_parm_c_text` goes to air (file: at start; tcp-server: when a client connects;

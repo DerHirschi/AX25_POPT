@@ -11,22 +11,27 @@ from collections import deque
 from collections.abc import Mapping
 from datetime import datetime
 
+from ax25.ax25_netrom.l4_setup import l4_uplink_in_setup
 from ax25.ax25_l3.ax25_L3_StateTab import AX25L3_STATE_TAB, S1Frei, S2Aufbau
 from ax25.ax25_l3.ax25RTT import RTT
 from ax25.ax25_l3 import link_timing
 from ax25.ax25_l3.ax25Pid8 import Pid8Reassembler, segment, PID_SEGMENT
 from ax25.ax25_l3.rnr_courtesy import (COURTESY_BOOL, COURTESY_INT, NO_COURTESY_PORT_TYPES, REASONS, STATES,
                                        Courtesy, courtesy_cfg)
-from ax25.ax25_l3.fwd_connect import (by_alias, fwd_state, is_end_answer, is_progress_line, norm_call, parse_answer,
-                                      target_matches, alias_hop_is_own)
+from ax25.ax25_l3.fwd_connect import (answer_by_alias, by_alias, fwd_state, is_end_answer, is_progress_line, norm_call,
+                                      parse_answer, parse_bare_connect, parse_end_hop, answer_after_progress,
+                                      target_matches, alias_hop_is_own, is_call, target_candidate,
+                                      is_side_stop, known_alias_call)
 from cfg.constant import TAG_QSO_PRP_STATUS_RX, TAG_QSO_PRP_STATUS_TX, CLI_TYP_PIPE, CLI_TYP_NO_CLI, CLI_TYP_TASK_FWD, \
-    CLI_TYP_TNC, CLI_TYP_NODE
+    CLI_TYP_TNC, CLI_TYP_NODE, CLI_TYP_CONVERSE, CLI_TYP_MCAST
 from classes.CLbuffers import ByteArrayBuffer, ListBuffer
 from cli.cli_frontends.cliConv import ConverseCLI
+from cli.cli_frontends.cliConvLink import CLI_TYP_CONV_LINK
 from cli import CLI_OPT, NoneCLI
 from ax25.ax25_util.pipe_endpoint import ConnPipeEndpoint
 from ax25.ax25_l2.ax25dec_enc import AX25Frame, describe_frmr, bl2str, mod8_i_frame_on_eax
 from ax25.ax25_l3 import peer_params
+from ax25.ax25_ports.telnet.telnet_charset import link_charset
 from core import auto_login_gate, qso_secret
 from cfg.port_kind import port_kind
 from ax25.ax25Error import AX25DecodingERROR
@@ -44,9 +49,10 @@ from fnc.str_fnc import conv_time_DE_str
 from prp import PRPremote
 from ax25.ax25_ft.ax25FileTransfer import FileTransport, ft_rx_header_lookup, ft_discard_rx
 from ax25.ax25_ft.ft_transport import ft_link_end
+from ax25.ax25_ft.share_upload import pending_grant
 from ax25.ax25_comp.conn_comp import ConnComp, default_family as comp_default_family, station_allows
 from fnc.loc_fnc import locator_distance
-from core.boxmail.hub import boxmail_tap
+from core.boxmail.hub import boxmail_link_end, boxmail_tap
 from cli.conv_detect import conv_tap
 
 
@@ -147,6 +153,11 @@ def _norm_call(call) -> str:
     return call[:-2] if call.endswith('-0') else call
 
 
+# GCV-61: a file transfer header or COMP request of the peer is expected in the command state of the CLI only
+_TRIGGER_CLI_STATE = 1
+_NO_CLI_STATE = object()
+_TRIGGER_QUIET_CLIS = frozenset((CLI_TYP_CONVERSE, CLI_TYP_MCAST, CLI_TYP_CONV_LINK))   # every line is chat there
+
 # EAX.25 (PLAN_PROTOKOLL P3): window limits per modulus. Modulo 128 at most 63 (half the modulus, PE1CHL:
 # frames out of order can be told from old ones; resequencing needs it)
 K_MAX_MOD8   = 7
@@ -213,6 +224,38 @@ def _busy_args(reason, on, call: str):
 
 
 
+def drain_left_qso(conn) -> int:
+    """ GCV-104 (Jagd R83 J83-5): a forced cleanup (cleanup_force: shutdown, a SABM right after the DISC, GCV-81)
+        removes the object with lines still in rx_tx_buf_guiData - nobody reads them any more: the QSO stream takes
+        them only on a channel (end_line of connection_manager.end_connection), the QSO store (qso_drain_task, 0.5 s)
+        never again. They go to the QSO store now, as qso_drain_task would have moved them; on a channel with the
+        stream on they stay for end_line. Returns the number of entries moved. Never raises. """
+    handler = getattr(conn, '_popt_handler', None)
+    streamed = getattr(getattr(handler, 'ui_streams', None), 'qso_on', False) is True
+    if streamed and int(getattr(conn, 'ch_index', 0) or 0):
+        return 0
+    get_store = getattr(handler, 'get_qso_store', None)
+    try:
+        store = get_store() if callable(get_store) else None
+        return int(store.drain_conn(conn)) if store is not None else 0
+    except Exception as ex:
+        logger.warning(f"conn_cleanup {getattr(conn, 'uid', '?')}: QSO lines left not kept: {ex!r}")
+        return 0
+
+
+def station_user_db_ent(conn):
+    """ the user DB entry of the station (created if new). GCV-91 (handbook 4: UTF-8 is the default): a NEW Telnet
+        station - no entry yet, or a held guest's volatile one - gets UTF-8 instead of the entry default CP437; a
+        stored value stays, a radio / AX.25 station keeps the default as before. A function (as fwd_state): test
+        stand-ins call _set_user_db_ent unbound """
+    is_telnet = getattr(getattr(conn, 'own_port', None), 'port_kind', '') == 'TELNET'
+    known = is_telnet and conn._userDB.get_entry(conn.to_call_str, add_new=False) is not None
+    ent = conn._userDB.get_entry(conn.to_call_str)
+    if is_telnet and ent is not None and (not known or getattr(ent, 'volatile', False)):
+        ent.Encoding = 'UTF-8'
+    return ent
+
+
 def hop_is_node(conn) -> bool:
     """ fwd_connect 6.: the current hop of the link is a node the sysop set: user DB TYP NODE of source M, the value
         unchanged since (meta crc). Never a hop taken from a node's line (alias, short command: call_by_alias), never
@@ -227,6 +270,299 @@ def hop_is_node(conn) -> bool:
     item = udb_meta.clean_meta(getattr(ent, 'meta', None)).get('typ')
     return item is not None and item[1] == 'M' and item[4] == udb_meta.value_crc(typ)
 
+
+def onward_rx(conn, raw_data: bytes) -> bool:
+    """ the onward connect detection of a link our operator (or a connect script) built: AX25Conn and, GCV-76,
+        the L4 and local link sessions of a terminal channel (NetRomL4Session.onward_rx). True: the call changed """
+    # Only on a connection WE built: a node reports the next hop with this line. On an incoming
+    # connection the remote station writes it and would take over the call, the CLI rights, the
+    # user DB entry and the SYS auto login of any other call (finding R17b).
+    if conn.is_incoming_conn:
+        return False
+    if getattr(conn, 'pipe', None) is not None or conn.__dict__.get('app_bind') is not None:
+        return False        # data of a pipe / an app is never the node's answer to our operator
+    # the link's own line buffer (fwd_connect.rx_lines): a line split over frames is looked at once (R34), only
+    # from a real line start, no monitor output or its payload (Security SOLL 2, 3)
+    now = time.time()
+    fwd = fwd_state(conn)
+    changed = False
+    pend = fwd.pend_check(raw_data)     # GCV-113: a prompt of the read window counts once its line ended
+    if pend is not None and pend['back'] is not None:
+        # GCV-103/114: the prompt of the hop confirmed a back / end line of the read window
+        changed = _onward_line(conn, fwd, pend['back'], now)
+    data = fwd.rx_lines(raw_data)
+    for line in data:
+        if changed:
+            # one change per frame, as before: the rest is the new hop's text, it may confirm the route (7d)
+            if fwd.route is None:
+                break
+            _route_decided(conn, fwd.route_line(line.decode('ASCII', 'ignore'), now))
+            continue
+        if _onward_line(conn, fwd, line, now):
+            changed = True
+    if not changed and fwd.rx_buf and fwd.answer_cand is not None and not fwd.rx_broken:
+        # GCV-107: the prompt naming the call of a candidate answer confirms it
+        text = fwd.frame_prompt()
+        if text is not None and not is_side_stop(text):
+            cand = fwd.answer_check(text, now, prompt=True)
+            if cand is not None:
+                changed = _onward_line(conn, fwd, cand, now)
+                fwd.confirmed = None
+    if changed or data or fwd.rx_buf:
+        # CORE-FWDCONN-R83 7b/7d/7e: the frame end as a prompt (learnt, end of a read window, the route decided)
+        _route_decided(conn, fwd.frame_end(norm_call(conn.to_call_str), now))
+    return changed
+
+
+def onward_tx(conn, data: bytes):
+    """ a line of our operator to the node (AX25Conn, GCV-76 L4): it answers a prompt of the read window that
+        confirmed a back / end line (GCV-114): that line is taken first, then our line counts (fwd_connect.note_tx:
+        it may open a new expectation) """
+    now = time.time()
+    fwd = fwd_state(conn)
+    cand = fwd.read_tail
+    if cand is not None and cand['back'] is not None and len(fwd.rx_buf) == cand['n'] and \
+            (b'\r' in data or b'\n' in data):
+        fwd.read_tail = None
+        fwd.read_until, fwd.read_back = 0.0, None
+        _onward_line(conn, fwd, cand['back'], now)
+    fwd.note_tx(data, now)
+
+
+def _names_current(conn, call: str, alias: str) -> bool:
+    """ GCV-109: a back line names the hop the link is on now (its call, SSID exact; or, with no call in the line,
+        its alias) """
+    if is_call(call):
+        return norm_call(call) == norm_call(conn.to_call_str)
+    own_alias = str(getattr(conn, '_to_call_alias', '') or '').upper()
+    return bool(own_alias) and (call or '').upper() == own_alias and not alias
+
+
+def _onward_line(conn, fwd, line: bytes, now: float) -> bool:
+    """ one complete line of the remote side: True when it changed the link's call """
+    if fwd.answer_cand is not None:
+        # GCV-107: a line naming the call of a candidate answer confirms it: the answer is taken now
+        text = line.decode('ASCII', 'ignore')
+        cand = fwd.answer_check(text, now, reading=fwd.reading(now))
+        taken = cand is not None and _onward_line(conn, fwd, cand, now)
+        fwd.confirmed = None
+        if taken:
+            _route_decided(conn, fwd.route_line(text, now))
+            return True
+    if fwd.route is not None:
+        # CORE-FWDCONN-R83 7d: the lines after a call change confirm its route (or not)
+        _route_decided(conn, fwd.route_line(line.decode('ASCII', 'ignore'), now))
+    uid = getattr(conn, 'uid', '')
+    answer = parse_answer(line)
+    bare = False
+    reading = fwd.reading(now)
+    end_call = None
+    if answer is None:
+        if fwd.expecting(now) is not None and is_end_answer(line):
+            logger.debug(f"Conn {uid}: onward connect to {fwd.expect['target']} did not come off")
+            fwd.expect = None
+            return False
+        found = parse_bare_connect(line) if fwd.expecting(now) is not None else None
+        if found is None and fwd.expecting(now) is not None:
+            answer = answer_after_progress(line)        # V-18: '... Link setup ...*** connected to X'
+            if answer is not None and answer[0]:
+                answer = None                           # only the answer to our C, no back line
+        if found is not None:
+            # 7a: a bare 'Connected to' only while our own connect waits (Linux NET/ROM, unknown nodes)
+            answer, bare = (False, found[0], found[1]), True
+        elif answer is None:
+            end_call = parse_end_hop(line) if fwd.expecting(now) is None else None
+            if end_call is None:
+                if fwd.typed(now) and line.strip() and not is_progress_line(line):
+                    fwd.typed_used()        # 6.: any other line of the node ends the short command's window
+                return False
+    tmp_line = line.decode('ASCII', 'ignore').strip()
+    typed = False
+    if end_call is not None or answer[0]:
+        if reading:
+            # 7b: the text of a mail or a list we read (until the next prompt), no node's line. GCV-103: it waits
+            # for the prompt of the hop it goes to (frame_end, pend_check), else it stays text
+            if end_call is not None:
+                below = fwd.hops[-1] if fwd.hops and norm_call(end_call) == norm_call(conn.to_call_str) else None
+            else:
+                below = fwd.hop_below(answer[1], answer[2])
+            if below is not None:
+                fwd.read_back = (safe_text(tmp_line), norm_call(below[0]), bytes(line))
+            logger.debug(f"Conn {uid}: '{safe_text(tmp_line)}' ignored, in the read window")
+            return False
+        if end_call is not None:
+            # 7c: the current hop is gone, the node below speaks again
+            hop = fwd.end_hop(end_call, conn.to_call_str)
+            if hop is None:
+                logger.debug(f"Conn {uid}: '{safe_text(tmp_line)}' ignored, {end_call} is not the current hop "
+                             f"above a hop below")
+                return False
+        else:
+            # KOORDINATION>AX25-46, PP AX25-50: any hop below, also without our leave command (the remote side
+            # ended by itself)
+            again, call, alias = answer
+            hop = fwd.back_to(call, alias)
+            if hop is None:
+                if fwd.expect is not None and _names_current(conn, call, alias):
+                    # GCV-109 (A2-I, Xnet): the node aborted our connect and says we are back at it - no hop to
+                    # take off, but the expectation ends (M-12 without a hop)
+                    logger.debug(f"Conn {uid}: onward connect to {fwd.expect['target']} ends, back at the node")
+                    fwd.expect = None
+                    return False
+                logger.debug(f"Conn {uid}: '{tmp_line}' ignored, {call} was no hop below on this link")
+                return False
+        call, alias = hop[0], hop[1]   # MUSS AX25-36, PP AX25-50: the stored hop and its alias
+        # SECURITY>CORE-35 SOLL: a hop entry without its state counts as unproven
+        unproven = hop[2] is not False if len(hop) > 2 else True
+        reconnect = True
+        fwd.typed_used()                # CORE-35 KANN: the reconnect is the answer to the line before it
+        if fwd.expect is not None:
+            # M-12 (KOORDINATION 31.12.): the command went to the hop that is gone, its expectation ends
+            logger.debug(f"Conn {uid}: onward connect to {fwd.expect['target']} ends with the way back")
+            fwd.expect = None
+    else:
+        again, call, alias = answer
+        expect = fwd.expecting(now)
+        if expect is None:
+            # fwd_connect 6.: after a line of ours without connect command ('m' of a node), only on a node
+            # the sysop set, always unproven (Security SECURITY>CORE-32/33)
+            weak = None if bare or (fwd.typed(now) and hop_is_node(conn)) else fwd.weak_word(now)
+            confirmed = fwd.take_confirmed(call) if not bare else None
+            if confirmed is None and weak is not None:
+                # GCV-110: our line was one word (an alias command of the node, 'BOX' = 'C MD2BBS'): a known
+                # assignment fits at once, an unknown one waits for the prompt of the call
+                known = known_alias_call(conn, fwd, weak)
+                if known != norm_call(call):
+                    if known is None:
+                        fwd.answer_wait(line, call, weak, conn.to_call_str, safe_text(tmp_line), now, weak=True)
+                        logger.debug(f"Conn {uid}: '{safe_text(tmp_line)}' after '{weak}' waits for the prompt "
+                                     f"of {call}")
+                    fwd.typed_used()
+                    return False
+            elif confirmed is None and (bare or not fwd.typed(now) or not hop_is_node(conn)):
+                logger.debug(f"Conn {uid}: '{safe_text(tmp_line)}' ignored, no connect command of ours "
+                             f"before it")
+                return False
+            typed = True
+            fwd.typed_used()
+        elif not target_matches(expect['target'], call, alias, known_alias_call(conn, fwd, expect['target'])):
+            if target_candidate(expect['target'], call, alias, known_alias_call(conn, fwd, expect['target'])):
+                # GCV-107: an alias whose call we do not know: the next line or prompt must name the call
+                fwd.answer_wait(line, call, expect['target'], conn.to_call_str, safe_text(tmp_line), now)
+                logger.debug(f"Conn {uid}: '{safe_text(tmp_line)}' to {expect['target']} waits for a line or "
+                             f"prompt of {call}")
+                return False
+            # never another destination than typed (Security SOLL S1): foreign text in the window
+            logger.debug(f"Conn {uid}: '{tmp_line}' ignored, not the destination {expect['target']}")
+            return False
+        elif alias_hop_is_own(expect['target'], call):
+            # BBS-243 a): an alias target resolved to one of our own calls - never our own next hop
+            logger.info(f"Conn {uid}: '{safe_text(tmp_line)}' ignored, alias {expect['target']} names an own "
+                        f"call")
+            return False
+        unproven = True if typed else answer_by_alias(expect['target'], call)    # GCV-73
+        if not typed:
+            fwd.learn_alias(conn.to_call_str, alias, call)      # GCV-107: 'Connected to TNN5:MD5TNN' on this node
+        reconnect = False
+        fwd.hops.append((norm_call(conn.to_call_str), str(getattr(conn, '_to_call_alias', '') or ''),
+                         getattr(conn, 'call_by_alias', False) is True))
+        if not typed:
+            fwd.expect = None
+        fwd.typed_used()
+    _onward_change(conn, fwd, tmp_line, call, alias, unproven, reconnect, typed, now)
+    return True
+
+
+def _onward_change(conn, fwd, tmp_line: str, call: str, alias: str, unproven: bool, reconnect: bool, typed: bool,
+                   now: float):
+    uid = getattr(conn, 'uid', '')
+    call = norm_call(call)                  # SOLL 4: 'MD6NOD-0' is MD6NOD (user DB, logbook)
+    old_call = conn.to_call_str
+    conn.to_call_str = call
+    conn._to_call_alias = alias
+    conn.call_by_alias = unproven       # before the user DB entry and the CLI (R43)
+    conn.call_by_reconnect = reconnect
+    conn.call_by_line = True
+    if reconnect:
+        # Security AX25-39 NIT: old and new call, so a wrong assignment can be followed in the log
+        log_throttled(logger, logging.INFO, ('fwd_reconnect', uid),
+                      f"Conn {uid}: {old_call} -> back to {call} on the node's 'reconnected to', unproven "
+                      f"(no SYS auto login)")
+    elif typed:
+        logger.info(f"Conn {uid}: {safe_text(old_call)} -> {safe_text(call)} taken from the node's answer "
+                    f"after a line of ours without connect command, unproven (CLI rights, user DB type, "
+                    f"no SYS auto login)")
+    elif unproven:
+        logger.info(f"Conn {uid}: {call} taken from the node's answer to an alias, unproven for CLI rights "
+                    f"and the user DB type")
+    conn.tx_byte_count  = 0
+    conn.rx_byte_count  = 0
+    conn.rx_buf_rawData = bytearray()
+    conn._set_user_db_ent()
+    #conn._set_packet_param()
+    conn._reinit_cli()
+    # Security SOLL 2 (SECURITY>CORE-32): an unproven call is marked in the logbook
+    book_line = f"{safe_text(tmp_line, 120)} (unbestätigt)"     # call_by_line: always (CORE>RECHTE-5)
+    LOG_BOOK.info(fmt_logbook(int(conn.ch_index), conn.my_call_str, book_line, conn.uid, int(conn.port_id)))
+    gui = conn._popt_handler.get_gui()
+    if hasattr(gui, 'add_LivePath_plot') and hasattr(gui, 'on_channel_status_change'):
+        # the reached call is spoken on the user channels 1-10 only, never on a service connection (forward
+        # task, BBS forward ...: KOORDINATION>CORE-54, conn_sound_ok); wait=False: interrupts the connect
+        # announcement instead of queueing behind it. As before only with a window (TODO)
+        announce = getattr(getattr(conn._popt_handler, 'connection_manager', None), 'announce_call', None)
+        if callable(announce):
+            announce(conn, str(conn.to_call_str))
+    # S1 U4 (CORE>AX25-35): live path and channel state as UI events, no call into the window
+    # NETZ_LAGEBILD 4.1 (D3): the reached call as an onward hop, kind of 3.3, never proven
+    from core.netgraph.live import learn_livepath, onward_kind
+    kind = onward_kind(conn._popt_handler, old_call, conn.to_call_str, conn.port_id)
+    # CORE-FWDCONN-R83 7d: the path at once, the edge only when the next prompt or C text confirms it
+    hops = learn_livepath(conn._popt_handler, int(conn.ch_index), int(conn.port_id), str(conn.my_call_str),
+                          [[str(conn.to_call_str), kind, False, str(alias or '')]], edges=False)
+    _route_decided(conn, fwd.check_route(conn.to_call_str, old_call, kind, reconnect, now))
+    events = getattr(conn._popt_handler, 'ui_events', None)
+    if events is not None:
+        events.publish('livepath', node=str(conn.to_call_str), ch_id=int(conn.ch_index),
+                       port_id=int(conn.port_id), path=[], my_call=str(conn.my_call_str), hops=hops)
+        events.publish('channel_changed', what='channel')
+
+
+def _route_decided(conn, decided):
+    """ CORE-FWDCONN-R83 7d: a confirmed onward connect learns its edge; a back / end learns none (the path went
+        back); 'nicht eindeutig' is logged and counts as no route """
+    if not decided:
+        return
+    check, result = decided
+    uid = getattr(conn, 'uid', '')
+    if result != 'confirmed':
+        logger.info(f"Conn {uid}: route {safe_text(check.prev)} -> {safe_text(check.call)} not clear (nicht "
+                    f"eindeutig): no prompt or text of {safe_text(check.call)} after the change, not counted")
+        return
+    if check.back:
+        return
+    from core.netgraph.live import learn_onward_edge
+    learn_onward_edge(conn._popt_handler, int(conn.port_id), check.prev, check.call, check.kind)
+
+
+
+def _hold_while_setup(conn, data, gui_echo, file_trans, use_prp, from_cli) -> bool:
+    """ GCV-53: text given while our connect is set up (state 2, SABM out, no UA yet) waits here and goes after
+        the UA, in its order, with its QSO echo only then (behind '*** Connected to'): before, S2's accept
+        emptied the send buffer - the text never went out, but the QSO showed it as sent. No link (DM, T1/N2,
+        end): it is dropped, never shown as sent. Not during our own link reset (FRMR): its data stays as it is.
+        A function (as fwd_state): test stand-ins call send_data unbound """
+    state = conn.__dict__.get('_l3_state_exec')
+    if file_trans or getattr(state, 'stat_index', 0) != 2 or conn.__dict__.get('_own_link_reset'):
+        return False
+    conn.__dict__.setdefault('_setup_held', []).append((bytes(data), gui_echo, use_prp, from_cli))
+    return True
+
+
+def _drop_setup_held(conn):
+    held, conn.__dict__['_setup_held'] = conn.__dict__.get('_setup_held') or [], []
+    if held:
+        logger.info(f"Conn {conn.__dict__.get('uid', '?')}: no link - {sum(len(x[0]) for x in held)} bytes given "
+                    f"during the connect not sent")
 
 
 def _takes_digi(link_conn) -> bool:
@@ -422,7 +758,7 @@ class AX25Conn:
         self.link_holder_timer         = time.time()
         self.link_holder_text: str     = '\r'
         """ User DB Entry """
-        self.user_db_ent    = self._userDB.get_entry(self.to_call_str)
+        self.user_db_ent    = self._get_user_db_ent()
         self.last_connect   = None
         if hasattr(self.user_db_ent, 'last_conn'):
             self.last_connect = self.user_db_ent.last_conn
@@ -452,12 +788,18 @@ class AX25Conn:
         self._prp_remote = PRPremote(self._popt_handler, prp_config, self)
         #self._prp_remote        = init_prpAX25L3(self._popt_handler, self)
         """"""
-        pipe_cfg = POPT_CFG.get_pipe_CFG_fm_UID(call=str(self.my_call_str),
-                                                port_id=-1)
+        pipe_cfg = POPT_CFG.get_conn_pipe_CFG(call=str(self.my_call_str),
+                                              port_id=getattr(self.own_port, 'port_id', -1))
         if not all((pipe_cfg,
                    pipe_cfg.get('pipe_parm_Proto', False))):
             """ Init CLI """
             self._init_cli()
+            if self.cli_type == CLI_TYP_PIPE:
+                # E13.90 (pipe.md 3.1): a station for a pipe without a connected pipe on this port - the link is
+                # disconnected, not left open to swallow the data
+                logger.warning(f"Conn {self.uid}: station {self.my_call_str} is a pipe station, but no connected "
+                               f"pipe for port {getattr(self.own_port, 'port_id', '?')} - disconnected")
+                self._await_disco = True
             if hasattr(self.user_db_ent, 'sys_pw_autologin'):
                 if not self.user_db_ent.sys_pw_autologin and not rx:
                     self.cli.change_cli_state(state=1)
@@ -587,8 +929,11 @@ class AX25Conn:
 
         return True
 
+    def _get_user_db_ent(self):
+        return station_user_db_ent(self)
+
     def _set_user_db_ent(self):
-        self.user_db_ent = self._userDB.get_entry(self.to_call_str)
+        self.user_db_ent = station_user_db_ent(self)
         if self.user_db_ent is None:
             return
         self.user_db_ent.Connects += 1
@@ -780,6 +1125,8 @@ class AX25Conn:
         if not isinstance(data, (bytes, bytearray)):
             logger.error(f"Incorrect Datatype: data({type(data)}) should be bytes or bytearray")
             return False
+        if _hold_while_setup(self, data, gui_echo, file_trans, use_prp, from_cli):
+            return True
         if not file_trans:
             # R82 (cli_station_ident_login.md 2.5): no ESC sequences to a peer that shows no ANSI
             data = conn_text_out(self, data)
@@ -792,7 +1139,7 @@ class AX25Conn:
                 # is none either (fwd_connect 6.: a pipe line never opens the short command window)
                 fwd_state(self).note_tx_gap()
             else:
-                fwd_state(self).note_tx(data, time.time())  # a connect command to the node (fwd_connect)
+                onward_tx(self, data)       # a connect command to the node (fwd_connect)
         # Send via PRP CLI-ESC (not while the connection serves a link, a transfer, a forward or a pipe: B1)
         if use_prp and self.prp_active():
             # Version Check & CLI-ESC enabled & is sendet compressed?
@@ -828,11 +1175,14 @@ class AX25Conn:
             return read_plain(int(self.parm_PacLen))
         return self.comp.payload(int(self.parm_PacLen), read_plain)
 
-    def _comp_rx(self, data) -> bytearray:
+    def _comp_rx(self, data, requests: bool = True) -> bytearray:
         """ COMP unpack; an error in the decoder (Security review COMP B6) leaves the data as it came and is logged
-            throttled: one broken frame of the peer does not end the receive path of the link """
+            throttled: one broken frame of the peer does not end the receive path of the link. requests False
+            (GCV-61): no //COMP / #HUF# request of the peer is read, unpacking and switching off still act """
         try:
-            return bytearray(self.comp.rx(data))
+            if requests:
+                return bytearray(self.comp.rx(data))        # as before (stand-ins with rx(data) keep working)
+            return bytearray(self.comp.rx(data, requests=False))
         except Exception as ex:
             log_throttled(logger, logging.WARNING, ('comp_rx', getattr(self, 'uid', '')),
                           f"Conn {getattr(self, 'uid', '')}: COMP unpacking failed, data passed on as received: {ex!r}")
@@ -1694,8 +2044,9 @@ class AX25Conn:
             self._drop_no_text(pid, data)
             return
         """ COMP: unpack, handle //COMP and #HUF# lines (text only; a link/digi passes it on unchanged) """
+        triggers = self._rx_triggers_allowed()      # GCV-61: FT headers and COMP requests only where one is expected
         if self.comp is not None and int(self._rx_pid) == 0xF0:
-            data = self._comp_rx(data)
+            data = self._comp_rx(data, requests=triggers)
             if not data:
                 return
         """ BBS/PMS-FWD """
@@ -1708,7 +2059,8 @@ class AX25Conn:
             self.rx_buf_last_data = bytearray()
             self._fwd_rx_gap()
             return
-        self._ft_check_incoming_ft(data)
+        if triggers:
+            self._ft_check_incoming_ft(data)
         if self._ft_handle_rx(data):
             self.rx_buf_last_data = bytearray()
             self._fwd_rx_gap()
@@ -2407,6 +2759,29 @@ class AX25Conn:
 
     ########################################
     # File Transfer
+    def _rx_triggers_allowed(self) -> bool:
+        """ GCV-61 (KOORDINATION>PRP-159/160, user rule): a file transfer header (#BIN#/AutoBIN, #DIDADIT#, YAPP
+        SI/RI; 7PLUS parts are collected from stored mails, 7plus.md, not here) or a COMP request (//COMP 1,
+        #HUF:ON#) of the peer starts something only where one is expected - in the command state of the CLI, or
+        while an own command waits for the file (FS PUT / UPLOAD: the upload grant). Never in a mail text,
+        Converse, a chat, a game, the lobby or another text state: there it stays text and goes on to the CLI.
+        A connection whose peer no CLI serves (the operator's terminal, or an object without a state machine)
+        takes them as before. A CLI state that is there but cannot be read counts as not expected (fail closed). """
+        cli = getattr(self, 'cli', None)
+        name = getattr(cli, 'cli_name', None)
+        if name in _TRIGGER_QUIET_CLIS:
+            return False                    # Converse, MCast chat, a converse link: every line is chat
+        state = getattr(cli, 'state_index', _NO_CLI_STATE)
+        if state is _NO_CLI_STATE or isinstance(cli, NoneCLI):
+            return True
+        try:
+            state = int(state)
+        except (TypeError, ValueError):
+            return False
+        if state == _TRIGGER_CLI_STATE:
+            return True
+        return pending_grant(self) is not None
+
     def _ft_check_incoming_ft(self, data):
         if self.app_bind is not None:
             return
@@ -2482,8 +2857,22 @@ class AX25Conn:
     # LINKS Linked/DIGI Connections
     def _link_crone(self):
         if self.is_link and self.LINK_Connection is not None:
-            self.LINK_Connection.tx_buf_rawData.buffer_write(self.LINK_rx_buff.buffer_flush())
-            self.tx_buf_rawData.buffer_write(self.LINK_Connection.LINK_rx_buff.buffer_flush())
+            other = self.LINK_Connection
+            to_other = self.LINK_rx_buff.buffer_flush()
+            to_self = other.LINK_rx_buff.buffer_flush()
+            if to_other or to_self:
+                # CORE-325: the link of a Telnet user - the station's CP437 / Latin-1 to the UTF-8 client and back
+                bridge, self_is_telnet = link_charset(self, other)
+                if bridge is not None:
+                    # the station's way first: its umlauts of this round decide for the input of the same round
+                    if self_is_telnet:
+                        to_self = bridge.down(to_self)
+                        to_other = bridge.up(to_other)
+                    else:
+                        to_other = bridge.down(to_other)
+                        to_self = bridge.up(to_self)
+            other.tx_buf_rawData.buffer_write(to_other)
+            self.tx_buf_rawData.buffer_write(to_self)
             return True
         return False
 
@@ -2586,6 +2975,12 @@ class AX25Conn:
             self._end_linked_side(link, 'link ended during setup')
             self.del_link()
             return
+        if not self.is_link_remote and l4_uplink_in_setup(link):
+            # GCV-50: 'C <node>' over NET/ROM cancelled before its circuit is up (any input, TNN): both sides
+            # unlinked at once - its late connect ack, the target's C-text and its end reach the user no more
+            self._end_linked_side(link, 'link ended during setup', unlink=True)
+            self.del_link()
+            return
         if not self.is_link_remote:
             self._end_linked_side(link, 'link ended')
             return
@@ -2594,7 +2989,9 @@ class AX25Conn:
             self._end_linked_side(link, 'digi link ended', unlink=True)
         elif reconnect:
             # a user connected out of our CLI: back to the CLI of that link
-            if all((hasattr(link, 'send_sys_Msg_to_gui'), hasattr(link, 'my_call_str'))):
+            if getattr(link, 'downlink', False) is True:
+                pass        # GCV-51: the downlink's end ends the circuit; the user's node says the reconnect
+            elif all((hasattr(link, 'send_sys_Msg_to_gui'), hasattr(link, 'my_call_str'))):
                 # TODO ?? Why to LINKCONN GUI ?  CHANNEL ?
                 back_to = AX25Conn._reconnect_name(link)      # unbound: stand-ins of tests
                 link.send_sys_Msg_to_gui(f'*** Reconnected to {back_to}')
@@ -2860,6 +3257,8 @@ class AX25Conn:
         if self.__dict__.get('_cleaned_up'):
             return      # done once already (B-0430: S0 and the port cron in the same round gave two log lines)
         self._cleaned_up = True
+        if getattr(self, 'cleanup_force', False) is True and not self.rx_tx_buf_guiData.is_empty:
+            drain_left_qso(self)        # GCV-104: nobody reads a removed object
         AX25Conn._pp_flush(self, final=True)
         self._link_cleanup()
         self._bbsFwd_disc()
@@ -2874,8 +3273,17 @@ class AX25Conn:
         self._popt_handler.connection_manager.end_connection(self)   # once per link (_cleaned_up)
         # TODO def is_conn_cleanup(self) -> return"
 
+    def release_setup_held(self):
+        """ the link is up (S2 accept): the held text goes out now, as if given right after the UA """
+        held, self._setup_held = self.__dict__.get('_setup_held') or [], []
+        for data, gui_echo, use_prp, from_cli in held:
+            self.send_data(data, gui_echo=gui_echo, use_prp=use_prp, from_cli=from_cli)
+
     def end_connection(self, reconn=True):
         logger.debug(f"end_connection: {self.uid}")
+        self._link_ended = True     # GCV-81: a SABM from now on is a new connection (AX25Port._ended_link_gone)
+        _drop_setup_held(self)      # GCV-53: no link, the held text never goes (and was never shown as sent)
+        boxmail_link_end(self)              # GCV-59: the box mail hub closes the channel (one flag check while off)
         self._bbsFwd_disc()
         self.ft_discard = None
         try:
@@ -3509,6 +3917,16 @@ class AX25Conn:
 
     def handle_N2_fail(self):
         self.l2_end_reason = 'failed'
+        if self.__dict__.get('_own_link_reset'):
+            # GCV-49: our link reset (SABM after FRMR / N(R) error) of an established link got no answer - the
+            # link is lost, it was no connect ('*** Failed to connect to' is the connect way's text, handbook)
+            self.l2_end_cause = f'link reset not answered ({int(self.n2)} SABM)'
+            text = f'\n*** Link to {self.to_call_str} lost (link reset not answered) > Port {self.own_port.port_id}\n'
+            logger.info(f"Conn {self.uid}: link reset not answered by {self.to_call_str} - link lost (DISC)")
+            self.send_to_link(text.encode('ASCII', 'ignore'))
+            self.send_sys_Msg_to_gui(text)
+            self.send_DISC_ctlBuf()
+            return
         to_qso_win = f'\n*** Failed to connect to {self.to_call_str} > ' \
                      f'Port {self.own_port.port_id}\n'
         user_db_ent = self._userDB.get_entry(self.to_call_str, add_new=False)
@@ -4132,6 +4550,11 @@ class AX25Conn:
                     self.is_digi = True
                     return
 
+            if getattr(self.LINK_Connection, 'downlink', False) is True:
+                # GCV-51: the L/L+ downlink of a NET/ROM circuit says no line of its own - the node where the
+                # user typed 'C <dest>' says '*** Connected to' once the circuit is up (its connect ack follows
+                # this UA: DownlinkCLI state 5); before, the user read the line twice
+                return
             self.send_to_link(
                 f'\r*** Connected to {self.to_call_str}\r'.encode('ASCII', 'ignore')
             )
@@ -4190,124 +4613,7 @@ class AX25Conn:
             fwd_state(self).rx_gap()
 
     def _set_dest_call_fm_data_inp(self, raw_data: b''):
-        # Only on a connection WE built: a node reports the next hop with this line. On an incoming
-        # connection the remote station writes it and would take over the call, the CLI rights, the
-        # user DB entry and the SYS auto login of any other call (finding R17b).
-        if self.is_incoming_conn:
-            return False
-        if getattr(self, 'pipe', None) is not None or self.__dict__.get('app_bind') is not None:
-            return False        # data of a pipe / an app is never the node's answer to our operator
-        # the link's own line buffer (fwd_connect.rx_lines): a line split over frames is looked at once (R34), only
-        # from a real line start, no monitor output or its payload (Security SOLL 2, 3)
-        now = time.time()
-        fwd = fwd_state(self)
-        data = fwd.rx_lines(raw_data)
-        if not data:
-            return False
-        # KOORDINATION>AX25-34: only an expected onward connect (our connect command before it) and a reconnect to
-        # the hop below; TNN and TheNet/BPQ formats (fwd_connect)
-        answers = [parse_answer(line) for line in data]
-        uid = getattr(self, 'uid', '')
-        for line, answer in zip(data, answers):
-            if answer is None:
-                if fwd.expecting(now) is not None and is_end_answer(line):
-                    logger.debug(f"Conn {uid}: onward connect to {fwd.expect['target']} did not come off")
-                    fwd.expect = None
-                if fwd.typed(now) and line.strip() and not is_progress_line(line):
-                    fwd.typed_used()        # 6.: any other line of the node ends the short command's window
-                continue
-            again, call, alias = answer
-            typed = False
-            tmp_line = line.decode('ASCII', 'ignore').strip()
-            if again:
-                # KOORDINATION>AX25-46, PP AX25-50: any hop below, also without our leave command (the remote side
-                # ended by itself)
-                hop = fwd.back_to(call, alias)
-                if hop is None:
-                    logger.debug(f"Conn {uid}: '{tmp_line}' ignored, {call} was no hop below on this link")
-                    continue
-                call, alias = hop[0], hop[1]   # MUSS AX25-36, PP AX25-50: the stored hop and its alias
-                # SECURITY>CORE-35 SOLL: a hop entry without its state counts as unproven
-                unproven = hop[2] is not False if len(hop) > 2 else True
-                reconnect = True
-                fwd.typed_used()                # CORE-35 KANN: the reconnect is the answer to the line before it
-            else:
-                expect = fwd.expecting(now)
-                if expect is None:
-                    # fwd_connect 6.: after a line of ours without connect command ('m' of a node), only on a node
-                    # the sysop set, always unproven (Security SECURITY>CORE-32/33)
-                    if not fwd.typed(now) or not hop_is_node(self):
-                        logger.debug(f"Conn {uid}: '{safe_text(tmp_line)}' ignored, no connect command of ours "
-                                     f"before it")
-                        continue
-                    typed = True
-                    fwd.typed_used()
-                elif not target_matches(expect['target'], call, alias):
-                    # never another destination than typed (Security SOLL S1): foreign text in the window
-                    logger.debug(f"Conn {uid}: '{tmp_line}' ignored, not the destination {expect['target']}")
-                    continue
-                elif alias_hop_is_own(expect['target'], call):
-                    # BBS-243 a): an alias target resolved to one of our own calls - never our own next hop
-                    logger.info(f"Conn {uid}: '{safe_text(tmp_line)}' ignored, alias {expect['target']} names an own "
-                                f"call")
-                    continue
-                unproven = True if typed else by_alias(expect['target'])
-                reconnect = False
-                fwd.hops.append((norm_call(self.to_call_str), str(getattr(self, '_to_call_alias', '') or ''),
-                                 getattr(self, 'call_by_alias', False) is True))
-                if not typed:
-                    fwd.expect = None
-                fwd.typed_used()
-            call = norm_call(call)                  # SOLL 4: 'MD6NOD-0' is MD6NOD (user DB, logbook)
-            old_call = self.to_call_str
-            self.to_call_str = call
-            self._to_call_alias = alias
-            self.call_by_alias = unproven       # before the user DB entry and the CLI (R43)
-            self.call_by_reconnect = reconnect
-            self.call_by_line = True
-            if reconnect:
-                # Security AX25-39 NIT: old and new call, so a wrong assignment can be followed in the log
-                log_throttled(logger, logging.INFO, ('fwd_reconnect', uid),
-                              f"Conn {uid}: {old_call} -> back to {call} on the node's 'reconnected to', unproven "
-                              f"(no SYS auto login)")
-            elif typed:
-                logger.info(f"Conn {uid}: {safe_text(old_call)} -> {safe_text(call)} taken from the node's answer "
-                            f"after a line of ours without connect command, unproven (CLI rights, user DB type, "
-                            f"no SYS auto login)")
-            elif unproven:
-                logger.info(f"Conn {uid}: {call} taken from the node's answer to an alias, unproven for CLI rights "
-                            f"and the user DB type")
-            self.tx_byte_count  = 0
-            self.rx_byte_count  = 0
-            self.rx_buf_rawData = bytearray()
-            self._set_user_db_ent()
-            #self._set_packet_param()
-            self._reinit_cli()
-            # Security SOLL 2 (SECURITY>CORE-32): an unproven call is marked in the logbook
-            book_line = f"{safe_text(tmp_line, 120)} (unbestätigt)"     # call_by_line: always (CORE>RECHTE-5)
-            LOG_BOOK.info(fmt_logbook(int(self.ch_index), self.my_call_str, book_line, self.uid, int(self.port_id)))
-            gui = self._popt_handler.get_gui()
-            if hasattr(gui, 'add_LivePath_plot') and hasattr(gui, 'on_channel_status_change'):
-                # the reached call is spoken on the user channels 1-10 only, never on a service connection (forward
-                # task, BBS forward ...: KOORDINATION>CORE-54, conn_sound_ok); wait=False: interrupts the connect
-                # announcement instead of queueing behind it. As before only with a window (TODO)
-                announce = getattr(getattr(self._popt_handler, 'connection_manager', None), 'announce_call', None)
-                if callable(announce):
-                    announce(self, str(self.to_call_str))
-            # S1 U4 (CORE>AX25-35): live path and channel state as UI events, no call into the window
-            # NETZ_LAGEBILD 4.1 (D3): the reached call as an onward hop, kind of 3.3, never proven
-            from core.netgraph.live import learn_livepath, onward_kind
-            kind = onward_kind(self._popt_handler, old_call, self.to_call_str, self.port_id)
-            hops = learn_livepath(self._popt_handler, int(self.ch_index), int(self.port_id), str(self.my_call_str),
-                                  [[str(self.to_call_str), kind, False, str(alias or '')]])
-            events = getattr(self._popt_handler, 'ui_events', None)
-            if events is not None:
-                events.publish('livepath', node=str(self.to_call_str), ch_id=int(self.ch_index),
-                               port_id=int(self.port_id), path=[], my_call=str(self.my_call_str), hops=hops)
-                events.publish('channel_changed', what='channel')
-            # Maybe it's better to look at the whole string (include last frame)?
-            return True
-        return False
+        return onward_rx(self, raw_data)
 
     ##############################################
     # Gettaa

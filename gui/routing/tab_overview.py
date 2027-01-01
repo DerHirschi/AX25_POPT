@@ -8,6 +8,7 @@ from fnc.str_fnc import get_strTab
 from gui.routing.common import LogText, fmt_clock, palette
 from gui.routing.status_model import HANG_SEC, DROP_WINDOW, AREA_TARGETS, hang_sec, link_state
 from gui.routing.status_view import RoutingStatusView
+from gui.gui_classes.guiCL_wrap import follow_wrap
 
 
 class OverviewTab(ttk.Frame):
@@ -29,7 +30,7 @@ class OverviewTab(ttk.Frame):
                            wraplength=500, justify=tk.LEFT)
         legend.pack(side=tk.BOTTOM, fill=tk.X, pady=(6, 0))
         self._legend = legend
-        legend.bind('<Configure>', lambda e: legend.configure(wraplength=max(200, e.width - 8)))
+        follow_wrap(legend, (legend,), lambda w: max(200, w - 8), add=None)
         ttk.Label(right, text=s('rt_ov_problems')).pack(anchor='w')
         self._problems = LogText(right, height=8)
         self._problems.pack(fill=tk.BOTH, expand=False, pady=(0, 6))

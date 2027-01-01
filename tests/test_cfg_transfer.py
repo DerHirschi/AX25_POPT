@@ -815,9 +815,13 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
         result = T.apply_import(self.dst, doc, modes=self.all_replace(doc))
         self.assertTrue(result['restart'])
         # local fields (pipe M10) keep the value of the empty installation, everything else is the source
-        self.assertEqual(sorted(result['kept_local']), ['aprs_ais.ais_host', 'mcast_cfg.mcast_axip_list'])
+        self.assertEqual(sorted(result['kept_local']), ['aprs_ais.ais_host', 'beacon_tasks.is_enabled',
+                                                        'mcast_cfg.mcast_axip_list'])
         for key, field, name in (('aprs_ais', 'ais_host', 'aprs'), ('mcast_cfg', 'mcast_axip_list', 'mcast')):
             self.src_sections[name][key][field] = expected[name][key][field]
+        # beacons come switched off into an installation where they were not on (D13.28)
+        for task in self.src_sections['beacons']['beacon_tasks']:
+            task['is_enabled'] = False
         # node links come switched off into an installation where they were not on (CONFIG-50)
         for link in self.src_sections['routing']['routing']['links']:
             link['enabled'] = False
@@ -987,7 +991,8 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
         self.assertFalse({'dx_alarm_hist', 'dx_alarm_perma_hist', 'last_alive'} & set(doc['sections']['general']['mh_cfg']))
         self.assertNotIn('rx_dir', doc['sections']['general']['ft_cfg'])
         self.dst.set_CFG_MH(dict(self.dst.get_CFG_MH(), dx_alarm_hist=['MD7LOC'], last_alive=99))
-        self.dst.set_ft_cfg(dict(self.dst.get_ft_cfg(), rx_dir='dst_dir'))
+        dst_dir = os.path.join(self._tmp.name, 'dst_dir')     # R83 (cfg/dir_rule): outside the PoPT folder
+        self.dst.set_ft_cfg(dict(self.dst.get_ft_cfg(), rx_dir=dst_dir))
         doc = T.loads_export(T.dumps_export(doc))
         doc['sections']['general']['mh_cfg']['last_alive'] = 0          # a hand-made file
         doc['sections']['general']['ft_cfg']['rx_dir'] = 'foreign_dir'
@@ -997,7 +1002,7 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
                 got = self.dst.get_CFG_MH()
                 self.assertEqual((got['dx_alarm_hist'], got['last_alive'], got['parm_distance_alarm']),
                                  (['MD7LOC'], 99, 77))
-                self.assertEqual(self.dst.get_ft_cfg()['rx_dir'], 'dst_dir')
+                self.assertEqual(self.dst.get_ft_cfg()['rx_dir'], dst_dir)
                 self.assertIn('ft_cfg.rx_dir', result['kept_local'])
         os.chdir(self._tmp.name)
 
@@ -1141,7 +1146,7 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
                      'pipe_cfgs.0-MD1ABC.pipe_parm_Proto',
                      'pipe_cfgs.0-MD1ABC.pipe_be_address', 'ext_process[dw1].exe', 'ext_process[dw1].conf',
                      'ext_process[dw1].extra_args', 'beacon_tasks[0].text_filename', 'aprs_ais.ais_host',
-                     'mcast_cfg.mcast_axip_list']))
+                     'mcast_cfg.mcast_axip_list', 'beacon_tasks.is_enabled']))     # D13.28: beacons arrive off
                 # the local values stay on the next import
                 pipe['pipe_be_address'] = ('127.0.0.1', 10095)
                 pipe['pipe_parm_backend'] = 'tcp-server'

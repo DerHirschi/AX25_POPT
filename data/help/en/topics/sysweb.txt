@@ -1,9 +1,10 @@
 # PoPT CLI help (sysweb, en) - lines <= 79 chars, see data/help/README.txt
 @short System web: sysop login in the browser
 @see WEBUSER, WEBCODE, SYS, FERN_GUI
-The system web shows the sysop the state of the station in the browser.
-It is off by default and runs only on the station's computer
-(Settings › Web › System web, default http://127.0.0.1:10082/).
+The system web shows the sysop the state of the station in the browser and
+lets the sysop manage it, like the remote GUI. It is off by default and runs
+only on the station's computer (Settings › Web › System web, default
+http://127.0.0.1:10082/).
 Access only at the program: user database, base call of the sysop, tab "Remote
 Rights", frame "Sysop access: remote GUI and system web" (applies to the remote
 GUI too): role admin, operator or viewer, then "Set password …" (10 to 128
@@ -14,21 +15,39 @@ and password). Never over radio, Telnet or web.
 Log in with call and this password. A new password or a new role ends
 running sessions. While remote control is locked, the system web refuses
 every sysop login.
-Actions (stage B): only with "Allow actions" (Settings › Web › System web,
-off by default, switched on only here at the program, never by import or
-remote control). Then the page can release held mails, move mails to the
-trash, lift a ban, unlock a login lock, switch a rule off and lower a web
-account. Each action asks first and is in the audit, at most 10 a minute.
-Release, lift a ban, unlock and guarded rules need admin and a password
-check at most 15 minutes old; else the page asks for the password again.
-Nothing is ever deleted for good.
-Settings (view "Facade", group "Settings", e.g. Web): a form from the
-config; only admin with "Allow actions" may change it. It only narrows
-access: a switch only off, a limit only smaller. Host, port, allowed hosts,
-TLS, "Allow actions", passwords and hidden values (***) stay fixed. Only
-the changed fields are saved; if someone else saved meanwhile, the form
-reloads and nothing is written. If the station asks for the password again
-(step-up, as for the remote GUI), the page asks for it and then saves the
-same change.
+From the network: "From the network" (only at the program, never by import
+or remote control) is "Off (this computer only)" by default. "Home network
+(private addresses)" takes private sources only, "Public addresses too"
+every source. Only then another address than 127.0.0.1 and "Allowed host
+names" (the names the station is called by) count. With TLS (own
+certificate and key or "Use the remote GUI files") the connection is
+encrypted, and an admin sees host names and addresses in plain text.
+Without TLS password and contents cross the network unencrypted: a red
+warning in the settings and on the login page, the page never shows a
+secret; with "Public addresses too" every login from a public address is
+in the audit.
+"Behind reverse proxy": only the proxy among the trusted proxies of the
+security system may connect, and only with TLS there - every request must
+say https, else 403. In the home network the address of the client behind
+the proxy counts.
+Actions only with "Allow actions" (off by default, only here at the
+program). Then the page has: actions (release held mails, move mails to
+the trash, lift a ban, unlock a login lock, switch a rule off, lower a web
+account), under "Befehle" the facade's commands per area, and row actions
+in the tables (disconnect, start forward, dequeue, switch a rule off,
+unblock). Each asks first and is in the audit, at most 10 a minute. What a
+role may do the station decides as for the remote GUI. Release, lift a
+ban, unlock and guarded rules need admin and a password check at most 15
+minutes old. Nothing is ever deleted for good.
+Settings (group "Einstellungen", one form per area): only admin with
+"Allow actions" may change them. Allowed is what the station allows the
+remote GUI. Fixed stay local switches ("From the network", "Allow
+actions"), areas only at the program, passwords and hidden values (***).
+Only the changed fields are saved; if someone else saved meanwhile, the
+form reloads and nothing is written. If the station asks for the password
+again (step-up, as for the remote GUI), the page asks for it and sends the
+same change again.
+After the release: ban/unban, lock an account, set a role and BBS hold as
+row actions, switching rules on, the end of the PoPT log.
 Users of the mail box use the BBS web: register there, then confirm the
 code here with WEBCODE <code>.

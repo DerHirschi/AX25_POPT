@@ -200,6 +200,7 @@ IMPORT_PURE = frozenset((
                                         # release_port_instance work on the given config (cfg_tx), manager=None
     'core.ext_process.direwolf_gen',    # values, checks and conf text of Dire Wolf without files (CONFIG-94)
     'core.ext_process.fec_airtime',     # R82 (DIREWOLF-56/57): FEC air time of Dire Wolf, stdlib only, no I/O, no lock;
+    'cfg.txlock_cfg',                 # R83 N2: limits and normalizer of the TX lock rules (stdlib only, no state)
                                         # read_conf is the caller's (loaded by direwolf_gen & co.)
     # R60 (DEV-TNC): the TNC2-EMU settings page; constants and checks in tnc_emu.emu_const (a _const module)
     'ax25.ax25_ports.tnc_emu.config',   # from the legacy list, proven pure: limits, normalize/validate of the config
@@ -232,10 +233,16 @@ IMPORT_PURE = frozenset((
     # R63 (KOORDINATION>PRP): the monitor text; distances, own locator and PACSAT line come from the caller
     'ax25.ax25_util.ax25monitor', 'ax25aprs.aprs_dec',
     'fnc.mon_decode',                   # from the legacy list, proven pure (R63): payload text of the monitor
+    'fnc.date_fmt',                     # PRIO 184 rest d: the GUI's date format (stdlib only, style set by the GUI)
+    'fnc.line_end',                     # GCV-66: the line end rule (zeilenende.md) for hold view / route model (re only)
+    'fnc.charset_detect',               # PRIO 211: Auto charset of bytes for bbs.bbs_msg_charset (codecs + constants)
 ))
 # modules a pure module may load (same proof), never a GUI import of their own (CONFIG-94, decision A): their functions
 # read files, POPT_CFG or the core when called - an import from gui/ keeps counting as runtime_import
 IMPORT_PURE_DEPS = frozenset((
+    # GCV-12/13 (R83a): AreaVersions for cfg.cfg_remote_copy (CONFLICT_MARK above) - stdlib only, at import a logger,
+    # the ARG0 mark and the WRITER_AREAS table; the counters and their locks are made per instance (Main_CFG, copy)
+    'cfg.cfg_versions',
     'cfg.value_check',                  # R60 CONFIG-99 1.: number checks of guestbook_cfg / printer_cfg (schemas)
     'ax25aprs.aprs_route_provider',     # R82 B3: beacon_path/path_hops for aprs_beacon_limits (time, stat types)
     'ax25aprs.aprs_parse_safe',         # R82 BB-01/02: the one aprslib.parse() (aprslib, logger; no state)
@@ -271,6 +278,11 @@ IMPORT_ALLOWED = IMPORT_ALLOWED_LEGACY | IMPORT_PURE
 # only some names: only the names listed here are free, and only as 'from <module> import <name>'; any other name
 # (a driver class, a submodule) and 'import <package>' count
 IMPORT_PURE_NAMES = {
+    # R83 folder rule (cfg/dir_rule): the two checks of a given value (os.path only; the GUI asks them on the core's
+    # computer only, here=True - the core checks every way of storing itself). Not note_set (log and security audit)
+    'cfg.dir_rule': frozenset(('area_refusal', 'area_warning')),
+    # GCV-12/13 (R83): the core's Conflict text the settings window looks for; the remote copy itself stays counted
+    'cfg.cfg_remote_copy': frozenset(('CONFLICT_MARK',)),
     'ax25.ax25_ports': frozenset((
         'PORT_TYPES',       # the port type names, no driver loads (R59 lazy package; AX25DeviceTAB loads all drivers)
     )),

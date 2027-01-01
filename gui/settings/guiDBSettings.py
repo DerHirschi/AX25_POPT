@@ -22,6 +22,7 @@ from gui.settings import sd_mode_model as sdm
 from gui.settings.port_settings.common import STATE_SYMBOL, show_state
 from gui.settings.settings_base import SettingsTab
 from gui.settings import remote_fields
+from gui.gui_classes.guiCL_wrap import follow_wrap
 
 WRAP = 560
 TIP_WRAP = 500             # hint under a field: beside the label column (560 was 12 px too wide, clam +10 %)
@@ -52,7 +53,7 @@ class DBSettings(SettingsTab):
         foot.pack(fill='x', padx=10, pady=(0, 6))
         error_label = ttk.Label(foot, wraplength=WRAP, justify='left')
         error_label.pack(anchor='w', fill='x')
-        foot.bind('<Configure>', lambda e: error_label.configure(wraplength=max(WRAP, e.width - 10)))
+        follow_wrap(foot, (error_label,), lambda w: max(WRAP, w - 10), add=None)
         self.set_error_label(error_label)
         self._show_backend()
         # C4 (CORE>GUI-55): taking over the peer's PacLen needs the measurement - greyed without it
@@ -79,7 +80,7 @@ class DBSettings(SettingsTab):
         if hint_key:
             hint = ttk.Label(page, text=self._get(hint_key), wraplength=WRAP, justify='left')
             hint.grid(row=row, column=0, columnspan=3, sticky='w', pady=(8, 0))
-            page.bind('<Configure>', lambda e, h=hint: h.configure(wraplength=max(WRAP, e.width - 30)), add='+')
+            follow_wrap(page, (hint,), lambda w: max(WRAP, w - 30))
         return page
 
     def _build_field(self, frame, key, typ, row) -> int:
@@ -162,7 +163,7 @@ class DBSettings(SettingsTab):
             row += 1
         hint = ttk.Label(page, text=self._get('sd_hint_restart'), wraplength=WRAP, justify='left')
         hint.grid(row=row, column=0, columnspan=3, sticky='w', pady=(4, 0))
-        page.bind('<Configure>', lambda e, h=hint: h.configure(wraplength=max(WRAP, e.width - 30)), add='+')
+        follow_wrap(page, (hint,), lambda w: max(WRAP, w - 30))
         self._ask_sd_state()
         return page
 
@@ -247,7 +248,8 @@ class DBSettings(SettingsTab):
 
     def save_config(self) -> bool:
         old_db, old_maint = self.cfg_view().get_db_cfg(), self.cfg_view().get_db_maint_cfg()
-        new_db, new_maint, self.errors = dm.collect(self._form_now(), old_db, old_maint, self._lang)
+        here = not remote_fields.remote_gui(self)
+        new_db, new_maint, self.errors = dm.collect(self._form_now(), old_db, old_maint, self._lang, here=here)
         old_sd = self._sd_cfg()
         new_sd, sd_errors = sdm.collect(self._sd_form_now(), old_sd, self._get)
         self.errors = list(self.errors) + list(sd_errors)
@@ -264,6 +266,10 @@ class DBSettings(SettingsTab):
             if new_maint != old_maint:
                 tx.set_db_maint_cfg(new_maint)
                 changed = True
+                warning = dm.dir_warning(old_maint, new_maint, self._lang) if here else ''
+                if warning:         # R83 (cfg/dir_rule): a folder outside the PoPT folder - allowed, said once
+                    from tkinter import messagebox
+                    messagebox.showwarning(self._get('db_tab_maint'), warning, parent=self)
             if new_sd != sdm.normalize_sd_mode_cfg(old_sd) or not isinstance(old_sd, dict):
                 tx.set_CFG_by_key(sdm.CFG_KEY, new_sd)      # PRIO 164 S7: read at the next start
                 changed = True

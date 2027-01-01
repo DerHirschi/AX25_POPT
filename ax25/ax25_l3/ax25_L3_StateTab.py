@@ -11,6 +11,12 @@ from cfg.logger_config import logger
 ###########################################################################
 ###########################################################################
 ###########################################################################
+# GCV-102 (Jagd R83 J83-4): a DISC of the peer again within this time after the DISC we answered with UA is its copy
+# (AXIP, AX-DUPE: the datagram twice): no DM to it - the peer connects again at once after our UA, the DM came after
+# its new SABM and refused it. A repeat after its T1 (our UA lost) comes later and gets DM as before.
+DISC_COPY_S = 2.0
+
+
 class DefaultStat(object):
     stat_index = 0  # ENDE Verbindung wird gelöscht...
 
@@ -172,6 +178,7 @@ class DefaultStat(object):
         """UA, wenn der DISC-Block ohne Poll empfangen wurde."""
         if self._cmd or not self._pf:
             self._ax25conn.send_UA(self._pf)
+            self._ax25conn._peer_disc_at = time.time()      # GCV-102: S1 answers a copy of it with nothing
         self.S1_end_connection()
 
     def _rx_UA(self):
@@ -246,6 +253,8 @@ class DefaultStat(object):
             t1 = self._ax25conn.t1
             if time.time() > t1 and t1 and self._t1_held():
                 pass                                # TX confirmation rule 6: the T1 anchor is still at the TNC
+            elif time.time() > t1 and t1 and self._dama_rest():
+                pass                                # AX83-6: DAMA slave, the master polls - T1 rests
             elif time.time() > t1:
                 diag = self._ax25conn.__dict__.get('diag')
                 firing = self._ax25conn.__dict__
@@ -266,6 +275,15 @@ class DefaultStat(object):
         if self.stat_index == 0:
             self.cleanup()
         """
+
+    def _dama_rest(self) -> bool:
+        """ AX83-6 (KOORDINATION>CORE-343): a DAMA slave with an active master may not send unasked - a T1 expiry
+            while it waits for the poll is none (no poll of ours, no RC). Before: T1 ran out on an idle send
+            buffer (only held frames pushed T1 on), _t1_fail polled and counted N2 while the master was quiet. When
+            the master is lost (lost_s), T1 counts again at once. Looked up on the class: test doubles have none """
+        conn = self._ax25conn
+        slave_now = getattr(type(conn), '_dama_slave_now', None)
+        return bool(callable(slave_now) and slave_now(conn) is True)
 
     def _t1_held(self) -> bool:
         hold = getattr(self._ax25conn, 't1_hold', None)     # light test doubles have none
@@ -456,6 +474,13 @@ class S1Frei(DefaultStat):  # INIT RX
         # Handle Incoming Connection
 
     def _rx_DISC(self):
+        conn = self._ax25conn
+        at = getattr(conn, '__dict__', {}).get('_peer_disc_at')
+        if at is not None and 0 <= time.time() - at < DISC_COPY_S:
+            # GCV-102: the copy of the DISC we answered with UA just now - one copy, no DM, no second end
+            conn._peer_disc_at = None
+            logger.debug(f"Conn {getattr(conn, 'uid', '')}: copy of the DISC after our UA, no DM")
+            return
         self._reject()
         """
         self.ax25conn.send_DM()
@@ -542,6 +567,27 @@ class S2Aufbau(DefaultStat):  # INIT TX
         # R41b (AX-S1, AX.25 2.0 2.4.3.5.2): both called at once - answer the peer's SABM with UA and take the link
         # (the peer's UA to ours then comes in S5 and is ignored). Before: the link was taken without a UA, the
         # peer kept calling until its T1
+        if getattr(self._ax25conn, '_eax_sent', False):
+            # AX83-3 (KOORDINATION>CORE-343): we called with SABME, the peer with SABM at once - modulo 8, the
+            # smaller one both can do. The peer leaves our SABME unanswered (_rx_SABME below), our link runs
+            # on its SABM. Before: we took the link modulo 8 by chance, the peer modulo 128 - nothing passed
+            self._ax25conn.set_modulo(8)
+        self._ax25conn.send_UA(self._pf)
+        self._accept()
+
+    def _rx_SABME(self):
+        if not self._eax_accepted() or self._own_reset():
+            super()._rx_SABME()
+            return
+        if not getattr(self._ax25conn, '_eax_sent', False):
+            # AX83-3: we called with SABM, the peer with SABME at once - no UA to it (that would make the peer
+            # modulo 128 while it takes our SABM modulo 8): it answers our SABM with UA (_rx_SABM above) and the
+            # link is modulo 8 on both sides
+            logger.debug(f"Conn {getattr(self._ax25conn, 'uid', '')}: SABME while our SABM is open: "
+                         f"not answered, modulo 8")
+            return
+        # both called with SABME at once: UA, modulo 128 on both sides (R41b as for SABM / SABM)
+        self._ax25conn.set_modulo(128)
         self._ax25conn.send_UA(self._pf)
         self._accept()
 
@@ -627,6 +673,10 @@ class S2Aufbau(DefaultStat):  # INIT TX
         self._ax25conn.n2 = 0
         self._ax25conn.accept_connection()
         self._change_state(5)
+        # GCV-53: text given during the setup (held by send_data, not in the buffer cleared above) goes now
+        release = getattr(self._ax25conn, 'release_setup_held', None)
+        if callable(release):
+            release()
 
     def _reject(self):
         self._ax25conn.l2_end_reason = 'busy'       # DM on our SABM (TNN L2MBUSYF)
@@ -889,8 +939,13 @@ class S6sendREJ(DefaultStat):
         elif self._pf:
             # still not the rejected frame, but a poll: tell the peer V(R) (AX.25 2.2 REJ exception: I with P
             # -> RR F). Before: no answer, the peer polled again until its T1/N2 (TESTBBS N1)
-            self._ax25conn.REJ_is_set = False
-            self._ax25conn.send_RR(pf_bit=True, cmd_bit=False)
+            conn = self._ax25conn
+            if not any(f.ctl_byte.flag == 'REJ' for f in conn.__dict__.get('tx_buf_ctl') or ()):  # __dict__: doubles
+                conn.REJ_is_set = False
+            # AX83-4 (KOORDINATION>CORE-343): our REJ still waits for T2 (every I frame of the burst restarts it):
+            # send_RR turns it into REJ F. Before, REJ_is_set was cleared first and the RR F replaced the REJ - on
+            # a long modulo-128 burst the peer never heard of the gap, only RR F N(R) again and again
+            conn.send_RR(pf_bit=True, cmd_bit=False)
 
     def _rx_REJ(self):
 
@@ -1417,6 +1472,12 @@ class S14sendREJselfNotReady(DefaultStat):  # TODO  /  / Testing
         self._change_state(16)
 
     def _t1_fail(self):
+        if not self._ax25conn.t1:
+            # AX83-1 (KOORDINATION>CORE-343): T1 stopped (nothing outstanding) is no timeout - restart it as the
+            # REJ recovery timer, as S6 does. Before: the cron saw t1 = 0 as expired and polled at once, the REJ
+            # state went to S11 / S12
+            self._ax25conn.set_T1()
+            return
         self._ax25conn.send_RNR(pf_bit=True, cmd_bit=True)
         self._ax25conn.n2 += 1
         self._ax25conn.set_T1()
@@ -1469,6 +1530,12 @@ class S15sendREJdestNotReady(DefaultStat):  # TODO  /  / Testing
             self._ax25conn.send_RR(pf_bit=self._pf, cmd_bit=False)
 
     def _t1_fail(self):
+        if not self._ax25conn.t1:
+            # AX83-1 (KOORDINATION>CORE-343): T1 stopped (nothing outstanding) is no timeout - restart it as the
+            # REJ recovery timer, as S6 does. Before: the cron saw t1 = 0 as expired and polled at once, the REJ
+            # state went to S11 / S12
+            self._ax25conn.set_T1()
+            return
         self._ax25conn.send_RR(pf_bit=True, cmd_bit=True)
         self._ax25conn.n2 += 1
         self._ax25conn.set_T1()
@@ -1520,16 +1587,15 @@ class S16sendREJbothNotReady(DefaultStat):  # TODO  / / Testing
             self._ax25conn.send_RNR(pf_bit=self._pf, cmd_bit=False)
 
     def _t1_fail(self):
-        self._ax25conn.send_RR(pf_bit=True, cmd_bit=True)
-        self._ax25conn.n2 += 1
-        self._ax25conn.set_T1()
-        self._change_state(11)  # S7 Warten auf Final
+        # AX83-2 (KOORDINATION>CORE-343, decided): we are busy and so is the peer - poll with RNR P (as S10), timer
+        # recovery both busy S13. Before: RR P (told the peer we were ready again) and S11 (peer busy forgotten)
+        self._busy_poll(13, rnr=True)
 
     def _t3_fail(self):
-        self._ax25conn.send_RR(pf_bit=True, cmd_bit=True)
+        self._ax25conn.send_RNR(pf_bit=True, cmd_bit=True)
         self._ax25conn.n2 += 1
         self._ax25conn.set_T1()
-        self._change_state(11)  # S7 Warten auf Final
+        self._change_state(13)  # both busy, waiting for the final (AX83-2, as S10)
 
     def _n2_fail(self):
         pass

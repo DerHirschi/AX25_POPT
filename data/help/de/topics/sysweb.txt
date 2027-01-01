@@ -1,9 +1,10 @@
 # PoPT CLI-Hilfe (sysweb, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
 @short System-Web: Anmeldung des Sysops im Browser
 @see WEBUSER, WEBCODE, SYS, FERN_GUI
-Das System-Web zeigt dem Sysop im Browser den Zustand der Station. Es ist
-ab Werk aus und läuft nur auf dem Rechner der Station
-(Einstellungen › Web › System-Web, ab Werk http://127.0.0.1:10082/).
+Das System-Web zeigt dem Sysop im Browser den Zustand der Station und lässt
+ihn die Station verwalten, wie die Fern-GUI. Ab Werk ist es aus und läuft
+nur auf dem Rechner der Station (Einstellungen › Web › System-Web, ab Werk
+http://127.0.0.1:10082/).
 Zugang nur am Programm: User-DB, Basis-Rufzeichen des Sysops, Reiter „Remote
 Rechte“, Rahmen „Sysop-Zugang: Fern-GUI und System-Web“ (gilt auch für die
 Fern-GUI): Rolle admin, operator oder viewer, dann „Passwort setzen …“ (10 bis
@@ -14,23 +15,41 @@ Rolle und Passwort). Nie über Funk, Telnet oder Web.
 Anmeldung mit Rufzeichen und diesem Passwort. Ein neues Passwort oder eine
 neue Rolle beendet laufende Sitzungen. Ist die Fernsteuerung gesperrt,
 lehnt das System-Web jede Sysop-Anmeldung ab.
-Aktionen (Stufe B): erst mit „Aktionen erlauben“ (Einstellungen › Web ›
-System-Web, ab Werk aus, nur hier am Programm einschaltbar, nie über Import
-oder Fernsteuerung). Dann kann man auf der Seite zurückgehaltene Mails
-freigeben, Mails in den Papierkorb legen, einen Bann aufheben, eine
-Login-Sperre lösen, eine Regel abschalten und ein Web-Konto herabstufen.
-Jede Aktion fragt vorher nach und steht im Audit, höchstens 10 je Minute.
+Aus dem Netz: „Aus dem Netz“ (nur am Programm, nie über Import oder
+Fernsteuerung) steht ab Werk auf „Aus (nur dieser Rechner)“. „Heimnetz
+(private Adressen)“ nimmt nur private Quellen an, „Auch öffentliche
+Adressen“ jede Quelle. Erst dann gelten eine andere Adresse als 127.0.0.1
+und „Erlaubte Hostnamen“ (die Namen, unter denen man die Station aufruft).
+Mit TLS (eigenes Zertifikat und Schlüssel oder „Dateien der Fern-GUI
+übernehmen“) ist die Verbindung verschlüsselt, und ein admin sieht
+Hostnamen und Adressen im Klartext. Ohne TLS gehen Passwort und Inhalte
+unverschlüsselt durchs Netz: rote Warnung in den Einstellungen und auf der
+Anmeldeseite, Geheimnisse zeigt die Seite nie; bei „Auch öffentliche
+Adressen“ steht jede Anmeldung von einer öffentlichen Adresse im Audit.
+„Hinter Reverse-Proxy“: nur der Proxy aus den vertrauten Proxys der
+Sicherheit darf verbinden, und nur, wenn er TLS hat - jede Anfrage muss
+https melden, sonst 403. Im Heimnetz zählt die Adresse des Clients hinter
+dem Proxy.
+Aktionen erst mit „Aktionen erlauben“ (ab Werk aus, nur hier am Programm).
+Dann gibt es auf der Seite: Aktionen (zurückgehaltene Mails freigeben,
+Mails in den Papierkorb, Bann aufheben, Login-Sperre lösen, Regel
+abschalten, Web-Konto herabstufen), unter „Befehle“ die Befehle der Fassade
+je Bereich und in den Tabellen Zeilen-Aktionen (Verbindung trennen,
+Forward starten, aus der Warteschlange nehmen, Regel ausschalten,
+freigeben). Jede fragt vorher nach und steht im Audit, höchstens 10 je
+Minute. Was eine Rolle darf, entscheidet die Station wie für die Fern-GUI.
 Freigeben, Bann aufheben, Sperre lösen und geschützte Regeln brauchen admin
-und eine Passwortprüfung, die höchstens 15 Minuten alt ist; sonst fragt die
-Seite das Passwort noch einmal ab. Endgültig gelöscht wird nie.
-Einstellungen (Ansicht „Fassade“, Gruppe „Einstellungen“, z. B. Web): ein
-Formular aus der Konfiguration; ändern nur admin mit „Aktionen erlauben“.
-Es macht den Zugang nur enger: ein Schalter nur aus, eine Grenze nur
-kleiner. Host, Port, erlaubte Hosts, TLS, „Aktionen erlauben“, Passwörter
-und verdeckte Werte (***) bleiben fest. Gespeichert werden nur die
-geänderten Felder; hat inzwischen jemand anders gespeichert, lädt das
-Formular neu und nichts wird geschrieben. Verlangt die Station das Passwort
-noch einmal (Step-up, wie bei der Fern-GUI), fragt die Seite es ab und
-speichert danach dieselbe Änderung.
+und eine Passwortprüfung, die höchstens 15 Minuten alt ist. Endgültig
+gelöscht wird nie.
+Einstellungen (Gruppe „Einstellungen“, ein Formular je Bereich): ändern nur
+admin mit „Aktionen erlauben“. Erlaubt ist, was die Station der Fern-GUI
+erlaubt. Fest bleiben lokale Schalter („Aus dem Netz“, „Aktionen
+erlauben“), Bereiche nur am Programm, Passwörter und verdeckte Werte
+(***). Gespeichert werden nur die geänderten Felder; hat inzwischen jemand
+anders gespeichert, lädt das Formular neu und nichts wird geschrieben.
+Verlangt die Station das Passwort noch einmal (Step-up, wie bei der
+Fern-GUI), fragt die Seite es ab und sendet dieselbe Änderung noch einmal.
+Kommt nach dem Release: Ban/Unban, Konto sperren, Rolle setzen und BBS-Hold
+als Zeilen-Aktion, Regeln einschalten, das Ende des PoPT-Logs.
 Benutzer der Mailbox nutzen das BBS-Web: dort registrieren, dann den Code
 hier mit WEBCODE <code> bestätigen.

@@ -497,7 +497,9 @@ class TestLink(unittest.TestCase):
         self.assertEqual(self.win.titles[-1], 'MD2ABC (operator) @ 192.0.2.5:10094 – PoPT')       # GUI-294
         self.client.emit(state='lost', why='remote_off')
         self.assertEqual(self.bar.shown[-1], ('⚠ disconnected - read only', True))
-        self.assertEqual(self.win.titles[-1], 'MD2ABC (operator) @ 192.0.2.5:10094 – disconnected - read only – PoPT')
+        # GUI-2-176: the time the login ended instead of 'disconnected - read only'
+        since = self.link.since_text()
+        self.assertEqual(self.win.titles[-1], f'MD2ABC (operator) @ 192.0.2.5:10094 – no connection – as of {since} – PoPT')
         with patch('gui.remote_connect.remote_link.connect_dialog.open_dialog') as opened:
             self.bar.click()
         kw = opened.call_args[1]

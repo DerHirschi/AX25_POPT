@@ -52,8 +52,9 @@ KINDS = {
                                                                 # [secret] True: a revealed answer (S4 secret_read)
     'resync':          ('dropped',),                        # only from the bus itself, after an overflow
     'prp':             ('kind', 'uid'),                     # kind 'init'|'remote_mon'|'response', [data] (U3, U6)
-    # APRS (U7). Known exception to plain data: the packs carry rx_time as datetime (the Tk monitor needs it);
-    # rx_time: datetime, becomes epoch seconds with U8 (DEV-APRS + DEV-GUI)
+    # APRS (U7). Known exception to plain data: the packs carry rx_time as datetime (the Tk monitor needs it).
+    # GCV-30: a client's subscription gets them in the APRS wire form (WIRE_KINDS, to_client_wire); the net
+    # client turns them back (from_client_wire) - the remote window sees the types of the local one
     'aprs_monitor':    ('pack',),                           # one APRS packet for the monitor
     'aprs_tree':       ('tree', 'pack'),                    # tree 'igate'|'digi'
     'aprs_tab':        ('tab',),                            # tab 'node': node, obj (flat copies, obj may be None)
@@ -65,6 +66,7 @@ KINDS = {
     'cfg_changed':     ('area', 'version'),                 # S2: an area of the main config changed (coalesced)
     'qso_new':         ('ch_id', 'seq'),                    # S2: the QSO stream of a channel has new entries
     'mon_new':         ('seq',),                            # S2: the monitor stream has new frames
+    'pre_changed':     ('ch_id', 'rev', 'by', 'sent'),      # A12: the pre-write text of a channel (pre.get reads it)
     'port_cfg_applied': ('port_id', 'result', 'connections', 'effect', 'keys'),   # S2 + PRIO 157 (effect, keys)
     'bbs_attach_changed': (),                               # S2 (DEV-BBS, PRIO 88): attachment index/pending
     'bbs_changed':     ('what',),                           # S2 (DEV-BBS): forward partners / status changed
@@ -72,9 +74,38 @@ KINDS = {
     'stats_ready':     ('kind', 'provider'),                # S2 (DEV-Statistik): a stats.cached refresh is done
     'station_dump_done': ('call', 'path', 'error'),         # S2: answer to station.dump (local windows only)
     'boxmail_changed': ('own', 'box'),                      # S2 (DEV-BBS, R62b): a box mail list changed
+    'cmd_log':         ('row', 'dropped'),                  # PRIO 184 (rest c): a CLI command (cmdlog_ui_port)
+    'text_variant':    ('call', 'variant', 'origin'),       # PRIO 184 (rest b1): active station text variant
     'peer_ansi':       ('ch_id',),                          # R82: the peer shows ANSI (A, user DB yes); [uid, gen]
+    'charset_auto':    ('call', 'enc'),                     # GCV-55: the charset of a station was found (text)
     'notify_waiting':  ('n',),                              # S3.4b: messages wait for the popup (notify.popup_take)
 }
+
+# GCV-30 (KOORDINATION>CORE-GCV30 31.12.): kinds whose fields are not plain data. For a client's subscription
+# they travel in the wire form of the APRS queries (ax25aprs/aprs_wire.py: the recipient keys renamed, so the
+# leak rule stays strict - 'addresse' is a call, no address; core/ui_port/streams.pack: datetime and bytes
+# tagged); core/ui_port/net/client.py turns them back before a handler sees them
+WIRE_KINDS = frozenset({'aprs_monitor', 'aprs_tree', 'aprs_tab', 'aprs_msg'})
+
+
+def to_client_wire(kind: str, fields: dict) -> dict:
+    """ the fields of an event for a client's subscription: WIRE_KINDS packed, every other kind as it is.
+    TypeError for a value that cannot be packed """
+    if kind not in WIRE_KINDS:
+        return fields
+    from ax25aprs.aprs_wire import to_wire
+    from core.ui_port.streams import pack
+    return pack(to_wire(fields))
+
+
+def from_client_wire(kind: str, fields: dict) -> dict:
+    """ the way back of to_client_wire (the net client): the local window's types again """
+    if kind not in WIRE_KINDS or not isinstance(fields, dict):
+        return fields
+    from ax25aprs.aprs_wire import from_wire
+    from core.ui_port.streams import unpack
+    return from_wire(unpack(fields))
+
 
 def _snapshot_of(name):
     """ snapshot_changed: the registered snapshot query, None for an unknown name (fail-closed) """
@@ -122,6 +153,10 @@ class Subscription:
         self.role = role
         self.origin = 'local' if origin == 'local' else 'net'      # from the client registry (LOCAL_KINDS)
         self.owner = owner
+        # live (v.100, 'snapshots' full (2000) for hours): a subscription of the core round itself (the snapshots)
+        # belongs to whichever thread beats the core now - R81 moves the beat between the Tk thread and the own
+        # core_tasker thread (close the GUI only / it comes back); drain_owned takes it over (UiEvents.subscribe)
+        self.follow_round = False
         self.maxlen = int(maxlen)
         self.delivered = 0
         self.dropped = 0
@@ -169,17 +204,17 @@ class Subscription:
             return False
 
     def _may_see_snapshot(self, name) -> bool:
-        """ snapshot_changed to a client: a local_only snapshot only to origin local (KOORDINATION R66), and only to a
-            role that may read the snapshot's query (SECURITY>CORE-36). Unknown name or role: local only, admin """
-        q = _snapshot_of(name)
-        local_only = q is None or getattr(q, 'local_only', True) is not False
-        if local_only and self.origin != 'local':
-            return False
-        need = getattr(q, 'role', None) if q is not None else None
-        try:
-            return rank(self.role) >= rank(need if need is not None else 'admin')
-        except ValueError:
-            return False
+        """ snapshot_changed to a client that may read the snapshot - the same check as reading it
+            (queries.may_read_snapshot: role SECURITY>CORE-36, local_only R66 - open to a network admin as far as
+            the net_admin table allows, GCV-26 / KOORDINATION>CORE-GCV26 -, no secret answer to the net). Unknown
+            name or role: nobody but local admin """
+        if _snapshot_of(name) is None:
+            try:
+                return self.origin == 'local' and rank(self.role) >= rank('admin')
+            except ValueError:
+                return False
+        from core.ui_port.queries import may_read_snapshot      # late, as _snapshot_of
+        return may_read_snapshot(name, self.origin, self.role)
 
     def _fields_for(self, kind: str, fields: dict) -> dict:
         """ a slow query's result goes only to the asking client (CORE-94): a subscription without a client (the
@@ -192,6 +227,13 @@ class Subscription:
         if not self._wants(kind, fields):
             return False
         fields = self._fields_for(kind, fields)
+        if self.client is not None and kind in WIRE_KINDS:
+            try:                            # GCV-30: before the redaction (renamed recipient keys)
+                fields = to_client_wire(kind, fields)
+            except (TypeError, ValueError) as ex:
+                log_throttled(logger, logging.ERROR, ('ui_events_wire', kind),
+                              f"UI events: '{kind}' not delivered to client subscriptions: {ex}")
+                return False
         if self.client is not None and self.origin != 'local' and not (kind == 'job_done' and fields.get('secret')):
             # S4 (SECURITY>CORE-70 SOLL B): what a network client gets of an event is redacted like an answer (421);
             # a revealed job_done (secret_read) stays as it is. Events have no reveal: ask with a query
@@ -316,12 +358,14 @@ class UiEvents:
         self.published = 0
 
     def subscribe(self, handler, name: str = 'ui', owner: threading.Thread = None, client=None,
-                  kinds=None, role=None, origin='net', record=None) -> Subscription:
+                  kinds=None, role=None, origin='net', record=None, follow_round: bool = False) -> Subscription:
         """ client: a UiClient's id (issued by the core) - it gets job_done only of its own jobs (tag == client),
         and only the kinds its role may see (role required, roles.KIND_ROLE); kinds: only these kinds reach it
         (resync always). Without client: an in-process collector (the Tk window), every kind """
         sub = Subscription(handler, name, owner or threading.current_thread(), self._maxlen, client=client,
                            kinds=kinds, role=role, origin=origin, gate=lambda: self.channel_gate, record=record)
+        # follow_round: drained by the core round (drain_owned) in whichever thread it runs - never a client's
+        sub.follow_round = bool(follow_round) and client is None
         with self._lock:
             self._subs = self._subs + (sub,)
         logger.info(f"UI events: '{sub.name}' subscribed (thread '{sub.owner.name}')")
@@ -356,6 +400,11 @@ class UiEvents:
         """ Drains every subscriber owned by the calling thread (the core tasker in the Tk thread), except those
         in skip (drained by their own collector, U8b) """
         me = threading.current_thread()
+        for sub in self._subs:
+            if sub.follow_round and sub.owner is not me and not any(sub is s for s in skip):
+                logger.info(f"UI events: '{sub.name}' follows the core round to thread '{me.name}' "
+                            f"(was '{getattr(sub.owner, 'name', '?')}')")
+                sub.owner = me          # the beat moved (R81): its queue is this thread's now
         return sum(sub.drain(budget_s) for sub in self._subs
                    if sub.owner is me and not any(sub is s for s in skip) and sub.has_work())
 

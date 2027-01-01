@@ -66,6 +66,9 @@ class GUIChannels:
         current_ch_vars.output_win = self._qso_txt.get('1.0', 'end-1c')   # see QsoFrame.sync_output_win
         current_ch_vars.output_win_tags = get_all_tags(self._qso_txt)
         current_ch_vars.input_win_cursor_index = self._inp_txt.index(tk.INSERT)
+        share = getattr(self._gui_root, 'pre_share', None)
+        if share is not None:
+            share.flush(int(self._gui_root.channel_index or 0))     # typed, not written yet: now
         # guiCfg = POPT_CFG.load_guiCH_VARS()
         ch_vars = {}
         for ch_id, ch_var in self.channel_vars.items():
@@ -79,6 +82,13 @@ class GUIChannels:
             del ch_vars[ch_id]['input_win_tags']
             ch_vars[ch_id]['output_win_tags'] = cleanup_tags(self.channel_vars[ch_id].output_win_tags)
             ch_vars[ch_id]['input_win_tags']  = cleanup_tags(self.channel_vars[ch_id].input_win_tags)
+            if getattr(getattr(self._gui_root, 'ui_streams', None), 'from_core', False):
+                # A12 (user decision): the core holds the QSO history (its rings, history/qso.jsonl)
+                ch_vars[ch_id]['output_win'], ch_vars[ch_id]['output_win_tags'] = '', {}
+            if share is not None and not share.keep_local(ch_id):
+                # A12 / PRIO 169 b: the core holds the pre-write text (pre.json), the GUI keeps no copy of its own
+                ch_vars[ch_id]['input_win'], ch_vars[ch_id]['input_win_tags'] = '', {}
+                ch_vars[ch_id]['input_win_index'] = '1.0'
         gui_cfg_set(self._gui_root, 'gui_channel_vars', dict(ch_vars))
         # POPT_CFG.save_guiCH_VARS({})
 

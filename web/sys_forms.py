@@ -17,9 +17,10 @@ Rules of a form (fail closed, checked here before the facade, which checks again
 - a secret is never changed here (no reveal in System-Web; '***' stays '***' = unchanged, CORE-135);
 - a value the facade sent redacted ('***': an address without TLS) is not changed either - its old value is not
   known here;
-- FIELD_RULES of the form: 'off' a switch only True -> False, 'down' a number only smaller, 'fixed' never;
-  'free' as the schema allows. A field without a rule is 'fixed'. The web area: every field of the System-Web
-  and BBS-Web listener only narrower (SECURITY>WEB question of W2b: until Security says otherwise).
+- the rule of a field (write_rule, W2-4): 'free' as the schema allows, 'fixed' never; a field without a rule is
+  'fixed'. "Only narrower" ('off' / 'down') ended with W2-4 (KOORDINATION 30.12.): the facade decides as for the
+  remote GUI (net_admin). The old rules 'off' and 'down' are still understood (_allowed).
+- W2-4: one form per config area of the schema (_build_forms), not only 'web'.
 Tk-free, standard library only (Python >= 3.8).
 """
 import copy
@@ -28,28 +29,100 @@ READ = 'cfg.get'            # the facade query of an area, redacted for the net 
 REDACTED = '***'            # core/ui_port/leaks.REDACTED, cfg_port: '***' sent back = unchanged
 CHANGES_MAX = 64            # changed fields of one save
 
-_LIMITS = ('max_conn', 'max_conn_ip', 'head_timeout', 'body_timeout', 'keepalive', 'max_head', 'max_body',
-           'idle_minutes', 'abs_hours')
-_SWITCHES = {'sys': ('enabled', 'allow_plain', 'behind_proxy'),     # sys_actions: never here (SECURITY>WEB-79)
-             'bbs': ('enabled', 'allow_plain', 'behind_proxy', 'reg_radio', 'reg_approve', 'aprs_map', 'converse',
-                     'send', 'send_bulletins')}
 
 
-def _web_rules() -> dict:
-    rules = {}
-    for sub in ('sys', 'bbs'):
-        for key in _LIMITS:
-            rules[f'web.{sub}.{key}'] = 'down'
-        for key in _SWITCHES[sub]:
-            rules[f'web.{sub}.{key}'] = 'off'
-    rules['web.bbs.map_max_age_min'] = 'down'
-    return rules        # host, port, allowed_hosts, tls_cert, tls_key, map_tiles: fixed
+# W2-4 (PLAN_P100_W2W3_R83, KOORDINATION 30.12. question 2): "only narrower" ends - a remote admin may write what
+# the facade lets the remote GUI write (N172). WRITE_RULE 'facade': every field of the schema is 'free' here and
+# net_admin decides at the core (cfg.patch: CORE_ONLY_AREAS, area rules, OPEN_LOCAL_ONLY, REMOTE_SYSTEM for files and
+# programs, step-up); 'schema': only the fields with remote=True of the schema (cfg_schema.remote_writable).
+# Fixed in every case (KOORDINATION 30.12. on W2-4): secrets, a value the facade sent redacted, FIXED_PATHS (local
+# switches), FIXED_AREAS, every field net_admin takes at the core's computer only (CORE_ONLY: OPEN_LOCAL_ONLY, the
+# automation area). 'system': a program, file or device of the core's computer (net_admin REMOTE_SYSTEM) - free
+# only while gui.remote_system is on, as for the remote GUI. tests/test_web_sys_forms_all_w24 TestParity puts what
+# the forms may write against what net_admin lets the remote GUI write: red as soon as System-Web is wider.
+WRITE_RULE = 'facade'
+FIXED_PATHS = frozenset({
+    'web.sys.sys_actions',      # the switch of System-Web's own actions: at the GUI only (SECURITY>WEB-79)
+    'web.sys.net',              # W3-2: the net stage of System-Web, local only (KOORDINATION 30.12. question 1)
+    'web.gui.secrets_plain',    # N201 (web.gui is in no form; named here so it stays fixed if one comes)
+    'gui.secrets_plain',
+})
+FIXED_PREFIXES = ('web.gui.',)  # the remote GUI's own listener (remote_system, step_up, secrets_plain): GUI only
+FIXED_AREAS = frozenset({'security', 'automation_rules_cfg'})    # CORE_ONLY_AREAS; AUTOMATION_AREA: F13 releases
+GUI_AREAS = frozenset({'gui_main_parm', 'gui_channel_vars', 'gui_pacman', 'netplan', 'gui'})    # cfg_mirror
+# net_admin REMOTE_SYSTEM fields (cfg_hits: FILE_AREAS, FILE_FIELDS, the planner's history file and commands)
+SYSTEM_PATHS = frozenset({
+    'printer_cfg.target', 'printer_cfg.device', 'printer_cfg.lpr_queue', 'printer_cfg.file',
+    'printer_cfg.serial_port', 'printer_cfg.custom_init', 'printer_cfg.custom_exit', 'ft_cfg.rx_dir',
+    'mqtt_cfg.tls_ca', 'planner_cfg.history_file', 'planner_cfg.history_file_max_kb', 'planner_cfg.cmd_enabled',
+    'web.bbs.tls_cert', 'web.bbs.tls_key', 'web.sys.tls_cert', 'web.sys.tls_key', 'db_maint_cfg.backup_dir',
+})
 
 
-# name -> (config area, schema group, title, {path: rule})
-FORMS = {
-    'web': ('web', 'web', 'Web', _web_rules()),
-}
+def _core_only_paths() -> frozenset:
+    """ net_admin OPEN_LOCAL_ONLY: switches the net never turns on (also with gui.remote_system) """
+    from core.ui_port.net_admin import OPEN_LOCAL_ONLY
+    return frozenset(f'{area}.{key}' for area, keys in OPEN_LOCAL_ONLY.items() for key in keys)
+
+
+def write_rule(path: str, item: dict) -> str:
+    """ 'free', 'system' (free with gui.remote_system on) or 'fixed' for a field (the facade checks every save) """
+    if item.get('secret') or path in FIXED_PATHS or path.split('.', 1)[0] in FIXED_AREAS \
+            or path.startswith(FIXED_PREFIXES) or path in _core_only_paths():
+        return 'fixed'
+    if WRITE_RULE == 'schema':
+        return 'free' if item.get('remote') else 'fixed'
+    if path in SYSTEM_PATHS or item.get('type') == 'path':
+        return 'system'
+    return 'free'
+
+
+def remote_system_on() -> bool:
+    """ gui.remote_system as net_admin reads it; any error: off (fail closed) """
+    try:
+        from core.ui_port.net_admin import remote_system_on as on
+        return on() is True
+    except Exception:       # noqa: BLE001 - fail closed: an unreadable switch is off
+        return False
+
+
+def rule_now(rule: str) -> str:
+    """ the rule of a field for this request: 'system' is 'free' only while gui.remote_system is on """
+    if rule == 'system':
+        return 'free' if remote_system_on() else 'fixed'
+    return rule
+
+
+def _build_forms() -> dict:
+    """ name -> (config area, schema group, title, {path: rule}): one form per config area of the schema (its
+    paths without '*'), the schema group of its first entry; the GUI's own areas have none (cfg.get refuses) """
+    from cfg import cfg_schema
+    from cfg.schema.lookup import text
+    forms = {}
+    for entry in cfg_schema.SCHEMA:
+        path = entry['path']
+        parts = path.split('.')
+        if '*' in parts or len(parts) < 2 or parts[0] in GUI_AREAS:
+            continue
+        area, top = parts[0], entry['group'].split('.', 1)[0]
+        if area not in forms:
+            label = text(cfg_schema.GROUPS.get(top), 0) or top
+            forms[area] = (area, top, label, {})
+        item = {'secret': cfg_schema.is_secret(path), 'remote': cfg_schema.remote_writable(path),
+                'type': entry['type']}
+        forms[area][3][path] = write_rule(path, item)
+    tops = {}
+    for area, (_a, top, _t, _r) in forms.items():
+        tops.setdefault(top, []).append(area)
+    for top, areas in tops.items():
+        if len(areas) > 1:              # one group over several areas: the area names them apart
+            for area in areas:
+                a, g, t, r = forms[area]
+                forms[area] = (a, g, f'{t} · {area}', r)
+    return dict(sorted(forms.items(), key=lambda kv: kv[1][2].lower()))
+
+
+FORMS = _build_forms()
 
 
 def get_path(value, path_parts):
@@ -95,13 +168,15 @@ def form_fields(name: str, area_value, lang: int = 0) -> list:
         found, value = get_path(area_value, parts)
         if item['secret']:
             value = REDACTED if found and value not in ('', None) else ''
-        rule = 'fixed' if item['secret'] else rules.get(item['path'], 'fixed')
+        stored_rule = rules.get(item['path'], 'fixed')
+        rule = 'fixed' if item['secret'] else rule_now(stored_rule)
         redacted = value == REDACTED
         out.append({
             'path': item['path'], 'group': item['group'], 'group_label': item['group_label'],
             'label': item['label'], 'help': item['help'], 'type': item['type'], 'range': item['range'],
             'unit': item['unit'], 'choices': item['choices'], 'restart': item['restart'],
             'value': _plain(value) if found else None, 'rule': 'fixed' if redacted else rule, 'redacted': redacted,
+            'system': stored_rule == 'system',
         })
     return out
 
@@ -154,7 +229,7 @@ def check(name: str, area_value, changes, lang: int = 0):
             return None, (400, 'value', path)
         if norm == old:
             continue
-        if not _allowed(rules.get(path, 'fixed'), old, norm):
+        if not _allowed(rule_now(rules.get(path, 'fixed')), old, norm):
             return None, (403, 'rule', path)
         out[path] = norm
     return out, None

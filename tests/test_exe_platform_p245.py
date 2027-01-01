@@ -10,6 +10,7 @@ import re
 import shutil
 import signal
 import stat
+import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stderr
@@ -32,11 +33,14 @@ class TestP5IsWindows(unittest.TestCase):
         from core import headless
         req = headless.ShutdownRequest()
         installed = []
+        # a Windows test computer has no signal.SIGHUP: the macOS one is played there (create=True)
+        hup = getattr(signal, 'SIGHUP', 1)
         with mock.patch.object(os_fnc.sys, 'platform', 'darwin'), \
+                mock.patch.object(headless.signal, 'SIGHUP', hup, create=True), \
                 mock.patch.object(headless.signal, 'signal', side_effect=lambda s, h: installed.append(s)), \
                 mock.patch.object(headless.ShutdownRequest, '_install_win_ctrl_handler') as win:
             req.install()
-        self.assertIn(signal.SIGHUP, installed)
+        self.assertIn(hup, installed)
         win.assert_not_called()
 
 
@@ -61,8 +65,17 @@ class TestP4ExeFolder(unittest.TestCase):
     def test_folder_not_writable_gives_message(self):
         if hasattr(os, 'geteuid') and os.geteuid() == 0:
             self.skipTest('root can write anywhere')
-        os.chmod(self.tmp, stat.S_IRUSR | stat.S_IXUSR)
-        self.addCleanup(os.chmod, self.tmp, stat.S_IRWXU)
+        if os.name == 'nt':
+            # Windows: chmod does not stop writing into a folder, an ACL does (like C:\\Program Files for a user):
+            # deny the own user the write right, the real write probe of enter_exe_folder must see it
+            user = os.environ.get('USERNAME', '')
+            res = subprocess.run(['icacls', self.tmp, '/deny', f'{user}:(OI)(CI)(W)'], capture_output=True)
+            if not user or res.returncode != 0:
+                self.skipTest(f'icacls deny failed: {res.returncode}')
+            self.addCleanup(subprocess.run, ['icacls', self.tmp, '/remove:d', user], capture_output=True)
+        else:
+            os.chmod(self.tmp, stat.S_IRUSR | stat.S_IXUSR)
+            self.addCleanup(os.chmod, self.tmp, stat.S_IRWXU)
         text = fw.enter_exe_folder(frozen=True, executable=self.exe, chdir=mock.Mock())
         self.assertIn(self.tmp, text)
         self.assertIn('PermissionError', text)

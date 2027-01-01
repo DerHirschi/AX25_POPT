@@ -469,13 +469,18 @@ _REMOTE = {
                          'Le compte a été modifié.', 'Účet byl změněn.', 'Konto zostało zmienione.',
                          'A conta foi alterada.', 'L\'account è stato cambiato.', 'Учётная запись изменена.',
                          'Обліковий запис змінено.', 'La cuenta se cambió.'),
-    'rcon_why_remote_off': ('An der Station wurde der Fernzugang gesperrt.', 'Remote access was locked at the station.',
-                            'Op het station is de toegang op afstand vergrendeld.',
-                            'L\'accès distant a été verrouillé à la station.',
-                            'Na stanici byl vzdálený přístup zamčen.', 'Na stacji zablokowano zdalny dostęp.',
-                            'O acesso remoto foi bloqueado na estação.', 'Sulla stazione l\'accesso remoto è bloccato.',
-                            'На станции заблокирован удалённый доступ.', 'На станції заблоковано віддалений доступ.',
-                            'En la estación se bloqueó el acceso remoto.'),
+    # GUI-2-176 (R83): the client says remote_off also when the core ended (listener_stop) - both named
+    'rcon_why_remote_off': ('Die Station hat den Fernzugang beendet (Kern beendet oder Fernzugang gesperrt).',
+                            'The station ended remote access (core ended or remote access locked).',
+                            'Het station heeft de toegang op afstand beëindigd (kern gestopt of toegang vergrendeld).',
+                            'La station a mis fin à l\'accès distant (noyau arrêté ou accès verrouillé).',
+                            'Stanice ukončila vzdálený přístup (jádro ukončeno nebo přístup zamčen).',
+                            'Stacja zakończyła zdalny dostęp (rdzeń zatrzymany lub dostęp zablokowany).',
+                            'A estação terminou o acesso remoto (núcleo parado ou acesso bloqueado).',
+                            'La stazione ha chiuso l\'accesso remoto (core fermato o accesso bloccato).',
+                            'Станция завершила удалённый доступ (ядро остановлено или доступ заблокирован).',
+                            'Станція завершила віддалений доступ (ядро зупинено або доступ заблоковано).',
+                            'La estación terminó el acceso remoto (núcleo detenido o acceso bloqueado).'),
     'rcon_why_idle': ('Zu lange keine Anfrage.', 'No request for too long.', 'Te lang geen verzoek.',
                       'Aucune requête depuis trop longtemps.', 'Příliš dlouho žádný požadavek.',
                       'Zbyt długo brak żądania.', 'Demasiado tempo sem pedido.', 'Nessuna richiesta da troppo tempo.',
@@ -671,5 +676,8 @@ _REMOTE = {
 }
 
 STR_TABLE_REMOTE = dict(_REMOTE)
+# GUI-2-176 (R83): the texts of the lost login (band, titles, reconnect) in a file of their own
+from cfg.string_tab_remote_lost import STR_TABLE_REMOTE_LOST  # noqa: E402
+STR_TABLE_REMOTE.update(STR_TABLE_REMOTE_LOST)
 
 __all__ = ['STR_TABLE_REMOTE']

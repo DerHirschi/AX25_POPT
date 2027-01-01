@@ -1,6 +1,7 @@
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 """S6: settings tab "File transfer" - Tk-free model (gui/settings/ft_model.py) and the tab itself."""
 import os
+import tempfile
 import tkinter as tk
 import unittest
 from unittest import mock
@@ -58,7 +59,10 @@ class TestModel(unittest.TestCase):
         for bad in (SHARE_ROOT, os.path.join(UPLOAD_ROOT, 'MD1ABC'), 'dl\x07x'):
             self.form['rx_dir'] = bad
             self.assertEqual([k for _f, k, _a in fm.collect(self.form, self.cfg, {})[2]], ['ft_err_dir'], bad)
-        self.form['rx_dir'] = os.path.dirname(SHARE_ROOT)               # the parent is fine
+        # R83 (cfg/dir_rule.py): the parent lies in the program folder - refused as well; outside it is fine
+        self.form['rx_dir'] = os.path.dirname(SHARE_ROOT)
+        self.assertEqual([k for _f, k, _a in fm.collect(self.form, self.cfg, {})[2]], ['dir_err_inside'])
+        self.form['rx_dir'] = os.path.join(tempfile.gettempdir(), 'popt_ft_rx_test')
         self.assertEqual(fm.collect(self.form, self.cfg, {})[2], [])
 
 

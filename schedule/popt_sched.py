@@ -81,11 +81,30 @@ class PoPTSchedule:
             return False
         ts = float(ts)
         target_sec = self._target_second(self.conf.get('move', 0))      # the same second of the minute as
-        sec = datetime.fromtimestamp(ts).second                          # _calc_next_run (no 1.5 s apart)
+        if self._moved():
+            self._next_run = self._at_second(ts, target_sec)            # _calc_next_run (no 1.5 s apart)
+            return True
+        sec = datetime.fromtimestamp(ts).second
         if sec < target_sec:
             ts += target_sec - sec
         self._next_run = ts
         return True
+
+    def _moved(self) -> bool:
+        """ E13.05: an offset is set (move > 0); offset 0 keeps the interval exactly from the run (G-08) """
+        try:
+            return int(self.conf.get('move', 0) or 0) > 0
+        except (TypeError, ValueError):
+            return False
+
+    @staticmethod
+    def _at_second(ts: float, target_sec: int) -> float:
+        """ the first time >= ts at target_sec of a minute. E13.05: only a second before target_sec was moved -
+            after it the offset was lost (offset 0 and 30 sent in the same second) """
+        sec = datetime.fromtimestamp(ts).second
+        if sec <= target_sec:
+            return ts + (target_sec - sec)
+        return ts + (60 - sec + target_sec)
 
     def manual_trigger(self):
         self._last_trigger = self._now()
@@ -170,7 +189,14 @@ class PoPTSchedule:
             if not self._rep_min_en:
                 self._next_run = float('inf')
                 return
-            base = now_t + (rep_min * 60)
+            if self._moved():
+                # E13.05: an offset lands on its second, from the planned run (a round a second late kept it
+                # only by luck, after its second it was lost); the first run and one a whole interval late
+                # count from now
+                start = self._last_trigger if 0.0 < self._last_trigger <= now_t else now_t
+                self._next_run = self._at_second(start + rep_min * 60, target_sec)
+                return
+            base = now_t + (rep_min * 60)       # offset 0: the gap from the moment the run was seen (G-08)
             base_dt = datetime.fromtimestamp(base)
             if base_dt.second < target_sec:
                 base += target_sec - base_dt.second

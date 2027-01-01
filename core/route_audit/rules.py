@@ -45,11 +45,20 @@
                   own box, 30 days, at least b9_min_n mails)                                     risk low
       B10 bbs     a finished FWDNEG negotiation waits for the sysop for b10_wait_h hours        risk low
     B6-B10 name the box and the partner they are about in params['box'] / params['partner'] ('' if none).
+    R83 A6 (bbs_netx.md 3.5/3.6, NETX automatic mode stage 1; the logic in bbs/bbs_netx_auto):
+      B11 bbs     shorter reported way: a working partner P reports a BBS T in its last 2 NETX runs (30 days) with
+                  hops_P, the own newest way to T goes via another partner with more than hops_P + 1 hops;
+                  draft "T via P"                                                                 risk medium
+      B12 bbs     dead way: we send T via P, P's newest links run has its link to T down and no fresh path to T
+                  (hint)                                                                          risk low
+    B11/B12 need the section 'reported' of the BBS source (only at route_auto >= 1); the reporter, its date and
+    whether the report was signed are in the reason.
     BBS data: facts['source'] of core/statistics/bbs_routes_provider (analyse() is shared with its table).
     B1b/B1c/B2/B4 carry 'apply' drafts (PRIO 87 R7, user decision N146): the BBS dialog opens prefilled, the
     sysop checks and saves himself; nothing is changed here.
 """
 import hashlib
+import time
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -115,6 +124,20 @@ class Suggestion:
     apply: Optional[dict] = None    # R7: {'owner', 'action', 'args', 'undo_hint_key'}; None in R6
     since: Optional[float] = None
     evidence: list = field(default_factory=list)    # [(time, text_key, params)]
+    # KOORDINATION>BBS-296 ('resolved'): the time of the newest incident the suggestion rests on, where it is not
+    # since (B3: since is the oldest path with the loop, last the newest)
+    last: Optional[float] = None
+
+    @property
+    def incident(self) -> Optional[float]:
+        """ the newest incident (engine.is_resolved): last, else the newest evidence time, else since; None: only a
+            change of the basis brings a resolved suggestion back """
+        times = [ev[0] for ev in self.evidence or () if ev and isinstance(ev[0], (int, float))
+                 and not isinstance(ev[0], bool)]
+        for value in ([self.last] if self.last is not None else []) + ([max(times)] if times else []) + [self.since]:
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                return float(value)
+        return None
 
     @property
     def basis_sig(self) -> str:
@@ -169,6 +192,27 @@ def _ax25_groups(rows) -> dict:
     return out
 
 
+# R83 B13 (PLAN 5.3, N73/N146): the drafts of AX.25 and NET/ROM - data only, nothing is written here; the GUI opens
+# the owner's window prefilled (gui/route_audit/take_over.py), the user confirms there
+def _port_id(port):
+    """ the port id of the provider's port column ('1 AXIP' -> 1), None when it has none """
+    head = str(port or '').strip().split(' ')[0]
+    return int(head) if head.isdigit() else None
+
+
+def _connect_draft(target, port, path) -> dict:
+    """ the connect dialog prefilled (A1 direct: path ''); saved as a favourite it is the default way """
+    via = [h for h in str(path or '').split(',') if h and h != '-']
+    return {'owner': 'connect', 'action': 'connect_draft',
+            'args': {'target': str(target), 'port': _port_id(port), 'via': via}, 'undo_hint_key': 'ra_s_ax_undo'}
+
+
+def _lock_draft(dest, nbr='') -> dict:
+    """ the routing window, tab Check, the way chosen; "Lock" (routing.check_block) stays with the sysop """
+    return {'owner': 'routing', 'action': 'lock_draft', 'args': {'dest': str(dest), 'nbr': str(nbr or '')},
+            'undo_hint_key': 'ra_s_nr_undo'}
+
+
 # ---------------------------------------------------------------- AX.25
 def rule_a1(data, now, cfg):
     c = settings(cfg)
@@ -192,6 +236,7 @@ def rule_a1(data, now, cfg):
             reason_params={'target': target, 'n': via_tries, 'path': path, 'days': c['a1_direct_days']},
             benefit_key='ra_s_a1_benefit', risk='medium', target=('connect', target),
             basis=('A1', target, port, tuple(sorted(','.join(_path(r)) for r in via))), since=heard,
+            apply=_connect_draft(target, port, ''),
             evidence=[(heard, 'ra_s_ev_heard_direct', {'target': target})]))
     return out
 
@@ -222,7 +267,8 @@ def rule_a2(data, now, cfg):
                 reason_params={'target': target, 'path': path, 'ok': ok, 'n': tries, 'alt': alt,
                                'alt_pct': _pct(_num(_get(best, 'ok')), _num(_get(best, 'connects')))},
                 benefit_key='ra_s_a2_benefit', risk='low', target=('connect', target),
-                basis=('A2', target, port, path, alt), since=_get(r, 'last')))
+                basis=('A2', target, port, path, alt), since=_get(r, 'last'),
+                apply=_connect_draft(target, port, alt)))
     return out
 
 
@@ -269,7 +315,7 @@ def rule_n1(data, now, cfg):
         out.append(Suggestion(
             id=f'N1|netrom|{dest}', kind='netrom', rule='N1', title_key='ra_s_n1', params={'dest': dest},
             reason_key='ra_s_n1_reason', reason_params={'dest': dest, 'n': n}, benefit_key='ra_s_n1_benefit',
-            risk='medium', target=('routing', dest), basis=('N1', dest)))
+            risk='medium', target=('routing', dest), basis=('N1', dest), apply=_lock_draft(dest)))
     return out
 
 
@@ -293,7 +339,7 @@ def rule_n3(data, now, cfg):
             id=f'N3|netrom|{dest}|{nbr}', kind='netrom', rule='N3', title_key='ra_s_n3',
             params={'dest': dest, 'nbr': nbr}, reason_key='ra_s_n3_reason',
             reason_params={'dest': dest, 'nbr': nbr, 'h': hours}, benefit_key='ra_s_n3_benefit', risk='medium',
-            target=('routing', dest), basis=('N3', dest, nbr), since=float(since)))
+            target=('routing', dest), basis=('N3', dest, nbr), since=float(since), apply=_lock_draft(dest, nbr)))
     return out
 
 
@@ -521,7 +567,8 @@ def rule_b3(data, now, cfg):
             id=f'B3|bbs|{dest}', kind='bbs', rule='B3', title_key='ra_s_b3', params={'dest': dest},
             reason_key='ra_s_b3_reason' if n == 1 else 'ra_s_b3_reason_n', reason_params=params,
             benefit_key='ra_s_b3_benefit', risk='low', target=('route_audit', dest),
-            basis=('B3', dest) + tuple(boxes), since=min(p['seen'] for p in items)))
+            basis=('B3', dest) + tuple(boxes), since=min(p['seen'] for p in items),
+            last=max(p['seen'] for p in items)))    # BBS-296: a newer path with the loop is a new incident
     return out
 
 
@@ -689,12 +736,56 @@ def rule_b10(data, now, cfg):
     return out
 
 
+def _rep_day(ts) -> str:
+    return time.strftime('%Y-%m-%d', time.gmtime(ts)) if isinstance(ts, (int, float)) else '?'
+
+
+def rule_b11(data, now, cfg):
+    _br, res = _bbs_res(data, now, cfg)
+    rep = (_facts(data, 'bbs').get('source') or {}).get('reported')
+    if res is None or not rep:
+        return []
+    from bbs import bbs_netx_auto as na
+    out = []
+    for s in na.b11(res['pairs'], rep, na.working(res['partners']), res['own']):
+        dest, via = s['dest'], s['via']
+        out.append(Suggestion(
+            id=f'B11|bbs|{dest}|{via}', kind='bbs', rule='B11', title_key='ra_s_b11',
+            params={'dest': dest, 'via': via, 'box': dest, 'partner': via},
+            reason_key='ra_s_b11_reason' if s['signed'] else 'ra_s_b11_reason_u',
+            reason_params={'dest': dest, 'via': via, 'hops': s['rep_hops'], 'own_via': s['own_via'],
+                           'own_hops': s['own_hops'], 'day': _rep_day(s['gen'])},
+            benefit_key='ra_s_b11_benefit', risk='medium', target=('route_audit', dest),
+            basis=('B11', dest, via, s['rep_hops'], s['own_via'], s['own_hops']), since=s['gen'],
+            apply=_route_rule(dest, s['region'], via)))
+    return out
+
+
+def rule_b12(data, now, cfg):
+    _br, res = _bbs_res(data, now, cfg)
+    rep = (_facts(data, 'bbs').get('source') or {}).get('reported')
+    if res is None or not rep:
+        return []
+    from bbs import bbs_netx_auto as na
+    out = []
+    for s in na.b12(res['pairs'], rep, res['own']):
+        dest, via = s['dest'], s['via']
+        out.append(Suggestion(
+            id=f'B12|bbs|{dest}|{via}', kind='bbs', rule='B12', title_key='ra_s_b12',
+            params={'dest': dest, 'via': via, 'box': dest, 'partner': via},
+            reason_key='ra_s_b12_reason' if s['signed'] else 'ra_s_b12_reason_u',
+            reason_params={'dest': dest, 'via': via, 'day': _rep_day(s['gen'])},
+            benefit_key='ra_s_b12_benefit', risk='low', target=('bbs_fwd', via),
+            basis=('B12', dest, via), since=s['gen']))
+    return out
+
+
 RULES = (('A1', 'ax25', rule_a1), ('A2', 'ax25', rule_a2), ('A3', 'ax25', rule_a3),
          ('N1', 'netrom', rule_n1), ('N3', 'netrom', rule_n3), ('N4', 'netrom', rule_n4),
          ('N5', 'netrom', rule_n5), ('P1', 'aprs', rule_p1), ('P2', 'aprs', rule_p2),
          ('B1', 'bbs', rule_b1), ('B2', 'bbs', rule_b2), ('B3', 'bbs', rule_b3), ('B4', 'bbs', rule_b4),
          ('B5', 'bbs', rule_b5), ('B6', 'bbs', rule_b6), ('B7', 'bbs', rule_b7), ('B8', 'bbs', rule_b8),
-         ('B9', 'bbs', rule_b9), ('B10', 'bbs', rule_b10))
+         ('B9', 'bbs', rule_b9), ('B10', 'bbs', rule_b10), ('B11', 'bbs', rule_b11), ('B12', 'bbs', rule_b12))
 RISK_ORDER = {r: i for i, r in enumerate(reversed(RISKS))}
 
 

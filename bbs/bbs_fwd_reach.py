@@ -186,6 +186,14 @@ class FwdReach:
                 out.append((when, _OK in vals))
         return out
 
+    def tried(self, call, start: float, end: float = None, now=None) -> tuple:
+        """ (tried hours, failed hours) of call with the hour starting in [start, end), every way (NETX stage 2
+            self-check, bbs_netx.md 3.6.2: a session P opened with us counts as reached) """
+        now = self._clock() if now is None else now
+        end = now if end is None else end
+        cells = [r for w, r in self._cells(call, None, now) if start <= w.timestamp() < end]
+        return len(cells), sum(1 for r in cells if not r)
+
     def grid(self, call, way=None, now=None) -> dict:
         """ {'n': 7x24, 'k': 7x24, 'hours': observed, 'reached': k in all, 'since': first datetime or None} """
         n = [[0] * 24 for _ in range(7)]

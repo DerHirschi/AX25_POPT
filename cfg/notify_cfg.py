@@ -7,6 +7,7 @@ MQTT optional and off by default). Tk-free, standard library only.
       'version':    1,
       'enabled':    False,        # master switch, off by default
       'window_s':   60,           # same event within the window -> one summary with the count
+      'held_every_min': 60,       # B7: held mails ('bbs_held') at most once in this many minutes
       'details':    False,        # privacy: by default no foreign calls, no QSO/mail text
       'categories': {name: bool}, # which events are sent (CATEGORIES)
       'targets':    {name: {'enabled': bool, ...}},   # 'log'; 'telegram', 'pr_mail', 'popup' when set up
@@ -55,9 +56,14 @@ CATEGORIES = {
     # PRIO 163 (DEV-BBS, KOORDINATION>BBS-212): a bulletin rubric no theme takes (once per rubric); on by default:
     # the sysop is to give it a theme
     'bbs_theme':  True,
+    # B7 (LUECKEN_AUDIT_GESAMT, N123 F3): new held mails wait for the sysop (BOX LH, GUI Hold); at most once in
+    # 'held_every_min' minutes (default 60, bbs_main._held_notify); off by default
+    'bbs_held':   False,
 }
 
 WINDOW_RANGE = (5, 3600)
+HELD_EVERY_RANGE = (5, 1440)    # B7 (KOORDINATION): minutes between two 'bbs_held' notices, default 60
+HELD_EVERY_DEFAULT = 60
 
 # Telegram target (core/notify/telegram.py): limits of the settings tab and the schema (cfg/schema/notify.py)
 TELEGRAM_MAX_CHATS = 20                         # chat ids of one bot
@@ -88,6 +94,7 @@ def getNew_notify_cfg() -> dict:
         'version':    NOTIFY_CFG_VERSION,
         'enabled':    False,
         'window_s':   60,
+        'held_every_min': HELD_EVERY_DEFAULT,
         'details':    False,
         'categories': dict(CATEGORIES),
         'targets':    _default_targets(),
@@ -162,6 +169,7 @@ def normalize_notify_cfg(cfg) -> dict:
     ret['version']    = NOTIFY_CFG_VERSION
     ret['enabled']    = _bool(cfg.get('enabled'), base['enabled'])
     ret['window_s']   = _int(cfg.get('window_s'), base['window_s'], *WINDOW_RANGE)
+    ret['held_every_min'] = _int(cfg.get('held_every_min'), base['held_every_min'], *HELD_EVERY_RANGE)
     ret['details']    = _bool(cfg.get('details'), base['details'])
     ret['categories'] = _categories(cfg.get('categories'), base['categories'])
     targets = cfg.get('targets')

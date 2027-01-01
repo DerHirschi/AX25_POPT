@@ -21,7 +21,7 @@ import re
 
 from cfg.log_helpers import safe_text
 from cfg.notify_cfg import (CALL_MAX_LEN, CALLS_MAX, CATEGORIES, CHAT_ID_RANGE, REPORT_DIST_MAX, REPORT_INTERVALS, REPORT_NOTE_MAX,  # noqa: F401 (the page)
-                            TELEGRAM_MAX_CHATS, WINDOW_RANGE,
+                            TELEGRAM_MAX_CHATS, WINDOW_RANGE, HELD_EVERY_RANGE,
                             clean_dist, clean_topic, normalize_notify_cfg, split_calls, sysop_of, valid_call,
                             valid_token)
 from cfg.schema.notify import CATEGORY_TEXTS, ENTRIES, GROUPS
@@ -137,6 +137,7 @@ def form_from_cfg(notify_cfg: dict) -> dict:
     return {
         'enabled':  bool(cfg['enabled']),
         'window_s': str(cfg['window_s']),
+        'held_every_min': str(cfg['held_every_min']),      # B7
         'targets':  {name: _target_form(cfg, name) for name in target_names(cfg)},
         'telegram': {
             'chat_ids': ', '.join(str(c) for c in _chat_list(tg.get('chat_ids'))),
@@ -199,6 +200,16 @@ def collect(notify_cfg: dict, form: dict, lang: int = 1, token=KEEP, sysop=None)
         errors.append(('notify.window_s', 'notify_err_range', (label('notify.window_s', lang), lo, hi)))
     else:
         new['window_s'] = number
+    held = str(form.get('held_every_min', old['held_every_min'])).strip()      # B7
+    lo, hi = HELD_EVERY_RANGE
+    try:
+        number = int(held)
+    except ValueError:
+        number = None
+    if number is None or not lo <= number <= hi:
+        errors.append(('notify.held_every_min', 'notify_err_range', (label('notify.held_every_min', lang), lo, hi)))
+    else:
+        new['held_every_min'] = number
 
     tg_form = form.get('telegram', {})
     pm_form = form.get('pr_mail', {})

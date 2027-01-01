@@ -19,6 +19,7 @@ UDB GET [SINCE JJMMTT]
              NET/ROM (zu viele Daten für Funk).
 UDB PRIVAT [ON|OFF]
              dein Eintrag kommt nie (wieder) in eine solche Datei
+             OFF nur nach dem BBS-Login, mit hinterlegtem BBS-Passwort
 Beispiel:
   UDB MD1ABC
 @sysop

@@ -16,6 +16,8 @@ from bbs.bbs_hold import REASON_RULE
 from cfg.logger_config import logger
 from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import ENC_AUTO, decode_body
 from gui import fonts
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
+from fnc.line_end import to_cr, to_cr_str
 
 POLL_MS     = 100           # Tk thread: deliver finished jobs while one is running
 REAP_TRIES  = 600           # after stop(widget): take back late jobs for up to 60 s (a slow DB call)
@@ -158,7 +160,7 @@ def fmt_ts(ts) -> str:
     if ts is None:
         return ''
     try:
-        return time.strftime(TIME_FMT, time.localtime(float(ts)))
+        return date_fmt.strftime(TIME_FMT, time.localtime(float(ts)))
     except (TypeError, ValueError, OverflowError, OSError):
         return ''
 
@@ -184,6 +186,8 @@ def reason_help(get, key: str, arg: str = '') -> str:
             text = get('bbs_hold_l_passive_pn').format(get('bbs_pf_hold'), get('passive_fwd_settings'))
         elif key == 'no_crc':
             text = get('bbs_hold_l_no_crc')
+        elif key == 'by_hand':
+            text = get('bbs_hold_l_by_hand')        # BBS-295 (b)
         else:
             text = get('bbs_hold_l_old')
         return text + '\n' + get('bbs_hold_l_release').format(get('mc_a_release'))
@@ -232,8 +236,8 @@ def action_text(get, action: str) -> str:
 def body_text(body, enc: str = ENC_AUTO) -> str:
     """ cleaned body bytes of BBSHold.view() -> text for the Text widget (CR, CRLF -> LF); 'Auto' guesses """
     if isinstance(body, str):
-        return body.replace('\r\n', '\n').replace('\r', '\n')
-    body = bytes(body or b'').replace(b'\r\n', b'\n').replace(b'\r', b'\n')
+        return to_cr_str(body).replace('\r', '\n')
+    body = to_cr(body).replace(b'\r', b'\n')
     return decode_body(body, enc, 'replace')
 
 

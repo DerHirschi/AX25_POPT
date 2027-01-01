@@ -350,13 +350,17 @@ class ConnComp:
         return bytearray(frame)
 
     @_locked
-    def rx(self, data) -> bytes:
-        """ the text of a received info field (PID F0); answers go to the control line queue """
+    def rx(self, data, requests: bool = True) -> bytes:
+        """ the text of a received info field (PID F0); answers go to the control line queue. requests False
+            (GCV-61): the peer's text is in a state where no request is expected (mail text, Converse, chat, game):
+            it is not read for one, like busy - unpacking and switching off of an active family still act. The SID
+            of the first line (BBS forward, comp.md 7) is no request of a text state: it stays as before """
         data = bytes(data)
         act = self.active() or next((x for x in self.links.values() if x.declining()), None)
-        busy = self._is_busy()
+        pipe_fwd_ft = self._is_busy()
+        busy = pipe_fwd_ft or not requests
         if self._head is not None:
-            if busy or act is not None:
+            if pipe_fwd_ft or act is not None:
                 self._head = None               # a pipe, forward or FT first, or switched by us: no SID read
             else:
                 self._first_line(data)

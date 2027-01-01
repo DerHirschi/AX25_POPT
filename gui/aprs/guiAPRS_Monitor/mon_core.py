@@ -59,8 +59,10 @@ class MonCore:
         self.on_telemetry = None    # R68: called when new telemetry came (asked without waiting)
 
     def stats(self):
-        answer = aprs_ui.query(self._win, 'aprs.mon_stats')
-        return StatsView(answer) if isinstance(answer, dict) else None
+        # A15 (N165, R83): the last answer at once, renewed without waiting (on_telemetry() when a new one came) -
+        # None until the first; the waiting query froze the opening ~0.25 s at 200 ms
+        answer = aprs_ui.kept(self._win, 'aprs.mon_stats', None, self._telemetry_came)
+        return StatsView(copy.deepcopy(answer)) if isinstance(answer, dict) else None
 
     def telemetry(self):
         answer = aprs_ui.kept(self._win, 'aprs.telemetry', None, self._telemetry_came)

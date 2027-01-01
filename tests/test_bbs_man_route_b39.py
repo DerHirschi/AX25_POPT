@@ -66,6 +66,9 @@ class TestBBS(unittest.TestCase):
         self.assertEqual(self.b.man_route_set('bbs', 'MD9BOX', 'MD2BBS'), (True, [], ['MD3BBS']))
         saved = self.b.apply_cfg.call_args[0][0]
         self.assertEqual(saved['fwd_bbs_cfg']['MD2BBS']['pn_fwd_bbs_out'], ['MD9BOX'])
+        self.assertEqual(self.b.apply_cfg.call_args[1], {'way': 'bbs.man_route_set'})       # KOORDINATION>BBS-589
+        self.b.man_route_del('bbs', 'MD9BOX')
+        self.assertEqual(self.b.apply_cfg.call_args[1], {'way': 'bbs.man_route_del'})
 
     def test_unchanged_writes_nothing_and_changes_are_audited(self):
         """ SECURITY>BBS-131 KANN 1 (no write when already so); RECHTE>BBS-10 SOLL (audit per change) """

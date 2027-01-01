@@ -1,6 +1,100 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Konsole: --setup … --cli BOX und --add-station CALL --cli BOX setzen jetzt auch das BBS-Rufzeichen (= Rufzeichen
+  der Station, wenn noch keins gesetzt ist) und mit dem neuen --regio die Region der Box (z. B. #HH.DEU.EU). Ohne
+  Region sagt der Abschluss, dass sie fehlt, und nennt den Weg; vorher antwortete eine nur an der Konsole
+  eingerichtete Box mit "BBS not set up yet" (GCV-106).
+- Nachrichten-Center: Wird eine Mail im Schreibfenster als Entwurf oder Vorlage gespeichert, zeigt ein offenes
+  Nachrichten-Center sie sofort (Ordner, Zähler, offene Liste), auch wenn das Schreibfenster offen bleibt oder vom
+  Hauptfenster aus geöffnet wurde. Ebenso nach "Als Vorlage speichern" im Zeilenmenü (GCV-105).
+- Box: Über Forward empfangene Mails speichert PoPT jetzt mit CR als Zeilenende (vorher LF). Gespeicherte Mails
+  bleiben, wie sie sind; beim Weiterforwarden geht auch eine alte Mail mit CR hinaus (GCV-68).
+- Box: Eine Mail, die an der Eingabeaufforderung von einem Terminal mit CR LF (oder nur LF) geschrieben wird,
+  speichert PoPT jetzt mit CR als Zeilenende, wie Packet-Radio es erwartet; vorher landete sie mit LF in der Box.
+- Nachrichten-Center, PR-Mails: „Auto“ liest eine Mail jetzt wie die Zeichensatz-Erkennung der Stationen (gültiges
+  UTF-8 ist UTF-8, Umlaute nur nach latin-1 sind latin-1, sonst CP437); Windows-Zeichen wie € als cp1252. Beim Antworten und bei
+  einer neuen PR-Mail setzt das Schreibfenster den Zeichensatz selbst (Handwert der Station in der UserDB, sonst
+  der der beantworteten Mail, sonst der erkannte der Station, sonst UTF-8) und zeigt ihn als „Auto (CP437)“. Eine
+  eigene Wahl gilt für diese Mail und bleibt, auch wenn der Empfänger wechselt; „Auto (…)“ schaltet zurück.
+  Bulletins wie bisher (PRIO 211).
+- Box: Endet der eigene C-Text ohne Zeilenende, beginnt das Sprachmenü beim ersten Besuch jetzt trotzdem auf einer
+  eigenen Zeile (bisher „…GrußPlease choose a language.“, GCV-52).
+- Box-Mails (Mitlesen der Listen): Ein Zeilenende (CRLF) oder ein Umlaut (UTF-8), den eine Frame-Grenze teilt,
+  beendet die Liste nicht mehr bzw. geht nicht mehr verloren (GCV-57, GCV-58). Endet die Verbindung mitten in der
+  Liste, stehen die vollständigen Zeilen trotzdem in der Liste; eine abgeschnittene Zeile wird verworfen (GCV-59).
+  Der Seitenstopp anderer Boxen (z. B. „-- more, A=abort --“, „ENTER=continue, A=Abort -->“) beendet die Liste
+  nicht mehr, auch eine kurze letzte Seite kommt mit (GCV-60).
+- BBS-Fenster: Diagnose > Zähler zeigt die Port-Blocks jetzt auch lokal (bisher nur in der Fern-GUI), und die
+  WP-Abfrage unter Koordinierung kennt lokal wieder die Partner (GCV-37).
+- Nachrichten-Center: Das Rechtsklick-Menü der Mail-Liste kann jetzt „BID kopieren“ und „Absenderadresse
+  kopieren“ (CALL@BBS.#HIER.ARCHIE), in allen Ordnern und auch in der Fern-GUI. In Entwürfe, Postausgang,
+  Gesendet und Vorlagen zeigt die Spalte „Größe“ jetzt die Größe; bisher war sie dort leer (BBS-295).
+- Nachrichten-Center: „Halten“ geht jetzt (Knopf und Rechtsklick in Alle PN, Alle Bulletins und der
+  Forward-Warteschlange), solange für die Mail noch ein Forward offen ist. Die offenen Forwards kommen aus der
+  Warteschlange, die Mail wartet in Hold mit dem Grund „von Hand“ und wird nach dem Freigeben neu geleitet.
+  Läuft gerade ein Forward der Mail, sagt die Statuszeile „später erneut versuchen“ (BBS-295).
+- Fern-GUI: Die BBS-Übersicht (neu / gehalten / heute abgelehnt) zeigt nach dem Anmelden gleich die Zähler.
+  Bisher blieb bis zu 30 s der Stand vom Login stehen, ohne Zähler (GCV-33).
+- NETX (BBS-Einstellungen, Partner > NETX): Der Abstand kennt jetzt auch „täglich“ (ab Werk weiter wöchentlich).
+  Täglich gibt es kein eigenes Änderungsupdate, der tägliche Lauf bringt die Änderung mit. Ältere PoPT lesen
+  „täglich“ als wöchentlich.
+- Routen-Audit: Ein Vorschlag lässt sich als geklärt markieren (Knopf oder Rechtsklick). Er bleibt ohne Frist weg
+  und kommt erst bei einem neuen Vorfall nach der Markierung wieder, bei B3 also bei einem neuen Pfad mit der
+  Schleife. „Geklärte zeigen“ listet sie, „Nicht mehr geklärt“ nimmt das zurück. Geklärte zählen nicht und
+  gehen in keinen Bericht.
+- Routen-Audit: Eine Box, die beim Erzeugen einer Mail zwei R:-Zeilen direkt untereinander schreibt (BCM/obcm),
+  gilt nicht mehr als Forward-Schleife (B3). Nur dieselbe Box mit anderen Boxen dazwischen ist eine Schleife.
+  Gilt auch für schon gelernte Pfade, ohne Umbau der Datenbank.
+- BBS-Kopien (CC-Liste, Betreff „CP <Call>:“) beginnen mit ihrer eigenen R:-Zeile. Bisher trugen sie zusätzlich
+  die R:-Zeile des Originals mit dessen BID.
+- Eigene exe/bin bauen: Die Konfiguration für auto-py-to-exe und die Anleitung liegen jetzt zusammen in
+  doc/exe/ (popt_auto_py_to_exe.json, exe_bau.md, vorher tools/exe/ bzw. doc/exe_bau.md). Die Anleitung beginnt
+  mit einer Kurzfassung in fünf Schritten für Windows, Linux und macOS.
+- QSO-Verlauf vom Kern (PRIO 169): Die GUI beginnt leer und holt QSO-Verlauf, Monitor und Vorschreibtext vom Kern,
+  mit dem sie verbunden ist, lokal wie fern. Nach dem Start lädt sie auch die Verläufe beendeter Verbindungen, in
+  denselben Farben wie live; die Statuszeile zeigt den Fortschritt. Eine Fern-GUI zeigt als Admin genau das, was die
+  lokale GUI zeigt; ein Operator sieht nur die Verläufe seiner laufenden Kanäle. Der Vorschreibtext ist zwischen
+  lokaler und Fern-GUI geteilt. ACHTUNG Umstieg: Der QSO-Text, den die GUI bisher selbst gespeichert hat, ist nach
+  dem Update einmal weg; er wird nicht übernommen.
+- BBS-Forward: Eine Mail, die ein Partner immer wieder mit '=' (später) oder gar nicht beantwortet, wird nach
+  24 h oder 120 Angeboten aufgegeben (Flag EL, Sysop-PN) statt endlos alle paar Minuten angeboten. In der
+  Warteschlange zeigt der Filter "given up" solche Mails, "Erneut anbieten" gibt sie wieder frei. Die FS-Antwort
+  steht jetzt im BBS-Log (INFO). Als Empfänger gibt PoPT das BID einer nie gekommenen Mail wieder frei, so dass
+  kein dauerhaftes '=' mehr entsteht.
+- WP-Abfragen bei Partnern (BBS) haben einen eigenen Schalter: BBS-Einstellungen › Housekeeping › „Austausch /
+  Umleiten …“ › „WP-Abfragen bei Partnern senden“. Ab Werk aus, auch nach dem Update: Wer WP-Abfragen nutzt
+  (Knopf „Start“ oder die automatische Abfrage je Partner), schaltet sie nach dem Update einmal ein. Ein Import
+  schaltet ihn nie ein.
+- BBS-Fenster, Koordinierung (PRIO 120): Reiter WP mit der WP-Abfrage und einer Übersicht der eigenen WP-Updates je
+  Partner („Partner bearbeiten …“ öffnet dessen NETX-Dialog) und Reiter PoPT-Boxen mit den Läufen, Schritten und
+  Entwürfen der Aushandlung (FWDNEG); „Partner aushandeln …“ öffnet den Dialog der BBS-Einstellungen.
+- Zeilenumbruch abschaltbar (PRIO 184): Im Menü Ansicht und unter Einstellungen › Allgemein › Anzeige gibt es zwei
+  Schalter. „QSO-Umbruch bei 100 Zeichen“ aus: Eine QSO-Zeile bricht nicht mehr nach 100 Zeichen um, sondern erst am
+  Fensterrand, auch in Kanälen im Hintergrund. „Monitor-Zeilenumbruch“ aus: Monitorzeilen brechen gar nicht um, unter
+  dem Monitor erscheint ein waagerechter Rollbalken. Ab Werk sind beide an, also wie bisher. Hex- und
+  NET/ROM-Folgezeilen im Monitor bleiben. Eine Fern-GUI merkt sich die Schalter auf ihrem Rechner (remote_gui.json).
+- Datumsformat der Oberfläche (PRIO 184): Unter Einstellungen › Allgemein › Einheiten gibt es „Datumsformat“:
+  Deutsch (30.12.26), ISO (2026-12-30) oder US (12/30/26). Es gilt für die Datumsangaben der Fenster (MH-Liste,
+  Benutzer-DB, Verbindungsverlauf, Statistik, APRS, Mail und andere). Texte an Gegenstationen und $date bleiben
+  unverändert. Ab Werk Deutsch, also wie bisher.
+- Befehlslog-Fenster (PRIO 184): Einstellungen › Befehlslog zeigt jeden CLI-Befehl, den PoPT angenommen hat (Node,
+  BBS, Converse …), mit Zeit, Port, Kanal, Rufzeichen und Ergebnis. Filter „nur BBS“, Ergebnis und Text; Quelle
+  „seit dem Start“ (live) oder eine Logdatei eines früheren Tags, seitenweise von hinten gelesen. Nur für Admins,
+  auch in der Fern-GUI.
+- Stationstext-Variante im Seitenrahmen (PRIO 184): Im Reiter Global schaltet der Menüknopf „Text“ die aktive
+  Stationstext-Variante (C-, Bye-, Info-, News-Text) oder Auto, wie TEXT VAR; die aktive hat einen Haken. Mit
+  mehreren eigenen Stationen hat jede ein Untermenü. Der Tooltip zeigt, wer sie gesetzt hat (CLI, GUI, AFK).
+  Fern-GUI ab Operator.
+- AFK-Variante (PRIO 184): Unter Einstellungen › Station › Texte › Ports & Zeitplan lässt sich eine der Varianten
+  für AFK mit einer Zeit (5–720 Minuten, Vorgabe 30) wählen. Wird so lange in keinem PoPT-Fenster eine Taste oder
+  die Maus benutzt (auch in der Fern-GUI), setzt PoPT diese Variante; bei der nächsten Eingabe gilt wieder die
+  Variante von vorher. DX-Modus und Automation haben Vorrang. Ohne GUI gibt es kein AFK. Ab Werk aus.
+- Plot-Export nach Zeitplan (PRIO 184): Netzwerk › Plot-Export legt Aufgaben an, die nach Zeitplan einen Plot als PNG
+  oder SVG nach data/plots/<Name>/ schreiben: Port-Statistik, MH-Routen oder Forward-Pfade, über einen Tag, eine
+  Woche oder einen Monat. Es bleiben nur die neuesten Dateien (Vorgabe 14), wegen der SD-Karten. Das läuft auch ohne
+  GUI. „Jetzt exportieren“ startet eine gespeicherte Aufgabe sofort; das Ergebnis steht im Planer. Ohne matplotlib
+  meldet der Planer „matplotlib fehlt“. Ab Werk gibt es keine Aufgabe.
 - Einstellungen › Dateitransfer passt auch auf dem Mac ohne Abschneiden: Im Reiter „Empfang“ steht der Hinweis zu
   den Rufzeichenlisten jetzt neben der Sperrliste, und „Abgebrochene Übertragungen fortsetzen“ steht in einer Zeile
   neben dem Schalter für den Empfang.

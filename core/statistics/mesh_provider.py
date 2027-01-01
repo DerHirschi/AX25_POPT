@@ -184,9 +184,9 @@ class MeshStatProvider(StatProvider):
                 rows.append([self._label(pid, port), str(st.get('backend') or ''), str(st.get('state') or ''),
                              int(st.get('nodes') or 0)] + [int(st.get(k) or 0) for k in COUNTERS] +
                             [sum(int(st.get(k) or 0) for k in REFUSED)])
-            total = (['Total', '', '', sum(r[3] for r in rows)] + [sum(r[i] for r in rows) for i in range(4, 9)]
-                     if len(rows) > 1 else None)
-            return Table('ports', rows[:limit], total=total)
+            # WEB-76 (user): no total row - the KPI boxes of the view show the same sums (nodes_now,
+            # rx_text); the node column counts the distinct nodes of one port - added up over ports it double counts
+            return Table('ports', rows[:limit])
         if table_id == 'nodes':
             now = self._clock()
             rows = []
@@ -201,7 +201,7 @@ class MeshStatProvider(StatProvider):
                                  None if seen is None else round(max(now - float(seen), 0.0), 1),
                                  self._label(pid, port)])
             rows.sort(key=lambda r: float('inf') if r[3] is None else r[3])
-            return Table('nodes', rows[:limit], total=[f'Total {len(rows)}', '', None, None, ''])
+            return Table('nodes', rows[:limit], total=[f'Total {len(rows)}', '', None, None, ''] if rows else None)
         return None
 
     # ---------------------------------------------------------------- KPIs / snapshot

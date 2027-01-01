@@ -25,10 +25,12 @@ class _Sec:
 
 
 class FakeBBS:
-    def __init__(self, server=True, data_dir=None):
+    def __init__(self, server=True, data_dir=None, ask=True):
         self._pms_cfg = {'user': OWN}
         if server is not None:
             self._pms_cfg['wp_server'] = server
+        if ask is not None:                     # R83 F5: the box key wp_ask (the tests of asking switch it on)
+            self._pms_cfg['wp_ask'] = ask
         self._fwd_cfg = {P1: {'pn_fwd': True, 'regio': '#TST.DEU.EU'}, P2: {'pn_fwd': True, 'regio': '#TST.DEU.EU'}}
         self._own_bbs_address = OWN + '.#TST.DEU.EU'
         self.msgs, self.queued, self.sysop, self.applied = {}, [], [], []
@@ -335,8 +337,8 @@ class TestLocChain(unittest.TestCase):
         with mock.patch('bbs.bbs_main.POPT_CFG') as cfg:
             cfg.get_guiCFG_locator.return_value = 'jo62qm12'
             offer = box.fwdneg_caps()
-        self.assertEqual((offer['loc'], offer['netx']), ('JO62QM', ['status']))
-        self.assertIn('NEG NETX status', neg.encode_offer(offer))
+        self.assertEqual((offer['loc'], offer['netx']), ('JO62QM', ['status', 'routes', 'links', 'udb']))  # R83 A6
+        self.assertIn('NEG NETX status,routes,links,udb', neg.encode_offer(offer))
         self.assertIn('NEG LOC JO62QM', neg.encode_offer(offer))
 
 

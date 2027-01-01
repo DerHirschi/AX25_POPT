@@ -23,6 +23,7 @@ from core.security.stats import EVENT_GROUPS, GROUP_IDS, KIND_GROUP, group_of  #
 from core.security.stats import RANGES, hour_buckets, load_stats, top_counts  # noqa: F401,E402
 from core.security.traffic import split_key  # noqa: E402
 from fnc.str_fnc import get_strTab
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 # Event groups of the watch strip and the statistics (kinds: core/security/stats.py): symbol, stipple
 _GROUP_LOOK = {'garbage': ('░', 'gray50'), 'probe': ('◇', 'gray75'), 'login': ('✕', ''), 'flood': ('≋', 'gray25'),
@@ -65,7 +66,7 @@ def fmt_clock(ts, now=None) -> str:
     loc = time.localtime(ts)
     if loc[:3] == time.localtime(now)[:3]:
         return time.strftime('%H:%M', loc)
-    return time.strftime('%d.%m. %H:%M', loc)
+    return date_fmt.strftime('%d.%m. %H:%M', loc)
 
 
 def fmt_ago(ts, now, s=tr) -> str:
@@ -670,8 +671,8 @@ def event_services(events: list) -> list:
 def bucket_label(ts: float, bucket: int) -> str:
     if bucket < 86400:
         lt = time.localtime(ts)
-        return time.strftime('%H' if lt.tm_hour else '%d.%m.', lt)
-    return time.strftime('%d.%m.', time.localtime(ts))
+        return date_fmt.strftime('%H' if lt.tm_hour else '%d.%m.', lt)
+    return date_fmt.strftime('%d.%m.', time.localtime(ts))
 
 
 # ---------------------------------------------------------------------- traffic
@@ -866,9 +867,9 @@ def bucket_tooltip(bucket: dict, size: int, s=tr) -> str:
     """ Tooltip of a statistics bar (hour, 6 h or day bucket). """
     if size < 86400:
         return strip_tooltip(bucket, s) if size == 3600 else \
-            time.strftime('%d.%m. %H:%M', time.localtime(bucket['t'])) + '\n' + \
+            date_fmt.strftime('%d.%m. %H:%M', time.localtime(bucket['t'])) + '\n' + \
             strip_tooltip(bucket, s).split('\n', 1)[1]
-    head = time.strftime('%a %d.%m.%Y', time.localtime(bucket['t']))
+    head = date_fmt.strftime('%a %d.%m.%Y', time.localtime(bucket['t']))
     return head + '\n' + strip_tooltip(bucket, s).split('\n', 1)[1]
 
 

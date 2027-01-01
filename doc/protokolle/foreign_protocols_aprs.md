@@ -267,9 +267,12 @@ would still send nothing (`test_is_to_rf_sends_nothing_unlocked`).
 
 Code `aprs_station.APRSmain`; connection class `aprs_is_override.APRS_IS` (derived from aprslib `IS`).
 
-- Settings `aprs_ais` (`getNew_APRS_ais_cfg`): `ais_call`, `ais_pass`, `ais_host` (host/port pair, a
-  configurable server), `ais_filter` (factory `r/0/0/99999`), `ais_active` (factory off), `ais_loc`,
-  `ais_lat`, `ais_lon`.
+- Settings `aprs_ais` (`getNew_APRS_ais_cfg`): `ais_call`, `ais_pass`, `ais_host` (host/port pair; factory: no
+  server, port 14580 - the sysop picks the server, C1), `ais_filter` (factory `m/50`, 50 km around the own
+  position, C1; before R83 `r/0/0/99999`), `ais_active` (factory off), `ais_loc`, `ais_lat`, `ais_lon`. A stored
+  configuration keeps its server and filter.
+- Weather reports that came over APRS-IS are stored only up to `WX_IS_MAX_KM` (200 km) from the own position
+  (`aprs_wx.wx_too_far`, C1); from radio all of them; without an own position (distance unknown) all of them.
 - Login runs in the thread `ais_rx_task`, never at construction and never in the GUI thread. Without call,
   passcode or server: "Config Error", no attempt (`_login`).
 - The login line is built by aprslib, not by PoPT: `user CALL pass <passcode> vers aprslib <version>`. PoPT
@@ -397,6 +400,11 @@ S2 facade (`to_wire`, `from_wire`).
 
 Runtime store: tracer, messages and telemetry definitions every `APRS_RUNTIME_SYNC_INTERVAL` = 300 s; retention
 run for node and IGate tables every `APRS_RUNTIME_PURGE_INTERVAL` = 3600 s.
+
+Messages (C2, R83): own ones (from or to an own call, `get_stat_CFG_keys`) are kept `aprs_msg_keep_days_own`
+(factory 365 days, at most `OWN_MSG_MAX` 5000), those of others `aprs_msg_keep_days` (factory 7 days, before R83
+90) and at most `aprs_msg_max`; the count limit never drops an own message (`aprs_msg_store.prune_messages`).
+Both in Settings > APRS > Retention; a stored value stays.
 
 ## 5. Errors, edge cases, limits
 

@@ -308,19 +308,32 @@ def _net_form(out):
     stayed empty; user: tested up to x50, 7500 nodes and 1100 links): fits into NET_BUDGET of RESULT_MAX_BYTES.
     Steps: at most NET_ROUTES_MAX routes per node, then one, then none; the link rows at most half of the budget
     (up links first, peers_total); the node rows the rest (reachable and fast first, nodes_total); any other part
-    over an eighth of the budget emptied (parts_cut). Only left out, never changed. Each row is measured once
-    per step (a big table: 7500 rows, not the whole answer again and again) """
+    over an eighth of the budget shortened (_shrink: its lists, never its settings and numbers - lists_cut names
+    them; KOORDINATION>GUI-321, user find R83: an emptied 'check' showed the factory values in the remote GUI and
+    an apply wrote them); emptied only if that cannot fit (parts_cut). Only left out, never changed. Each row is
+    measured once per step (a big table: 7500 rows, not the whole answer again and again) """
     from core.ui_port.queries import RESULT_MAX_BYTES
     budget = int(RESULT_MAX_BYTES * NET_BUDGET)
     out = dict(out)
     nodes = out.pop('nodes', None)
-    cut = []
+    cut, shortened, totals = [], {}, {}
     for key, value in list(out.items()):
         if key != 'peers' and isinstance(value, (dict, list)) and _wire_size(value) > budget // 8:
-            out[key] = type(value)()
-            cut.append(key)
+            lists = {}
+            value = _shrink(value, budget // 8, key, lists)
+            if _wire_size(value) > budget // 8:
+                value = type(value)()
+                cut.append(key)
+            elif lists:
+                shortened[key] = sorted(lists)
+                totals.update({path: n for path, n in lists.items() if n is not None})
+            out[key] = value
     if cut:
         out['parts_cut'] = sorted(cut)
+    if shortened:
+        out['lists_cut'] = shortened
+    if totals:      # GCV-1: rows before the cut ('check.pairs': 240) - the window says '50 of 240', not '50/50'
+        out['lists_total'] = totals
     peers = out.get('peers')
     if isinstance(peers, list) and _wire_size(peers) > budget // 2:
         ordered = sorted(peers, key=lambda p: not (isinstance(p, dict) and p.get('link_state') == 'up'))
@@ -342,6 +355,68 @@ def _net_form(out):
     kept = _cut_rows([bare[i] for i in order], rest, [bare_sizes[i] - 1 for i in order])
     kept.sort(key=lambda n: (n.get('alias') or n.get('call') or '').upper() if isinstance(n, dict) else '')
     return dict(out, nodes=kept, nodes_total=len(nodes))
+
+
+TAIL_LISTS = ('events', 'locklog', 'changes', 'history', 'log', 'rows_log')    # newest last: the tail stays
+SHRINK_STEPS = 64           # _shrink: at most this many halvings of one part
+
+
+def _shrinkable(value) -> bool:
+    if isinstance(value, list):
+        return bool(value)
+    return isinstance(value, dict) and any(_shrinkable(v) for v in value.values())
+
+
+def _shrink(value, budget: int, path: str, lists: dict):
+    """ a part (dict or list) within budget bytes by shortening its lists only: the biggest member first, in a
+    list of rows first the time lists inside the rows (events), then the rows themselves (the first ones stay;
+    TAIL_LISTS keep their newest). Settings, counters and texts stay as they are. lists: path shortened -> rows it
+    had (None for the time lists inside rows) """
+    if _wire_size(value) <= budget:
+        return value
+    if isinstance(value, list):
+        return _shrink_list(value, budget, path, lists, tail=path.rsplit('.', 1)[-1] in TAIL_LISTS)
+    if not isinstance(value, dict):
+        return value
+    out = dict(value)
+    for _ in range(SHRINK_STEPS):
+        size = _wire_size(out)
+        if size <= budget:
+            break
+        members = [(_wire_size(v), k) for k, v in out.items() if _shrinkable(v)]
+        if not members:
+            break
+        member_size, key = max(members)
+        target = max(0, member_size - (size - budget))
+        sub = f'{path}.{key}'
+        if isinstance(out[key], dict):
+            new = _shrink(out[key], target, sub, lists)
+            if _wire_size(new) >= member_size:          # nothing left to shorten in it: a list must go
+                new = {k: (type(v)() if isinstance(v, list) else v) for k, v in out[key].items()}
+                lists.setdefault(sub, None)
+            out[key] = new
+        else:
+            out[key] = _shrink_list(out[key], target, sub, lists, tail=key in TAIL_LISTS)
+    return out
+
+
+def _shrink_list(rows, budget: int, path: str, lists: dict, tail: bool = False) -> list:
+    """ one step: the time lists inside the rows halved (if any is longer than one), else the rows cut to the
+    budget - at least halved, so every step gets smaller """
+    inner = {k for row in rows if isinstance(row, dict) for k, v in row.items()
+             if k in TAIL_LISTS and isinstance(v, list) and len(v) > 1}
+    if inner:
+        for k in inner:
+            lists.setdefault(f'{path}.{k}', None)
+        return [dict(row, **{k: row[k][-max(1, len(row[k]) // 2):] for k in inner
+                             if isinstance(row.get(k), list) and row[k]}) if isinstance(row, dict) else row
+                for row in rows]
+    lists.setdefault(path, len(rows))       # the first cut sees all rows
+    ordered = rows[::-1] if tail else rows
+    kept = _cut_rows(ordered, budget)
+    if len(kept) >= len(rows):
+        kept = ordered[:len(rows) // 2]
+    return kept[::-1] if tail else kept
 
 
 def _best_q(node) -> int:
@@ -377,10 +452,12 @@ def _node_routes(core, call):
 PART_KEYS = {'heard': 'heard_nodes'}
 
 
-@query('routing.link_addresses', role='admin', local_only=True, any_thread=True)
-def _link_addresses(core):
+@query('routing.link_addresses', role='admin', local_only=True, any_thread=True, with_client=True)
+def _link_addresses(core, client=None):
     """ the AXIP addresses and full texts of the link rows (admin): {'CALL|port_id': {host, port, info,
-    last_error}}; {} before the peers are published """
+    last_error}}; {} before the peers are published. KOORDINATION R83 point 6: plain locally and for a remote admin
+    on TLS / loopback; else 'host' '***' (the answer's redaction, an address key) and the addresses in the free
+    texts info / last_error masked here (the redaction looks at keys only) """
     engine = core.get_routing_engine()
     if engine is None:
         return {}
@@ -392,6 +469,12 @@ def _link_addresses(core):
         out[f"{row.get('call')}|{row.get('port_id')}"] = dict(
             host=str(addr[0] or ''), port=int(addr[1] or 0) if len(addr) > 1 else 0,
             info=str(row.get('info') or ''), last_error=str(row.get('last_error') or ''))
+    if client is not None:
+        from core.security.net_mask import is_remote, plain_ok
+        if is_remote(core, client) and not plain_ok(core, client):
+            for rec in out.values():
+                for key in PEER_TEXT_KEYS:
+                    rec[key] = _mask_text(rec[key])
     return out
 
 

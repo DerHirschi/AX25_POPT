@@ -52,7 +52,7 @@ from cfg.logger_config import logger
 from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
-from UserDB.userdb_fields import CALL_MAX, TEXT_MAX, FIELD_MAX, SYS_PW_MAX, CALLS_MAX, ENTRY_FIELDS, \
+from UserDB.userdb_fields import OWN_CALL_BLOCK, CALL_MAX, TEXT_MAX, FIELD_MAX, SYS_PW_MAX, CALLS_MAX, ENTRY_FIELDS, \
     SET_FIELDS, ONE_LINE_FIELDS, PAC_LEN_RANGE, MAX_PAC_RANGE, TN_ACCESS_MODES, ANSI_MODES, \
     CONN_HIST_ROWS_MAX, CONN_HIST_SKIP_MAX, SYMBOLS_MAX, SYMBOL_TEXT_MAX, CONN_HIST_TEXT_MAX, CONN_HIST_VIA_MAX, CONN_HIST_FIELDS     # noqa: F401 (the window's lists)
 
@@ -416,6 +416,11 @@ def _entry_set(core, call, fields):
     checked = _checked_fields(fields)
     udb = core.get_userDB()
     ent = _entry_or_fail(udb, _call(call))
+    from UserDB.rights_manager import own_station_call
+    if checked.get('blocked') and own_station_call(ent.call_str):
+        # E12.58, handbook: an own call is never blocked (the sysop would lock himself out) - like --block and
+        # rights.block_list_set; refused before anything is changed or audited
+        raise JobFailed(OWN_CALL_BLOCK)   # a code: the window says it in its language and drops 'blocked'
     from fnc.str_fnc import conv_time_DE_str
     profile = checked.pop('sys_profile', None)
     refused = ''
@@ -500,9 +505,10 @@ def _access(core, call):
         rights), auth_password (the SYS login password, shown to the sysop as before), prp_set (N169: a PRP
         password is stored - only as a hash, never sent), prp_same_sys (R68: it is the SYS password, a bool),
         telnet state,
-        System-Web state (with remote_locked), mail state {access, pw_set, pw_date} (never a hash) """
+        System-Web state (with remote_locked), mail state {access, pw_set, pw_date} (never a hash), own_call (E12.58:
+        an own call of this station - the tab greys 'blocked' out, the core refuses the block) """
     from UserDB.mail_access import mail_state
-    from UserDB.rights_manager import inherited_rights, get_gui_access
+    from UserDB.rights_manager import inherited_rights, get_gui_access, own_station_call
     udb = core.get_userDB()
     call = _call(call)
     level, custom = inherited_rights(udb, call)
@@ -516,7 +522,7 @@ def _access(core, call):
                 prp_set=bool(rights.has_prp_password(call)),
                 prp_same_sys=bool(getattr(rights, 'prp_same_as_sys', lambda _c: False)(call)),     # R68: bool only
                 telnet=_plain_value(telnet), sysweb=_sysweb_state(get_gui_access(call, udb)),
-                mail=mail_state(udb, call))
+                mail=mail_state(udb, call), own_call=bool(own_station_call(call)))
 
 
 def _remote_locked() -> bool:
@@ -590,7 +596,8 @@ def _sysweb_access_set(core, call, role, password):
     """ System-Web role of call ('' removes role and password), with a new password if given; error key on
         refusal """
     from UserDB.rights_manager import set_gui_access
-    error = set_gui_access(_call(call), role, password or None, user_db=core.get_userDB())
+    # E12.78: the audit names the remote actor (as the other password setters here), not 'local'
+    error = set_gui_access(_call(call), role, password or None, user_db=core.get_userDB(), by=_by())
     if error:
         raise JobFailed(error)
 
@@ -599,7 +606,7 @@ def _sysweb_access_set(core, call, role, password):
 def _sysweb_password_clear(core, call):
     """ removes the own System-Web password of call; the role stays """
     from UserDB.rights_manager import clear_gui_password
-    error = clear_gui_password(_call(call), user_db=core.get_userDB())
+    error = clear_gui_password(_call(call), user_db=core.get_userDB(), by=_by())
     if error:
         raise JobFailed(error)
 

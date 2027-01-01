@@ -21,14 +21,17 @@ from bbs import bbs_netx_send as ns
 from test_gui_listener_loopback_r66 import Env
 from test_gui_net_api_r66 import PW
 
-TOP = {'box', 'partners', 'reader', 'sender'}
-PARTNER = {'call', 'keys', 'popt', 'version', 'capable', 'sid_known', 'sendable', 'kinds', 'throttle'}
-BOX = {'netx_tell_ip_links', 'netx_change_update', 'netx_change_quiet_min'}
+TOP = {'box', 'partners', 'reader', 'sender', 'auto_changes'}    # R83 A6 stage 2 (3.6.2): calls, ids, times
+PARTNER = {'call', 'keys', 'popt', 'version', 'capable', 'sid_known', 'sendable', 'kinds', 'throttle',
+           'wp'}                                                  # R83 P120 (f)
+BOX = {'netx_tell_ip_links', 'netx_change_update', 'netx_change_quiet_min', 'wp_ask'}     # R83 F5
+WP = {'out', 'interval', 'last', 'rx', 'ask_auto'}                 # R83 P120 (f): no address, no text
 PKEYS = {'netx', 'netx_routes', 'netx_links', 'netx_udb', 'netx_interval'}
 KIND = {'seq', 'ts'}
 THROTTLE = {'last_change', 'sent_day', 'sent_n'}
 READER = {'stored', 'damaged'}
-SENDER = {'whole', 'delta', 'went_back', 'ip_dropped', 'no_seq', 'not_queued', 'wp_joined', 'wp_alone'}
+SENDER = {'whole', 'delta', 'went_back', 'ip_dropped', 'no_seq', 'not_queued', 'wp_joined', 'wp_alone', 'udb',
+          'udb_none'}
 _ADDR = re.compile(r'(?:\d{1,3}\.){3}\d{1,3}|\[?[0-9a-fA-F:]*:[0-9a-fA-F:]+\]?:\d+|[A-Za-z0-9.-]+:\d{2,5}\Z')
 
 
@@ -87,6 +90,10 @@ class Keys(unittest.TestCase):
         for p in st['partners']:
             with self.subTest(call=p['call']):
                 self.assertEqual(set(p), PARTNER)
+                self.assertEqual(set(p['wp']), WP)
+                self.assertTrue(all(isinstance(p['wp'][k], (float, int)) for k in ('last', 'rx')))
+                self.assertIn(p['wp']['out'], ('off', 'on', 'auto'))
+                self.assertIsInstance(p['wp']['ask_auto'], bool)
                 self.assertEqual(set(p['keys']), PKEYS)
                 self.assertLessEqual(set(p['throttle']), THROTTLE)
                 for kind, val in p['kinds'].items():

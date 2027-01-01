@@ -15,8 +15,9 @@ The target side can link on (BBS -> NODE): it is a complete session, as an L4 se
 import time
 
 from classes.CLbuffers import ByteArrayBuffer
-from ax25.ax25_l3.fwd_connect import (alias_hop_is_own, by_alias, fwd_state, is_end_answer, norm_call, parse_answer,
-                                      target_matches)
+from ax25.ax25_l3.fwd_connect import (alias_hop_is_own, answer_by_alias, fwd_state, is_end_answer, norm_call,
+                                      parse_answer,
+                                      target_matches, known_alias_call)
 from ax25.ax25_netrom.l4_session import NetRomL4Session, _DummyPRP
 from cfg.logger_config import logger
 
@@ -76,7 +77,8 @@ class LocalLinkSession(NetRomL4Session):
                     fwd.expect = None
                 continue
             again, call, alias = answer
-            if again or expect is None or not target_matches(expect['target'], call, alias):
+            if again or expect is None or not target_matches(expect['target'], call, alias,
+                                                             known_alias_call(self, fwd, expect['target'])):
                 continue
             if alias_hop_is_own(expect['target'], call):
                 # BBS-243 a): an alias target resolved to one of our own calls - never our own next hop
@@ -86,7 +88,7 @@ class LocalLinkSession(NetRomL4Session):
             self._onward_taken = True
             old = self.to_call_str
             self.to_call_str = self.to_call_str_add = norm_call(call)
-            self.call_by_alias = by_alias(expect['target'])
+            self.call_by_alias = answer_by_alias(expect['target'], call)     # GCV-73
             # as AX25Conn: the text so far was the node's (greeting, C-text, prompt), not the partner's - the
             # forward start looks for the partner's SID in it (TESTWACHE>BBS-11 H48-BBS-2)
             self.rx_buf_rawData = bytearray()
@@ -124,7 +126,7 @@ class LocalLinkSession(NetRomL4Session):
             and check() is True
 
     # ------------------------------------------------------------------ wire
-    def send_data(self, data: bytes, gui_echo=True, file_trans=False, use_prp=False):
+    def send_data(self, data: bytes, gui_echo=True, file_trans=False, use_prp=False, from_cli=False):
         if self._disconnected or not data or not isinstance(data, (bytes, bytearray)):
             return False
         if self.onward_gone():
@@ -144,6 +146,8 @@ class LocalLinkSession(NetRomL4Session):
                 fwd.expect = None
             else:
                 fwd.note_tx(data, time.time())     # a connect command of the script (fwd_connect)
+        else:
+            self._onward_tx(data, file_trans or from_cli)  # GCV-76: the operator's local connect to the node
         if gui_echo:
             self._send_gui_QSO_tx(data)
         self.tx_pack_count += 1

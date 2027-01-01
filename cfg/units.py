@@ -46,10 +46,14 @@ KMH_PER_KN = 1.852
 KMH_PER_MS = 3.6
 
 
+DATE_FMTS = ('de', 'iso', 'us')     # PRIO 184 (rest d): date format of the GUI only (fnc/date_fmt.py)
+
+
 def getNew_unit_cfg() -> dict:
     return dict(
         unit_system=METRIC,
         wind_unit='',
+        date_fmt='de',
     )
 
 
@@ -60,6 +64,8 @@ def normalize_unit_cfg(cfg) -> dict:
         result['unit_system'] = system if system in UNIT_SYSTEMS else METRIC
         wind = str(cfg.get('wind_unit', '') or '').strip()
         result['wind_unit'] = wind if wind in WIND_UNITS else ''
+        date = str(cfg.get('date_fmt', 'de') or 'de').strip().lower()
+        result['date_fmt'] = date if date in DATE_FMTS else 'de'
     return result
 
 

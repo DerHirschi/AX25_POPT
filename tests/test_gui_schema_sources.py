@@ -186,10 +186,17 @@ class TestCollect(unittest.TestCase):
         self.assertEqual(inp['bbs']['queued'], 3)
 
 
+def _with_snapshot(manager):
+    """ A14: the schema asks the core's PortManager.rx_echo_snapshot (the real method on the stand-in) """
+    from core.port_manager import PortManager
+    manager.rx_echo_snapshot = lambda: PortManager.rx_echo_snapshot(manager)
+
+
 class TestRxEcho(unittest.TestCase):
     """PRIO 31: the rules as they run, copied (rx_echo[dst].rx_ports[src] = calls)."""
     def test_rules_copied(self):
         core = Core()
+        _with_snapshot(core.port_manager)
         calls = ['MD2XYZ']
         core.port_manager.rx_echo = {1: NS(rx_ports={0: calls}), 0: NS(rx_ports={1: []}), 2: NS(rx_ports={})}
         core.port_manager.rx_echo_on = True

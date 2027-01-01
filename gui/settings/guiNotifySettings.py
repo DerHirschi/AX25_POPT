@@ -18,7 +18,7 @@ from gui.settings import core_link
 from gui.settings.cfg_write import cfg_tx
 from gui.gui_classes.guiCL_ask import ask_string
 from gui.gui_classes.guiCL_bind import trace_owned
-from gui.gui_classes.guiCL_info import info_icon
+from gui.gui_classes.guiCL_info import elide, info_icon
 from gui.guiToplevelBase import set_popt_icon
 from gui.routing.common import Tooltip, theme_background, theme_foreground
 from gui.settings import notify_model as nm
@@ -29,6 +29,12 @@ WRAP = 760
 STATUS_POLL_MS = 1000           # after the test button: ask notify.status this often ...
 STATUS_POLLS = 15               # ... this many times (the hub sends in its own thread)
 NOTE_HEIGHT = 3
+# R83 (KOORDINATION, GUI-2): the gap around a target column's head (was 8): with two blocks of 5 targets each the
+# events page was up to 58 px too wide at 1280 with +10 % fonts (IT 7, UA 58, ESP 23) - 4 px keep the checkboxes
+# under their heads apart and give 80 px back
+HEAD_PADX = 4
+EVENT_CHARS = 23                # R83 fit (it/ru/ua/esp +10 %: 8-32 px too wide at 1280): an event name wider than this
+                                # many average characters is cut with …, the whole name heads its tooltip
 TABLE_SPLIT = 12                # B-0572: this many event rows or more: the table goes into two blocks side by side
 TARGET_TITLES = {'log': 'Log', 'telegram': 'Telegram'}
 TARGET_TITLE_KEYS = {'pr_mail': 'notify_target_pr_mail', 'popup': 'notify_target_popup'}
@@ -111,7 +117,7 @@ class NotifySettings(SettingsTab):
         frame.grid(row=0, column=0, sticky='nw')
         ttk.Label(frame, text=self._get('notify_col_event')).grid(row=0, column=0, sticky='w')
         for col, name in enumerate(self._targets, start=1):
-            ttk.Label(frame, text=self._title(name)).grid(row=0, column=col, padx=8)
+            ttk.Label(frame, text=self._title(name)).grid(row=0, column=col, padx=HEAD_PADX)
         rows = [('enabled', self._get('notify_row_enabled'), nm.help_text('notify.targets.*.enabled', lang)),
                 ('details', self._get('notify_row_details'), nm.help_text('notify.targets.*.details', lang))]
         for row, (key, text, help_txt) in enumerate(rows, start=1):
@@ -134,16 +140,37 @@ class NotifySettings(SettingsTab):
             frame.columnconfigure(width, minsize=24)            # gap between the two blocks
             ttk.Label(frame, text=self._get('notify_col_event')).grid(row=0, column=base, sticky='w')
             for col, name in enumerate(self._targets, start=1):
-                ttk.Label(frame, text=self._title(name)).grid(row=0, column=base + col, padx=8)
+                ttk.Label(frame, text=self._title(name)).grid(row=0, column=base + col, padx=HEAD_PADX)
         for n, cat in enumerate(cats):
             row, base = (4 + n, 0) if n < first else (1 + n - first, width + 1)
-            lbl = ttk.Label(frame, text=nm.category_label(cat, lang))
+            name = nm.category_label(cat, lang)
+            lbl = ttk.Label(frame, text=name)
             lbl.grid(row=row, column=base, sticky='w')
-            self._tip(lbl, nm.category_help(cat, lang))
+            shown = self._event_name(lbl, name)
+            help_txt = nm.category_help(cat, lang)
+            self._tip(lbl, name + ('\n' + help_txt if help_txt else '') if shown != name else help_txt)
             for col, name in enumerate(self._targets, start=1):
                 var = tk.BooleanVar(self, value=self._form['targets'][name]['categories'][cat])
                 self._vars[(name, 'cat', cat)] = var
                 ttk.Checkbutton(frame, variable=var, command=self._changed).grid(row=row, column=base + col)
+            if cat == 'bbs_held':
+                self._build_held_every(frame, row + 1, base, width)
+
+    def _build_held_every(self, frame, row, base, width):
+        """ B7 (KOORDINATION): the gap between two held-mail notices, in the row under 'bbs_held' (the right
+        block has rows left: no extra height); over the whole block, so the event column keeps its width """
+        lang = self._lang
+        line = ttk.Frame(frame)
+        line.grid(row=row, column=base, columnspan=width, sticky='w', padx=(12, 0))
+        lbl = ttk.Label(line, text=nm.label('notify.held_every_min', lang) + ':')
+        lbl.pack(side='left')
+        self._vars['held_every_min'] = tk.StringVar(self, value=self._form['held_every_min'])
+        ent = ttk.Entry(line, textvariable=self._vars['held_every_min'], width=5)
+        ent.pack(side='left', padx=(6, 0))
+        ttk.Label(line, text='min').pack(side='left', padx=(4, 0))
+        for widget in (lbl, ent):
+            self._tip(widget, nm.help_text('notify.held_every_min', lang))
+        trace_owned(self, self._vars['held_every_min'], 'write', lambda *_a: self._changed())
 
     def _build_channels(self, parent):
         """ Telegram and PR mail side by side """
@@ -337,6 +364,17 @@ class NotifySettings(SettingsTab):
         except tk.TclError:                 # tab or window closed meanwhile
             pass
 
+    @staticmethod
+    def _event_name(lbl, name: str) -> str:
+        """ the event column keeps its width in every language (EVENT_CHARS average characters of the label's
+        font): a longer name is cut with … (the tooltip has it whole) """
+        import tkinter.font as tkfont
+        try:
+            font = tkfont.nametofont(str(lbl.cget('font') or 'TkDefaultFont'))
+        except Exception:       # noqa: BLE001 - a font given as a tuple, not a named font (as guiCL_info.elide)
+            font = tkfont.Font(root=lbl, font=lbl.cget('font') or 'TkDefaultFont')
+        return elide(lbl, name, font.measure('n' * EVENT_CHARS))
+
     def _title(self, name: str) -> str:
         key = TARGET_TITLE_KEYS.get(name)
         return self._get(key) if key else TARGET_TITLES.get(name, name)
@@ -357,6 +395,7 @@ class NotifySettings(SettingsTab):
         return {
             'enabled': bool(self._vars['enabled'].get()),
             'window_s': self._vars['window_s'].get(),
+            'held_every_min': self._vars['held_every_min'].get(),
             'targets': targets,
             'telegram': {'chat_ids': self._vars['chat_ids'].get(), 'commands': bool(self._vars['commands'].get())},
             'pr_mail': {'call': self._vars['pr_call'].get()},
@@ -532,6 +571,7 @@ class NotifySettings(SettingsTab):
         self._form = nm.form_from_cfg(self._cfg)
         # show the stored spelling (MD2XYZ, '60', '1001, 1002'): else the tab keeps reporting a change
         self._vars['window_s'].set(self._form['window_s'])
+        self._vars['held_every_min'].set(self._form['held_every_min'])
         self._vars['chat_ids'].set(self._form['telegram']['chat_ids'])
         self._vars['pr_call'].set(self._form['pr_mail']['call'])
         self._vars['report_topic'].set(self._form['report']['topic'])

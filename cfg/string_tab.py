@@ -702,7 +702,7 @@ STR_TABLE = {
     'close_port': (
         'Info: Versuche Port {} zu schließen.',
         'Info: Try to close Port {}.',
-        'info probeer poort te sluiten',
+        'Info: probeer poort {} te sluiten.',
         'Info: Tentative de fermeture du Port {}.',
         'Info: Pokus o uzavření portu {}.',
         'Info: Próba zamknięcia portu {}.',
@@ -714,7 +714,7 @@ STR_TABLE = {
     'port_closed': (
         'Info: Port {} erfolgreich geschlossen.',
         'Info: Port {} closed successfully.',
-        'info: poort goed gesloten',
+        'Info: poort {} goed gesloten.',
         'Info: Port {} fermé avec succès.',
         'Info: Port {} úspěšně uzavřen.',
         'Info: Port {} zamknięty pomyślnie.',
@@ -786,7 +786,7 @@ STR_TABLE = {
     'setting_saved': (
         'Info: {}-Einstellungen wurden gespeichert.',
         'Info: {}-Settings saved.',
-        'instellingen opgeslagen',
+        'Info: {}-instellingen opgeslagen.',
         'Info: {}-paramètres sauvegardés',
         'Info: Nastavení {} bylo uloženo.',
         'Info: Ustawienia {} zostały zapisane.',
@@ -4075,7 +4075,7 @@ STR_TABLE = {
         'Sprache auf Deutsch geändert.',
         'Language changed to English.',
         'Taal veranderd naar Nederlands.',
-        'Lange changé pour Français',
+        'Langue changée en français.',
         'Jazyk změněn na Češtinu.',
         'Język zmieniony na Polski.',
         'Língua alterada para Português.',
@@ -4269,7 +4269,7 @@ STR_TABLE = {
         'Bandauslastung Port {} (%) – 10-Minuten-Verlauf',
         'Band utilization port {} (%) – 10-minute trend',
         'Bandgebruikpoort {} (%) – 10-minutentrend',
-        'Utilisation de la bande passante (%) – Tendance sur 10 minutes',
+        'Utilisation de la bande passante port {} (%) – Tendance sur 10 minutes',
         'Vytížení portu {} (%) – 10minutový průběh',
         'Wykorzystanie pasma port {} (%) – trend 10-minutowy',
         'Utilização da banda porta {} (%) – Tendência 10 minutos',
@@ -7049,6 +7049,31 @@ STR_TABLE.update(STR_TABLE_CONFIG)
 # DEV-GUI R82 texts outside the config area (KOORDINATION>GUI-302)
 from cfg.string_tab_gui_r82 import STR_TABLE_GUI_R82  # noqa: E402
 STR_TABLE.update(STR_TABLE_GUI_R82)
+# DEV-GUI R83 texts outside the config area (PRIO 184 rest), see cfg/string_tab_gui_r83.py
+from cfg.string_tab_gui_r83 import STR_TABLE_GUI_R83  # noqa: E402
+STR_TABLE.update(STR_TABLE_GUI_R83)
+# DEV-GUI-2 R83 P149 User-DB window for a call without entry, see cfg/string_tab_userdb_known.py
+from cfg.string_tab_userdb_known import STR_TABLE_USERDB_KNOWN  # noqa: E402
+STR_TABLE.update(STR_TABLE_USERDB_KNOWN)
+# DEV-GUI-2 R83 A12 remote monitor (admin only, ring losses), see cfg/string_tab_mon_remote.py
+from cfg.string_tab_mon_remote import STR_TABLE_MON_REMOTE  # noqa: E402
+STR_TABLE.update(STR_TABLE_MON_REMOTE)
+# DEV-GUI-2 R83 GCV-4 remote menu entry 'Release ports (start block)', see cfg/string_tab_port_release.py
+from cfg.string_tab_port_release import STR_TABLE_PORT_RELEASE  # noqa: E402
+STR_TABLE.update(STR_TABLE_PORT_RELEASE)
+# DEV-BBS PRIO 120 BBS window, see cfg/string_tab_bbs_window.py
+from cfg.string_tab_bbs_window import STR_TABLE_BBS_WINDOW  # noqa: E402
+STR_TABLE.update(STR_TABLE_BBS_WINDOW)
+from cfg.string_tab_man_route import STR_TABLE_MAN_ROUTE  # noqa: E402 - B39 (DEV-Plan-Automation)
+STR_TABLE.update(STR_TABLE_MAN_ROUTE)
+from cfg.string_tab_fwdq_p120 import STR_TABLE_FWDQ_P120  # noqa: E402 - PRIO 120 rest (DEV-Plan-Automation)
+STR_TABLE.update(STR_TABLE_FWDQ_P120)
+# DEV-BBS R83 A6 NETX automatic mode stage 2, see cfg/string_tab_netx_auto.py
+from cfg.string_tab_netx_auto import STR_TABLE_NETX_AUTO  # noqa: E402
+STR_TABLE.update(STR_TABLE_NETX_AUTO)
+# DEV-BBS R83 Luecken-Audit N1 housekeeping limits on the page, see cfg/string_tab_bbs_hk.py
+from cfg.string_tab_bbs_hk import STR_TABLE_BBS_HK  # noqa: E402
+STR_TABLE.update(STR_TABLE_BBS_HK)
 # DEV-GUI-2 R82 dialog 'Guestbook entries' (KOORDINATION>GUI-2-160), see cfg/string_tab_guestbook.py
 from cfg.string_tab_guestbook import STR_TABLE_GUESTBOOK  # noqa: E402
 STR_TABLE.update(STR_TABLE_GUESTBOOK)

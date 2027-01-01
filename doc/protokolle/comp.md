@@ -322,6 +322,14 @@ SP has one flag for both directions. A switch acts from the next frame on.
   `#HUF:ON#` line in a mail, a forwarded message or a file never switches, also when it stands alone in a
   frame. Together with the frame rule of 3.1 this closes the way "a text of someone else switches COMP on".
   Tests per way (mail line in a frame, FT text, BBS forward, pipe): `tests/test_comp_conn_hooks.py`.
+- The same holds where the CLI serving the peer is not in its command state (GCV-61, decision of DEV-Koordination,
+  rule of the user for all file transfer heads): a `//COMP 1` or `#HUF:ON#` line the user types into a mail text
+  (state 8), in Converse, a chat, a game or the lobby stays text and switches nothing. Requests are read in the
+  command state (1) and on a connection that no CLI serves (the operator's terminal). The SID of the first line
+  (7) and switching off stay as they are. The same gate holds the file transfer heads (`#BIN#`/AutoBIN,
+  `#DIDADIT#`, YAPP SI/RI; 7PLUS parts come from stored mails, 7plus.md); there an upload grant of an own command
+  (FS PUT, UPLOAD) also lets the file start. Tests: `tests/test_rx_trigger_state_gcv61.py`,
+  `tests/test_cli_states_ft_trigger_tw.py`.
 - Switching off by the peer always acts (`//COMP 0`, `//COMP OFF` while on, `#HUF:OFF#`, `#HUF:0#`,
   `#HUF:NO#`). The answer to our own request (`#HUF:1#`, or the ON/OFF of the other side at the same moment,
   3.2) acts without the permission.

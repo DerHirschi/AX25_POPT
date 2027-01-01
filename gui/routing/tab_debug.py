@@ -15,6 +15,7 @@ from gui.gui_classes.guiCL_bind import trace_owned
 from gui.routing.common import Tooltip, param_tip
 from gui.routing.param_tips import debug_key
 from gui.security.widgets import ScrollFrame
+from gui.gui_classes.guiCL_wrap import follow_wrap
 
 
 class DebugTab(ttk.Frame):
@@ -90,7 +91,7 @@ class DebugTab(ttk.Frame):
                              justify=tk.LEFT)
         env_hint.pack(anchor='w', fill=tk.X, padx=12, pady=4)
         for label in (hint, env_hint):          # wrap at the visible width
-            label.bind('<Configure>', lambda e: e.widget.configure(wraplength=max(300, e.width - 8)))
+            follow_wrap(label, (label,), lambda w: max(300, w - 8), add=None)
         self._poll()
 
     POLL_MS = 500

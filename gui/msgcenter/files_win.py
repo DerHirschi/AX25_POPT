@@ -15,6 +15,7 @@ from tkinter import filedialog, ttk
 
 from gui.guiToplevelBase import PoPTToplevel
 from gui.msgcenter import attach_model as am
+from gui.gui_classes.guiCL_wrap import follow_wrap
 
 WIN_SIZE = (900, 520)
 MIN_SIZE = (640, 400)
@@ -31,7 +32,7 @@ _WIDTH = {'size': 80, 'sender': 100, 'receiver': 100, 'date': 110, 'status': 190
 def _wrapping_label(parent, **kwargs) -> ttk.Label:
     """ a label that wraps its text at its own width (gridded sticky='ew'): a long text never widens the window """
     label = ttk.Label(parent, justify='left', anchor='w', **kwargs)
-    label.bind('<Configure>', lambda event: label.configure(wraplength=max(80, event.width - 4)))
+    follow_wrap(label, (label,), lambda w: max(80, w - 4), add=None)
     return label
 
 

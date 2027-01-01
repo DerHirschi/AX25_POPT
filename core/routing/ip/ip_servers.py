@@ -344,6 +344,59 @@ def client_port_ok(port: int, src_ip: int, src_port: int, now: float = None) -> 
     return (time.monotonic() if now is None else now) - held.since <= CLIENT_PORT_MAX_S
 
 
+# ------------------------------------------------------------------ accepted data connections (GCV-116)
+# A data port listens for exactly one connection (one per EPSV): the FTP server closes its listener right after the
+# accept, so data_ports_listening() no longer names the port. Rule 4 dropped every later segment of the client (its
+# ACKs and FIN) as kernel_port_shut and every RETR over one TCP window hung. data_conn_open() registers the accepted
+# connection (local port, remote address and port): rule 4 passes its segments until release(); a new SYN to the
+# port (no ACK) stays refused once the listener is shut.
+DATA_CONN_MAX_S = 6 * 3600.0            # a forgotten registration ends at the latest after this
+_conns = {}                             # (local port, remote ip int, remote port) -> DataConn
+
+
+class DataConn:
+    """ one accepted data connection: release() ends it for rule 4 (idempotent) """
+    __slots__ = ('key', 'owner', 'since')
+
+    def __init__(self, key, owner, now):
+        self.key, self.owner, self.since = key, owner, now
+
+    def release(self):
+        with _lock:
+            if _conns.get(self.key) is self:
+                del _conns[self.key]
+
+    def __repr__(self):
+        return f'DataConn({self.owner}, {self.key[0]})'
+
+
+def data_conn_open(owner: str, local_port, remote_ip, remote_port, now: float = None):
+    """ GCV-116: the accepted data connection local_port <- remote_ip:remote_port; None for a bad address """
+    from core.routing.ip.ip_codec import ip2int
+    try:
+        key = (int(local_port), ip2int(str(remote_ip)), int(remote_port))
+    except (TypeError, ValueError):
+        return None
+    if not (0 < key[0] < 65536 and 0 < key[2] < 65536 and key[1]):
+        return None
+    now = time.monotonic() if now is None else now
+    with _lock:
+        for k, held in list(_conns.items()):
+            if now - held.since > DATA_CONN_MAX_S:
+                del _conns[k]
+        held = _conns[key] = DataConn(key, str(owner), now)
+    return held
+
+
+def data_conn_ok(port: int, src_ip: int, src_port: int, flags: int = 0x10, now: float = None) -> bool:
+    """ rule 4 (GCV-116): TCP to kernel.ip:port passes - a segment of an accepted data connection, from its remote
+    end, no new SYN (SYN without ACK) """
+    held = _conns.get((port, src_ip, src_port))
+    if held is None or (flags & 0x02 and not flags & 0x10):
+        return False
+    return (time.monotonic() if now is None else now) - held.since <= DATA_CONN_MAX_S
+
+
 def client_ports() -> list:
     """ state for the status: [(owner, port)] - no remote address """
     with _lock:
@@ -616,6 +669,7 @@ def _reset_for_tests():
         _listeners.clear()
         _data.clear()
         _clients.clear()
+        _conns.clear()
         _client_next[0] = 0
     for item in items:
         item.stop()

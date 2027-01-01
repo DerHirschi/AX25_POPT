@@ -11,6 +11,7 @@ kept, not logged. Texts come from tr(key) (cfg/string_tab_userdb.py, sync_win_*)
 """
 import time
 from collections.abc import Mapping, Sequence
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 PAGE = 15                       # rows of the table (no scroll bar: paging)
 POLL_S = 1.0                    # link state is asked again every second ...
@@ -386,7 +387,7 @@ class PartnerListModel:
             ts = int(ts or 0)
         except (TypeError, ValueError):
             ts = 0
-        return time.strftime('%d.%m.%y %H:%M', time.localtime(ts)) if ts > 0 else self._tr('sync_win_never')
+        return date_fmt.strftime('%d.%m.%y %H:%M', time.localtime(ts)) if ts > 0 else self._tr('sync_win_never')
 
     def cells(self, p: dict) -> list:
         return [_cell(p.get('call')),

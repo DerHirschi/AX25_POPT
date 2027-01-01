@@ -1,5 +1,5 @@
 """
-Guard for the executable build (tools/exe_hiddenimports.py, doc/exe_bau.md): every module PoPT imports by
+Guard for the executable build (tools/exe_hiddenimports.py, doc/exe/exe_bau.md): every module PoPT imports by
 name at run time must be in the hidden imports, and the shipped auto-py-to-exe template must be up to date.
 
 A new dynamic import (importlib.import_module, __import__, pkgutil, spec_from_file_location) in a file not
@@ -151,7 +151,7 @@ class TestScript(unittest.TestCase):
         with open(os.path.join(ROOT, exe.TEMPLATE), encoding='utf-8') as f:
             current = f.read()
         self.assertEqual(current, exe.template_text(),
-                         'tools/exe/popt_auto_py_to_exe.json is out of date: python tools/exe_hiddenimports.py --write')
+                         'doc/exe/popt_auto_py_to_exe.json is out of date: python tools/exe_hiddenimports.py --write')
 
     def test_template_shape(self):
         cfg = exe.auto_py_to_exe_config(sep=';')

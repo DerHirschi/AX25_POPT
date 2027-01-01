@@ -104,7 +104,8 @@ class GuiIcons:
         self.fwd_q_flag_icons.update(
             {
                 'SW': self.fwd_q_flag_icons['S='],
-                'EO': self.fwd_q_flag_icons['EE']
+                'EO': self.fwd_q_flag_icons['EE'],
+                'EL': self.fwd_q_flag_icons['EE'],
             }
         )
         logger.info("GuiIcons: Init Icon Tabs. Done")

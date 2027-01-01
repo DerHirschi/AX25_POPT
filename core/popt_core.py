@@ -36,6 +36,7 @@ from core.ui_port import cfg_port
 from core.ui_port.clients import ClientRegistry
 from core.ui_port.queries import Snapshots
 from core.ui_port.streams import ui_round as ui_streams_round
+from core.ui_port import history as ui_history
 from core.thread_manager import ThreadManager
 from poptGPIO import poptGPIO_main as _gpio_module
 from poptGPIO.poptGPIO_main import poptGPIO_main
@@ -165,6 +166,8 @@ class PoPTCore(object):
     ui_snapshots = None     # S2: snapshot queries, built in the core tasker round (core/ui_port/queries)
     ui_tasker_thread = None  # S2: the thread of the core tasker (job queries run there at once)
     _ui_cfg_detach = None   # S2: removes the cfg_changed listener from POPT_CFG
+    _cmdlog_detach = None   # PRIO 184 (rest c): removes the command log listener (core/cmdlog_ui_port)
+    _variant_detach = None  # PRIO 184 (rest b1): removes the text variant listener (core/text_variant_ui_port)
     _block_notify_detach = None     # CORE-105: removes the block list listener from POPT_CFG
     _mqtt = None            # PRIO 107: MQTT client (mqtt_client/service.py); class default for tests (__new__)
     _mqtt_detach = None     # PRIO 107: removes its mqtt_cfg listener from POPT_CFG
@@ -231,6 +234,12 @@ class PoPTCore(object):
         from core import block_notify
         self._block_notify_detach = block_notify.attach(POPT_CFG)     # CORE-105: blocked -> mail sessions end
         ui_areas.load()                 # S2: query/command modules of other areas (core/ui_port/areas.py)
+        # A12 / PRIO 169: QSO and monitor streams on from the start, the last run's history back (data/history)
+        ui_history.start(self)
+        from core import cmdlog_ui_port
+        self._cmdlog_detach = cmdlog_ui_port.attach(self.ui_events)    # PRIO 184 (rest c): the command log window
+        from core import text_variant_ui_port
+        self._variant_detach = text_variant_ui_port.attach(self.ui_events)     # PRIO 184 (rest b1): event text_variant
         from core.netgraph import live as net_live
         self.net_live = net_live.start_store(self)     # PRIO 101 D4: live edges (NETZ_LAGEBILD 4.3-4.5)
         self._attach_boxmail()          # R62b (DEV-BBS): the box mail hub, before the ports carry QSO data
@@ -547,6 +556,34 @@ class PoPTCore(object):
             logger.error(f"PH: release audit not written: {ex!r}")
         return True
 
+    def release_start_block_remote(self, rec) -> bool:
+        """ GCV-4 (KOORDINATION>CORE-270): the ports of --start-blocked released by a remote admin (ui_port
+            port.unblock_all with confirm, only with gui.remote_system) - as release_request_task, but its own audit
+            line 'ports_release_remote' and a notice (warn) at the core. True if the ports were released. """
+        if not self._start_block:
+            return False
+        from cfg.log_helpers import safe_text
+        account = safe_text(str(getattr(rec, 'account', '') or '?'), 12)
+        login = str(getattr(rec, 'id', '') or '')
+        self._start_block = False
+        self.port_manager.unblock_all_ports()
+        mode = '?'
+        try:
+            mode = str(self.get_security().incoming_mode())
+        except Exception as ex:     # noqa: the mode is only named
+            logger.error(f"PH: saved incoming mode unknown: {ex!r}")
+        logger.warning(f"PH: ports released remotely by {account} ({login}, remote GUI, --start-blocked); "
+                       f"saved incoming mode applies: {mode}")
+        try:
+            sec = self.get_security()
+            sec.audit('port', 'ports_release_remote', by=account, login=login, mode=mode, opened=(mode == 'allow'))
+            sec.notice('gui', 'ports_release_remote', severity='warn',
+                       text=f'Remote GUI: {account} released the ports held closed by --start-blocked '
+                            f'(incoming mode {mode})')
+        except Exception as ex:     # noqa: the audit never undoes the release
+            logger.error(f"PH: remote release audit not written: {ex!r}")
+        return True
+
     def request_restart(self, by: str = '', call: str = '') -> bool:
         """ Normal end (data saved) and a new start of PoPT afterwards (core/restart.py; as a systemd service the
             service manager starts it again). by: who asks ('prp', 'gui', ...), call: the station, for the audit.
@@ -615,6 +652,9 @@ class PoPTCore(object):
         # Own core tasker thread (no GUI): let it finish its loop before closing modules
         if self._core_tasker is not None:
             step('core tasker', self._core_tasker.stop, timeout=5)
+        sched = getattr(self, '_scheduled_tasker', None)
+        if hasattr(sched, 'stop_plot_export'):
+            step('plot export', sched.stop_plot_export, timeout=10.0)     # PRIO 184 rest e: a draw may end
         # PRIO 164 S3: one last block; from now on the sources write on their own (save paths below)
         if self._stat_batch is not None:
             step('statistics batch', stop_stat_batch, timeout=3.0)
@@ -629,6 +669,10 @@ class PoPTCore(object):
             step('ui snapshots', self.ui_snapshots.close)
         if self._ui_cfg_detach is not None:
             step('ui cfg listener', self._ui_cfg_detach)
+        if self._cmdlog_detach is not None:
+            step('command log listener', self._cmdlog_detach)
+        if self._variant_detach is not None:
+            step('text variant listener', self._variant_detach)
         if self._block_notify_detach is not None:
             step('block list listener', self._block_notify_detach)
         step('box mail hub', self._detach_boxmail)     # also after a half start (R62b): the tap is off then
@@ -679,6 +723,8 @@ class PoPTCore(object):
         # before 'save' and 'database'
         # P99: the last part records of the receive quality before the peer_params writer ends
         step('receive quality', stop_rx_quality)
+        # A12: after the ports - the end lines of the links that ended at the exit are in the history too
+        step('ui history', ui_history.stop, self, save=save)
         if self._peer_params_writer is not None:
             step('peer_params writer', stop_peer_params_writer, timeout=EXIT_FLUSH_S + 1.0, flush_s=EXIT_FLUSH_S)
         step('peer_params store', close_peer_params, self._peer_params)
@@ -1465,6 +1511,7 @@ class PoPTCore(object):
         parts['events'], mark = clock() - mark, clock()
         if self.ui_streams is not None:
             ui_streams_round(self)                  # S2: QSO buffers into the streams, qso_new / mon_new
+            ui_history.tick(self)                   # A12: a checkpoint every 15 min, only when something changed
         parts['streams'], mark = clock() - mark, clock()
         if self.ui_snapshots is not None:
             self.ui_snapshots.refresh()

@@ -32,7 +32,7 @@ PUBLIC_METHODS = [
     'bbs_check_mid_exists', 'bbs_count_active', 'bbs_del_fwdQ_by_FWDID', 'bbs_del_in_msg_by_BID',
     'bbs_del_in_msg_by_BID_list', 'bbs_del_old_pn_msg_by_call', 'bbs_del_out_msg_by_BID',
     'bbs_del_out_msg_by_BID_list', 'bbs_del_pn_in_msg_by_IDs', 'bbs_del_sv_msg_by_MID',
-    'bbs_fwd_paths_delete_older', 'bbs_get_MID',
+    'bbs_fwd_paths_delete_older', 'bbs_fwd_q_reoffer', 'bbs_fwd_q_tries', 'bbs_get_MID',
     'bbs_get_bl_msg_Tab_for_CLI', 'bbs_get_bl_msg_Tab_for_GUI', 'bbs_get_bl_msg_by_msg_id',
     'bbs_get_bl_msg_for_GUI', 'bbs_get_fwdPaths', 'bbs_get_fwdPaths_lowHop', 'bbs_get_fwdPaths_mostCurrent',
     'fwd_paths_migrate_columns',
@@ -70,7 +70,7 @@ PUBLIC_METHODS = [
     'gb_total',
     'bbs_in_paths_page', 'bbs_net_edges_since', 'bbs_net_edges_upsert', 'bbs_net_hint_get', 'bbs_net_hint_set',
     'bbs_net_hints', 'bbs_net_node_upsert', 'bbs_net_nodes', 'bbs_net_origins_since', 'bbs_net_origins_upsert',
-    'bbs_net_prune', 'bbs_fwd_q_move', 'bbs_db_size', 'bbs_hold_apply', 'bbs_hold_by_bid', 'bbs_hold_counts', 'bbs_hold_get', 'bbs_hold_list',
+    'bbs_net_prune', 'bbs_fwd_q_move', 'bbs_db_size', 'bbs_hold_apply', 'bbs_hold_by_bid', 'bbs_hold_by_hand', 'bbs_hold_counts', 'bbs_hold_get', 'bbs_hold_list',
     'bbs_hold_log_list', 'bbs_hold_log_prune', 'bbs_trash_apply', 'mysql_check', 'mysql_export',
     'start_checkpointer', 'stop_checkpointer', 'wal_checkpoint', 'wal_checkpoint_stats', 'wal_pace',
     'db_state', 'add_state_listener', 'remove_state_listener',     # L2: state of the connection for the user
@@ -258,7 +258,8 @@ class TestWrites(unittest.TestCase):
     def test_insert_msg_fm_fwd(self):
         self.assertTrue(self.db.bbs_insert_msg_fm_fwd(dict(FWD_MSG)))
         row = self.one("SELECT MSGID, BID, to_call, size, msg, header, flag, typ, new FROM pms_in_msg WHERE BID='F1'")
-        self.assertEqual(row, (9, 'F1', OWN, 12, b'line1\nline2', b'R:261219/0500Z\n', 'IN', 'P', 1))
+        # GCV-68: stored with CR line ends (before CR LF became LF)
+        self.assertEqual(row, (9, 'F1', OWN, 12, b'line1\rline2', b'R:261219/0500Z\r', 'IN', 'P', 1))
 
     def test_insert_msg_fm_fwd_rejects(self):
         for key, value in (('bid_mid', ''), ('message_size', 'x'), ('message_type', 'X'), ('receiver', '')):

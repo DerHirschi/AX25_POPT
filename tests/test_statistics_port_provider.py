@@ -99,7 +99,8 @@ class TestPortProvider(unittest.TestCase):
         self.assertEqual(by_type['I'][1:3], [7, 700])
         self.assertEqual(by_type['UI'][1:3], [9, 350])
         self.assertEqual(by_type['I'][4], 100.0)                           # average size
-        self.assertEqual(tab.total[1], 18)
+        # WEB-76: labelled, the sums of the columns (the fixture's type counters add up to 21, N_pack to 18)
+        self.assertEqual(tab.total[:3], ['Total', 21, sum(r[2] for r in tab.rows)])
 
     def test_ports_table_header_is_not_tx(self):
         tab = self.prov.table('ports', T, T + 3 * 3600)
@@ -202,7 +203,7 @@ class TestPortKinds(unittest.TestCase):
         tab = self.prov.table('port_kinds', T, self.now)
         self.assertEqual(tab.rows, [['stat_kind_radio', 1, 10, 1, 1, 2],
                                     ['stat_kind_ip', 2, 5, 2, 1, 2]])
-        self.assertEqual(tab.total, ['', 3, 15, 3, 2, 3])            # MD2BBB on both sides counts once
+        self.assertEqual(tab.total, ['Total', 3, 15, 3, 2, 3])       # MD2BBB on both sides counts once
 
     def test_kind_of_port_types(self):
         for typ in ('KISSSER', 'kisstcp', '6PACK', 'AX25KERNEL', 'AGWPE-TCP', 'MESHTASTIC', 'MESHCORE'):
@@ -233,7 +234,7 @@ class TestPortKinds(unittest.TestCase):
         del self.mh.get_conn_hist_range, self.mh.heard_calls_by_port
         tab = self.prov.table('port_kinds', T, self.now)
         self.assertEqual(tab.rows[0][3:], [None, None, None])
-        self.assertEqual(tab.total, ['', 3, 15, None, None, None])
+        self.assertEqual(tab.total, ['Total', 3, 15, None, None, None])
 
     def test_public_and_in_ports_view(self):
         tables = {t.id: t for t in self.prov.tables()}

@@ -40,7 +40,7 @@ from web.app import App, Request, Response, error_response, json_response, REASO
 from web.security_hook import WebSecurity
 from web.session import SessionStore, ip_group
 from web.static_files import load_area
-from web.web_cfg import clean_area_cfg, is_loopback, start_problem, uses_tls
+from web.web_cfg import clean_area_cfg, is_loopback, start_problem, sys_net, sys_plain, uses_tls
 
 METHODS = ('GET', 'HEAD', 'POST', 'DELETE')
 POLL_POSTS = frozenset(('/api/ui/query',))     # POST reads that may say X-Poll (System-Web W1, PRIO 100)
@@ -49,6 +49,25 @@ TICK_INTERVAL = 1.0                 # tick_hooks of the area APIs (converse: idl
 SECURITY_CHECK_INTERVAL = 5.0     # seconds between two checks of security.enabled
 FIRST_BYTE_TIMEOUT = 5.0          # seconds from accept to the first byte (R20b W-S2); head_timeout caps it
 SILENT_PER_IP = 2                 # connections of one IP that have not sent a byte yet (R20b W-S2)
+
+
+def proxy_said_https(headers) -> bool:
+    """ PRIO 100 W3-3: the trusted proxy says the client spoke https - exactly one X-Forwarded-Proto 'https', or
+    (without it) every proto= of Forwarded 'https'; nothing, both disagreeing or anything else: False (fail closed) """
+    try:
+        xfp = headers.get_all('X-Forwarded-Proto') or []
+        fwd = headers.get_all('Forwarded') or []
+    except Exception:       # noqa: BLE001 - headers of an odd kind: no https said
+        return False
+    protos = []
+    for value in xfp:
+        protos += [p.strip().lower() for p in str(value).split(',')]
+    for value in fwd:
+        for part in str(value).replace(',', ';').split(';'):
+            name, _, val = part.strip().partition('=')
+            if name.strip().lower() == 'proto':
+                protos.append(val.strip().strip('"').lower())
+    return bool(protos) and all(p == 'https' for p in protos)
 
 
 def _silent_limit(cfg: dict) -> int:
@@ -199,6 +218,8 @@ class AreaHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
             return False                    # security switched off at run time: no service (R18 S4)
         if not self.listener.security.admit(peer):
             return False
+        if not self.listener.source_ok(peer):
+            return False                    # PRIO 100 W3-2: System-Web 'home' takes private sources only
         cfg = self.listener.cfg
         if cfg['behind_proxy'] and not self.listener.security.is_trusted_proxy(peer):
             # behind a proxy only the proxy may connect - nobody past it in clear text (R18 S6)
@@ -509,6 +530,12 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
         if listener.refuse_proxy_headers and any(self.headers.get(name) is not None for name in PROXY_HEADERS):
             self._refuse(400, 'proxy_header', rx=rx)      # System-Web stage A: this computer only (SECURITY>WEB-15)
             return
+        if listener.proxy_https and not proxy_said_https(self.headers):
+            self._refuse(403, 'proxy_plain', rx=rx)       # PRIO 100 W3-3: System-Web behind a proxy only with TLS there
+            return
+        if listener.proxy_https and not listener.source_ok(self.ip):
+            self._refuse(403, 'source', rx=rx)            # W3-3: 'home' - the client behind the proxy, not the proxy
+            return
 
         body = b''
         if self.headers.get('Transfer-Encoding') is not None:      # also an empty one (R20b W-N2)
@@ -639,6 +666,18 @@ def key_open_to_others(path: str) -> bool:
     return bool(os.stat(path).st_mode & 0o077)
 
 
+def _loopback_host(host) -> bool:
+    """ the bind host is loopback only (localhost, 127.x, ::1); anything else or unreadable: no """
+    import ipaddress
+    text = str(host or '').strip().strip('[]').lower()
+    if text == 'localhost':
+        return True
+    try:
+        return ipaddress.ip_address(text).is_loopback
+    except ValueError:
+        return False
+
+
 class WebListener:
     """ One area: config, security service, sessions, routes, static files, server thread. """
     server_class = AreaHTTPServer
@@ -664,6 +703,13 @@ class WebListener:
         self.account_check = None          # callable(user, session data) -> bool, set by the area API (W-N5)
         self.recheck_every = SESSION_RECHECK  # seconds between two account checks of a session; 0 = every request
         self.refuse_proxy_headers = False   # True (System-Web stage A): a request with a proxy header -> 400
+        # PRIO 100 W3-2: the source filter of System-Web from its own config (web.sys.net), not from an area API -
+        # a listener without SysApi keeps it too; 'home': a public source is refused, 'public' without TLS: warned
+        net = sys_net(self.cfg) if area == 'sys' else 'off'
+        self.private_only = net == 'home'
+        self.plain_public = net == 'public' and sys_plain(self.cfg)
+        # W3-3: System-Web behind a reverse proxy - every request must come by https to the proxy (proxy_said_https)
+        self.proxy_https = area == 'sys' and net != 'off' and bool(self.cfg['behind_proxy'])
         self.host_status = 400              # answer to a Host header not on the list (gui listener: 403)
         self.chunked_status = 501           # answer to Transfer-Encoding (gui listener: 411, fern_gui.md §2)
         self._recheck_now = {}             # user -> monotonic time until every request rechecks (B10)
@@ -684,7 +730,9 @@ class WebListener:
             'Cross-Origin-Resource-Policy: same-origin',
             'Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()',
         ]
-        if uses_tls(self.cfg):
+        if uses_tls(self.cfg) and not _loopback_host(self.cfg.get('host')):
+            # PRIO 100 W3-1 review: no HSTS on a loopback bind - a browser keys HSTS by host name, not port, so
+            # https://localhost would force every plain http://localhost service (other listeners) to HTTPS
             self.security_headers.append('Strict-Transport-Security: max-age=31536000')
         self.app.route('GET', '/api/health', self._api_health)
         self.app.route('GET', '/api/session', self._api_session)
@@ -726,7 +774,11 @@ class WebListener:
             logger.error(f'Web {self.security.service}: not started: {problem}')
             return problem
         host, port = self.address
-        if not self.ssl_ctx and not is_loopback(host) and self.cfg['allow_plain']:
+        if self.area == 'sys' and not self.ssl_ctx and not is_loopback(host) and sys_net(self.cfg) != 'off':
+            logger.warning(f'Web {self.security.service}: !!! SYSTEM-WEB WITHOUT TLS on the network '
+                           f'(web.sys.net {sys_net(self.cfg)}): the SYSOP password and session go over the net in '
+                           f'clear text - anyone on the path can take over the station !!!')
+        elif not self.ssl_ctx and not is_loopback(host) and self.cfg['allow_plain']:
             if self.area == 'sys':
                 logger.warning(f'Web {self.security.service}: !!! SYSTEM-WEB WITHOUT TLS outside loopback '
                                f'(allow_plain): the SYSOP password and session go over the net in clear text - '
@@ -810,6 +862,28 @@ class WebListener:
                                f'new connections are refused until it is on again')
 
     # ------------------------------------------------------------------ checks
+    def source_ok(self, peer: str) -> bool:
+        """ PRIO 100 W3-2: loopback always; with private_only only private sources (core.security.private_source,
+        fail closed); plain_public: a public source gets in with a warning in the log (the audit at its login) """
+        if not (self.private_only or self.plain_public) or _loopback_host(peer):
+            return True
+        try:
+            from core.security.private_source import is_private_source
+            private = is_private_source(peer) is True
+        except Exception:       # noqa: BLE001 - no helper or any error: no private source (fail closed)
+            private = False
+        if private:
+            return True
+        if self.private_only:
+            log_throttled(logger, logging.WARNING, ('web_not_private', self.area),
+                          f'Web {self.area}: connection from the public address {mask_host(peer)} refused '
+                          f'(web.sys.net: home network only)')
+            return False
+        log_throttled(logger, logging.WARNING, ('web_plain_public', self.area),
+                      f'Web {self.area}: connection without TLS from the public address {mask_host(peer)} - password '
+                      f'and contents in clear text')
+        return True
+
     def _make_allowed_hosts(self, port: int) -> set:
         hosts = {f'{name}:{port}' for name in _host_names(self.cfg['host'])}
         for entry in self.cfg['allowed_hosts']:

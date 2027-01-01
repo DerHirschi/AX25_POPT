@@ -44,14 +44,16 @@ def normalize_call(text: str) -> str:
 
 
 def simple_call_check(call: str) -> bool:
-    """ AX.25 call with optional SSID 0..15 (used when no PoPT validator is given). """
-    base, _, ssid = call.partition('-')
+    """ AX.25 call with optional SSID 1..15 (used when no PoPT validator is given; '-0' is cut by normalize_call).
+    A '-' needs an SSID: 'MD3USR-' is no call (E12.65: the login took it, the virtual station could not send a
+    frame with it and the session hung); no leading zero ('-05') - the call must be the one sent on air. """
+    base, dash, ssid = call.partition('-')
     if not (1 <= len(base) <= 6) or not base.isalnum() or not base.isascii():
         return False
     if not any(char.isdigit() for char in base):
         return False
-    if ssid:
-        return ssid.isdigit() and 0 <= int(ssid) <= 15
+    if dash:
+        return ssid.isascii() and ssid.isdigit() and ssid == str(int(ssid)) and 1 <= int(ssid) <= 15
     return True
 
 
@@ -104,6 +106,7 @@ class LoginMachine:
         self._echo_hidden = False
         if self._decoder is not None:
             self._decoder.offer(OPT_ECHO, False)
+            self._decoder.offer(OPT_SGA, False)
         return wont_echo() + self._text('\r')
 
     def _close(self, reason: str, message: str) -> bytes:

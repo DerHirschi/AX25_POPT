@@ -19,4 +19,4 @@ broche d'un autre port. Si elle est prise au démarrage malgré tout, le port
 utilise les lignes DCD de Dire Wolf ; le centre de sécurité nomme port,
 broche et raison.
 Ne jamais mettre 5 V ou 12 V directement sur une broche : optocoupleur, voir
-le guide doc/direwolf_dcd_gpio.md.
+le guide doc/anleitungen/direwolf_dcd_gpio.md.

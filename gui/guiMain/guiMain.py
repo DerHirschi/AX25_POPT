@@ -17,6 +17,7 @@ from gui.guiMain.frames.guiMain_ChBtnFrame import ChBtnFrame
 from gui.guiMain.frames.guiMain_AlarmFrame import AlarmIconFrame
 from gui.guiMain.frames.guiMain_ConnStatusFrame import ConnStatusBar
 from gui.guiMain.frames.guiMain_MonFrame import MonitorFrame
+from gui.guiMain.frames.side_monitor import draw_mon_ports
 from gui.guiMain.remote_mon_buffer import RemoteMonBuffers
 from gui.guiMain.mon_freeze import MonitorFreeze
 from gui.guiMain.mon_history import MonHistory, frame_filter, replay_plan
@@ -26,8 +27,7 @@ from gui.guiMain.mon_filter_model import MonitorFilter, normalize_ports_off
 from gui.guiMain.mon_filter_host_model import KEYS as MON_FBAR_KEYS
 from gui.guiSplash import SplashController, StartSplash
 from gui.popt_logo import set_window_icon
-from gui.guiNewConnWin import trim_conn_history
-from gui.new_conn_model import clean_favs
+from gui.new_conn_lists import ConnLists
 from gui.guiMain.guiMain_ViewMode import ViewMode
 from gui.guiMain.guiMain_AlarmMixin import GuiAlarmMixin
 from gui.guiMain.mon_color_model import MonitorColors, CFG_KEY as MON_COLORS_CFG_KEY
@@ -64,6 +64,23 @@ def _askyesno(title, text, parent):
 
 
 class PoPT_GUI_Main(GuiAlarmMixin):
+    # R83 (user bug): the connect dialog's lists - read fresh, a change written at once (gui/new_conn_lists.py)
+    @property
+    def connect_favs(self) -> list:
+        return self.conn_lists.favs()
+
+    @connect_favs.setter
+    def connect_favs(self, favs):
+        self.conn_lists.set_favs(favs)
+
+    @property
+    def connect_history(self) -> dict:
+        return self.conn_lists.history()
+
+    @connect_history.setter
+    def connect_history(self, hist):
+        self.conn_lists.set_history(hist)
+
     def __init__(self, popt_handler, stop_request=None, core_boot=None, gui_only=None):
         setup_logging('gui')       # CONFIG-86 safety net: nothing when the start path did it (it should)
         # core.headless.ShutdownRequest (signals SIGTERM/SIGHUP/SIGINT, Windows console events) or None
@@ -95,6 +112,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         ###########################################
         xft_guard()                 # R53: old libXft and colour emoji (no-op when PoPT.main did it)
         self.main_win   = tk.Tk()
+        # R83 Mac-C: Tk on aqua took SIGINT/SIGTERM over just now (Tcl_Exit, abort) - PoPT's handlers again
+        if self._stop_request is not None and hasattr(self._stop_request, 'install_signals'):
+            self._stop_request.install_signals()
         self.main_win.report_callback_exception = tk_report_callback_exception
         # GUI-92: Cut/Copy/Paste/Select all on every text field and entry line (all windows)
         from gui.gui_classes import guiCL_text_menu
@@ -179,9 +199,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._start_splash.step('splash_start_win')
         #####################
         # Buffer
-        self.connect_history        = POPT_CFG.load_guiPARM_main().get('gui_parm_connect_history', {})
-        # PRIO 142 F3: the connect dialog's favourites (a list, at most 20, order by hand)
-        self.connect_favs           = list(POPT_CFG.load_guiPARM_main().get('gui_parm_connect_favs', []) or [])
+        # PRIO 142 F3 / R83 (user bug): the connect dialog's favourites and history are the station's - locally
+        # the core's config, in the remote GUI the remote station's (connect_favs / connect_history below)
+        self.conn_lists             = ConnLists(self)
         self._remote_mon_pack_buff  = RemoteMonBuffers()   # G3: bounded per UID and in UIDs
         #####################
         # GUI VARS
@@ -225,6 +245,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.mon_dec_hex_var        = tk.BooleanVar(self.main_win)
         self.mon_prp_dec_var        = tk.StringVar(self.main_win)
         self.mon_port_on_vars       = {}
+        self.mon_locked             = False     # A12: this remote login has no monitor (monitor_locked)
+        self._mon_ports_off         = set()     # GCV-21: the stored 'monitor off', also of ports not known yet
         self.mon_history            = MonHistory()      # PRIO 111: raw frames + system lines, text and table
         self._mon_redraw_after      = None
         # the configured ports, also those that did not open at the start (device unplugged): their stored
@@ -420,6 +442,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         # S2 (order 3): QSO and monitor as streams of the UI client, read on the collector's qso_new / mon_new
         from gui.guiMain.ui_streams_tk import StreamReader
         self.ui_streams = StreamReader(self)
+        # A12 / PRIO 169 b: the pre-write text of a channel is shared through the core (pre.get / pre.set)
+        from gui.guiMain.pre_share import PreShare
+        self.pre_share = PreShare(self)
         # set GUI Var to Port Handler
         self.core_boot.attach(self)
         # R71: a window on a station far away shows that connection in the status line (None for the local core)
@@ -441,8 +466,13 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         # LOOP LOOP LOOP
         self.main_win.after(GUI_TASKER_NOT_BURN_DELAY, self._GuiTasker.tasker)
         logger.info(self._logTag + 'Init Done')
-        logger.info(self._logTag + "Unblocking Ports")
-        core_call(self, 'port.unblock_all')                 # S2: runs in the first core round
+        if getattr(self.core_boot, 'closes_station', True):
+            logger.info(self._logTag + "Unblocking Ports")
+            core_call(self, 'port.unblock_all')             # S2: runs in the first core round
+        else:
+            # GCV-4 (KOORDINATION>CORE-270): a remote window never releases the station's ports by itself (nor the
+            # start block of --start-blocked) - that stays the station's (console --release-ports, its own GUI)
+            logger.info(self._logTag + "Remote window: ports of the station left as they are")
         logger.info(self._logTag + 'Start Tasker')
         self.main_win.mainloop()
 
@@ -594,7 +624,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         guiCfg['gui_cfg_mon_dec_hex']       = bool(self.mon_dec_hex_var.get())
         guiCfg['gui_cfg_mon_prp_dec']       = str(self.mon_prp_dec_var.get())
         guiCfg['gui_cfg_mon_dec_distance']  = bool(self.mon_dec_dist_var.get())
-        guiCfg['gui_cfg_mon_ports_off']     = [p for p, var in self.mon_port_on_vars.items() if not var.get()]
+        guiCfg['gui_cfg_mon_ports_off']     = self._mon_ports_off_now()
         guiCfg['gui_cfg_mon_filter']        = self.mon_filter.to_config()
         if hasattr(getattr(self, 'monFrame', None), 'filter_host'):
             self.monFrame.filter_host.save(guiCfg)      # GUI-79: quick filter open/closed
@@ -616,8 +646,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         guiCfg['gui_parm_text_size']        = int(self.text_size)
         guiCfg['gui_parm_ax25_details_open'] = bool(getattr(self.AX25StatusBar, 'details_open', False))
         guiCfg[DETAILS_ENABLED_KEY] = bool(self.setting_ax25_details.get())
-        guiCfg['gui_parm_connect_history']  = trim_conn_history(dict(self.connect_history))   # cleanup 13g
-        guiCfg['gui_parm_connect_favs']     = clean_favs(getattr(self, 'connect_favs', []))       # PRIO 142
+        # gui_parm_connect_history / _favs (cleanup 13g, PRIO 142): R83 written at each change (conn_lists), never
+        # here - in the remote GUI they are the remote station's and must not go into this computer's config
         # guiCfg['gui_cfg_locator'] = str(self.own_loc)
         # guiCfg['gui_cfg_qth'] = str(self.own_qth)
         gui_cfg_set(self, 'gui_main_parm', guiCfg)
@@ -699,7 +729,10 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.mon_dec_aprs_var.set(guiCfg.get('gui_cfg_mon_dec_aprs', True))
         self.mon_aprs_sym_var.set(guiCfg.get('gui_cfg_mon_aprs_sym', True) is not False)
         # G4: monitor port on/off and filter (stored since G4; before: all ports on after a restart)
-        for port_id in normalize_ports_off(guiCfg.get('gui_cfg_mon_ports_off', []), self.mon_port_on_vars):
+        # GCV-21: kept also for ports not known yet (remote GUI before the port mirror came): their variable is made
+        # 'off' when the port comes (mon_port_on_var)
+        self._mon_ports_off = set(normalize_ports_off(guiCfg.get('gui_cfg_mon_ports_off', [])))
+        for port_id in self._mon_ports_off & set(self.mon_port_on_vars):
             self.mon_port_on_vars[port_id].set(False)
         self.mon_filter = MonitorFilter(guiCfg.get('gui_cfg_mon_filter', {}))
         if hasattr(self, 'view_mode'):
@@ -871,6 +904,10 @@ class PoPT_GUI_Main(GuiAlarmMixin):
 
         self.monFrame.pack(fill='both', expand=True)
         self.mon_tree_frame.pack(fill='both', expand=True)
+        self.apply_text_wrap()      # PRIO 184 (rest a): the line wrap switches of this GUI
+        self.apply_date_fmt()       # PRIO 184 (rest d): the date format of the GUI
+        from gui.guiMain import sysop_active
+        self.sysop_active = sysop_active.attach(self)   # PRIO 184 (rest b2): key/mouse -> text.sysop_active (AFK)
 
         self._mon_pw.add(self.monFrame, weight=1)
         self._mon_pw.add(self.mon_tree_frame, weight=0)
@@ -892,7 +929,29 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         True only when the whole main window was drawn again: either of its two views answering True releases it """
         if {'stat_cfgs', 'port_cfgs'} & set(areas):
             self.set_text_tags()
+        if 'port_cfgs' in areas:
+            self.mon_ports_changed()
         return False
+
+    def mon_ports_changed(self):
+        """ GCV-21 (Testwache, remote GUI): the port mirror came or changed - every configured port has its monitor
+        on/off variable (a stored 'off' kept) and the port check boxes of the monitor filter are drawn again """
+        for port_id in sorted(set(mirror_of(self).get_port_CFGs())):
+            self.mon_port_on_var(port_id)
+        for side in (getattr(self, 'tabbed_sideFrame', None), getattr(self, 'tabbed_sideFrame2', None)):
+            if side is not None and hasattr(side, '_mon_port_box'):
+                draw_mon_ports(side, sorted(self.mon_port_on_vars))
+
+    def _mon_ports_off_now(self) -> list:
+        """ the ports with monitor off, to be stored. GCV-21: without the port mirror (remote GUI, not read yet) a
+        stored 'off' of a port without a variable is written back as it was, never dropped; with it as before: the
+        configured ports (a deleted port loses its entry) """
+        off = {port_id for port_id, var in self.mon_port_on_vars.items() if not var.get()}
+        unread = getattr(mirror_of(self), 'unread', None)          # a stand-in config of a test may lack it
+        if callable(unread) and unread(['port_cfgs']):
+            off |= self._mon_ports_off - set(self.mon_port_on_vars)
+        self._mon_ports_off = off
+        return sorted(off)
 
     # Text Tags
     def set_text_tags(self):
@@ -1031,6 +1090,49 @@ class PoPT_GUI_Main(GuiAlarmMixin):
     def sysMsg_to_qso(self, data: str, ch_index):
         self._GuiTasker.add_tasker_q(self.qso_frame.sysMsg_to_qso_task, (data, ch_index))
 
+    text_variant_seq = 0        # PRIO 184 (rest b1): counts the events text_variant (side_global asks again)
+
+    # A12 / PRIO 169 b: hooks of gui/guiMain/pre_share.PreShare (the field: frames/guiMain_PreTxtFrame.py)
+    def pre_text(self, ch_id):
+        return self._pre_txt_frame.pre_text(ch_id)
+
+    def pre_apply(self, ch_id, text, sent):
+        self._pre_txt_frame.pre_apply(ch_id, text, sent)
+
+    def pre_hint(self, ch_id, by):
+        self._pre_txt_frame.pre_hint(ch_id, by)
+
+    def pre_note(self, ch_id, length):
+        self._pre_txt_frame.pre_note(ch_id, length)
+
+    def pre_focused(self, ch_id) -> bool:
+        return self._pre_txt_frame.pre_focused(ch_id)
+
+    def pre_local_channels(self) -> list:
+        """ channels whose own copy (gui_channel_vars) still has a text from before A12 """
+        return [ch for ch, ch_var in dict(self.channel_vars).items()
+                if ch and str(getattr(ch_var, 'input_win', '') or '').strip()]
+
+    def qso_from_core(self):
+        """ A12: the stream reader got the core's history index - the QSO windows start empty """
+        self.qso_frame.qso_from_core()
+
+    def pre_changed(self, ch_id=None, rev=0, by=''):
+        """ UI event pre_changed: another GUI wrote the channel's pre-write text """
+        share = getattr(self, 'pre_share', None)
+        if share is not None:
+            share.changed(ch_id, rev, by)
+
+    def text_variant_changed(self, _call=''):
+        """ UI event text_variant: the global tab of the side frame asks text.variants again in its next round """
+        self.text_variant_seq += 1
+
+    def charset_auto(self, call='', enc=''):
+        """ GCV-55: UI event charset_auto - a short note in the lower status bar (ConnStatusBar), no dialog """
+        bar = getattr(self, 'ConnStatusBar', None)
+        if bar is not None and call and enc:
+            self._GuiTasker.add_tasker_q(bar.show_charset_note, (str(call), str(enc)))
+
     def set_peer_ansi(self, ch_id=None, uid='', gen=None):
         """ R82 (CORE>GUI-2-14, cli_station_ident_login.md 2.5): UI event peer_ansi - the peer of the channel shows
         ANSI (A in its {..}, user DB 'yes'): the channel's ANSI display goes on, once per connection. Only while
@@ -1116,6 +1218,24 @@ class PoPT_GUI_Main(GuiAlarmMixin):
             if table:
                 self.monitor_tree_update(table)
         self._GuiTasker.add_tasker_q(self.monFrame.monitor_resume_task, mark, False)
+
+    def monitor_locked(self, locked: bool):
+        """ A12 (GUI-2-178, the GUI tasker when it changes): this remote login has no monitor (operator / viewer) -
+            one monitor line, the side tab's filter line, every station monitor's status line; open again: they go """
+        self.mon_locked = bool(locked)
+        lang = POPT_CFG.get_guiCFG_language()
+        if locked:
+            self.sysMsg_to_monitor(get_strTab('mon_admin_only', lang))
+        self._update_mon_filter_views()
+        tm = getattr(self, 'toplevel_manager', None)
+        for win in list(getattr(tm, 'station_monitors', {}).values()):
+            fnc = getattr(win, 'show_monitor_locked', None)
+            if callable(fnc):
+                fnc(self.mon_locked)
+
+    def monitor_lost(self, count: int):
+        """ A12: entries the core's monitor ring dropped (it was full) - one line, no error """
+        self.sysMsg_to_monitor(get_strTab('mon_ring_lost', POPT_CFG.get_guiCFG_language()).format(int(count)))
 
     def sysMsg_to_monitor(self, var: str):
         self.splash_line(var)                   # GUI-71: shown while the exit splash is open
@@ -1229,6 +1349,28 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         bar = getattr(self, 'AX25StatusBar', None)
         if bar is not None and hasattr(bar, 'set_details_enabled'):
             bar.set_details_enabled(bool(self.setting_ax25_details.get()))
+
+    def apply_date_fmt(self):
+        """ PRIO 184 (rest d): the date format of the station's config (unit_cfg; a remote GUI: of the core it is
+        logged in to, through its mirror) - what the GUI shows from now on """
+        from cfg.units import get_unit_cfg
+        import fnc.date_fmt as date_fmt
+        from gui.guiMain.ui_access import mirror_of
+        try:
+            date_fmt.set_style(get_unit_cfg(mirror_of(self)).get('date_fmt'))
+        except Exception as ex:     # noqa: BLE001 - unreadable: German, as before
+            logger.warning(f'GUI-Main: date format not read ({type(ex).__name__})')
+            date_fmt.set_style('de')
+
+    def apply_text_wrap(self):
+        """ PRIO 184 (rest a): QSO and monitor take the line wrap switches (start, settings saved); the menu shows
+        them """
+        from gui.guiMain.frames import text_wrap
+        text_wrap.load(self)
+        text_wrap.apply(self)
+        follow = getattr(getattr(self, '_guiUtils', None), 'wrap_vars_follow', None)
+        if follow is not None:
+            follow()
 
     def apply_text_font(self):
         """ sketch 22.12.: the text windows take the font of the GUI settings at once """
@@ -1349,6 +1491,42 @@ class PoPT_GUI_Main(GuiAlarmMixin):
                                   message=self._getTabStr(ask),
                                   parent=self.main_win):
             chan_call(self, 'chan.disconnect_all')
+
+    def open_sysop_msg(self):
+        """ PRIO 184 (a): the dialog 'Message to all channels' (one window; gui/guiMain/sysop_msg) """
+        win = getattr(self, '_sysop_msg_win', None)
+        if win is not None:
+            try:
+                win.lift()
+                win.refresh()
+                return win
+            except tk.TclError:
+                pass                    # gone with its parent
+        from gui.guiMain.sysop_msg import SysopMsgDialog
+        self._sysop_msg_win = SysopMsgDialog(self, self._getTabStr)
+        return self._sysop_msg_win
+
+    def sysop_msg_closed(self):
+        self._sysop_msg_win = None
+
+    def open_port_release(self):
+        """ R83 GCV-4: the warning dialog 'Release ports (start block)' of a remote window (one window;
+        gui/remote_connect/port_release) - nothing for a role without the release (the entry is grey then) """
+        from gui.remote_connect.port_release import PortReleaseDialog, allowed
+        win = getattr(self, '_port_release_win', None)
+        if win is not None:
+            try:
+                win.lift()
+                return win
+            except tk.TclError:
+                pass                    # gone with its parent
+        if allowed(self) != (True, True):
+            return None
+        self._port_release_win = PortReleaseDialog(self, self._getTabStr)
+        return self._port_release_win
+
+    def port_release_closed(self):
+        self._port_release_win = None
 
     # DISCO ENDE
     def kaffee(self):
@@ -1471,6 +1649,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.on_channel_status_change()
 
     def _ch_btn_clk(self, ind: int):
+        share = getattr(self, 'pre_share', None)
+        if share is not None:
+            share.flush(int(self.channel_index or 0))   # A12 b: typed and not written yet: now, before the switch
         old_ch_vars = self.get_ch_var(ch_index=int(self.channel_index))
         old_ch_vars.input_win       = self.inp_txt.get('1.0', tk.END)
         old_ch_vars.input_win_tags  = get_all_tags(self.inp_txt)
@@ -1479,6 +1660,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         old_ch_vars.input_win_cursor_index = self.inp_txt.index(tk.INSERT)
         self.channel_index = int(ind)
         self.update_qso_Vars()
+        if share is not None:
+            share.show(self.channel_index)              # A12 b: the channel's text of the core (another GUI)
+            self._pre_txt_frame.show_hint_of(self.channel_index)
         self.ch_status_update()
         self.conn_btn_update()
         self._reset_noty_bell()
@@ -1489,6 +1673,14 @@ class PoPT_GUI_Main(GuiAlarmMixin):
             focus.soon()
 
     # =====================================
+    def snapshot_came(self, name: str):
+        """ GCV-27 (ui_access, remote GUI): a snapshot fetched without waiting came with a new value - 'channels'
+            draws the channel buttons and the status parts again (they read it at the status event, then the held
+            old one). GCV-39 (CORE-502, x10): channel_states too - the button reads both; a late answer of it
+            (disconnect: channels v4, channel_states v6) was drawn at the next connection event only """
+        if name in ('channels', 'channel_states'):
+            self.ch_status_update()
+
     def ch_status_update(self):
         """ Triggerd when Connection Status has changed (Conn-accept, -end, -resset)"""
         tasker = getattr(self, '_GuiTasker', None)
@@ -1611,7 +1803,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         every port at the start) - before, its frames were dropped with an ERROR each until a restart """
         var = self.mon_port_on_vars.get(port_id)
         if var is None:
-            var = tk.BooleanVar(self.main_win, value=True)
+            var = tk.BooleanVar(self.main_win, value=port_id not in getattr(self, '_mon_ports_off', ()))   # GCV-21
             var.trace_add('write', lambda *_a: self.request_mon_redraw())     # PRIO 111: the history too
             self.mon_port_on_vars[port_id] = var
         return var

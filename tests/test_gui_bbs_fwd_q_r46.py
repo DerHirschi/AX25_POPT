@@ -62,13 +62,13 @@ class TestFwdQueueR46(unittest.TestCase):
         import ax25.ax25_util.mh_ui_port  # noqa: F401  (R56: the window reads the history only by mh.conn_hist)
         self.world.core.get_mh = lambda: self.mh
         for patch in (mock.patch.object(POPT_CFG, 'get_guiCFG_language', lambda: 0),
-                      mock.patch('gui.bbs_gui.guiBBS_fwd_q.BBS_fwd_Q.tasker', lambda _self: None),
+                      mock.patch('tests.bbs_fwdq_window.FwdQWindow.tasker', lambda _self: None),
                       # the old way: the MagicMock root's collector takes tickets and never answers (R71: the
                       # query_async way is tested in test_gui_bbs_async_snap_r71 with a real collector)
                       mock.patch('gui.bbs_gui.bbs_async_snap._async_ok', lambda _o: False)):
             patch.start()
             self.addCleanup(patch.stop)
-        from gui.bbs_gui.guiBBS_fwd_q import BBS_fwd_Q
+        from tests.bbs_fwdq_window import FwdQWindow as BBS_fwd_Q
         self.win = BBS_fwd_Q(self.root_win)
         self.addCleanup(self.win.destroy)
         self.win.update()
@@ -124,7 +124,7 @@ class TestFwdQueueR46(unittest.TestCase):
 
     def test_ports_partners_and_resets_through_the_facade(self):
         """ S2 order 6: port block and partner counters from bbs.fwd_q_state; the reset buttons are commands """
-        from gui.bbs_gui.guiBBS_fwd_q import BBS_fwd_Q
+        from tests.bbs_fwdq_window import FwdQWindow as BBS_fwd_Q
         bbs = mock.MagicMock()
         bbs.get_fwdPort_vars.return_value = {1: {'block_timer': 0, 'block_byte_c': 2048,
                                                  'block_fwd_tasks': ['a', 'b']}}

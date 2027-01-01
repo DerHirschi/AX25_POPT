@@ -272,7 +272,23 @@ Hub-Thread über hub.cached('suggestions', '', force=, with_hidden=, rev=).
     Basis ändert. Abgelaufene Einträge fallen weg, höchstens 2000.
     Gespeichert wird in route_audit_cfg['hidden'] (POPT_CFG; ohne den
     Schlüssel nur im Speicher).
-  - Ergebnis: {'time', 'open', 'hidden' (mit with_hidden), 'counts'}.
+  - Geklärt (KOORDINATION>BBS-296, Nutzer): {id: [markiert, Vorfall,
+    basis-Signatur]} ohne Frist, höchstens 2000, gespeichert in
+    route_audit_cfg['resolved'] (Laufzeitzustand wie 'hidden', keine
+    Migration). Ein geklärter Vorschlag kommt wieder, wenn sich seine Basis
+    ändert oder ein Vorfall NEUER ist als der beim Markieren gemerkte
+    (ohne gemerkten: neuer als die Markierung). Vorfall je Regel
+    (Suggestion.incident): last, sonst der neueste Beleg (evidence), sonst
+    since; B3 setzt last = der neueste Pfad mit der Schleife (since bleibt
+    der älteste). Ein alter Pfad, der nur neu eingelesen wird, ändert
+    nichts: lastUpdate geht nie zurück und wird dadurch nicht neuer. Eine
+    Regel ohne Zeit (keine) kommt nur mit neuer Basis wieder.
+    Geklärte sind weder offen noch ausgeblendet, zählen nicht (counts,
+    Kachel, Navigation) und gehen nie in einen Bericht (sysop_report liest
+    'open'). Fassade routeaudit.resolve(id) (offen oder ausgeblendet) und
+    routeaudit.unresolve(id), admin, lokal, protokolliert.
+  - Ergebnis: {'time', 'open', 'hidden' (mit with_hidden), 'resolved'
+    (mit with_resolved), 'counts'}.
   - get_engine(hub) legt die Engine beim ersten Gebrauch an
     (hub.route_audit).
 
@@ -282,6 +298,10 @@ Fenster: Navigationseintrag „Vorschläge (n)“ nach den Anbietern.
   - Unter der Tabelle Begründung, Nutzen und Risiko des gewählten
     Vorschlags, dazu der Knopf Ausblenden bzw. Wieder zeigen und das
     Häkchen „Ausgeblendete zeigen“. Hinweiszeile „nur Vorschläge“.
+  - Knopf „Als geklärt markieren“ bzw. „Nicht mehr geklärt“ (Tooltip:
+    ohne Frist, zurück bei neuem Vorfall), gleich im Rechtsklickmenü;
+    Häkchen „Geklärte zeigen“ (Zeile mit „(geklärt)“, grau). Ein geklärter
+    Vorschlag wird nicht ausgeblendet und nicht berichtet.
   - Kachel „offene Vorschläge“ in der Übersicht und im Bereich.
   - Kein Export, kein Hauptrahmen-Scroll.
 

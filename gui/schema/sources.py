@@ -144,7 +144,11 @@ class FacadeSource:
         if owner is not None:
             from gui.guiMain.ui_round import RoundQuery
             for name in ROUND_QUERIES:
-                self._rounds[name] = RoundQuery(owner, name, ask=(lambda n=name: self._ask(n)))
+                # A15 (N165, R83): the first read waits neither (no box until the answer, the next TICK draws it)
+                self._rounds[name] = RoundQuery(owner, name, ask=(lambda n=name: self._ask(n)),
+                                                first_async=self.FIRST_ASYNC)
+
+    FIRST_ASYNC = True              # A15; False: the first tick waits for its answers (tests of what follows them)
 
     def _ask(self, name):
         """ the waiting read (the client's query; raises when refused or not answered) """
@@ -196,6 +200,8 @@ class FacadeSource:
         return self._sec_cfg
 
     def __call__(self, sec_snap=None):
+        for rq in self._rounds.values():
+            rq.start()                  # A15: the first tick asks all three at once (no-op later)
         try:
             state = self._query('schema.state')
         except Exception as ex:     # noqa: BLE001 - refused (role) / core gone: the frame keeps its picture

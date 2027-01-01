@@ -6644,11 +6644,7 @@ _STAT = {
     'stat_m_sec_tx_blocked': ('Nicht gesendet (gesperrt)', 'Not sent (banned)', 'Niet verzonden (geblokkeerd)'),
     'stat_t_sec_kinds': ('Ereignisarten', 'Event kinds', 'Soorten gebeurtenissen'),
     'stat_t_sec_services': ('Dienste', 'Services', 'Diensten'),
-    'stat_t_sec_top_hosts': (
-        'Häufigste Hosts (maskiert)',
-        'Top hosts (masked)',
-        'Meest voorkomende hosts (gemaskeerd)',
-    ),
+    'stat_t_sec_top_hosts': ('Häufigste Hosts', 'Top hosts', 'Meest voorkomende hosts'),
     'stat_t_sec_ban_rules': ('Sperren je Regel', 'Bans per rule', 'Blokkades per regel'),
     'stat_t_sec_traffic': ('Traffic je Dienst (seit Start)', 'Traffic per service (since start)',
                            'Verkeer per dienst (sinds start)'),

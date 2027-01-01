@@ -22,6 +22,7 @@ from gui.settings.cfg_write import cfg_tx
 from gui.settings import net_inventory_model as nm
 from gui.settings.port_settings.common import STATE_SYMBOL, show_state, state_color
 from gui.settings.settings_base import SettingsTab
+from gui.gui_classes.guiCL_wrap import set_wrap
 
 SOURCES = tuple(key for key in SWITCHES if key != 'enabled')
 WATCH_MS = (300, 1500, 5000)    # state shown again after a reload (the core starts the inventory in a thread)
@@ -42,7 +43,7 @@ def follow_width(label):
         if width < 200:
             return                      # not laid out yet (Windows sends 1 px first): keep the wrap it has
         if abs(int(str(label.cget('wraplength')) or 0) - width) > 2:
-            label.configure(wraplength=width)
+            set_wrap(label, width, event.width)     # GUI-2-200: never swings
     label.bind('<Configure>', configure, add='+')
 
 class NetInventorySettings(SettingsTab):

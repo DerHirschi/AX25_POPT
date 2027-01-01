@@ -1,6 +1,8 @@
 import logging
 import threading
 import time
+from fnc.charset_detect import CharsetDetect, decide, sid_may_set, SRC_SID, norm as charset_norm, \
+    may_change as charset_may_change
 from core.ui_port.actor import running
 from cli.cli_send import send_cli
 from cli.cli_commands.cli_cmd_tnn import TALK_MAX
@@ -52,7 +54,7 @@ from cli import cli_prompt
 from cli import cli_winstop
 from cli.cli_commands.cli_cmd_alias import CliCmdAlias
 from cli.cli_help.registry import CliCmd, resolve_cmd
-from cli.cli_help.help_render import transliterate
+from cli.cli_help.help_render import transliterate_count
 from cli.cli_main.BaycomLoginServer import BaycomLoginServer
 from cli.cli_main.cliMain_StateManager import CliStateManager
 from cli.cli_main.cliMain_StrCmds import CliStrCommands
@@ -61,6 +63,7 @@ from fnc.ansi_strip import announce_peer_ansi
 from fnc.file_fnc import get_str_fm_file
 from fnc.str_fnc import get_time_delta, zeilenumbruch_lines, get_strTab, find_eol
 from fnc.ax25_fnc import validate_ax25Call
+from fnc.line_end import eol_border
 from cli.cli_call_ok import call_ok
 from cfg.logger_config import logger
 from cfg.log_helpers import Throttle, log_throttled
@@ -74,14 +77,15 @@ def split_cmd_line(data: bytes):
     for i, ch in enumerate(data):
         if ch in (13, 10):
             end = i + 1
-            if ch == 13 and data[end:end + 1] == b'\n':
-                end += 1
+            if data[end:end + 1] == (b'\n' if ch == 13 else b'\r'):
+                end += 1                # CR LF and LF CR: one line end (doc/protokolle/zeilenende.md)
             return data[:i], data[end:]
     return data, b''
 
 
-def split_frame_lines(data: bytes) -> list:
-    """ Lines of one frame, in order, each with its end of line (CR, LF or CRLF); empty lines left out.
+def split_frame_lines(data: bytes, keep_empty: bool = False) -> list:
+    """ Lines of one frame, in order, each with its end of line (CR, LF or CRLF); empty lines left out unless
+        keep_empty (the command state: an empty line is an input, zeilenende.md rule 3, TN83-4).
         A last piece without end of line is a line too (as before). [(line, rest after it), ...] """
     data = bytes(data)
     out, start, i, n = [], 0, 0, len(data)
@@ -89,9 +93,9 @@ def split_frame_lines(data: bytes) -> list:
         ch = data[i]
         if ch in (13, 10):
             end = i + 1
-            if ch == 13 and data[end:end + 1] == b'\n':
-                end += 1
-            if data[start:i].strip():
+            if data[end:end + 1] == (b'\n' if ch == 13 else b'\r'):
+                end += 1                # CR LF and LF CR: one line end (doc/protokolle/zeilenende.md)
+            if keep_empty or data[start:i].strip():
                 out.append((data[start:end], data[end:]))
             start = i = end
             continue
@@ -242,8 +246,9 @@ class DefaultCLI(object):
     service_cli   = True
     prefix        = b'//'
     # PRIO 25: several command lines in one frame run line by line (TNN). Only CLI types that
-    # switch it on (NODE); BOX (forward SID/FB lines) and MCAST stay as before until their owners agree.
+    # switch it on (NODE; BOX and MCAST since GCV-44, KOORDINATION>CORE-284: every CLI takes a frame line by line)
     split_frame_lines = False
+    split_frame_states = (1, 4)      # the states that split (4: an onward connect is set up, NODE)
     max_frame_lines   = CLI_MAX_FRAME_LINES
     sw_id         = ''
     can_sidestop  = True
@@ -341,6 +346,7 @@ class DefaultCLI(object):
         #self._cli_lang              = self._connection.cli_language
         self._encoding              = 'UTF-8', 'ignore'
         self._stat_identifier_str   = ''
+        self._charset_detect        = CharsetDetect()       # GCV-55: the first umlauts of the station decide
         if self._user_db_ent:
             self._encoding            = self._user_db_ent.Encoding, 'ignore'
             self._stat_identifier_str = self._user_db_ent.software_str
@@ -884,7 +890,12 @@ class DefaultCLI(object):
             # ret = zeilenumbruch_lines(ret)
             # characters the user encoding cannot show are spelled out (ä -> ae, chart block -> #)
             # instead of being dropped by 'ignore'; UTF-8 and CP437 stay unchanged
-            ret = transliterate(ret, self._encoding[0])
+            ret, unshown = transliterate_count(ret, self._encoding[0])
+            if unshown and not getattr(self, '_unshown_logged', False):
+                # GCV-91: once per connection, so a sysop sees why a station gets '?' (e.g. RU/UA texts in CP437)
+                self._unshown_logged = True
+                logger.info(f"CLI {self._to_call}: {unshown} character(s) not in its encoding "
+                            f"{self._encoding[0]} sent as '?' (ENC sets another one)")
             ret = ret.encode(self._encoding[0], self._encoding[1])
             ret = ret.replace(b'\n', b'\r')
         if all((
@@ -1389,9 +1400,13 @@ class DefaultCLI(object):
             # R82 (2.5): a peer with A switches the channel's ANSI display on (event peer_ansi, local and remote GUI)
             announce_peer_ansi(self._connection, getattr(self._port_handler, 'ui_events', None))
             if self.stat_identifier.txt_encoding is not None:
-                self._encoding = self.stat_identifier.txt_encoding, 'ignore'
-                if self._user_db_ent and not self.call_unproven():
-                    self._user_db_ent.Encoding = self.stat_identifier.txt_encoding
+                # GCV-55: the digit is a hint - never over a hand value, and a finding of the text wins
+                src = str(getattr(self._user_db_ent, 'encoding_src', '') or '')
+                if self._user_db_ent is None or sid_may_set(src):
+                    self._encoding = self.stat_identifier.txt_encoding, 'ignore'
+                    if self._user_db_ent and not self.call_unproven():
+                        self._user_db_ent.Encoding = self.stat_identifier.txt_encoding
+                        self._user_db_ent.encoding_src = SRC_SID
 
             # PRP-Remote
             if not quiet:
@@ -2092,9 +2107,23 @@ class DefaultCLI(object):
     ##############################################
     def cli_exec(self, inp=b''):
         """ Exec on RX """
-        data = bytes(inp)
+        # GCV-67 (zeilenende.md rule 4): a CR LF / LF CR cut by the frame border is ONE line end in every state -
+        # the line ran at its CR, the LF starting the next frame is dropped (before: an empty line, e.g. one more
+        # Return at the side stop, an empty title or line in a mail)
+        data, self._rx_eol_open = eol_border(self.__dict__.get('_rx_eol_open'), inp)
+        if inp and not data:
+            return
+        self._charset_feed(data)
         self._feed_banner(data)
-        if not self._splits_frame():
+        self._exec_frame(data)
+
+    def _exec_frame(self, data: bytes):
+        """ one frame (or the rest of one, GCV-78) to the CLI in its state now """
+        if self._prefix_lines(data):
+            return
+        if self._line_state_lines(data):
+            return
+        if not self._splits_frame(data):
             # a dialog started by a line before (SYS, connect ...) gets a held start of a line too
             data, self._node_line_buf, self._node_line_drop = self._node_line_buf + data, b'', False
             self._exec_input(data)
@@ -2102,11 +2131,14 @@ class DefaultCLI(object):
         data = self._complete_lines(data)
         if not data:
             return
-        lines = split_frame_lines(data)
+        # TN83-4 (Telnet hunt R83): an empty line in a frame is an input like an empty line in a frame of its own
+        # (the prompt; in state 4 the cancel of the connect) - before it was skipped, and whether a relayed empty
+        # line got its prompt depended on where the link cut the frames
+        lines = split_frame_lines(data, keep_empty=True)
         if not lines:
             self._exec_input(data)
             return
-        # PRIO 25 (TNN): several lines in one frame run line by line, in order, empty lines skipped
+        # PRIO 25 (TNN): several lines in one frame run line by line, in order
         for nr, (line, rest) in enumerate(lines):
             if nr >= self.max_frame_lines:
                 logger.debug(self._logTag + f"CLI: more than {self.max_frame_lines} lines in a frame, rest dropped")
@@ -2114,10 +2146,10 @@ class DefaultCLI(object):
                 return
             # CR, LF and CRLF alike: the command sees one CR (a CRLF client was 'unknown command')
             line = line.rstrip(b'\r\n') + b'\r' if line[-1:] in (b'\r', b'\n') else line
-            if self.state_index == 4:
+            if self.state_index == 4 and line.strip():
                 self._cancel_setup_and_run(line)
             else:
-                self._exec_input(line)
+                self._exec_input(line)      # an empty line in state 4: the plain cancel of _s4, as if alone
             new_cli = getattr(self._connection, 'cli', self)
             if self.state_index == 4 and self._crone_state_index != 100 and new_cli is self:
                 continue            # 'C ...' set up: the next line of the frame cancels it (TNN)
@@ -2133,6 +2165,9 @@ class DefaultCLI(object):
                 # the dialog in one piece, as before; never more commands
                 if rest and self._crone_state_index != 100 and self.state_index not in (4, 5):
                     self._exec_input(rest)
+                return
+            if rest and self._frame_whole(rest):
+                self._exec_input(rest)      # e.g. BOX: the line started a forward - the rest in one piece
                 return
 
     def _complete_lines(self, data: bytes) -> bytes:
@@ -2162,10 +2197,76 @@ class DefaultCLI(object):
         self._node_line_buf = tail
         return complete
 
-    def _splits_frame(self) -> bool:
+    def _splits_frame(self, data: bytes = b'') -> bool:
         """ Line by line only for a CLI without prefix that allows it, in the command state (1) and while an
             onward connect is set up (4): TNN waits for the end of line there too """
-        return self.split_frame_lines and not self.prefix and self.state_index in (1, 4)
+        return (self.split_frame_lines and not self.prefix and self.state_index in self.split_frame_states
+                and not self._frame_whole(data))
+
+    def _frame_whole(self, data: bytes) -> bool:
+        """ True: this input goes to the state in one piece, never line by line (BOX: forward partner, FWDNEG);
+            asked again before each further line of a frame with the rest """
+        return False
+
+    def _line_states(self) -> tuple:
+        """ GCV-78: the states in which every line of a frame is one input of its own: ACHAT (every typed line is one
+            APRS message, achat.txt; '//Q' ends the chat) """
+        chat = getattr(self, '_aprs_chat_cmds', None)
+        return (chat.own_state_id,) if chat is not None else ()
+
+    def _line_state_lines(self, data: bytes) -> bool:
+        """ GCV-78 (TESTWACHE>CORE-19, rest of GCV-44/48): in a line state (_line_states) the lines of one frame run
+            one by one - 'hallo' CR '//Q' CR was one message 'hallo //Q', the chat went on. Rule of 6c7094bdb: a
+            half line waits for its end (over the frame border), at most max_frame_lines lines per frame, empty
+            lines left out. A line that leaves the state (//Q) gives the rest of the frame to the state then (the
+            command state takes it line by line again). False: no line state, as before """
+        if self.state_index not in self._line_states():
+            return False
+        state = self.state_index
+        data = self._complete_lines(data)
+        if not data:
+            return True
+        for nr, (line, rest) in enumerate(split_frame_lines(data)):
+            if nr >= self.max_frame_lines:
+                logger.debug(self._logTag + f"CLI: more than {self.max_frame_lines} lines in a frame, rest dropped")
+                self.send_output(f'\r # Max. {self.max_frame_lines} lines per frame\r', env_vars=False)
+                return True
+            self._exec_input(line)
+            new_cli = getattr(self._connection, 'cli', self)
+            if new_cli is not self:
+                if rest and new_cli is not None:
+                    new_cli.cli_exec(rest)
+                return True
+            if self._crone_state_index == 100:
+                return True
+            if self.state_index != state:
+                if rest:
+                    self._exec_frame(rest)
+                return True
+        return True
+
+    def _prefix_lines(self, data: bytes) -> bool:
+        """ GCV-48 (KOORDINATION>CORE-284): a '//' CLI (user, sysop) in the command state runs every line of a
+            frame - '//NAME x' '//QTH y' '//LOC z' in one frame (PoPT's own //SI answer is such a frame) stored
+            the name only. Lines without the prefix are QSO text as before. A line that starts a dialog or
+            another CLI gets the rest of the frame unchanged, as the NODE does. False: one line only, as before """
+        if self.prefix != b'//' or self.state_index != 1:
+            return False
+        lines = split_frame_lines(data)
+        if len(lines) < 2 or not any(line.startswith(self.prefix) for line, _rest in lines):
+            return False
+        for line, rest in lines:
+            self._exec_input(line)
+            new_cli = getattr(self._connection, 'cli', self)
+            if new_cli is not self:
+                if rest and new_cli is not None:
+                    new_cli.cli_exec(rest)
+                return True
+            if self._crone_state_index == 100 or self.state_index != 1:
+                if rest and self._crone_state_index != 100:
+                    self._exec_input(rest)
+                return True
+        return True
 
     def _cancel_setup_and_run(self, line: bytes):
         """ NODE like TNN (TEST03 22.12., mitschnitte/tnn03_connect_pending*): a line while the onward connect
@@ -2179,6 +2280,39 @@ class DefaultCLI(object):
             self._exec_input(line)
         finally:
             self._quiet_unknown = False
+
+    def _charset_feed(self, data: bytes):
+        """ GCV-55 / GCV-64: the first umlauts of the station show its charset (fnc/charset_detect: UTF-8, CP437 or
+            Latin-1, only on a clear finding). The session takes it at once (this frame is read with it already);
+            the user DB entry too, unless the value was set by hand, is an old own value (src '' and not the
+            class default) or the call is only claimed. Unclear: nothing changes. A change goes as a short note to
+            the main window. Never raises: the command runs anyway. """
+        try:
+            if self._charset_detect.done:
+                return
+            found = self._charset_detect.feed(data)
+            if found is None:
+                return
+            ent = self._user_db_ent
+            if ent is not None:
+                src = str(getattr(ent, 'encoding_src', '') or '')
+                if not charset_may_change(src, ent.Encoding):
+                    return
+            if charset_norm(self._encoding[0]) != charset_norm(found):
+                self._encoding = found, self._encoding[1]
+            if ent is None or self.call_unproven():
+                return
+            res = decide(src, ent.Encoding, found)
+            if res is None:
+                return
+            changed = charset_norm(ent.Encoding) != charset_norm(res[0])
+            ent.Encoding, ent.encoding_src = res
+            if changed:
+                events = getattr(self._port_handler, 'ui_events', None)
+                if events is not None:
+                    events.publish('charset_auto', call=str(self._to_call_str), enc=str(res[0]))
+        except Exception as ex:     # noqa: BLE001  only the charset: the input is handled anyway
+            logger.error(f'{self._logTag}charset detection: {ex!r}')
 
     def _exec_input(self, data: bytes):
         self._raw_input = bytes(data)
@@ -2469,6 +2603,14 @@ class DefaultCLI(object):
         if self._raw_input in eol:
             self._send_out_sidestop(self._tx_buffer.buffer_get)
             return
+        if not self._raw_input.replace(eol, b''):
+            # GCV-43: Returns only, several in one frame (a terminal that joins the lines): one page each
+            # (op.txt "Return = nächste Seite") - they ran as an empty command before, the rest was dropped
+            for _ret in range(self._raw_input.count(eol)):
+                if self.state_index != 7 or self._tx_buffer.is_empty:
+                    break
+                self._send_out_sidestop(self._tx_buffer.buffer_get)
+            return
         if self._ss_state == 0:
             if self._raw_input.upper() == b'A' + eol:
                 self._tx_buffer.buffer_clear()
@@ -2488,13 +2630,20 @@ class DefaultCLI(object):
                 return
 
             if self._raw_input.upper().startswith(b'R'):
-                self._tx_buffer.buffer_clear()
-                self.change_cli_state(1)
-                self._last_line = b''
-                self._input = self._raw_input
-                self.send_output(self.exec_cmd(), env_vars=False)
-                self._last_line = self.new_last_line
+                self._run_at_the_stop()
                 return
+        # NB12.01: any other input (MH, SYS ...) was swallowed - it ends the page stop (the rest is dropped) and
+        # runs as a command, as R <nr> does
+        self._run_at_the_stop()
+
+    def _run_at_the_stop(self):
+        """ the page stop ends (the rest of the output dropped), the input runs as a command """
+        self._tx_buffer.buffer_clear()
+        self.change_cli_state(1)
+        self._last_line = b''
+        self._input = self._raw_input
+        self.send_output(self.exec_cmd(), env_vars=False)
+        self._last_line = self.new_last_line
 
     ########################################################
     # Crone States (called fm tasker)

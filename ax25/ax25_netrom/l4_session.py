@@ -1,9 +1,11 @@
 import itertools
 import time
+import threading
 from datetime import datetime
 
 from classes.CLbuffers import ByteArrayBuffer, ListBuffer
 from ax25.ax25_l3.ax25RTT import RTT
+from ax25.ax25_netrom.l4_setup import l4_uplink_in_setup
 from cfg.constant import CLI_TYP_NO_CLI, TAG_QSO_PRP_STATUS_RX, TAG_QSO_PRP_STATUS_TX
 from cfg.logger_config import LOG_BOOK, logger
 from cfg.log_helpers import fmt_logbook
@@ -12,9 +14,10 @@ from ax25.ax25_ft.ft_transport import ft_rx, ft_cron, ft_disconnected, l4_backlo
 from cfg.default_config import getNew_station_cfg
 from cfg.popt_config import POPT_CFG
 from core import auto_login_gate, qso_secret
-from core.boxmail.hub import boxmail_tap
+from core.boxmail.hub import boxmail_link_end, boxmail_tap
 from cli.conv_detect import conv_tap
 from fnc.ansi_strip import conn_text_out
+from fnc.str_fnc import conv_time_DE_str
 
 
 def _ch_of(conn) -> int:
@@ -130,6 +133,7 @@ class NetRomL4Session:
     """Minimal GUI/CLI-compatible NetRom L4 session adapter."""
 
     net_label = 'NET/ROM'      # shown in the channel's system messages
+    SEND_FROM_CLI = True       # cli_send: our CLI's answers set no onward connect expectation (GCV-76)
     ft_stepwise = True         # file transfers send in pieces (the circuit queue has no room for a file)
 
     def __init__(self, popt_handler, dest_call: str, own_call: str, port_id: int = -1, circuit=None,
@@ -181,6 +185,9 @@ class NetRomL4Session:
         self.is_link = False
         self.downlink = False                     # True: L4 circuit to an external local (L/L+) station
         self.cli_uplink = False                   # True: started by 'C <node>' in the node CLI of the linked user
+        self.connected_said = False               # on_netrom_connected ran ('*** Connected to' is out)
+        self._pre_connect_rx = bytearray()        # rx_to_link before that (worker thread): after the line
+        self._pre_connect_lock = threading.Lock()
         self.dest_alias = ''
         self.via_call = ''
         self.is_link_remote = False
@@ -338,6 +345,11 @@ class NetRomL4Session:
     def prp(self):
         return self._prp_remote
 
+    def is_prp_opt_id_in_tx_buff(self, opt_id: int):
+        """ as AX25Conn: the CLI's abort check (cliMain._check_abort_cmd) asks for a PRP CLI escape waiting to go
+        out - GCV-42: "A" at the box over the node (local link) raised AttributeError, no prompt came """
+        return self._prp_remote.is_prp_opt_id_in_tx_buff(opt_id)
+
     @property
     def requested_call(self) -> str:
         """ Like AX25Conn.requested_call: the destination our side asked for, '' when incoming """
@@ -468,7 +480,7 @@ class NetRomL4Session:
             return
         self._prp_remote.remote_monitor_update(ax25frame_conf)
 
-    def send_data(self, data: bytes, gui_echo=True, file_trans=False, use_prp=False):
+    def send_data(self, data: bytes, gui_echo=True, file_trans=False, use_prp=False, from_cli=False):
         if self._disconnected or not data or not isinstance(data, (bytes, bytearray)):
             return False
         data = bytes(data)
@@ -479,6 +491,7 @@ class NetRomL4Session:
             if not data:
                 return True
         self._link_holder_reset()
+        self._onward_tx(data, file_trans or from_cli)
         if use_prp and self._has_prp and self._prp_remote.prp_tx_esc_cli(data):
             if gui_echo:
                 no_eol = data.endswith(b'\n') or data.endswith(b'\r')
@@ -540,6 +553,14 @@ class NetRomL4Session:
         if (not data or not self.is_link or self.LINK_Connection is None or self.bbs_connection is not None
                 or self.ft_obj is not None or self._disconnected):
             return False
+        if getattr(self, 'cli_uplink', False) and not getattr(self, 'connected_said', True):
+            # live (v.100, KOORDINATION): the peer's greeting right after CONNECT ACK reached the user before
+            # '*** Connected to' - the 'connected' event waits in the core queue, these bytes went into the
+            # user's buffer at once. Until it ran they wait here; on_netrom_connected hands them on after the line
+            with self._pre_connect_lock:
+                if not self.connected_said:
+                    self._pre_connect_rx.extend(data)
+                    return True
         self.LINK_rx_buff.buffer_write(bytes(data))
         return True
 
@@ -562,18 +583,22 @@ class NetRomL4Session:
             # forward protocol, binary (LZHUF) included, and are passed on unchanged
             self.rx_buf_last_data = bytearray(data)
             self._bbs_rx.buffer_write(bytes(data))
+            self._onward_gap()
             return
         if ft_rx(self, data):
             # file transfer (header line or running transfer, as AX25Conn: before PRP and CLI; S7)
             self.rx_buf_last_data = bytearray()
+            self._onward_gap()
             return
         if self._has_prp:
             data = self._prp_remote.prp_rx(bytes(data))   # PRP-Frames heraus, Rest ist Text
             if not data:
+                self._onward_gap()
                 return
         self.rx_buf_last_data = bytearray(data)
         add_rx_raw(self, data)
         self._send_gui_QSO_rx(bytes(data))
+        self.onward_rx(bytes(data))
         if self.is_link and self.LINK_Connection is not None:
             # like AX25Conn._process_recv_data(): the partner pulls it in its _link_crone()
             self.LINK_rx_buff.buffer_write(bytes(data))
@@ -582,6 +607,59 @@ class NetRomL4Session:
         if getattr(self, '_disc_flush_until', None) is not None:
             return      # disconnect requested, last text still going out: no CLI answer to late input
         self.exec_cli(bytes(data))
+
+    # ------------------------------------------------------------------ onward connect (GCV-76)
+    def onward_operator(self) -> bool:
+        """ GCV-76 (live 31.12.): a session of a terminal channel our operator built (L4 'C <node>' of the GUI, a
+            local connect to the own node): the node's '[re]connected to' answers move the channel on, as on an
+            AX.25 link (fwd_connect, AX25Conn._set_dest_call_fm_data_inp). Not: an incoming session, a link of the
+            node (uplink of a user's 'C', bridge, L/L+ downlink: the text is the user's), the BBS forward over the
+            own node (onward_detect: LocalLinkSession._onward_rx) """
+        return (not self.is_incoming_conn and not self.is_link and self.cli_uplink is not True
+                and self.downlink is not True and getattr(self, 'onward_detect', False) is not True)
+
+    def _onward_tx(self, data: bytes, gap: bool):
+        if not self.onward_operator():
+            return
+        from ax25.ax25_l3.fwd_connect import fwd_state
+        if gap or self.bbs_connection is not None or self.pipe is not None:
+            fwd_state(self).note_tx_gap()   # our CLI's answer, forward or file data: no command (as AX25Conn)
+        else:
+            from ax25.ax25_l3.ax25Connection import onward_tx
+            onward_tx(self, data)
+
+    def _onward_gap(self):
+        if self.onward_operator():
+            from ax25.ax25_l3.fwd_connect import fwd_state
+            fwd_state(self).rx_gap()
+
+    def onward_rx(self, data: bytes) -> bool:
+        """ Core thread: the node's answer lines of the operator's session (onward_operator) """
+        if not self.onward_operator() or self.pipe is not None:
+            return False
+        from ax25.ax25_l3.ax25Connection import onward_rx
+        if not onward_rx(self, data):
+            return False
+        if hasattr(self, 'to_call_str_add'):
+            self.to_call_str_add = self.to_call_str     # LocalLinkSession: the channel's shown call
+        return True
+
+    def _set_user_db_ent(self):
+        """ the call taken from the node's answer (onward_rx): its user DB entry, as AX25Conn """
+        ent = self._userDB.get_entry(self.to_call_str)
+        if ent is None:
+            self.user_db_ent = _DummyUser()
+            return
+        self.user_db_ent = ent
+        ent.Connects += 1
+        self.last_connect = ent.last_conn
+        ent.last_conn = conv_time_DE_str()
+        self.set_distance()
+
+    def _reinit_cli(self):
+        """ onward_rx: the CLI for the new partner; never the SYS auto login (call_by_line, as AX25Conn) """
+        self._init_cli()
+        self.cli.change_cli_state(state=1)
 
     def exec_cli(self, inp=b''):
         if self.ft_obj or self.pipe or not self.cli_remote:
@@ -758,6 +836,19 @@ class NetRomL4Session:
             if getattr(user, 'cli', None) is not None or callable(getattr(user, 'request_cli_state', None)):
                 self._request_cli_state(user, 5)
             self.send_to_link(f'\r*** Connected to {self._dest_str()}\r'.encode('ASCII', 'ignore'))
+        NetRomL4Session._release_pre_connect(self)      # through the class: stand-ins of tests have no method
+
+    def _release_pre_connect(self):
+        """ the peer's bytes rx_to_link held before '*** Connected to' (worker): now, behind the line """
+        lock = getattr(self, '_pre_connect_lock', None)
+        if lock is None:                    # sessions built without __init__ (tests)
+            self.connected_said = True
+            return
+        with lock:
+            self.connected_said = True
+            held, self._pre_connect_rx = bytes(self._pre_connect_rx), bytearray()
+        if held and self.is_link and self.LINK_Connection is not None:
+            self.LINK_rx_buff.buffer_write(held)
 
     def _node_str(self, user) -> str:
         engine = self._get_engine()
@@ -795,6 +886,7 @@ class NetRomL4Session:
             return
         self._disconnected = True
         self.circuit = None
+        boxmail_link_end(self)              # GCV-59: the box mail hub closes the channel (one flag check while off)
         self._bbsFwd_disc()
         text = {'busy': 'Busy fm', 'failure': 'Failure with', 'node_gone': 'Failure with'}.get(reason,
                                                                                          'Disconnected fm')
@@ -934,8 +1026,12 @@ class NetRomL4Session:
         link = self.LINK_Connection
         req = getattr(link, 'request_link_disco', None)
         if callable(req):
-            # D6: the AX25Conn ends itself in its port thread (set-up aborted or DISC)
-            req('l4 end')
+            # D6: the AX25Conn ends itself in its port thread (set-up aborted or DISC). GCV-50: a 'C <node>'
+            # session in setup lets go of us too - nothing of its circuit reaches this user any more
+            if l4_uplink_in_setup(link):
+                req('l4 end', unlink=True)
+            else:
+                req('l4 end')
             self.del_link()
             return
         if link.l3_state_id in (1, 2):

@@ -10,11 +10,13 @@ from tkinter import scrolledtext
 from tkinter.messagebox import askokcancel
 
 from cfg.logger_config import logger
-from gui.gui_classes.guiCL_tooltip import Tooltip
+from gui.gui_classes.guiCL_tooltip import HelpButton, Tooltip
 from gui.guiToplevelBase import PoPTToplevel, theme_scrolled_text
-from gui.settings.port_settings.common import show_state, text_colors
+from gui.settings.port_settings.common import show_state, state_color, text_colors
 from gui.tnc_term.remote import RemoteTargets
+from gui.tnc_term.tf_commands import esc_look
 from gui.tnc_term.term_model import TermModel, MAX_LINES
+from gui.gui_classes.guiCL_wrap import follow_wrap
 
 POLL_MS = 50
 POLL_IDLE_MS = 250          # not connected: only the port list may change (review GUI>TNC-2)
@@ -22,6 +24,15 @@ WAIT_KEYS = ('t2e_term_full', 't2e_term_no_host', 't2e_term_no_kiss')     # hint
 DOWN_KEYS = ('t2e_term_busy', 't2e_term_stopped', 't2e_term_closed', 't2e_term_lend_failed', 't2e_term_serial_lost',
              't2e_term_return_failed')
 MANAGER_ATTR = 'tnc_term_win'
+HELP_TOPIC = 'tncterm'          # data/help/<lang>/topics/tncterm.txt (DIREWOLF-73)
+
+
+def _help_text(lang) -> str:
+    try:
+        from gui.msgcenter.signature_win import help_text
+        return help_text(lang, HELP_TOPIC)
+    except ImportError:
+        return ''
 
 
 def open_tnc_term(root_win, port_id=None):
@@ -42,7 +53,7 @@ def open_tnc_term(root_win, port_id=None):
 
 class TncTermWin(PoPTToplevel):
     def __init__(self, root_win, model: TermModel = None):
-        super().__init__(root_win, size=(760, 480), manager_attr=MANAGER_ATTR)
+        super().__init__(root_win, size=(800, 480), manager_attr=MANAGER_ATTR)   # 760 cut the top row (RU, +10 %)
         self.title(self._getTabStr('t2e_term_title'))
         self.minsize(460, 260)
         get_ui = getattr(root_win, 'get_ui_client', None)          # R62b: the core only through tncterm.*
@@ -98,14 +109,22 @@ class TncTermWin(PoPTToplevel):
         self._text.configure(foreground=fg, background=bg)
         self._text.pack(fill='both', expand=True, padx=6)
 
+        self._text.tag_configure('popt_hint', foreground=state_color(self._text, 'wait'))
+
         entry = ttk.Frame(self)
         entry.pack(fill='x', padx=6, pady=4)
+        # DIREWOLF-73: ESC is a clear switch - amber with 'ESC ▸' while on, and the input line gets an amber frame
+        # (tk widgets: their colours are the same in every theme); off it has the colours of the theme
         self._esc_var = tk.BooleanVar(self, value=False)
-        ttk.Checkbutton(entry, text=tab('t2e_term_esc'), variable=self._esc_var,
-                        style='Toolbutton').pack(side='left', padx=(0, 4))
+        self._esc_btn = tk.Checkbutton(entry, text=tab('t2e_term_esc'), variable=self._esc_var, indicatoron=False,
+                                       width=6, borderwidth=2, font='TkFixedFont', takefocus=False)
+        self._esc_btn.pack(side='left', padx=(0, 4))
         self._entry_var = tk.StringVar(self)
-        self._entry = ttk.Entry(entry, textvariable=self._entry_var, font='TkFixedFont')
-        self._entry.pack(side='left', fill='x', expand=True)
+        self._entry_frame = tk.Frame(entry, highlightthickness=2, borderwidth=0)
+        self._entry_frame.pack(side='left', fill='x', expand=True)
+        self._entry = ttk.Entry(self._entry_frame, textvariable=self._entry_var, font='TkFixedFont')
+        self._entry.pack(fill='x', expand=True)
+        self._esc_var.trace_add('write', lambda *_a: self._show_esc())
         self._entry.bind('<Return>', lambda _e: self._on_send())
         self._entry.bind('<KP_Enter>', lambda _e: self._on_send())
         self._entry.bind('<Escape>', lambda _e: self._esc_var.set(not self._esc_var.get()))
@@ -115,8 +134,48 @@ class TncTermWin(PoPTToplevel):
             self._entry.bind(f'<Control-{name}>', lambda _e, n=name.upper(): self._ctrl(n))
         ttk.Button(entry, text=tab('t2e_term_send'), command=self._on_send).pack(side='left', padx=(4, 0))
 
-        self._state_label = ttk.Label(self, text=tab('t2e_term_esc_hint'))
+        # DIREWOLF-73: the ESC hint stays (its own line), the state below it; 'Commands ...' opens the TF list
+        hint_row = ttk.Frame(self)
+        hint_row.pack(fill='x', padx=6)
+        HelpButton(hint_row, lambda: _help_text(self._gui_lang()), title=tab('t2e_term_title')).pack(side='right',
+                                                                                                padx=(4, 0))
+        ttk.Button(hint_row, text=tab('t2e_term_cmds_btn'), command=self.open_commands).pack(side='right')
+        self._esc_hint = ttk.Label(hint_row, text=tab('t2e_term_esc_hint'))
+        self._esc_hint.pack(side='left', fill='x', expand=True)
+        follow_wrap(self._esc_hint, (self._esc_hint,), lambda w: max(w, 100), add=None)
+        self._state_label = ttk.Label(self, text='')
         self._state_label.pack(fill='x', padx=6, pady=(0, 4))
+        self._cmd_dialog = None
+        self._show_esc()
+        self._entry.focus_set()
+
+    def _show_esc(self):
+        fg, bg, _cursor = text_colors(self)
+        look = esc_look(self._esc_var.get(), fg, ttk.Style(self).lookup('TButton', 'background') or bg)
+        try:
+            self._esc_btn.configure(text=look['text'], foreground=look['fg'], background=look['bg'],
+                                    selectcolor=look['bg'], activeforeground=look['fg'],
+                                    activebackground=look['bg'], relief=look['relief'], offrelief=look['relief'])
+            self._entry_frame.configure(highlightbackground=look['frame'], highlightcolor=look['frame'],
+                                        background=look['frame'])
+        except tk.TclError:
+            pass
+
+    def open_commands(self):
+        """ DIREWOLF-73: the dialog with the TF commands (Tab. 5); a double click puts one into the input line """
+        from gui.tnc_term.cmd_dialog import TfCommandsDialog
+        dialog = self._cmd_dialog
+        if dialog is not None and dialog.alive():
+            dialog.top.lift()
+            return dialog
+        self._cmd_dialog = TfCommandsDialog(self, self._getTabStr, self.insert_command)
+        return self._cmd_dialog
+
+    def insert_command(self, command: str):
+        """ a command from the dialog: ESC on, the command in the input line, ready for its value """
+        self._esc_var.set(True)
+        self._entry_var.set(command)
+        self._entry.icursor('end')
         self._entry.focus_set()
 
     # ------------------------------------------------------------------ actions
@@ -222,6 +281,17 @@ class TncTermWin(PoPTToplevel):
         if at_bottom:                   # the user scrolled up to read: leave the view there
             self._text.see('end')
 
+    def _append_hint(self, text):
+        """ DIREWOLF-73: a hint of the window itself (not from the TNC), on a line of its own, in the hint colour """
+        at_bottom = self._text.yview()[1] >= 0.999
+        self._text.configure(state='normal')
+        if self._text.get('end-2c', 'end-1c') not in ('', '\n'):
+            self._text.insert('end', '\n')
+        self._text.insert('end', text + '\n', 'popt_hint')
+        self._text.configure(state='disabled')
+        if at_bottom:
+            self._text.see('end')
+
     def _update_state(self):
         model = self._model
         tab = self._getTabStr
@@ -267,6 +337,8 @@ class TncTermWin(PoPTToplevel):
             text = self._model.poll()
             if text:
                 self._append(text)
+            for key, args in self._model.take_hints():
+                self._append_hint(self._getTabStr(key).format(*args))
             if was_active or self._model.connected or self._model.tapping:
                 self._update_state()
         except tk.TclError:
@@ -284,6 +356,8 @@ class TncTermWin(PoPTToplevel):
             except tk.TclError:
                 pass
             self._after_id = None
+        if self._cmd_dialog is not None:
+            self._cmd_dialog.close()
         self._model.stop_tap()          # PRIO 35d: the copy in memory is forgotten
         self._model.disconnect()
         super().destroy_win()

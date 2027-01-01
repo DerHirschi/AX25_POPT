@@ -36,3 +36,7 @@ WX_KEEP_DAYS_DEFAULT = 365      # PRIO 23 F2; 0 = keep forever
 # digipeater: total WIDEn-N / TRACEn-N hops we help a packet to (R80, doc/protokolle/aprs_digi_hops.md)
 DIGI_MAX_HOPS_DEFAULT = 2
 DIGI_MAX_HOPS_RANGE = (1, 7)
+
+# C1 (user decision N8/7): weather reports that come over APRS-IS are kept only up to this distance from the own
+# position (km); from radio all of them. Without an own position the distance is not known: kept
+WX_IS_MAX_KM = 200

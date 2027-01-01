@@ -2,6 +2,7 @@ __pycache__/
 *.pyc
 *.pyo
 data/logs/
+tests/data/logs/
 data/mesh/
 data/userdata/
 data/awthemes-10.4.0/
@@ -34,11 +35,11 @@ backups/
 # runtime data
 data/bbs/
 data/popt_cfg.json
-# executable build (doc/exe_bau.md)
+# executable build (doc/exe/exe_bau.md)
 /build/
 /dist/
 /PoPT.spec
-tools/exe/*.local.json
+doc/exe/*.local.json
 
 # awthemes for the theme tests in a test copy only (KOORDINATION>GUI-2-65), never versioned
 tests/_awthemes-*/

@@ -8,6 +8,7 @@ GUI - role, local_only, net_admin, secret_gate and audit decide there, not here.
     GET  /api/ui/views                                    -> {"views": [...], "queries": [...], "calls": [...]}
     POST /api/ui/call    {"name": "...", "args": {...}}   -> {"ok": true, "job_id": n} | 4xx/5xx   (W2)
     POST /api/ui/step_up {"password": "..."}              -> {"ok": true} | 4xx/5xx                (W2)
+    GET  /api/ui/commands?area=bbs                        -> {"area", "commands": [describe(...)]}   (W2-1)
     GET  /api/ui/form?form=web                            -> {"form", "title", "version", "fields"} (W2)
     POST /api/ui/form    {"form", "version", "changes": {path: value}} -> {"ok": true, "job_id"} | 4xx (W2)
 
@@ -28,7 +29,13 @@ GUI - role, local_only, net_admin, secret_gate and audit decide there, not here.
   remote lock, X-Act and CSRF, the account fresh from the UserDB, the role, the one action budget per user; the
   audit line sys_action names it 'ui:<name>' and only the area (never a value). The facade then decides as for
   the remote GUI (role, net_admin, step-up, notices of after_dispatch, its own audit). Its job_done comes to the
-  page with name, ok and the error text, never a result.
+  page with name, ok and the error text, never the raw result: a command with result=True (W2-2) sends its
+  result (redacted by the facade for the net) only as rows of text (sys_views.areas.RESULT_VIEW).
+- W2-1 (PLAN_P100_W2W3_R83, KOORDINATION 30.12.): besides CALLS the way 'call' takes every command of the login's
+  catalog (web/sys_cmds.catalog: what its facade login offered, commands.names_for('net', role), minus the
+  interactive streams and cfg.*), with the command's own least role for check 6 - no table of rights here. The
+  facade decides again (net_admin CORE_ONLY, REMOTE_SYSTEM without gui.remote_system, step-up, its audit). The
+  views list the areas of the catalog, /api/ui/commands the forms of one area (types from the argument check).
 - Step-up instead of sudo (sketch §5 W2): when the facade answers 403 StepUpRequired the page asks for the
   password and sends it to /api/ui/step_up; the facade checks it like a login (brake, audit step_up with
   via=sysweb). The password is not kept. Same checks 1-7 as a call.
@@ -75,10 +82,11 @@ FORM_COMMAND = 'cfg.patch'
 CALLS = {
     FORM_COMMAND: 'admin',          # settings form of an area: only the changed paths, base_version (W2 Web)
 }
-CALL_TARGET_KEYS = ('area',)        # the args shown in the audit (names, never values)
+CALL_TARGET_KEYS = ('area', 'call', 'name')   # the args shown in the audit (names only, _target_text; never values)
 TARGET_MAX = 32                     # characters of a target name in the audit
 PASSWORD_MAX = 256
 FORM_BODY = ('form', 'version', 'changes')      # W2: the only keys of a form save
+ROW_BODY = ('query', 'act', 'key', 'fp', 'offset')  # W2-3: the only keys of a row action
 
 
 class _SecurityVia:
@@ -149,6 +157,7 @@ class SysBridge:
         self._lock = threading.Lock()
         self._logins = {}                       # sid_hash -> {'token', 'ctl', 'ev', 'call'}
         self.gate = gate                        # W2: the ActionGate of stage B (checks 1-7, audit); None: no call
+        self.tls = tls is True                  # W3-1: the listener speaks TLS - an admin sees addresses plain
         if api is None and core is not None:
             from core.ui_port import clients
             from core.ui_port.net.api import GuiApi
@@ -187,6 +196,7 @@ class SysBridge:
                                            'calls': {}, 'queries': [str(n) for n in answer.get('queries') or ()],
                                            'commands': ([str(n) for n in answer['commands']]
                                                         if isinstance(answer.get('commands'), list) else None)}
+            self._logins[sess.sid_hash]['catalog'] = frozenset(_catalog(answer.get('commands')))
         return True
 
     def close(self, sess, ip: str = ''):
@@ -236,7 +246,7 @@ class SysBridge:
         body = req.json()
         if not isinstance(body, dict) or any(key not in QUERY_BODY for key in body):
             return json_response({'error': 400, 'key': 'body'}, 400)      # W1: no reveal, nothing else
-        from web.sys_views import FORMATS, PAGE_ROWS, PAGED, render
+        from web.sys_views import ALIASES, FORMATS, PAGE_ROWS, PAGED, render
         name, offset, args = body.get('name'), body.get('offset', 0), body.get('args') or {}
         if not isinstance(name, str) or name not in FORMATS:
             return json_response({'error': 404, 'key': 'view'}, 404)
@@ -244,29 +254,122 @@ class SysBridge:
             return json_response({'error': 400, 'key': 'offset'}, 400)
         if not isinstance(args, dict):
             return json_response({'error': 400, 'key': 'args'}, 400)
+        real = name
+        if name in ALIASES:         # W2-5: the page sends only the cursor of the core; the rest is the bridge's
+            args = _alias_args(name, args)
+            if args is None:
+                return json_response({'error': 400, 'key': 'args'}, 400)
+            real = ALIASES[name][0]
         if PAGED.get(name):         # the query pages itself: only this page crosses the facade
             args = dict(args, offset=offset, limit=PAGE_ROWS)
-        status, answer = self.api.request('query', entry['token'], {'name': name, 'args': args}, entry['ctl'], req.ip)
+        status, answer = self.api.request('query', entry['token'], {'name': real, 'args': args}, entry['ctl'], req.ip)
         if status == 200 and isinstance(answer, dict):
             if 'value' in answer:
-                answer['view'] = render(name, answer.pop('value'), offset)
+                value = answer.pop('value')
+                answer['view'] = self._with_acts(render(name, value, offset, plain=self._plain(req)), name, value,
+                                                 offset, self._row_allowed(req, entry, name))
             elif answer.get('job_id') is not None:
+                allowed = self._row_allowed(req, entry, name)
                 with self._lock:
                     jobs = entry['jobs']
                     while len(jobs) >= JOBS_MAX:
                         jobs.pop(next(iter(jobs)))
-                    jobs[str(answer['job_id'])] = offset
+                    jobs[str(answer['job_id'])] = (offset, allowed, name, self._plain(req))
         return self._answer(status, answer, name)
 
+    def _plain(self, req) -> bool:
+        """ W3-1 (user decision, KOORDINATION 30.12.): addresses plain only for an admin on a TLS listener """
+        try:
+            return self.tls is True and req.session.data.get('gui_role') == 'admin'
+        except Exception:       # noqa: BLE001 - fail closed: masked
+            return False
+
+    # ------------------------------------------------------------------ W2-3 row actions
+    def _row_allowed(self, req, entry, name) -> frozenset:
+        """ the commands of the row actions of query name this session may try now (calls_for) """
+        from web.sys_views import ROW_ACTS
+        if name not in ROW_ACTS:
+            return frozenset()
+        calls = set(self.calls_for(req, entry))
+        return frozenset(a.command for a in ROW_ACTS[name][1] if a.command in calls)
+
+    @staticmethod
+    def _with_acts(view, name, value, offset, allowed):
+        """ the view with its row actions (key, fingerprint, ids per row) - none if the rows cannot be read """
+        if not isinstance(view, dict) or not allowed:
+            return view
+        from web.sys_views import row_acts
+        try:
+            acts = row_acts(name, value, offset, allowed)
+        except Exception as ex:     # noqa: BLE001 - fail closed: the table without actions
+            log_throttled(logger, logging.ERROR, ('sysweb_row_acts', ex.__class__.__name__),
+                          f'SYS-Web bridge: row actions of {safe_text(str(name), 64)} not built '
+                          f'({ex.__class__.__name__})')
+            return view
+        if acts and len(acts.get('row_acts', ())) == len(view.get('rows', ())):
+            view = dict(view, **acts)
+        return view
+
+    def row(self, req):
+        """ POST: a row action - the row is read again through the facade; gone or redacted: 403 'target',
+        changed since the page showed it (fingerprint): 409 'changed'; then the command through _send """
+        from web.sys_views import PAGE_ROWS, PAGED, ROW_ACTS, row_target
+        gate = self.gate
+        body = req.json()
+        query = body.get('query') if isinstance(body, dict) else None
+        act_id = body.get('act') if isinstance(body, dict) else None
+        spec = ROW_ACTS.get(query) if isinstance(query, str) else None
+        act = next((a for a in spec[1] if a.id == act_id), None) if spec is not None else None
+        role = self._role_of(req, act.command) if (act is not None and gate is not None) else None
+        if role is None:
+            if gate is not None:
+                gate.audit(req, 'ui:?', 'row=' + _target_text(query), 'refused', 'unknown')
+            return json_response({'error': 404, 'key': 'call'}, 404)
+        name = 'ui:' + act.command
+        refused = gate.admit(req, name, role)
+        if refused is not None:
+            return refused
+        offset = body.get('offset', 0)
+        if any(k not in ROW_BODY for k in body) or not isinstance(body.get('key'), dict) \
+                or not isinstance(body.get('fp'), str) or len(body['fp']) > 64 \
+                or type(offset) is not int or offset < 0:
+            gate.audit(req, name, '', 'refused', 'body')
+            return json_response({'error': 400, 'key': 'body'}, 400)
+        entry = self._entry(req)
+        if entry is None:
+            return json_response({'error': 503, 'key': 'facade'}, 503)
+        args = {'offset': offset, 'limit': PAGE_ROWS} if PAGED.get(query) else {}
+        try:
+            status, answer = self.api.request('query', entry['token'], {'name': query, 'args': args}, entry['ctl'],
+                                              req.ip)
+        except Exception as ex:     # noqa: BLE001 - fail closed
+            gate.audit(req, name, 'row=' + _target_text(query), 'failed', ex.__class__.__name__[:32])
+            return json_response({'error': 500, 'key': 'row'}, 500)
+        if status != 200 or not isinstance(answer, dict) or 'value' not in answer:
+            gate.audit(req, name, 'row=' + _target_text(query), 'refused', 'read')
+            if status == 200:       # a slow read (job): no row action on it
+                return json_response({'error': 503, 'key': 'row'}, 503)
+            return self._answer(status, answer, query)
+        act, cmd_args, err = row_target(query, answer['value'], offset, act_id, body['key'], body['fp'])
+        if err is not None:
+            gate.audit(req, name, 'row=' + _target_text(query), 'refused', err[1])
+            return json_response({'error': err[0], 'key': err[1]}, err[0])
+        return self._send(req, entry, act.command, cmd_args)
+
     def call(self, req):
-        """ W2: one facade command of CALLS, after the ActionGate checks 1-7 """
+        """ W2: one facade command of CALLS or of the login's catalog (W2-1), after the ActionGate checks 1-7 """
         gate = self.gate
         body = req.json()
         name = body.get('name') if isinstance(body, dict) else None
-        if gate is None or not isinstance(name, str) or name not in CALLS:
+        role = self._role_of(req, name) if gate is not None else None
+        if role is None:
+            if gate is not None:
+                # W2-1 review C5: audited, at most once per user and AUDIT_REFUSED_GAP (the gate throttles by
+                # user and reason); the name only through _target_text (else '?')
+                gate.audit(req, 'ui:?', 'name=' + _target_text(name), 'refused', 'unknown')
             return json_response({'error': 404, 'key': 'call'}, 404)
         act = 'ui:' + name
-        refused = gate.admit(req, act, CALLS[name])
+        refused = gate.admit(req, act, role)
         if refused is not None:
             return refused
         args = body.get('args', {})
@@ -441,17 +544,27 @@ class SysBridge:
         fields = dict(fields)
         with self._lock:
             called = entry['calls'].pop(str(fields.get('id')), None)
-        if called is not None:          # W2: the end of a call - name, ok, error text; its result stays here
-            fields.pop('result', None)
+        if called is not None:          # W2: the end of a call - name, ok, error text
+            result = fields.pop('result', None)
             fields['call'] = True
             fields['name'] = called
+            if result is not None and called != FORM_COMMAND:
+                # W2-2: the result of a command with result=True (already redacted by the facade for the net,
+                # leaks.redact_result) only as rows of text, never the raw value
+                from web.sys_views.areas import RESULT_VIEW
+                from web.sys_views import render_with
+                fields['view'] = render_with(RESULT_VIEW, result)
             return dict(event, f=fields)
         if 'result' not in fields:
             return dict(event, f=fields)
         result = fields.pop('result')
         with self._lock:
-            offset = entry['jobs'].pop(str(fields.get('id')), 0)
-        view = render(str(fields.get('name', '')), result, offset)
+            job = entry['jobs'].pop(str(fields.get('id')), 0)
+        job = job if isinstance(job, tuple) else (job if isinstance(job, int) else 0,)
+        offset, allowed, name, plain = (tuple(job[:4]) + (0, frozenset(), None, False)[len(job):])[:4]
+        plain = plain is True           # W3-1: only an entry the query stored for an admin on TLS
+        name = name if isinstance(name, str) else str(fields.get('name', ''))     # W2-5: the view of an alias
+        view = self._with_acts(render(name, result, offset, plain=plain), name, result, offset, allowed)
         if view is not None:
             fields['view'] = view
         return dict(event, f=fields)
@@ -463,8 +576,39 @@ class SysBridge:
         names = entry['queries'] if entry is not None else []
         from web.sys_forms import FORMS, READ
         forms = [{'name': n, 'title': f[2]} for n, f in FORMS.items()] if READ in names else []
+        from web.sys_cmds import areas
+        calls = self.calls_for(req, entry)
+        catalog = entry.get('catalog', ()) if entry is not None else ()
         return json_response({'available': entry is not None, 'views': views_for(role, names), 'queries': names,
-                              'calls': self.calls_for(req, entry), 'forms': forms})
+                              'calls': calls, 'forms': forms,
+                              'command_areas': areas(n for n in calls if n in catalog)})
+
+    def _role_of(self, req, name):
+        """ the least role of a command this login may try: CALLS, else its catalog (the core's own role of the
+        command); None = not offered here (404) """
+        if not isinstance(name, str):
+            return None
+        if name in CALLS:
+            return CALLS[name]
+        entry = self._entry(req)
+        if entry is None or name not in entry.get('catalog', ()):
+            return None
+        from core.ui_port import commands
+        rec = commands.COMMANDS.get(name)
+        return None if rec is None else rec.role
+
+    def commands(self, req):
+        """ W2-1: the forms of the catalog's commands of one area (only those this session may try now) """
+        from web.sys_cmds import describe
+        entry = self._entry(req)
+        if entry is None:
+            return json_response({'error': 503, 'key': 'facade'}, 503)
+        area = _area_name(getattr(req, 'query', ''))
+        if not area:
+            return json_response({'error': 400, 'key': 'area'}, 400)
+        names = [n for n in self.calls_for(req, entry) if n in entry.get('catalog', ()) and n.split('.', 1)[0] == area]
+        forms = [d for d in (describe(n) for n in names) if d is not None]
+        return self._answer(200, {'area': area, 'commands': forms}, 'commands:' + area)
 
     def calls_for(self, req, entry) -> list:
         """ W2: the CALLS this session may try now (switch on, its role, the facade offers it); [] = no forms """
@@ -477,8 +621,13 @@ class SysBridge:
                 return []
             rank = ROLE_RANK.get(req.session.data.get('gui_role', ''), -1)
             offered = entry.get('commands')     # None: a core before PRIO 137 sends no list (the facade checks)
-            return sorted(n for n, role in CALLS.items() if rank >= ROLE_RANK.get(role, 99)
-                          and (offered is None or n in offered))
+            from core.ui_port import commands
+            own = sorted(n for n, role in CALLS.items() if rank >= ROLE_RANK.get(role, 99)
+                         and (offered is None or n in offered))
+            table = commands.COMMANDS
+            more = sorted(n for n in entry.get('catalog', ()) if n not in CALLS and n in table
+                          and rank >= ROLE_RANK.get(table[n].role, 99))
+            return own + more
         except Exception:       # noqa: BLE001 - no forms (fail closed)
             return []
 
@@ -500,6 +649,29 @@ class SysBridge:
         return json_response(answer, status)
 
 
+ALIAS_SINCE_DAYS = 30           # W2-5: how far back an archive view reads (the core caps it)
+
+
+def _alias_args(name: str, args: dict):
+    """ the facade args of an alias view: its fixed args, 'since', and of the page only the cursor keys with
+    their types (until: a number, skip: an int >= 0); anything else: None (400) """
+    import time
+    from web.sys_views import ALIASES
+    _real, fixed, cursor = ALIASES[name]
+    out = dict(fixed)
+    for key, value in args.items():
+        if key not in cursor:
+            return None
+        if key == 'until' and (isinstance(value, bool) or not isinstance(value, (int, float))):
+            return None
+        if key == 'skip' and (type(value) is not int or value < 0):
+            return None
+        out[key] = float(value) if key == 'until' else value
+    if fixed.get('kind') in ('audit', 'events'):
+        out['since'] = time.time() - ALIAS_SINCE_DAYS * 86400.0
+    return out
+
+
 def _target_text(value) -> str:
     """ SECURITY>WEB-79 SOLL 1: a target argument in the audit only as a name (letters, digits, _ . -, at most
     TARGET_MAX), else '?' - a client's text never goes raw into the audit """
@@ -507,6 +679,30 @@ def _target_text(value) -> str:
                                                                      for c in value):
         return value
     return '?'
+
+
+def _catalog(offered) -> list:
+    try:
+        from web.sys_cmds import catalog
+        return catalog(offered)
+    except Exception as ex:     # noqa: BLE001 - no catalog: no free calls (fail closed)
+        log_throttled(logger, logging.ERROR, ('sysweb_catalog', ex.__class__.__name__),
+                      f'SYS-Web bridge: command catalog not built ({ex.__class__.__name__})')
+        return []
+
+
+def _area_name(query: str) -> str:
+    """ ?area=<name>: letters, digits and _ only, at most 32; '' if not """
+    from urllib.parse import parse_qs
+    query = str(query or '')
+    if len(query) > 64:
+        return ''
+    try:
+        values = parse_qs(query, max_num_fields=2).get('area') or ['']
+    except ValueError:
+        return ''
+    value = values[0] if len(values) == 1 else ''
+    return value if 0 < len(value) <= 32 and value.isascii() and value.replace('_', '').isalnum() else ''
 
 
 def _form_name(query: str) -> str:
@@ -550,8 +746,10 @@ def install_bridge(sys_api, core):
     app.route('GET', '/api/ui/views', _locked(sys_api, 'views'), role='sysop')
     app.route('POST', '/api/ui/call', _locked(sys_api, 'call'), role='sysop')
     app.route('POST', '/api/ui/step_up', _locked(sys_api, 'step_up'), role='sysop')
+    app.route('GET', '/api/ui/commands', _locked(sys_api, 'commands'), role='sysop')
     app.route('GET', '/api/ui/form', _locked(sys_api, 'form'), role='sysop')
     app.route('POST', '/api/ui/form', _locked(sys_api, 'form_save'), role='sysop')
+    app.route('POST', '/api/ui/row', _locked(sys_api, 'row'), role='sysop')
     hooks.append(lambda: sys_api.bridge is not None and sys_api.bridge.tick())
     return bridge
 

@@ -26,6 +26,11 @@ applied delta is stored as a whole run of its own seq (base named), so the next 
     keys(call) -> (key bytes or None, key_expected)
     allowed(call, kind) -> bool: the sender is a configured partner with netx and this kind on (3.2, 6.4); else
     the result is 'off' and nothing is stored (no seq, no rate)
+Kind udb (3.7, R83 A6): the block has no rows; its tail (one UDS1 DATA part, Base64) goes after the same checks
+(sender NETX, origin, signature, seq / rate of kind udb) to udb_take(call, tail, signed, seq, meta) - the user DB
+(UserDB.sync.mail.take_part: the sync partner, the UDS1 signature, the replay of the part, the review). Nothing of
+udb goes into the netrep store. udb_take returns a review id (int: 'stored') or an error key: uds_signature ->
+'signature', uds_mail_replay -> 'replay', any other -> 'refused'. Without udb_take: 'ignored'.
 No Tk, no DB of the BBS. Nothing is executed or used as a path.
 """
 import logging
@@ -126,8 +131,9 @@ def block_rows(block: dict, own_call: str):
 
 class Reader:
     def __init__(self, store, seq_store, own_call: str, keys=lambda call: (None, False),
-                 allowed=lambda call, kind: False):
+                 allowed=lambda call, kind: False, udb_take=None):
         self._store = store
+        self._udb_take = udb_take
         self._allowed = allowed
         self._seq = seq_store
         self._own = str(own_call or '')
@@ -149,14 +155,20 @@ class Reader:
             return self._count(res if res in RESULTS else 'damaged')
         head = block['head']
         kind, call, seq = head['kind'], head['call'], head['seq']
-        if kind not in KINDS:
-            return self._count('ignored', call, kind, seq)    # udb / ask have their own readers (3.7, 2.2)
+        udb = kind == 'udb' and self._udb_take is not None
+        if kind not in KINDS and not udb:
+            return self._count('ignored', call, kind, seq)    # ask has its own reader (2.2)
         if not self._allowed(call, kind):
             return self._count('off', call, kind, seq)
-        typed = block_rows(block, self._own)
-        if typed[0] != 'ok':
-            return self._count('damaged', call, kind, seq)
-        _ok, rows, gone = typed
+        if udb:
+            if block.get('rows') or block.get('gone') or not block.get('tail'):
+                return self._count('damaged', call, kind, seq)     # 2.2: no rows, one UDS1 part after END
+            rows, gone = {}, []
+        else:
+            typed = block_rows(block, self._own)
+            if typed[0] != 'ok':
+                return self._count('damaged', call, kind, seq)
+            _ok, rows, gone = typed
         if str(record.get('sender') or '').strip().upper().split('-')[0] != 'NETX':
             return self._count('foreign', call, kind, seq)    # 2.3 (1): the From user is NETX
         from bbs.bbs_status_reader import _lowest_r
@@ -165,10 +177,27 @@ class Reader:
         res, signed = bbs_netx.check(block, record.get('sender_bbs', ''), lowest, self._own, key, expected)
         if res != 'ok':
             return self._count(res, call, kind, seq)
-        res, _marks = self._seq.take(block, signed, has_key=bool(key))
+        res, marks = self._seq.take(block, signed, has_key=bool(key))
         if res != 'ok':
             return self._count(res, call, kind, seq)
+        if udb:
+            return self._count(self._take_udb(call, block, signed, marks), call, kind, seq)
         return self._count(self._store_part(block, rows, gone, signed, record.get('partner', '')), call, kind, seq)
+
+    # ------------------------------------------------------------------ udb (3.7)
+    UDB_ERRORS = {'uds_signature': 'signature', 'uds_mail_replay': 'replay'}
+
+    def _take_udb(self, call, block, signed, marks) -> str:
+        head = block['head']
+        meta = {'gen': head.get('gen', ''), 'part': head.get('part', '1/1'), 'marks': sorted(marks or ())}
+        try:
+            res = self._udb_take(call, block['tail'], bool(signed), bbs_netx.seq_value(head['seq']), meta)
+        except Exception as ex:     # noqa: BLE001 - a user DB error never stops the reader; the run counts as read
+            log_throttled(BBS_LOG, logging.ERROR, ('netx_udb_take',), f'BBS NETX: udb part of {call}: {ex!r}')
+            return 'refused'
+        if isinstance(res, int) and not isinstance(res, bool):
+            return 'stored'
+        return self.UDB_ERRORS.get(str(res), 'refused')
 
     # ------------------------------------------------------------------ store
     def _store_part(self, block, rows, gone, signed, partner) -> str:
@@ -215,6 +244,11 @@ class Reader:
             rows.pop(ident, None)               # 3.2.1: a gone row the base has not is ignored
         for row in data['rows']:
             rows[row[0]] = row
+        # review of A6 stage 2, F7: the whole run counts as signed only when the base and the delta are, both over
+        # the same partner (stage 2 takes signed runs of P only; a base row of another way is never "signed").
+        # via stays the delta partner: its limit of stations (store._limit_via) still counts the run
+        same_way = str(base.get('via') or '').strip().upper() == str(partner or '').strip().upper()
+        signed = bool(signed) and bool(base.get('signed')) and same_way
         whole = {'seq': seq, 'n': data['n'], 'parts': data['parts'], 'rows': sorted(rows.values()),
                  'gone': [], 'trunc': bool(base['data'].get('trunc')) or data['trunc'], 'delta': '',
                  'complete': True, 'base': data['delta']}

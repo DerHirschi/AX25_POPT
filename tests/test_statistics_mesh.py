@@ -144,7 +144,7 @@ class TestMeshProvider(unittest.TestCase):
         table = self.prov.table('ports', self.now - 3600, self.now)
         self.assertEqual(table.rows[0], ['5 Mesh-LoRa', 'meshtastic', 'connected', 2, 5, 7, 3, 0, 2])
         self.assertEqual(table.rows[1][:3], ['6 MeshCore', 'meshcore', 'connecting'])
-        self.assertEqual(table.total[0], 'Total')
+        self.assertIsNone(table.total)          # WEB-76: the KPIs nodes_now / rx_text show the sums
         self.assertIsNone(self.prov.table('ports', self.now - 7 * 86400, self.now - 86400))
 
     def test_nodes_table_newest_first(self):

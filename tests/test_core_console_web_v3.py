@@ -1,7 +1,7 @@
 """
 V3 (gap report headless, KOORDINATION>PLAN-HEADLESS-18, agreed with DEV-Web WEB>PLAN-HEADLESS-2): bind address and
 TLS of a web area without GUI: '--web sys|bbs on|off [--web-host HOST] [--web-tls CERT,KEY|off]'.
-Stored only when web_cfg.start_problem() says the listener could start; System-Web stage A: loopback only, no TLS;
+Stored only when web_cfg.start_problem() says the listener could start; System-Web stage A: loopback only (TLS allowed since PRIO 100 W3-1);
 allow_plain, behind_proxy and allowed_hosts untouched. Example values only (RFC 5737, ports from 10093).
 """
 import json
@@ -105,7 +105,7 @@ class TestUnits(unittest.TestCase):
     def test_sys_stage_a(self):
         with mock.patch.object(cw, '_sys_stage_a', return_value=True):
             for kw, text in ((dict(host='0.0.0.0'), 'loopback'), (dict(host='192.0.2.10'), 'loopback'),
-                             (dict(tls=f'{self.cert},{self.key}'), 'without TLS'), (dict(tls='off'), 'without TLS')):
+                             (dict(host='0.0.0.0', tls=f'{self.cert},{self.key}'), 'loopback')):
                 cfg = FakeCfg()
                 with self.subTest(kw=kw):
                     self.assertEqual(self.run_web(cfg, 'sys', 'on', **kw), 2)
@@ -114,6 +114,12 @@ class TestUnits(unittest.TestCase):
             cfg = FakeCfg()
             self.assertEqual(self.run_web(cfg, 'sys', 'on', host='::1'), 0)
             self.assertEqual(cfg.web['sys']['host'], '::1')
+            # PRIO 100 W3-1: stage A keeps TLS - stored as for the other areas, and taken off again
+            cfg = FakeCfg()
+            self.assertEqual(self.run_web(cfg, 'sys', 'on', tls=f'{self.cert},{self.key}'), 0, self.out)
+            self.assertEqual((cfg.web['sys']['tls_cert'], cfg.web['sys']['tls_key']), (self.cert, self.key))
+            self.assertEqual(self.run_web(cfg, 'sys', 'on', tls='off'), 0, self.out)
+            self.assertEqual((cfg.web['sys']['tls_cert'], cfg.web['sys']['tls_key']), ('', ''))
 
     def test_host_stored_as_a_socket_binds_it(self):
         """ review DEV-Web MUSS: '[::1]' would be stored with brackets and never bind """
@@ -183,6 +189,16 @@ class TestUnits(unittest.TestCase):
             os.chmod(path, 0o600)
         os.chmod(folder, 0o777)
         self.assertEqual(len(cw.tls_folder_notes((cert, key))), 1)
+        # one folder by two names (macOS: /var is a link to /private/var): still one note
+        alias = os.path.join(self.tmp, 'alias')
+        os.symlink(folder, alias)
+        self.assertEqual(len(cw.tls_folder_notes((os.path.join(alias, 'c.pem'), cert, key))), 1)
+        # counter check: a link into another open folder is a second folder, a second note
+        other = os.path.join(self.tmp, 'open2')
+        os.makedirs(other)
+        os.chmod(other, 0o777)
+        os.symlink(cert, os.path.join(other, 'c.pem'))
+        self.assertEqual(len(cw.tls_folder_notes((os.path.join(other, 'c.pem'), key))), 2)
         cfg = FakeCfg()
         self.assertEqual(self.run_web(cfg, 'bbs', 'on', host='0.0.0.0', tls=f'{cert},{key}'), 0)
         self.assertTrue(any('could be swapped' in line for line in self.out), self.out)
@@ -196,7 +212,11 @@ class TestUnits(unittest.TestCase):
         cwd = os.getcwd()
         os.chdir(self.tmp)
         try:
-            self.assertEqual(cw.parse_tls('cert.pem, key.pem'), (self.cert, self.key))
+            # the code takes abspath (no realpath); getcwd gives the real folder - on macOS /private/var for /var
+            got = cw.parse_tls('cert.pem, key.pem')
+            self.assertTrue(all(os.path.isabs(p) for p in got), got)
+            self.assertEqual(tuple(os.path.realpath(p) for p in got),
+                             (os.path.realpath(self.cert), os.path.realpath(self.key)))
         finally:
             os.chdir(cwd)
 

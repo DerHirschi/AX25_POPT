@@ -127,7 +127,7 @@ def getNew_port_cfg():
         parm_T1_max = 30000,         # R42: upper limit of the grown T1 in ms (retries; never below 3 x SRTT)
         parm_T1_jitter = 30,         # R42 AX-HT1: random addition to T1 in percent (hidden stations behind a digi)
         parm_T1_hold_dcd = False,    # P99 B rule 7: T1 held while another station's carrier holds the channel (Dire Wolf DCD)
-        # P99 B step 2: source of port.channel_busy_s() for rule 7 (poptGPIO/edge_service.py, doc/direwolf_dcd_gpio.md)
+        # P99 B step 2: source of port.channel_busy_s() for rule 7 (poptGPIO/edge_service.py, doc/anleitungen/direwolf_dcd_gpio.md)
         parm_dcd_source = 'dw_lines',       # 'dw_lines' (Dire Wolf DCD lines) | 'gpio' | 'off'
         parm_dcd_gpio_pin = -1,             # BCM number of the DCD / squelch input, -1 = none
         parm_dcd_gpio_active_low = True,    # True: active at 0 V (optocoupler with pull-up)
@@ -147,6 +147,7 @@ def getNew_port_cfg():
         parm_timing_auto_maxframe_min = -1,  # parm_MaxFrame
         parm_timing_auto_maxframe_max = -1,
         parm_T1_hold_total = 300,    # R42: TX confirmation, T1 held at most this many s per link since the peer was heard (0 = no cap)
+        parm_carrier_max_s = 60,     # R83 N3: carrier protection, PTT on longer than this: stop (0 = off)
         parm_rnr_courtesy = False,          # R43 RNR channel courtesy (AX25_RNR_HOEFLICHKEIT 5.7), port = link default
         parm_rnr_courtesy_hold_s = 10,      # s, peer held after the last foreign frame
         parm_rnr_courtesy_max_s = 120,      # s, at most in a row (0 = courtesy off)
@@ -325,6 +326,7 @@ def getNew_BBS_FWD_cfg():
         l4_hint_sent    = False,    # sysop got the one-time note 'reachable over NET/ROM, fwd_in_l4 off' (BBS-42)
         fwd_mode        = 'AUTO',   # AUTO (FBB if the partner's SID has F, else W0RLI/MBL) / FBB / W0RLI
         fwd_on_beacon   = False,    # start a forward when this partner's MAIL beacon lists us (F7, off by default)
+        fwd_only_queue  = False,    # B38 (D5): the planned call only with mail in its queue; off = always (to fetch)
         fwd_balance_pn  = False,    # partner takes part in the PN distribution: the fastest one fitting wins (58d)
         fwd_bl_group    = '',       # bulletin group of this partner (58d), '' = none; name A-Z0-9_- up to 16 chars
         # R42 block A (timed forward): windows like the scheduler window (window_from/window_to 'HH:MM', over
@@ -514,11 +516,13 @@ def getNew_APRS_ais_cfg():
     return {
         'ais_call': '',
         'ais_pass': '',
-        'ais_filter': 'r/0/0/99999',
+        # C1 (user decision N8/1, N8/7): no server and a filter of 50 km around the own position from the factory;
+        # a stored configuration keeps its values (only a missing key gets these)
+        'ais_filter': 'm/50',
         'ais_loc': '',
         'ais_lat': 0.0,
         'ais_lon': 0.0,
-        'ais_host': ('cbaprs.dyndns.org', 27234),
+        'ais_host': ('', 14580),      # the server is the sysop's choice; 14580: the APRS-IS filter port
         'ais_active': False,
         # Tracer Parameter
         'be_tracer_interval': 5,
@@ -551,7 +555,9 @@ def getNew_APRS_ais_cfg():
         'aprs_wx_keep_days': 365,
         # APRS messages / bulletins (runtime aprs_msg_pool, PRIO 32 Q6): messages n days after they were
         # heard and at most n messages, bulletins n days after they were last heard; 0 = no limit
-        'aprs_msg_keep_days': 90,
+        # C2: messages of others 7 days, own ones (from or to an own call) 1 year
+        'aprs_msg_keep_days': 7,
+        'aprs_msg_keep_days_own': 365,
         'aprs_msg_max': 5000,
         'aprs_bln_keep_days': 7,
         # bulletin board (R42 §5.1): alarm for new/replaced lines, re-sounded every n min until read (0 = once);
@@ -730,6 +736,8 @@ def getNew_maniGUI_parm():
         # found), extended upper status bar with protocol details (setting, GUI>CONFIG-23), the details open
         # (window state, saved on close)
         gui_parm_text_font          = '',
+        gui_parm_qso_wrap           = True,     # PRIO 184 (rest a): QSO lines break after 100 characters
+        gui_parm_mon_wrap           = True,     # PRIO 184 (rest a): the monitor wraps at the window width
         gui_parm_ax25_details       = True,
         gui_parm_ax25_details_open  = False,
         # settings window (DEV-GUI-2, R41): the page shown last, kept over a restart (window state; '' = the

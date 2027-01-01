@@ -38,32 +38,72 @@ from cli.station_text_rules import (  # noqa: F401  (the pure rules moved there,
 
 _active_lock = threading.Lock()
 _active = {}            # own station call -> variant of an active state (DX mode, manual)
+_origin = {}            # own station call -> who set it (PRIO 184 rest b): 'cli', 'gui', 'afk', '' = other (DX ...)
+_listeners = []         # fnc(call, variant, origin) after every change (PRIO 184 rest b: event text_variant)
+ORIGINS = ('', 'cli', 'gui', 'afk')
 
 
 def _call_key(call) -> str:
     return str(call or '').strip().upper()
 
 
-def set_active_variant(call, variant=NORMAL) -> bool:
+def add_listener(fnc):
+    """ fnc(call, variant, origin) after each change of an active variant; called outside the lock, its errors are
+    logged and never reach the setter """
+    if fnc not in _listeners:
+        _listeners.append(fnc)
+
+
+def remove_listener(fnc):
+    if fnc in _listeners:
+        _listeners.remove(fnc)
+
+
+def _changed(key, variant, origin):
+    for fnc in list(_listeners):
+        try:
+            fnc(key, variant, origin)
+        except Exception as ex:     # noqa: BLE001 - a listener never stops the switch
+            from cfg.logger_config import logger
+            logger.warning(f'Station texts: listener failed ({type(ex).__name__})')
+
+
+def set_active_variant(call, variant=NORMAL, origin: str = '') -> bool:
     """ State variant for an own station (DX mode, manual choice); '' or None ends it.
-        False: invalid name, nothing changed. Runtime only, never stored (a restart ends it). """
+        False: invalid name, nothing changed. Runtime only, never stored (a restart ends it).
+        origin (PRIO 184 rest b): who set it - 'cli' (TEXT VAR), 'gui' (side frame), 'afk' (the core's AFK), ''
+        for the others (DX mode, automation); the AFK only ever ends a variant of its own """
     key = _call_key(call)
     if not key:
         return False
+    origin = origin if origin in ORIGINS else ''
     if not variant:
         with _active_lock:
-            _active.pop(key, None)
+            had = _active.pop(key, None)
+            _origin.pop(key, None)
+        if had is not None:
+            _changed(key, NORMAL, origin)
         return True
     if not valid_variant(variant):
         return False
     with _active_lock:
+        changed = _active.get(key) != variant or _origin.get(key, '') != origin
         _active[key] = variant
+        _origin[key] = origin
+    if changed:
+        _changed(key, variant, origin)
     return True
 
 
 def get_active_variant(call) -> str:
     with _active_lock:
         return _active.get(_call_key(call), NORMAL)
+
+
+def get_active_origin(call) -> str:
+    """ who set the active variant ('' also when none is active) """
+    with _active_lock:
+        return _origin.get(_call_key(call), '')
 
 
 def choice(cfg: dict, call: str, kind: str, port_id=None, now: datetime = None, state_variant=None) -> str:

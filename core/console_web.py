@@ -2,7 +2,8 @@
 Web listeners on and off without GUI (H1, gap audit R42 part 4: System-Web and BBS-Web could not be switched on
 headless).
 
-    python3 PoPT.py --web sys on                  # System-Web (stage A: this computer only, read only)
+    python3 PoPT.py --web sys on                  # System-Web (stage A: this computer only)
+    python3 PoPT.py --web sys on --web-tls /etc/popt/cert.pem,/etc/popt/key.pem   # ... with TLS (PRIO 100 W3-1)
     python3 PoPT.py --web bbs on --web-port 10094  # BBS-Web, other port
     python3 PoPT.py --web bbs off
     python3 PoPT.py --web bbs on --web-host 0.0.0.0 --web-tls /etc/popt/cert.pem,/etc/popt/key.pem
@@ -15,8 +16,9 @@ headless).
 --web-host / --web-tls (V3, PLAN-HEADLESS, agreed with DEV-Web WEB>PLAN-HEADLESS-2): bind address and TLS files
 of the area. Stored through POPT_CFG.set_web_cfg only after web_cfg.start_problem() says the listener could start
 (otherwise rc 2, nothing changed); allow_plain, behind_proxy and allowed_hosts stay as they are (GUI only).
-System-Web stage A (web.service.SYS_STAGE_A) runs on this computer only: --web-host only a loopback address,
---web-tls not at all.
+System-Web stage A (web.service.SYS_STAGE_A) runs on this computer only: --web-host only a loopback address;
+--web-tls as for the other areas (PRIO 100 W3-1: stage A keeps TLS, the listener refuses a key others can read).
+Old tls_cert/tls_key values were cleared once by a stage A start before W3-1 - give them again.
 Remote GUI listener 'gui' (gap audit R67, the page Settings > Remote GUI has no headless way otherwise): the same
 rule as the page and the listener start - web.web_cfg.start_problem on the area as cfg.web_cfg normalizes it
 (GUI_FORCED: never allow_plain, never behind_proxy): another address than this computer only with certificate
@@ -223,6 +225,24 @@ def _key_note(key: str) -> str:
     return ''
 
 
+def _key_refusal(which: str, area: dict) -> str:
+    """ E11.04 (handbook: stored only if the listener could start so): the remote GUI and the System-Web do not
+        start with a TLS key that group/others may read (gui_listener.start, web.server) - refused here the same
+        way; the BBS web only warns at its start (the note below). A key that cannot be read: start_problem's. """
+    if which not in (GUI_AREA, 'sys'):
+        return ''
+    from web.web_cfg import uses_tls
+    if not uses_tls(area):
+        return ''
+    from web.server import key_open_to_others
+    try:
+        if key_open_to_others(area.get('tls_key', '')):
+            return 'TLS key file is readable for group/others (chmod 600)'
+    except OSError as ex:
+        return f'TLS key file: {type(ex).__name__}'
+    return ''
+
+
 def tls_folder_notes(paths, name: str = os.name) -> list:
     """ a folder of a TLS file anyone may write to without the sticky bit: the file could be swapped (review
         DEV-Security NIT, like direwolf.exe_write_risk). The link and its target are both checked. POSIX only. """
@@ -237,11 +257,16 @@ def tls_folder_notes(paths, name: str = os.name) -> list:
             if folder not in folders:
                 folders.append(folder)
     notes = []
+    seen = set()
     for folder in folders:
         try:
-            mode = os.stat(folder).st_mode
+            st = os.stat(folder)
         except OSError:
             continue            # the file was found readable just before; the web start reports what is missing
+        if (st.st_dev, st.st_ino) in seen:
+            continue            # one folder by two names (macOS /var -> /private/var): one note
+        seen.add((st.st_dev, st.st_ino))
+        mode = st.st_mode
         if mode & stat.S_IWOTH and not mode & stat.S_ISVTX:
             notes.append(f"note: anyone may write to {folder} (no sticky bit): the TLS file there could be swapped")
     return notes
@@ -319,9 +344,6 @@ def run_web(cfg, which: str, switch: str, port=None, out=print, login_exists=sys
             out("--web-host: System-Web stage A runs on this computer only: give a loopback address "
                 "(127.0.0.1, ::1), nothing changed")
             return EXIT_ERROR
-        if tls is not None:
-            out("--web-tls: System-Web stage A runs on this computer only, without TLS; nothing changed")
-            return EXIT_ERROR
     host_given = host is not None
     tls_paths = None
     if tls is not None:
@@ -337,7 +359,7 @@ def run_web(cfg, which: str, switch: str, port=None, out=print, login_exists=sys
         new_web = _new_area(cfg, which, enabled, port, host, tls_paths, step_up, remote_system, secrets_plain)
         if enabled:
             from web.web_cfg import gui_plain, start_problem
-            problem = start_problem(which, new_web[which], proxy_support=True)
+            problem = start_problem(which, new_web[which], proxy_support=True) or _key_refusal(which, new_web[which])
             if problem:
                 out(f"--web {which}: the listener would not start ({problem}), nothing changed")
                 return EXIT_ERROR
@@ -351,6 +373,18 @@ def run_web(cfg, which: str, switch: str, port=None, out=print, login_exists=sys
             from web.web_cfg import gui_plain
             if gui_plain(new_web[which]):
                 later_note = GUI_PLAIN
+    elif enabled:
+        # E11.89: --web sys|bbs on [--web-port N] alone (set_web_listener) was not checked - a port browsers block
+        # (10080, 6667 ...) was stored and only the start said 'not started'; the area as it would be stored.
+        # Only port and key: a stored System-Web host outside loopback keeps its note below (SYS_NOT_LOCAL)
+        from web.web_cfg import BROWSER_BLOCKED_PORTS
+        would_be = _new_area(cfg, which, enabled, port, None, None)[which]
+        problem = _key_refusal(which, would_be)
+        if would_be.get('port') in BROWSER_BLOCKED_PORTS:
+            problem = f"port {would_be.get('port')} is blocked by browsers"
+        if problem:
+            out(f"--web {which}: the listener would not start ({problem}), nothing changed")
+            return EXIT_ERROR
     if which == GUI_AREA and not enabled and GUI_AREA not in cfg.get_web_cfg() and port is None \
             and host is None and tls_paths is None and step_up is None and remote_system is None \
             and secrets_plain is None:

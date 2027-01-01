@@ -11,6 +11,7 @@ from cfg.popt_config import POPT_CFG
 
 DIGI_DUPE_DEFAULT = 30               # s, APRS standard / Direwolf
 DIGI_DUPE_RANGE = (0, 600)           # 0 = duplicate check off (N137, user 22.12.)
+MAX_PATH = 8                         # repeater entries of an AX.25 path (AX.25 2.2, digipeater.md 5.4)
 RING_DIGI_DUPE_PORT = 'digi_dupe:'   # + port id, statistics hour ring
 
 
@@ -175,74 +176,51 @@ class APRSDigiPeater:
     ############################################################
     def _process_path(self, aprs_pack):
         """ -> (new path or None, reason code); the reason is for display only (G4) and is returned,
-        not kept in the instance: several port RX threads may call this at the same time """
-        path = aprs_pack.get('path', [])
-        new_path = []
-        reason = 'digi_no_alias'
-
-        for i, p in enumerate(path):
-            call = p.upper()
-
-            # Bereits benutzt
+        not kept in the instance: several port RX threads may call this at the same time.
+        digipeater.md 5.2 (KOORDINATION>CORE-337 DG83-4/6/7): only the first element without H counts - nothing
+        behind an unrepeated element is ours (AX.25: H is set on a leading run of the path only); our own call
+        there is repeated (explicitly addressed), WIDEn-N / TRACEn-N only with 1 <= N <= n. 5.4 (DG83-5): the path
+        never grows beyond MAX_PATH entries - with no room for the further hop only our call* goes on. """
+        path = [str(p).upper() for p in aprs_pack.get('path', [])]
+        for i, call in enumerate(path):
             if call.endswith('*'):
-                new_path.append(call)
-                continue
-
+                continue                            # repeated already: H stays
+            front, rest = path[:i], path[i + 1:]
+            if call == self._mycall:
+                return self._fit(front, f"{self._mycall}*", '', rest), 'digi_ok'
             base, n = self._parse_path(call)
-
-            # ==================================================
-            # WIDE1-1 (Fill-In)
-            # ==================================================
-            if base == "WIDE1" and n == 1:
+            stem = base.rstrip('0123456789')
+            digits = base[len(stem):]
+            if stem == 'TRACE' and not self._trace_enabled:
+                return None, 'digi_no_alias'
+            if stem == 'TRACE' and n is None:
+                return None, 'digi_trace_nossid'    # TRACE without SSID (before: TypeError in the port RX thread)
+            if stem not in ('WIDE', 'TRACE') or n is None or not digits:
+                return None, 'digi_no_alias'
+            if n <= 0:
+                return None, 'digi_hops_used'
+            if n > int(digits):
+                return None, 'digi_no_alias'        # N > n: no valid New-N element (DG83-6)
+            if base == 'WIDE1' and n == 1:
+                # WIDE1-1 (fill-in)
                 if self._is_fillin and self._is_direct(aprs_pack):
-                    new_path.append(f"{self._mycall}*")
-                    return new_path + path[i + 1:], 'digi_ok'
-                else:
-                    reason = 'digi_wide1_not_direct'
-                    new_path.append(call)
-                    continue
+                    return self._fit(front, f"{self._mycall}*", '', rest), 'digi_ok'
+                return None, 'digi_wide1_not_direct'
+            if stem == 'WIDE' and self._is_fillin and not self._trace_all and base != 'WIDE1':
+                return None, 'digi_fillin_wide'     # a fill-in digi takes no WIDE2+
+            hop, cap = capped_hop(base, n, self._max_hops)
+            if hop is None:
+                return None, cap
+            return self._fit(front, f"{self._mycall}*", hop, rest), 'digi_ok'
+        return None, 'digi_no_alias'
 
-            # ==================================================
-            # WIDEn-N
-            # ==================================================
-            if base.startswith("WIDE") and n is not None:
-                if self._is_fillin and not self._trace_all:
-                    # Fill-In darf kein WIDE2+
-                    if base != "WIDE1":
-                        return None, 'digi_fillin_wide'
-                if n <= 0:
-                    return None, 'digi_hops_used'
-                hop, cap = capped_hop(base, n, self._max_hops)
-                if hop is None:
-                    return None, cap
-
-                new_path.append(f"{self._mycall}*")
-                if hop:
-                    new_path.append(hop)
-
-                return new_path + path[i + 1:], 'digi_ok'
-
-            # ==================================================
-            # TRACE
-            # ==================================================
-            if base.startswith("TRACE") and self._trace_enabled:
-                if n is None or n <= 0:
-                    # TRACE without SSID: not digipeated (before: TypeError in the port RX thread)
-                    return None, 'digi_trace_nossid'
-                hop, cap = capped_hop(base, n, self._max_hops)
-                if hop is None:
-                    return None, cap
-
-                new_path.append(f"{self._mycall}*")
-                if hop:
-                    new_path.append(hop)
-
-                return new_path + path[i + 1:], 'digi_ok'
-
-            # normal übernehmen
-            new_path.append(call)
-
-        return None, reason
+    @staticmethod
+    def _fit(front, own, hop, rest):
+        """ front + our call* (+ the further hop) + rest; the hop is left out when the path would get longer
+        than MAX_PATH (5.4: the path never grows beyond 8 entries, AX.25 2.2) """
+        if hop and len(front) + 2 + len(rest) <= MAX_PATH:
+            return front + [own, hop] + rest
+        return front + [own] + rest
 
     @staticmethod
     def _parse_path(call):
@@ -267,11 +245,9 @@ class APRSDigiPeater:
         return not any('*' in p for p in path)
 
     def _has_mycall(self, path):
-        for p in path:
-            clean = p.replace('*', '')
-            if clean == self._mycall:
-                return True
-        return False
+        """ our call repeated in the path (H set): our own copy heard back or a loop (5.5). Our call without H is
+        the explicit address of the next hop (5.2, DG83-7), _process_path repeats it """
+        return any(str(p).upper() == f"{self._mycall}*" for p in path)
     ############################################################
     @staticmethod
     def dupe_key(aprs_pack: dict):

@@ -14,6 +14,7 @@ from cfg.popt_config import POPT_CFG  # noqa: F401  (the local mirror reads this
 from gui.settings.cfg_write import cfg_tx
 from cfg.units import fmt_temperature
 from gui.settings import core_link
+from gui.settings import live_model
 from gui.settings import onewire_model as model
 from gui.settings.port_settings.common import show_state, state_color
 from gui.settings.settings_base import SettingsTab
@@ -24,6 +25,7 @@ class OneWireSettings(SettingsTab):
         SettingsTab.__init__(self, tabctl, root_win, padding=(14, 8))
         self._sensors = model.merge_sensors(self.cfg_view().get_1wire_sensor_cfg(), {})
         self._readings = {}
+        self._notes = {}                # R83: {device path: why no value} from onewire.sensors
         self._max_sensors = 0
         self._reading = False
         self._start = (model.mapping(self._sensors), str(self.cfg_view().get_1wire_loop_timer()))
@@ -71,6 +73,25 @@ class OneWireSettings(SettingsTab):
         self.set_error_label(error_label)
         self._fill()
         self.start_read()
+        self.after(live_model.LIVE_MS, self._live_tick)     # R83 GCV-29: new readings without "Read bus"
+
+    def _live_tick(self):
+        """ R83: the 1-Wire values of the sensor store (gpio.live, every read interval of the core) """
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        try:
+            if self.winfo_ismapped() and not self._reading:
+                got = live_model.w1_merge(self._sensors, self._readings, self._notes,
+                                          core_link.snapshot(self, 'gpio.live'))
+                if got is not None:
+                    self._readings, self._notes = got
+                    self._fill()
+        except Exception:                                # noqa: BLE001 - display only, the next tick tries again
+            pass
+        self.after(live_model.LIVE_MS, self._live_tick)
 
     # ------------------------------------------------------------------ reading (over the core)
     def start_read(self):
@@ -93,6 +114,7 @@ class OneWireSettings(SettingsTab):
         error = answer.get('error', '') if ok else (error or 'no connection to the core')
         if ok and not error:
             self._readings = dict(answer.get('readings') or {})
+            self._notes = dict(answer.get('notes') or {})       # an older core sends none
             self._max_sensors = int(answer.get('max') or 0)
             self._sensors = model.merge_sensors(self._sensors, self._readings, self._max_sensors)
         if error:               # AP-10 B9: the reason (rights on the bus, module missing), not "no sensor"
@@ -115,7 +137,7 @@ class OneWireSettings(SettingsTab):
                     value_text = fmt_temperature(float(value))
                 except ValueError:
                     value_text = str(value)
-            state = self._get('cfg_ow_found_yes') if found else self._get('cfg_ow_missing')
+            state = self._get(model.state_key(found, self._notes.get(path)))
             self._tree.insert('', tk.END, values=(var, path, value_text, state))
 
     def remove_missing(self):

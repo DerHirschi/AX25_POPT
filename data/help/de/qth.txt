@@ -3,8 +3,9 @@
 @syntax QTH [wert]
 @see UDB, USER
 Ohne Wert: zeigt den gespeicherten Wert. Mit Wert: speichert ihn in der
-Benutzerdatenbank dieser Station. Nur das erste Wort wird gespeichert.
+Benutzerdatenbank dieser Station. Der ganze Text wird gespeichert, auch
+mit Leerzeichen (mehrere Leerzeichen werden zu einem).
 Ein Telnet-Gast ohne Login speichert nichts (die User-DB bleibt
 unverändert).
 Beispiel:
-  QTH Musterstadt
+  QTH Bad Musterstadt

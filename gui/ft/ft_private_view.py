@@ -13,6 +13,7 @@ private file (ft.private_discard), the list of ft.private. Tk-free: the window f
 import time
 
 from gui.ft import ft_view
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 VIEWS = ('quar', 'priv')
 
@@ -34,7 +35,7 @@ def rows_of(entries, get) -> dict:
             call, name = str(e['call']), str(e['name'])
         except (KeyError, TypeError):
             continue
-        when = time.strftime('%d.%m. %H:%M', time.localtime(e['mtime'])) if e.get('mtime') else ''
+        when = date_fmt.strftime('%d.%m. %H:%M', time.localtime(e['mtime'])) if e.get('mtime') else ''
         rows[f'{call}/{name}'] = (call, name, ft_view.fmt_size(int(e.get('size') or 0), get), when)
     return rows
 

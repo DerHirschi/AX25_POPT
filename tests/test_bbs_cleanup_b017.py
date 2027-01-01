@@ -1,5 +1,5 @@
 """PRIO 141 (R75): the one-time repair of a BBS database, doc/Scripts/bbs_cleanup_b017.py (guide for sysops:
-doc/bbs_db_reparatur_b017.md). The tool imports nothing from PoPT; these tests hold it against today's PoPT:
+doc/anleitungen/bbs_db_reparatur_b017.md). The tool imports nothing from PoPT; these tests hold it against today's PoPT:
 the tables of sql_db/sql_str.py (a DB as PoPT creates it), the receive parser of today (a correct mail is never
 a repair case, also with CRLF line ends), an imported mail. Plus the repairs, both modes, the dry run, the backup
 under the write lock, a busy, damaged or foreign file. Temporary SQLite files only, invented calls MD<n>xxx."""

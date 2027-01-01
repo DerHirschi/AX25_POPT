@@ -1,28 +1,33 @@
 import time
 from collections import deque
+from collections.abc import Mapping
 import tkinter as tk
 from datetime import datetime
 from tkinter import ttk, messagebox, Menu
 
-from cfg.bundled import bundled
 from cfg.constant import CLI_TYP_BOX, CLI_TYP_TASK_FWD
-from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
-from fnc.str_fnc import get_strTab, format_number, conv_time_DE_str, conv_timestamp_delta
+from fnc.str_fnc import get_strTab, format_number, conv_timestamp_delta
 from gui.bbs_gui import bbs_async_snap
 from gui.bbs_gui import bbs_t346_model as t346
 from gui.bbs_gui.bbs_async_snap import AsyncSnap, call_soon
 from gui.bbs_gui.bbs_fwd_jump import show_in_route_audit
 from gui.bbs_gui.bbs_pages import PageReader
+from gui.bbs_gui.bbs_window.queue_menu import QueueMenu
 from gui.bbs_gui.guiBBS_fwd_start import StartWatch, partner_rows_soon, pick_calls, result_text
 from gui.gui_classes.guiCL_popup import popup_menu
 from gui.guiMain import ui_access
 from gui.gui_classes.guiCL_row_menu import bind_menu
+from gui.gui_classes.guiCL_wrap import follow_wrap
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 # R46 (PRIO 28): the connection history table keeps the newest rows only - it grew for as long as the window
 # was open (days in live operation), and every sort moved all rows
 CONN_HIS_MAX_ROWS = 2000
-NOTE_WRAP = 140             # GUI-281: the reroute note under the buttons (the button column is 150 px)
+COUNTER_COLS = 3            # PRIO 120 rest 1b: the counter grid beside the partner list
+INFO_COLS = 2               # PRIO 120 rest 1b: the partner values beside the list (were 3 columns)
+PLIST_H = 14                # rows of the partner list (50 partners scroll in it)
+NOTE_WRAP = 900             # GUI-281: the reroute note under the button bar (PRIO 120 rest 1b: one line over the list)
 FWD_Q_POLL_S = 5            # R46: seconds between two reads of the forward queue (a filter change reads at once)
 CONN_HIST_QUERY = 'mh.conn_hist'    # DEV-Statistik's query (Fern-GUI S2); BOX / FWD are filtered here
 CONN_HIST_PAGES = 10                # pages of mh.conn_hist read in one update
@@ -41,22 +46,6 @@ STAT_PARTNER, STAT_HIST = 'partner', 'history'
 QUEUE_PAGE = 500
 QUEUE_PAGES = 20                    # 10000 rows, bbs_ui_port.QUEUE_ROWS_MAX
 PARTNER_PAGES = 20
-
-
-START_WIDTH, START_HEIGHT = 1430, 420
-SCREEN_MARGIN = 40                  # px kept free beside the window at its start
-
-
-def start_geometry(screen_w, main_x, main_y) -> tuple:
-    """ (width, x, y) at the start: at most START_WIDTH, never wider than the screen less SCREEN_MARGIN, moved
-        left so it stays on the screen (at the main window's place where that fits) """
-    try:
-        screen_w = int(screen_w)
-    except (TypeError, ValueError):
-        screen_w = 0
-    width = min(START_WIDTH, screen_w - SCREEN_MARGIN) if screen_w > SCREEN_MARGIN else START_WIDTH
-    x = max(0, min(int(main_x or 0), screen_w - width)) if screen_w else int(main_x or 0)
-    return width, x, max(0, int(main_y or 0))
 
 
 def _base(call) -> str:
@@ -84,6 +73,14 @@ def conn_hist_entry(packed) -> dict:
 # the commands bbs.fwd_start / fwd_q_delete / timeout_reset / port_block_reset / statistic_reset.
 # Left: the connection history reads the MH list of the core (an MH query of DEV-Core is asked for).
 
+# KOORDINATION Mac finding (R83): on aqua a page of the BBS window has 1164 px at 1280 (Linux about 1250); the 19
+# columns of the statistic asked 1240 px and made every tab of the window too wide. The count columns start at the
+# width of their heading (heading_widths), the stretch columns share what is left; the kB headings are short
+# ('M-kB-RX' = mail data, 'kB-RX' = all data of the sessions, 'Err-RX'): 'Mail-RX (kB)' made it 18 px too wide
+# (vps: the kB columns at a fixed 80 px made the German page 81 px too wide at +10 %; they start at their heading)
+# and every count heading is one letter + RX/TX (M mail, P personal, B bulletin, H held, R rejected, E error; C-E
+# connects with error), explained in the help of the BBS window: vps fonts made the page 55 px too wide at +10 %
+STAT_COUNT_W = 40
 HEAD_PAD = 16          # px around a heading text: the theme's padding and the separator (TESTWACHE-166)
 
 
@@ -106,32 +103,23 @@ def heading_widths(tree, pad: int = HEAD_PAD):
         tree.column(col, minwidth=need)
 
 
-class BBS_fwd_Q(tk.Toplevel):
-    def __init__(self, root_win):
-        tk.Toplevel.__init__(self, master=root_win.main_win)
+GIVEN_UP_FILTER = 'given up'              # R83: the filter of the rows 'Offer again' takes
+GIVEN_UP_FLAGS = ('EL', 'EO', 'EE')       # = BBS.FWD_GIVEN_UP (test keeps them equal)
+
+class FwdQPanel(QueueMenu):
+    """ PRIO 120 cut 2: the three tabs of the forward queue (Queue, Partner/Routes, Statistic) and their logic, built
+        into frames the host gives - the BBS window (Operation > Queue / Partner / Statistics, FwdQEmbed). PRIO 120
+        (KOORDINATION>PLAN-AUTOMATION-57 E1): the old window BBS_fwd_Q is gone, its key opens the BBS window; the
+        panel tests drive it in tests/bbs_fwdq_window.FwdQWindow (own notebook, as the old window). The host is a
+        Tk widget (master of the variables and dialogs). """
+    _READ_AT_START = True           # an own window: the statistic view reads at once
+
+    def _init_vars(self, root_win):
         self._root_win              = root_win
         self._start_watch           = StartWatch(self, root_win)
         self._getTabStr             = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         self._conn_typ_icon_tab     = root_win.guiIcon.get_conn_typ_icon_16()
         self._fwd_Q_icon_tab        = root_win.guiIcon.get_fwd_q_icon_16()
-        ###################################
-        self.title(self._getTabStr('fwd_list'))
-        self.style = self._root_win.style
-        # self.geometry("1250x700")
-        # R66 (GUI-2>BBS-12): 1430 px wide stuck out 150 px on a 1280 screen; the content fits at 1280
-        width, x, y = start_geometry(self.winfo_screenwidth(), self._root_win.main_win.winfo_x(),
-                                     self._root_win.main_win.winfo_y())
-        self.geometry(f"{width}x{START_HEIGHT}+{x}+{y}")
-        self.protocol("WM_DELETE_WINDOW", self._close)
-        try:
-            self.iconbitmap(bundled('favicon.ico'))
-        except tk.TclError:
-            try:
-                self.iconphoto(False, tk.PhotoImage(file=bundled('popt.png')))
-            except Exception as ex:
-                logger.warning(ex)
-        self.lift()
-        #########################################
         # Vars
         self._partner_ports         = {}    # call -> port id of the partners shown (bbs.fwd_q_state)
         self._route_vars            = {}    # name -> StringVar of the routes tab (port block, partner counters)
@@ -174,29 +162,19 @@ class BBS_fwd_Q(tk.Toplevel):
         # R46: the rows shown (was the number added in the last round: 'Total: 1' after one new connection)
         self._update_conn_hist_label = lambda n=None: self._conn_hist_label_var.set(
             f"Total: {len(self._conn_his_tab.get_children())}")
-        ##########################################################################################
-        # Tab-ctl - PRIO 87 R4 (N166, user 26.12.): three tabs, switches instead of sub tabs (they grew with the
-        # partners and did not fit at 1280): Queue, Routes (port and partner chosen, was one tab per port and BBS),
-        # Statistic (per partner / connection history)
-        root_frame   = ttk.Frame(self, borderwidth=10)
-        root_frame.pack(side='top', fill='both', expand=True)
-        # R50 (BBS-83): status line under all tabs - why a forward did (not) start
-        self.fwd_info = ttk.Label(root_frame, text='', anchor='w', justify='left')
+
+    def _make_info(self, parent):
+        """ R50 (BBS-83): status line under all tabs - why a forward did (not) start """
+        self.fwd_info = ttk.Label(parent, text='', anchor='w', justify='left')
         self.fwd_info.pack(side='bottom', fill='x', pady=(4, 0))
-        self.fwd_info.bind('<Configure>', lambda e: self.fwd_info.configure(wraplength=max(200, e.width - 4)))
-        self._tabctl = ttk.Notebook(root_frame)
-        self._tabctl.bind("<<NotebookTabChanged>>", self._on_mainTab_change)
-        self._tabctl.pack(side='top', fill='both', expand=True)
+        follow_wrap(self.fwd_info, (self.fwd_info,), lambda w: max(200, w - 4), add=None)
+        return self.fwd_info
 
-        tree_frame  = ttk.Frame(self._tabctl)
-        route_frame = ttk.Frame(self._tabctl)
-        stat_frame  = ttk.Frame(self._tabctl)
-        self._tab_frames = {TAB_QUEUE: tree_frame, TAB_ROUTES: route_frame, TAB_STAT: stat_frame}
-        self._tabctl.add(tree_frame, text=self._getTabStr('fwd_list'))
-        self._tabctl.add(route_frame, text=self._getTabStr('bbs_fwdw_partner'))
-        self._tabctl.add(stat_frame, text=self._getTabStr('statistic'))
+    def _init_panel(self, frames: dict):
+        """ the content of the three tabs into frames {TAB_QUEUE: .., TAB_ROUTES: .., TAB_STAT: ..} """
+        self._tab_frames = dict(frames)
         self._tabctl_i = TAB_QUEUE
-
+        tree_frame, route_frame, stat_frame = frames[TAB_QUEUE], frames[TAB_ROUTES], frames[TAB_STAT]
         ##########################################################################################
         # TREE
         columns = (
@@ -212,10 +190,18 @@ class BBS_fwd_Q(tk.Toplevel):
             'tx_timer',
         )
 
-        # R42 fit: buttons and scrollbar are packed first (right side), the list takes the room left; packed after
-        # the list they were pushed 6 px out of the window by its fixed column widths (theme clam, +10 %)
-        btn_frame = ttk.Frame(tree_frame, width=150)
-        btn_frame.pack(side='right', fill='y', expand=False)
+        # PRIO 120 rest 1b (sketch: "Knopfleiste oben statt rechts"): the buttons in a bar above the list, the
+        # list takes the whole width (R42: bars and scrollbar are packed before the list, it takes the room left)
+        btn_frame = ttk.Frame(tree_frame)
+        btn_frame.pack(side='top', fill='x', pady=(0, 4))
+        note_bar = ttk.Frame(tree_frame)
+        note_bar.pack(side='top', fill='x')
+        # R83 user finding: a mail given up after '=' / no answer too long (EL, EO, EE) goes out again. A bar under
+        # the list (it takes the height from the list), not in the button column: that one is full at 1280x720
+        reoffer_bar = ttk.Frame(tree_frame)
+        reoffer_bar.pack(side='bottom', fill='x', pady=(4, 0))
+        self._reoffer_btn = ttk.Button(reoffer_bar, text=self._getTabStr('bbs_fq_reoffer'), command=self._reoffer)
+        self._reoffer_btn.pack(side='left')
         self._tree = ttk.Treeview(tree_frame, columns=columns, show='tree headings')
         # add a scrollbar
         scrollbar = ttk.Scrollbar(tree_frame, orient='vertical', command=self._tree.yview)
@@ -251,31 +237,34 @@ class BBS_fwd_Q(tk.Toplevel):
         self._tree.column("tx_timer", anchor='w', stretch=tk.NO, width=125)
         heading_widths(self._tree)
         self._tree.bind('<<TreeviewSelect>>', self._entry_selected)
+        # PRIO 120 rest (E4, KOORDINATION>PLAN-AUTOMATION-61): copy BID / sender, hold by hand, fixed route
+        self._init_queue_menu()
+        bind_menu(self._tree, self._queue_menu_at, add=None)
         ###
         ttk.Button(btn_frame,
                   text=self._getTabStr('start_fwd'),
                   command=self._do_fwd
-                  ).pack(padx=5, pady=5)
+                  ).pack(side='left', padx=(0, 5))
         ttk.Button(btn_frame,
                    text=self._getTabStr('delete'),
                    command=self._del_fwd_id
-                   ).pack(padx=5)
+                   ).pack(side='left', padx=5)
         # KOORDINATION>GUI-281 (R80): BBS T4 (WP query runs) and T6 (possible "no route" answers) - dialogs over a
         # button, no new tab
-        ttk.Button(btn_frame, text=self._getTabStr('bbs_fq_wp_btn'), command=self.open_wp_ask).pack(padx=5, pady=(5, 0))
+        ttk.Button(btn_frame, text=self._getTabStr('bbs_fq_wp_btn'), command=self.open_wp_ask).pack(side='left', padx=5)
         ttk.Button(btn_frame, text=self._getTabStr('bbs_fq_hints_btn'),
-                   command=self.open_noroute_hints).pack(padx=5, pady=(5, 0))
+                   command=self.open_noroute_hints).pack(side='left', padx=5)
         filter_f = ttk.Frame(btn_frame)
-        filter_f.pack(fill='x', padx=5)
+        filter_f.pack(side='right', padx=5)
         ttk.Label(filter_f, text='Filter: ').pack(side='left', anchor='w')
-        opt = ['active', 'active', ' all']
+        opt = ['active', 'active', ' all', GIVEN_UP_FILTER]
         ttk.OptionMenu(filter_f,
                        self._fwd_q_filter_var,
                        *opt,
                        command=lambda e: self._update_fwdQ_tree(force_update=True)).pack(side='left')
         # GUI-281 (BBS T3): what the core says of the chosen row's automatic reroute
-        self._note_label = ttk.Label(btn_frame, text='', wraplength=NOTE_WRAP, justify='left')
-        self._note_label.pack(fill='x', padx=5, pady=(8, 0))
+        self._note_label = ttk.Label(note_bar, text='', wraplength=NOTE_WRAP, justify='left')
+        self._note_label.pack(fill='x', padx=5, pady=(0, 4))
         self._build_routes(route_frame)
         ##########################################################################################
         # Statistic/Counter TREE
@@ -312,6 +301,9 @@ class BBS_fwd_Q(tk.Toplevel):
                                            width=max(len(v) for v in self._stat_view_names.values()) + 2)
         self._stat_view_box.pack(side='left')
         self._stat_view_box.bind('<<ComboboxSelected>>', lambda _e: self._show_stat_view())
+        # PRIO 120 sketch: the menu "Statistic > Delete all" is a button with a question (the BBS window has no menu)
+        ttk.Button(stat_bar, text=self._getTabStr('bw_stat_reset'),
+                   command=self._reset_fwd_statistic).pack(side='right')
         self._stat_views = {STAT_PARTNER: ttk.Frame(stat_frame), STAT_HIST: ttk.Frame(stat_frame)}
         part_f = self._stat_views[STAT_PARTNER]
         cohi_frame = self._stat_views[STAT_HIST]
@@ -323,46 +315,47 @@ class BBS_fwd_Q(tk.Toplevel):
         stat_scrollbar.pack(side='left', fill='y', expand=False)
 
         self._stat_tree.heading('BBS', text='BBS', command=lambda: self._sort_entry(self._stat_tree, 'BBS'))
-        self._stat_tree.heading('MAILRX', text='Mail-RX', command=lambda: self._sort_entry(self._stat_tree, 'MAILRX'))
-        self._stat_tree.heading('MAILTX', text='Mail-TX', command=lambda: self._sort_entry(self._stat_tree, 'MAILTX'))
+        self._stat_tree.heading('MAILRX', text='M-RX', command=lambda: self._sort_entry(self._stat_tree, 'MAILRX'))
+        self._stat_tree.heading('MAILTX', text='M-TX', command=lambda: self._sort_entry(self._stat_tree, 'MAILTX'))
         self._stat_tree.heading('PNRX', text='P-RX', command=lambda: self._sort_entry(self._stat_tree, 'PNRX'))
         self._stat_tree.heading('PNTX', text='P-TX', command=lambda: self._sort_entry(self._stat_tree, 'PNTX'))
         self._stat_tree.heading('BLRX', text='B-RX', command=lambda: self._sort_entry(self._stat_tree, 'BLRX'))
         self._stat_tree.heading('BLTX', text='B-TX', command=lambda: self._sort_entry(self._stat_tree, 'BLTX'))
         self._stat_tree.heading('HELDRX', text='H-RX', command=lambda: self._sort_entry(self._stat_tree, 'HELDRX'))
         self._stat_tree.heading('HELDTX', text='H-TX', command=lambda: self._sort_entry(self._stat_tree, 'HELDTX'))
-        self._stat_tree.heading('REJRX', text='REJ-RX', command=lambda: self._sort_entry(self._stat_tree, 'REJRX'))
-        self._stat_tree.heading('REJTX', text='REJ-TX', command=lambda: self._sort_entry(self._stat_tree, 'REJTX'))
-        self._stat_tree.heading('MERX', text='Error-RX', command=lambda: self._sort_entry(self._stat_tree, 'MERX'))
-        self._stat_tree.heading('METX', text='Error-TX', command=lambda: self._sort_entry(self._stat_tree, 'METX'))
+        self._stat_tree.heading('REJRX', text='R-RX', command=lambda: self._sort_entry(self._stat_tree, 'REJRX'))
+        self._stat_tree.heading('REJTX', text='R-TX', command=lambda: self._sort_entry(self._stat_tree, 'REJTX'))
+        self._stat_tree.heading('MERX', text='E-RX', command=lambda: self._sort_entry(self._stat_tree, 'MERX'))
+        self._stat_tree.heading('METX', text='E-TX', command=lambda: self._sort_entry(self._stat_tree, 'METX'))
 
-        self._stat_tree.heading('MAILDATARX', text='Mail-RX (kB)', command=lambda: self._sort_entry(self._stat_tree, 'MAILDATARX'))
-        self._stat_tree.heading('MAILDATATX', text='Mail-TX (kB)', command=lambda: self._sort_entry(self._stat_tree, 'MAILDATATX'))
-        self._stat_tree.heading('DATARX', text='Data-RX (kB)', command=lambda: self._sort_entry(self._stat_tree, 'DATARX'))
-        self._stat_tree.heading('DATATX', text='Data-TX (kB)', command=lambda: self._sort_entry(self._stat_tree, 'DATATX'))
+        self._stat_tree.heading('MAILDATARX', text='M-kB-RX', command=lambda: self._sort_entry(self._stat_tree, 'MAILDATARX'))
+        self._stat_tree.heading('MAILDATATX', text='M-kB-TX', command=lambda: self._sort_entry(self._stat_tree, 'MAILDATATX'))
+        self._stat_tree.heading('DATARX', text='kB-RX', command=lambda: self._sort_entry(self._stat_tree, 'DATARX'))
+        self._stat_tree.heading('DATATX', text='kB-TX', command=lambda: self._sort_entry(self._stat_tree, 'DATATX'))
         self._stat_tree.heading('CONN', text='Conn', command=lambda: self._sort_entry(self._stat_tree, 'CONN'))
-        self._stat_tree.heading('CONNE', text='Conn E', command=lambda: self._sort_entry(self._stat_tree, 'CONNE'))
+        self._stat_tree.heading('CONNE', text='C-E', command=lambda: self._sort_entry(self._stat_tree, 'CONNE'))
 
         self._stat_tree.column("BBS", anchor='w', stretch=tk.NO, width=80)
-        self._stat_tree.column("MAILRX", anchor='w', stretch=tk.YES, width=60)
-        self._stat_tree.column("MAILTX", anchor='w', stretch=tk.YES, width=60)
-        self._stat_tree.column("PNRX", anchor='w', stretch=tk.YES, width=60)
-        self._stat_tree.column("PNTX", anchor='w', stretch=tk.YES, width=60)
-        self._stat_tree.column("BLRX", anchor='w', stretch=tk.YES, width=60)
-        self._stat_tree.column("BLTX", anchor='w', stretch=tk.YES, width=60)
-        self._stat_tree.column("HELDRX", anchor='w', stretch=tk.YES, width=60)
-        self._stat_tree.column("HELDTX", anchor='w', stretch=tk.YES, width=60)
-        self._stat_tree.column("REJRX", anchor='w', stretch=tk.YES, width=60)
-        self._stat_tree.column("REJTX", anchor='w', stretch=tk.YES, width=60)
-        self._stat_tree.column("MERX", anchor='w', stretch=tk.YES, width=60)
-        self._stat_tree.column("METX", anchor='w', stretch=tk.YES, width=60)
+        self._stat_tree.column("MAILRX", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
+        self._stat_tree.column("MAILTX", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
+        self._stat_tree.column("PNRX", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
+        self._stat_tree.column("PNTX", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
+        self._stat_tree.column("BLRX", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
+        self._stat_tree.column("BLTX", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
+        self._stat_tree.column("HELDRX", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
+        self._stat_tree.column("HELDTX", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
+        self._stat_tree.column("REJRX", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
+        self._stat_tree.column("REJTX", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
+        self._stat_tree.column("MERX", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
+        self._stat_tree.column("METX", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
 
-        self._stat_tree.column("MAILDATARX", anchor='w', stretch=tk.YES, width=80)
-        self._stat_tree.column("MAILDATATX", anchor='w', stretch=tk.YES, width=80)
-        self._stat_tree.column("DATARX", anchor='w', stretch=tk.YES, width=80)
-        self._stat_tree.column("DATATX", anchor='w', stretch=tk.YES, width=80)
-        self._stat_tree.column("CONN", anchor='w', stretch=tk.YES, width=60)
-        self._stat_tree.column("CONNE", anchor='w', stretch=tk.YES, width=60)
+        self._stat_tree.column("MAILDATARX", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
+        self._stat_tree.column("MAILDATATX", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
+        self._stat_tree.column("DATARX", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
+        self._stat_tree.column("DATATX", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
+        self._stat_tree.column("CONN", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
+        self._stat_tree.column("CONNE", anchor='w', stretch=tk.YES, width=STAT_COUNT_W)
+        heading_widths(self._stat_tree)       # no heading cut; the counts start narrow (see STAT_COUNT_W)
         ##########################################################################################
         # Connection History TREE
         co_lable_f = ttk.Frame(cohi_frame)
@@ -453,19 +446,7 @@ class BBS_fwd_Q(tk.Toplevel):
         # self._conn_his_tab.tag_configure("bell", background=CFG_TR_DX_ALARM_BG_CLR, foreground='black')
         # self._connects_tree.bind('<<TreeviewSelect>>', self._connects_entry_selected)
 
-        self._show_stat_view(STAT_PARTNER)
-        ##########################################################################################
-        self._init_menubar()
-        self._root_win.toplevel_manager.BBS_fwd_q_list = self
-        self.tasker()
-
-    ##################################################
-    def _init_menubar(self):
-        menubar = Menu(self, tearoff=False)
-        self.config(menu=menubar)
-        MenuVerb = Menu(menubar, tearoff=False)
-        MenuVerb.add_command(label=self._getTabStr('del_all'), command=lambda : self._reset_fwd_statistic())
-        menubar.add_cascade(label=self._getTabStr('statistic'), menu=MenuVerb, underline=0)
+        self._show_stat_view(STAT_PARTNER, read=self._READ_AT_START)
 
     ##################################################
     def tasker(self):
@@ -546,29 +527,46 @@ class BBS_fwd_Q(tk.Toplevel):
 
     ###########################################
     # Routes tab (PRIO 87 R4): one port and one partner at a time, chosen in two switches
-    def _build_routes(self, frame):
+    def _build_routes(self, outer):
+        """ PRIO 120 rest 1b (sketch Betrieb > Partner): left the partner list (call, port, state, Q, errors -
+            every partner of every port), right the details of the chosen one; the list replaces the port
+            and partner comboboxes (their variables stay: select_partner, the counters) """
+        from gui.bbs_gui.bbs_window import partner_list_model as plm
         s = self._getTabStr
+        self._port_sel_var = tk.StringVar(self, value='')
+        self._bbs_sel_var = tk.StringVar(self, value='')
+        left = ttk.Frame(outer)
+        left.pack(side='left', fill='y', padx=(0, 6))
+        self._plist = ttk.Treeview(left, columns=tuple(c[0] for c in plm.COLS), show='headings', height=PLIST_H,
+                                   selectmode='browse')
+        for key, text_key, width in plm.COLS:
+            self._plist.heading(key, text=s(text_key))
+            self._plist.column(key, width=width, stretch=tk.NO, anchor='w')
+        heading_widths(self._plist)
+        for tag, colour in (('up', '#2e7d32'), ('wait', '#b26a00'), ('down', '#c62828')):
+            self._plist.tag_configure(tag, foreground=colour)
+        plist_y = ttk.Scrollbar(left, orient='vertical', command=self._plist.yview)
+        self._plist.configure(yscrollcommand=plist_y.set)
+        plist_y.pack(side='right', fill='y')
+        self._plist.pack(side='left', fill='y')
+        self._plist.bind('<<TreeviewSelect>>', lambda _e: self._plist_chosen(), add='+')
+        self._plist_rows = []
+        frame = ttk.Frame(outer)
+        frame.pack(side='left', fill='both', expand=True)
         bar = ttk.Frame(frame)
         bar.pack(side='top', fill='x', pady=(4, 2))
-        ttk.Label(bar, text='Port:').pack(side='left')
-        self._port_sel_var = tk.StringVar(self, value='')
-        self._port_box = ttk.Combobox(bar, textvariable=self._port_sel_var, state='readonly', width=5)
-        self._port_box.pack(side='left', padx=(2, 10))
-        self._port_box.bind('<<ComboboxSelected>>', lambda _e: self._port_chosen())
-        ttk.Label(bar, text='BBS:').pack(side='left')
-        self._bbs_sel_var = tk.StringVar(self, value='')
-        self._bbs_box = ttk.Combobox(bar, textvariable=self._bbs_sel_var, state='readonly', width=10)
-        self._bbs_box.pack(side='left', padx=(2, 10))
-        self._bbs_box.bind('<<ComboboxSelected>>', lambda _e: self._partner_chosen())
         menu = Menu(self, tearoff=False)
         menu.add_command(label=s('bbs_fwdw_audit'), command=self._show_in_audit)
         self._partner_menu = menu
-        for widget in (self._bbs_box, frame):
+        for widget in (self._plist, frame):
             bind_menu(widget, self._partner_menu_at, add=None)     # GUI-2-166 (Mac M2)
+        # two rows beside the partner list (one row was 27 px too wide at 1280, RU, classic, +10 %)
+        bar2 = ttk.Frame(frame)
+        bar2.pack(side='top', fill='x', pady=(0, 2))
         ttk.Button(bar, text="Reset Block", command=self._do_block_reset).pack(side='left', padx=2)
         ttk.Button(bar, text="Reset Timeout", command=self._do_timeout_reset).pack(side='left', padx=2)
-        ttk.Button(bar, text=s('start_fwd'), command=self._do_fwd_to).pack(side='left', padx=2)
-        ttk.Button(bar, text=s('bbs_fwdw_audit'), command=self._show_in_audit).pack(side='left', padx=2)
+        ttk.Button(bar2, text=s('start_fwd'), command=self._do_fwd_to).pack(side='left', padx=2)
+        ttk.Button(bar2, text=s('bbs_fwdw_audit'), command=self._show_in_audit).pack(side='left', padx=2)
 
         grid = ttk.Frame(frame)
         grid.pack(side='top', fill='x', pady=(2, 4))
@@ -578,20 +576,26 @@ class BBS_fwd_Q(tk.Toplevel):
             ('mail_pn_rx', 'mail_pn_tx', 'mail_bl_rx', 'mail_bl_tx', 'mail_bytes_rx', 'bytes_tx'),
             ('mail_rx_hold', 'mail_tx_hold', 'mail_rx_rej', 'mail_tx_rej', 'mail_rx_error', 'mail_tx_error'),
         )
-        for col, names in enumerate(columns):
-            grid.columnconfigure(col, weight=1, uniform='route_counters')
-            for row, name in enumerate(names):
-                var = self._route_vars[name] = tk.StringVar(self, value='')
-                ttk.Label(grid, textvariable=var, anchor='w').grid(row=row, column=col, sticky='w', padx=(0, 12))
+        # PRIO 120 rest 1b: beside the partner list the 24 counters stand in COUNTER_COLS columns (were 4 - too wide
+        # for 1280 next to the list); the same order, column by column
+        names = [name for col in columns for name in col]
+        per_col = -(-len(names) // COUNTER_COLS)
+        for col in range(COUNTER_COLS):
+            grid.columnconfigure(col, weight=1)       # not uniform: each column as wide as its longest counter
+        for n, name in enumerate(names):
+            var = self._route_vars[name] = tk.StringVar(self, value='')
+            ttk.Label(grid, textvariable=var, anchor='w').grid(row=n % per_col, column=n // per_col, sticky='w',
+                                                              padx=(0, 8))
         # PRIO 101 c: the values of the partner (BBS.fwd_partner_info) in two rows of their own under the counters,
         # own columns - a fifth counter column, or the counters' columns, made the tab too wide for 1280 px
         info = ttk.Frame(frame)
         info.pack(side='top', fill='x', pady=(0, 4))
-        for col in range(3):
+        for col in range(INFO_COLS):
             info.columnconfigure(col, weight=1, uniform='route_info')
         for n, name in enumerate(INFO_NAMES):
             var = self._route_vars[name] = tk.StringVar(self, value='')
-            ttk.Label(info, textvariable=var, anchor='w').grid(row=n // 3, column=n % 3, sticky='w', padx=(0, 12))
+            ttk.Label(info, textvariable=var, anchor='w').grid(row=n // INFO_COLS, column=n % INFO_COLS, sticky='w',
+                                                              padx=(0, 12))
 
         view_bar = ttk.Frame(frame)
         view_bar.pack(side='top', fill='x', pady=(2, 2))
@@ -647,27 +651,42 @@ class BBS_fwd_Q(tk.Toplevel):
         self._route_view = view
         self._update_route_table()
 
-    def _port_values(self, state) -> list:
-        return [str(p) for p in sorted(state.get('ports', {}), key=lambda p: (str(type(p)), p))]
-
-    def _partners_of(self, state, port: str) -> list:
-        return sorted(call for call, port_id in state.get('partners', {}).items() if str(port_id) == port)
-
     def _fill_route_choices(self, state):
-        """ the two switches follow the config (a partner added or moved shows at once, nothing grows) """
-        self._partner_ports = {call: str(port_id) for call, port_id in state.get('partners', {}).items()}
-        ports = self._port_values(state)
-        self._port_box.configure(values=ports)
-        if self._port_sel_var.get() not in ports:
-            self._port_sel_var.set(ports[0] if ports else '')
-        calls = self._partners_of(state, self._port_sel_var.get())
-        self._bbs_box.configure(values=calls)
-        if self._bbs_sel_var.get() not in calls:
-            self._bbs_sel_var.set(calls[0] if calls else '')
-        self._no_partner_lbl.configure(text='' if calls else self._getTabStr('bbs_fwdw_no_partner'))
+        """ the partner list follows the config (a partner added or moved shows at once, nothing grows); the
+            chosen one stays chosen, else the first """
+        from gui.bbs_gui.bbs_window import partner_list_model as plm
+        self._partner_ports = {str(call).upper(): str(port_id) for call, port_id in state.get('partners', {}).items()}
+        snap = ui_access.snapshot(self._root_win, 'bbs.state')
+        rows = plm.rows(state, snap if isinstance(snap, Mapping) else {}, self._getTabStr)
+        if rows != self._plist_rows:
+            self._plist_rows = rows
+            keep = set(self._plist.get_children())
+            want = [iid for iid, _v, _t in rows]
+            for iid in keep - set(want):
+                self._plist.delete(iid)
+            for n, (iid, values, tags) in enumerate(rows):
+                if self._plist.exists(iid):
+                    self._plist.item(iid, values=values, tags=tags)
+                    self._plist.move(iid, '', n)
+                else:
+                    self._plist.insert('', n, iid=iid, values=values, tags=tags)
+        call = self._bbs_sel_var.get()
+        if call not in self._partner_ports:
+            call = rows[0][0] if rows else ''
+        self._bbs_sel_var.set(call)
+        self._port_sel_var.set(self._partner_ports.get(call, ''))
+        if call and self._plist.selection() != (call,):
+            self._plist.selection_set(call)
+            self._plist.see(call)
+        self._no_partner_lbl.configure(text='' if rows else self._getTabStr('bbs_fwdw_no_partner'))
 
-    def _port_chosen(self):
-        self._bbs_sel_var.set('')
+    def _plist_chosen(self):
+        sel = self._plist.selection()
+        call = sel[0] if sel else ''
+        if not call or call == self._bbs_sel_var.get():
+            return
+        self._bbs_sel_var.set(call)
+        self._port_sel_var.set(self._partner_ports.get(call, ''))
         self._update_routes()
 
     def _partner_chosen(self):
@@ -690,9 +709,13 @@ class BBS_fwd_Q(tk.Toplevel):
         frame = self._tab_frames.get(tab)
         if frame is None:
             return False
-        self._tabctl.select(frame)
+        self._select_frame(frame)
         self._tabctl_i = tab
         return True
+
+    def _select_frame(self, frame):
+        """ the host shows the tab frame (own notebook; the BBS window selects its Operation tab) """
+        self._tabctl.select(frame)
 
     def _update_routes(self):
         state = self._state()
@@ -792,7 +815,7 @@ class BBS_fwd_Q(tk.Toplevel):
         if not isinstance(epoch, (int, float)) or isinstance(epoch, bool) or epoch <= 0:
             return NO_VALUE
         try:
-            return datetime.fromtimestamp(epoch).strftime('%d.%m.%y %H:%M')
+            return date_fmt.strftime('%d.%m.%y %H:%M', datetime.fromtimestamp(epoch))
         except (OverflowError, OSError, ValueError):
             return NO_VALUE
 
@@ -849,7 +872,7 @@ class BBS_fwd_Q(tk.Toplevel):
     @staticmethod
     def _partner_conn_row(ent) -> tuple:
         duration = conv_timestamp_delta(ent.get('duration')) if ent.get('disco', False) else "--:--:--"
-        return (conv_time_DE_str(ent.get('time')), ent.get('port_id', -1), ent.get('typ', ''), duration,
+        return (date_fmt.de_str(ent.get('time')), ent.get('port_id', -1), ent.get('typ', ''), duration,
                 format_number(ent.get('tx_bytes_n', 0)), format_number(ent.get('rx_bytes_n', 0)),
                 '>'.join(ent.get('via', [])))
 
@@ -870,7 +893,7 @@ class BBS_fwd_Q(tk.Toplevel):
         text = self._stat_view_var.get()
         return next((k for k, v in self._stat_view_names.items() if v == text), STAT_PARTNER)
 
-    def _show_stat_view(self, view=None):
+    def _show_stat_view(self, view=None, read=True):
         view = view or self._stat_view_id()
         self._stat_view_var.set(self._stat_view_names[view])
         for key, box in self._stat_views.items():
@@ -878,7 +901,8 @@ class BBS_fwd_Q(tk.Toplevel):
                 box.pack(side='top', fill='both', expand=True)
             else:
                 box.pack_forget()
-        self._update_stat_tab()
+        if read:
+            self._update_stat_tab()
 
     def _update_stat_tab(self):
         if self._stat_view_id() == STAT_HIST:
@@ -974,6 +998,8 @@ class BBS_fwd_Q(tk.Toplevel):
                 el[10] not in ['F', 'S=', 'SW', '$']
             )):
                 continue
+            if active_filter == GIVEN_UP_FILTER and el[10] not in GIVEN_UP_FLAGS:
+                continue                                # R83: only what 'Offer again' can take
 
             image = self._fwd_Q_icon_tab.get(el[10], None)
 
@@ -1088,7 +1114,7 @@ class BBS_fwd_Q(tk.Toplevel):
                 duration_str = "--:--:--"
 
             # Formatiere Startzeit (time: Duration)
-            time_str = conv_time_DE_str(ent.get('time'))
+            time_str = date_fmt.de_str(ent.get('time'))
 
             ent_values = (
                 ent.get('ch_id', 0),  # channel
@@ -1148,7 +1174,7 @@ class BBS_fwd_Q(tk.Toplevel):
             elif flag == 'time':
                 # Deutsches Format parsen: DD.MM.YYYY HH:MM:SS
                 try:
-                    return datetime.strptime(value, '%d.%m.%y %H:%M:%S')
+                    return date_fmt.strptime(value, '%d.%m.%y %H:%M:%S')
                 except ValueError:
                     return datetime.min  # Ungültige Zeiten ans Ende sortieren
             else:
@@ -1250,6 +1276,17 @@ class BBS_fwd_Q(tk.Toplevel):
         calls += [str(el[6]).upper() for el in self._data if len(el) > 6]
         return sorted({c for c in calls if c and c != 'NONE'})
 
+    def _reoffer(self):
+        """ R83 user finding: 'Offer again' for the chosen rows that were given up (EL / EO / EE); others stay """
+        chosen = {str(f) for f in self._selected_fwdid}
+        fwd_ids = sorted({str(el[0]) for el in self._data if len(el) > 10 and str(el[0]) in chosen
+                          and el[10] in GIVEN_UP_FLAGS})
+        if not fwd_ids:
+            return False
+        call_soon(self._root_win, 'bbs.fwd_q_reoffer', fwd_ids=fwd_ids)
+        self._update_fwdQ_tree(force_update=True)
+        return True
+
     def _del_fwd_id(self):
         if not self._selected_fwdid:
             return
@@ -1316,7 +1353,8 @@ class BBS_fwd_Q(tk.Toplevel):
             return
         self._tabctl_i = next((k for k, f in self._tab_frames.items() if str(f) == str(current)), TAB_QUEUE)
 
-    def _close(self):
+    def _close_panel(self):
+        """ the readers and asks of the tabs stop (the host closes) """
         self._conn_closed = True
         self._drop_conn_ask()
         self._start_watch.close()
@@ -1327,5 +1365,28 @@ class BBS_fwd_Q(tk.Toplevel):
         if self._p_counter_ticket > 0:
             ui_access.core_query_cancel(self._root_win, self._p_counter_ticket)
         self._p_counter_ticket = 0
-        self._root_win.toplevel_manager.BBS_fwd_q_list = None
-        self.destroy()
+
+
+class FwdQEmbed(FwdQPanel, ttk.Frame):
+    """ PRIO 120 cut 2: the tabs in the BBS window - frames of its Operation notebook, the info line under them;
+        select(tab_frame) is the host's way to show a tab (a jump to a partner) """
+    _READ_AT_START = False          # a tab reads when it comes to the front, not when the window opens
+
+    def __init__(self, master, root_win, frames: dict, info_parent, select):
+        ttk.Frame.__init__(self, master)
+        self._init_vars(root_win)
+        self._select_host = select
+        self._make_info(info_parent)
+        self._init_panel(frames)
+
+    def _select_frame(self, frame):
+        self._select_host(frame)
+
+    def busy(self) -> bool:
+        """ PRIO 176: a page read of the tabs is out """
+        readers = (self._q_reader, self._p_reader, self._s_reader)
+        return any(getattr(r, 'busy', False) for r in readers) or self._conn_ticket > 0 \
+            or self._p_counter_ticket > 0
+
+    def close(self):
+        self._close_panel()

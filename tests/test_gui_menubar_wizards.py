@@ -37,7 +37,8 @@ class TestModel(unittest.TestCase):
 
     def test_settings_keeps_the_rest(self):
         self.assertEqual([it[1] for it in menu('settings') if it is not mb.SEP],
-                         ['settings', 'modules', 'port_group', 'right_level_editor', 'security'])
+                         ['settings', 'modules', 'port_group', 'right_level_editor', 'security',
+                          'cmd_log'])     # PRIO 184 rest c
 
     def test_label_keys_unchanged(self):
         """ the entries keep their text keys (wz_*_menu) - only their place changed """

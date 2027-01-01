@@ -55,12 +55,16 @@ OWNER = {
     'menu': {
         # connections, edit, view, stations, help, settings base: term
         'new_conn': 'term', 'disconnect': 'term', 'disconnect_all': 'term', 'port_unblock_all': 'term',
+        'sysop_msg_all': 'term',      # PRIO 184 (a)
+        'remote_port_release': 'term',    # R83 GCV-4 (remote window only)
+        'remote_reconnect': 'term',       # R83 GUI-2-176 (remote window only)
         'port_block_ignore_all': 'term', 'port_block_reject_all': 'term', 'restart': 'term', 'quit': 'term',
         'gui_only_close': 'term',     # R81 'close GUI only' (PLAN-HEADLESS): basic, like Quit
         'remote_connect': 'term', 'remote_switch': 'term', 'remote_back_local': 'term', 'remote_start_show': 'term',
         'copy': 'term', 'paste': 'term', 'paste_from_file': 'term', 'save_qso': 'term', 'qso_export': 'term',
         'save_monitor': 'term', 'clear_qso': 'term', 'clear_monitor': 'term', 'clear_all_qso': 'term',
         'show_monitor': 'term', 'monitor_filter': 'term', 'font_bigger': 'term', 'font_smaller': 'term',
+        'qso_wrap': 'term', 'mon_wrap': 'term',     # PRIO 184 (rest a): line wrap switches
         'mh': 'term', 'user_db': 'term', 'user_db_tree': 'term', 'locator_calc': 'term',
         'settings': 'term', 'setup_center': 'term', 'wizard_port': 'term', 'wizard_beacon': 'term',
         'keybinds': 'term', 'about': 'term', 'coffee': 'term', 'modules': 'term',
@@ -74,23 +78,30 @@ OWNER = {
         # APRS, PMS/BBS
         'aprs_monitor': 'aprs', 'wx_stations': 'aprs', 'aprs_private_msg': 'aprs', 'aprs_settings': 'aprs',
         'bbs_new_msg': 'bbs', 'bbs_msg_center': 'bbs', 'bbs_signatures': 'bbs', 'bbs_files': 'bbs',
+        'bbs_window': 'bbs',
         'bbs_fwd_queue': 'bbs', 'bbs_fwd_routes': 'bbs', 'bbs_auto_fwd': 'bbs', 'bbs_settings': 'bbs',
         # assistants and settings menu
         'wizard_aprs': 'aprs', 'wizard_node': 'node', 'wizard_netrom': 'node', 'wizard_tnn': 'node',
         'port_group': 'node', 'wizard_converse': 'converse', 'wizard_bbs': 'bbs', 'wizard_fwd': 'bbs',
         'wizard_access': 'tools', 'right_level_editor': 'tools', 'security': 'sec',
+        'cmd_log': 'tools',             # PRIO 184 (rest c): window 'Command log'
+        'plot_export': 'auto',          # PRIO 184 (rest e): window 'Plot export' (scheduler tasks)
     },
     'window': {
         'new_conn': 'term', 'locator_calc': 'term', 'userDB_tree': 'term', 'mon_filter': 'term',
         'qso_export': 'term', 'PortStat': 'stat',
         'wx_win': 'aprs', 'aprs_mon': 'aprs', 'aprs_msg': 'aprs',
-        'pms_fwq_q': 'bbs', 'pms_msg_center': 'bbs', 'pms_signatures': 'bbs', 'pms_files': 'bbs', 'pms_new_msg': 'bbs',
+        'bbs_window': 'bbs',
+        'pms_msg_center': 'bbs',     # PRIO 120: 'pms_fwq_q' opens bbs_window (ToplevelManager.OLD_KEYS)
+        'pms_signatures': 'bbs', 'pms_files': 'bbs', 'pms_new_msg': 'bbs',
         'ft_send': 'ft',
         'route_audit': 'node', 'dualPort_monitor': 'node', 'system_schema': 'node', 'port_group': 'node',
         'dama_diag': 'node',
         'planner': 'auto', 'dx_mode': 'auto', 'remote_gpio': 'auto',     # R72 PRIO 106 window "Fern-GPIO"
         'prp_admin': 'prp', 'mesh_chat': 'mesh',
         'right_level_editor': 'tools', 'tnc_term': 'tools',
+        'cmd_log': 'tools',             # PRIO 184 (rest c): window 'Command log'
+        'plot_export': 'auto',          # PRIO 184 (rest e): window 'Plot export' (scheduler tasks)
     },
     'settings': {
         'keybinds': 'term', 'about': 'term', 'all_sett': 'term',

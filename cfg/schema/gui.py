@@ -73,6 +73,16 @@ ENTRIES = [
        'For QSO, monitor and input. Empty = automatically a Unicode capable monospace font (DejaVu Sans Mono, '
        'Noto Sans Mono, Consolas, Courier: the first one there). Else the name of a font family.'),
       'str', max_len=64, owner=_OWNER),
+    _bool('gui_parm_qso_wrap', 'gui', ('QSO-Umbruch bei 100 Zeichen', 'QSO wrap at 100 characters'),
+          ('An: Eine QSO-Zeile bricht nach 100 Zeichen um (wie bisher). Aus: kein fester Umbruch, die Zeile bricht '
+           'erst am Fensterrand um. Auch im Menü Ansicht. Ab Werk an.',
+           'On: a QSO line breaks after 100 characters (as before). Off: no fixed break, the line wraps at the '
+           'window edge. Also in the View menu. Default on.')),
+    _bool('gui_parm_mon_wrap', 'gui', ('Monitor-Zeilenumbruch', 'Monitor line wrap'),
+          ('An: Monitorzeilen brechen am Fensterrand um (wie bisher). Aus: kein Umbruch, ein waagerechter '
+           'Rollbalken unter dem Monitor. Hex- und NET/ROM-Folgezeilen bleiben. Auch im Menü Ansicht. Ab Werk an.',
+           'On: monitor lines wrap at the window edge (as before). Off: no wrap, a horizontal scroll bar under the '
+           'monitor. Hex and NET/ROM follow-on lines stay. Also in the View menu. Default on.')),
     _bool('gui_cfg_ask_quit', 'gui', ('Beim Beenden nachfragen', 'Ask before quitting'),
           ('Vor dem Beenden von PoPT (Fenster schließen, Menü Beenden, Tastenkürzel) eine Ja/Nein-Abfrage, mit der '
            'Zahl der aktiven Verbindungen. Ein Stopp-Signal (Dienst, Herunterfahren) fragt nie. Ab Werk an.',

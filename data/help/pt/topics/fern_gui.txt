@@ -95,6 +95,20 @@ regista um nome recusado no registo (endereços só ocultos). O cliente indica o
 motivo de uma recusa: nome não permitido, sem TLS para um endereço público só
 depois do aviso, sessão recusada (palavra-passe, conta ou travão) ou já
 demasiadas GUI remotas.
+Monitor: na GUI remota só um admin vê o monitor, com as mesmas linhas que no
+computador do núcleo. Para operator e viewer fica vazio com a linha «Monitor
+bloqueado: na GUI remota só para admin.»; o separador lateral Monitor e o
+monitor da estação dizem o mesmo. Se a GUI remota se atrasar (o núcleo guarda
+as últimas 2000 linhas), o monitor mostra «— n linhas do monitor perdidas
+(buffer do núcleo cheio) —».
+Ligação perdida: quando a sessão termina, a janela principal mostra em cima uma
+faixa «Ligação ao núcleo perdida (motivo, hora) – os dados mostrados estão
+desatualizados.» com o botão «Voltar a ligar …». Os títulos de todas as janelas
+dizem «sem ligação – estado hh:mm». Até lá as definições não gravam nada («Sem
+ligação ao núcleo – nada guardado. Primeiro voltar a ligar»). «Voltar a ligar
+…» (também no menu Ligações) abre o pedido de palavra-passe para a mesma
+estação; com um certificado novo o botão diz «Voltar a ligar (novo certificado)
+…».
 @sub START
 Início: local ou sessão remota. A escolha ao iniciar vem desligada de
 fábrica. Quando está ligada, o PoPT pergunta em cada início com GUI, mesmo
@@ -116,6 +130,14 @@ Iniciado com --start-blocked, também um reinício inicia a estação
 localmente e bloqueada; a passagem para uma sessão remota avisa disso e
 não termina a estação. Escreva as opções por extenso: --start sozinho é
 ambíguo (--start-blocked, --start-local), o PoPT para então com um erro.
+Históricos: o núcleo guarda o texto QSO de cada canal, o monitor e o texto
+pré-escrito. Cada GUI, a local como a GUI remota, começa vazia e vai buscar
+tudo ao núcleo; ambas mostram o mesmo. O núcleo guarda os históricos em
+data/history/ (legível só pelo dono, a cada 15 minutos e ao terminar, só se
+algo mudou), assim sobrevivem a um reinício. As linhas de palavra-passe
+estão lá só como ***. Ligações terminadas só um admin as vê pela rede (cada
+sessão uma vez na auditoria), um operator só as suas em curso. Todas as GUI
+de um canal partilham o texto pré-escrito.
 Na janela principal, o símbolo ⌨ no topo da barra de ícones mostra o acesso da
 GUI remota: cinzento = desligado, verde = ligado, laranja = pelo menos uma GUI
 remota ligada. A dica indica o número, para um admin também indicativo, papel e

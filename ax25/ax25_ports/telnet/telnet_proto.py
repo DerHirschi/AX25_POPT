@@ -13,8 +13,15 @@ Pure functions and small state machines, no sockets, no PoPT imports.
 * encode_output  – PoPT/AX.25 text (CR line ends) -> telnet (CR LF, IAC doubled); binary: IAC doubled only.
 """
 
+import logging
+import re
 import time
 
+_EOL = re.compile(rb'\r\n|\n\r|\r|\n')     # as fnc/line_end (no PoPT imports here)
+_log = logging.getLogger('PoPT')            # the logger of cfg/logger_config by its name (no PoPT import)
+# TN83-1 (KOORDINATION>CORE-335): refused DOs answered per option in REFUSE_WINDOW_S at most, then quiet (ping-pong)
+REFUSE_MAX = 3
+REFUSE_WINDOW_S = 10.0
 IAC = 255
 DONT = 254
 DO = 253
@@ -61,7 +68,10 @@ def will_echo() -> bytes:
 
 
 def wont_echo() -> bytes:
-    return iac_cmd(WONT, OPT_ECHO)
+    """ The server echoes no more, and takes SUPPRESS-GO-AHEAD back too (CORE-323, live): with SGA still on the
+    client stayed in character mode, echoed itself and showed CR/DEL as ^M/^? after the login. Both off = the
+    client's line mode again (local editing, the backspace works). """
+    return iac_cmd(WONT, OPT_ECHO) + iac_cmd(WONT, OPT_SGA)
 
 
 class TelnetDecoder:
@@ -77,6 +87,11 @@ class TelnetDecoder:
         self._offered = set()
         # last answer per (direction, option) – answer each change only once (RFC 854 loop rule)
         self._answered = {}
+        # TN83-1: options whose DO was refused with a WONT and no DONT came since (a repeated DO: no answer);
+        # a DONT of the client or a change of the server (offer) clears it
+        self._refused = set()
+        self._refuse_times = {}         # option -> times of the WONTs to its DOs (REFUSE_MAX in REFUSE_WINDOW_S)
+        self._refuse_quiet = set()      # options over the limit (one log line each)
         self.seen_iac = False           # client speaks telnet (not a raw TCP client)
         # RFC 856, each direction on its own; only after the login (allow_binary), never in the login dialog
         self.binary_allowed = False
@@ -97,6 +112,7 @@ class TelnetDecoder:
         else:
             self._offered.discard(opt)
             self._answered[('do', opt)] = WONT
+        self._refused.discard(opt)
 
     def feed(self, data: bytes):
         """ -> (clean data bytes, answer bytes for the client). Never raises. """
@@ -191,6 +207,18 @@ class TelnetDecoder:
         if cmd in (DO, DONT):
             key = ('do', opt)
             reply = WILL if (cmd == DO and opt in self._offered) else WONT
+            if cmd == DO and reply == WONT:
+                # TN83-1 (RFC 854, KOORDINATION>CORE-335): a DO is a request, refused with WONT also when the
+                # server's own last word was WONT (after the login DO ECHO got no answer: the server had taken ECHO
+                # back itself), and a DO after a DONT is a new one. Only the same DO again, with no DONT between,
+                # gets no answer. Against ping-pong at most REFUSE_MAX answers per option in REFUSE_WINDOW_S
+                if opt in self._refused:
+                    return b''
+                self._refused.add(opt)
+                self._answered[key] = WONT
+                return iac_cmd(WONT, opt) if self._refuse_allowed(opt) else b''
+            if cmd == DONT:
+                self._refused.discard(opt)
         else:
             key = ('will', opt)
             reply = DONT        # the server never wants the client to do an option
@@ -200,6 +228,21 @@ class TelnetDecoder:
         return iac_cmd(reply, opt)
 
 
+    def _refuse_allowed(self, opt: int) -> bool:
+        now = self._clock()
+        times = [t for t in self._refuse_times.get(opt, ()) if now - t < REFUSE_WINDOW_S]
+        if len(times) >= REFUSE_MAX:
+            if opt not in self._refuse_quiet:
+                self._refuse_quiet.add(opt)
+                _log.info(f'Telnet: client flips option {opt} (DO/DONT): no more answers for {REFUSE_WINDOW_S:.0f} s')
+            self._refuse_times[opt] = times
+            return False
+        self._refuse_quiet.discard(opt)
+        times.append(now)
+        self._refuse_times[opt] = times
+        return True
+
+
 class LineEditor:
     """ Collects input bytes into lines (without line end). """
 
@@ -207,6 +250,7 @@ class LineEditor:
         self._buf = bytearray()
         self._max_len = int(max_len)
         self._after_cr = False
+        self._after_lf = False      # TN83-2: LF CR is ONE line end (zeilenende.md rule 2), like CR LF
         self._overflow = False      # the current line reached max_len: the rest up to its end is dropped
         self.cut_lines = 0          # lines cut since the last take_cut() (the server tells the user once)
 
@@ -221,6 +265,7 @@ class LineEditor:
     def clear(self):
         self._buf = bytearray()
         self._after_cr = False
+        self._after_lf = False
         self._overflow = False
 
     def feed(self, data: bytes) -> list:
@@ -233,10 +278,15 @@ class LineEditor:
                 self._after_cr = False
                 if byte in (0x0A, 0x00):        # CR LF / CR NUL: already ended
                     continue
+            if self._after_lf:
+                self._after_lf = False
+                if byte == 0x0D:                # LF CR: already ended (TN83-2: was an empty line more)
+                    continue
             if byte in (0x0D, 0x0A):
                 lines.append(bytes(self._buf))
                 self._buf = bytearray()
                 self._after_cr = byte == 0x0D
+                self._after_lf = byte == 0x0A
                 self._overflow = False
             elif byte == KILL_LINE:
                 self._buf = bytearray()
@@ -256,15 +306,33 @@ class LineEditor:
         return lines
 
 
-def encode_output(data: bytes, binary: bool = False) -> bytes:
+def encode_output(data: bytes, binary: bool = False, state=None) -> bytes:
     """ PoPT text (CR, LF or CR LF line ends) -> telnet stream (CR LF, IAC doubled).
-    binary (RFC 856, the client said DO BINARY): the bytes unchanged, only IAC doubled. """
+    binary (RFC 856, the client said DO BINARY): the bytes unchanged, only IAC doubled.
+    state: a dict per session (CORE-326): a single CR or LF at the end of one block and its partner LF / CR at the
+    start of the next are ONE line end (zeilenende.md rule 4) - before each block was read alone and the client got
+    an empty line more. Without state: every block on its own, as before. """
     if not data:
         return b''
-    data = bytes(data).replace(b'\xff', b'\xff\xff')
+    data = bytes(data)
     if binary:
-        return data
-    data = data.replace(b'\r\n', b'\r').replace(b'\n', b'\r')
+        if state is not None:
+            state['eol'] = b''
+        return data.replace(b'\xff', b'\xff\xff')
+    if state is not None:
+        pending = state.get('eol') or b''
+        if pending and data[:1] == (b'\n' if pending == b'\r' else b'\r'):
+            data = data[1:]              # the rest of the line end of the last block
+        last = None
+        if data[-1:] in (b'\r', b'\n'):
+            for last in _EOL.finditer(data):
+                pass                    # the pairs go from the left (zeilenende.md): a CR LF CR ends single
+        single = last is not None and last.end() == len(data) and last.end() - last.start() == 1
+        state['eol'] = data[-1:] if single else b''
+        if not data:
+            return b''
+    data = data.replace(b'\xff', b'\xff\xff')
+    data = _EOL.sub(b'\r', data)       # CR LF, LF CR, CR, LF: one line end each (doc/protokolle/zeilenende.md)
     return data.replace(b'\r', b'\r\n')
 
 

@@ -16,6 +16,7 @@ from .port_limits import (TCP_IO_TIMEOUT_S, tcp_connect_timeout, tcp_send_timeou
                           kiss_close_wait_s)
 from .port_notice import port_sysmsg
 from .tnc_probe import TncProbe, serial_io, SILENT
+from .carrier_port import CarrierPortMixin
 from .tx_confirm_port import TxConfirmPortMixin
 from cfg.logger_config import logger
 from fnc.os_fnc import is_linux, is_macos
@@ -153,7 +154,7 @@ def flush_bounded(device, wait_s: float, log_tag: str = '') -> bool:
     return False
 
 
-class KISSSerial(TxConfirmPortMixin, DeviceReopenMixin, _KissLiveParams, _KissStreamRx, AX25Port):
+class KISSSerial(CarrierPortMixin, TxConfirmPortMixin, DeviceReopenMixin, _KissLiveParams, _KissStreamRx, AX25Port):
     tnc_info = None                 # PRIO 45a: tnc_probe.ProbeResult of the last open (parm_tnc_probe), memory only
 
     def __init__(self, port_id: int, popt_handler):
@@ -215,6 +216,7 @@ class KISSSerial(TxConfirmPortMixin, DeviceReopenMixin, _KissLiveParams, _KissSt
                 except Exception as e:
                     self._init_step_failed('setting the read timeout', e)
                 self._txc_start()                       # R41 TX confirmation (off unless configured)
+                self._cg_start()                        # R83 N3 carrier protection (factory 60 s)
 
     def _tnc_probe(self, banner: str):
         """ PRIO 45a (off by default): which TNC, which mode (tnc_probe.py: never makes the TNC send a frame).
@@ -378,6 +380,7 @@ class KISSSerial(TxConfirmPortMixin, DeviceReopenMixin, _KissLiveParams, _KissSt
             raise AX25DeviceERROR('no serial device', self)
         self._send_due_params()
         self._txc_deliver()
+        self._cg_round()
         try:
             # K6: read what is waiting (at least one byte, blocking up to RX_POLL_S)
             try:
@@ -396,6 +399,8 @@ class KISSSerial(TxConfirmPortMixin, DeviceReopenMixin, _KissLiveParams, _KissSt
     def _tx_device(self, frame, tnc_channel=0):
         if self.device is None:
             raise AX25DeviceERROR('no serial device', self)
+        if self._cg_hold(frame):                # R83 N3: trip, pause or locked - dropped, T1 repeats it
+            return
         self._txc_note(frame, tnc_channel)
         try:
             self.device.write(self.tnc_protocol.encode_tnc(frame.data_bytes, tnc_channel))
@@ -404,7 +409,7 @@ class KISSSerial(TxConfirmPortMixin, DeviceReopenMixin, _KissLiveParams, _KissSt
             raise AX25DeviceERROR(e, self)
 
 
-class KissTCP(TxConfirmPortMixin, DeviceReopenMixin, _KissLiveParams, _KissStreamRx, AX25Port):
+class KissTCP(CarrierPortMixin, TxConfirmPortMixin, DeviceReopenMixin, _KissLiveParams, _KissStreamRx, AX25Port):
     def __init__(self, port_id: int, port_handler):
         super().__init__(port_id, port_handler)
         self.tnc_protocol = Kiss(self._port_cfg)
@@ -457,6 +462,7 @@ class KissTCP(TxConfirmPortMixin, DeviceReopenMixin, _KissLiveParams, _KissStrea
                             self._close_handle(final=False)
                             raise
                 self._txc_start()                       # R41 TX confirmation (off unless configured)
+                self._cg_start()                        # R83 N3 carrier protection (factory 60 s)
 
     def _send(self, device, data: bytes):
         """ B25: sendall with parm_tcp_send_timeout; the factory value equals the read timeout, then the socket is
@@ -530,6 +536,7 @@ class KissTCP(TxConfirmPortMixin, DeviceReopenMixin, _KissLiveParams, _KissStrea
             raise AX25DeviceERROR('no KISS TCP connection', self)
         self._send_due_params()
         self._txc_deliver()
+        self._cg_round()
         try:
             if not wait_readable(device):
                 return None             # nothing within RX_POLL_S: no device error, the loop sends now
@@ -548,6 +555,8 @@ class KissTCP(TxConfirmPortMixin, DeviceReopenMixin, _KissLiveParams, _KissStrea
         device = self.device
         if device is None:
             raise AX25DeviceERROR('no KISS TCP connection', self)
+        if self._cg_hold(frame):                # R83 N3: trip, pause or locked - dropped, T1 repeats it
+            return
         self._txc_note(frame, tnc_channel)
         try:
             self._send(device, self.tnc_protocol.encode_tnc(frame.data_bytes, tnc_channel))

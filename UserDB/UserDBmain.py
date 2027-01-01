@@ -207,6 +207,7 @@ class Client(object):
     Connects        = 0
     # GUI OPT
     Encoding        = 'CP437'    # 'UTF-8'
+    encoding_src    = ''         # GCV-55: '' never set / 'sid' station ID / 'auto' found / 'manual' (fnc/charset_detect)
     pac_len         = 0
     max_pac         = 0
     CText           = ''
@@ -537,6 +538,7 @@ class UserDB:
             'cli_sidestop',
             'Language',
             'Encoding',
+            'encoding_src',
             'QRG1',
             'QRG2',
             'QRG3',
@@ -1154,6 +1156,7 @@ class UserDB:
                     'last_edit',
                     'last_seen',
                     'Encoding',
+                    'encoding_src',
                     'sys_pw',
                     'sys_pw_parm',
                     'sys_pw_type',

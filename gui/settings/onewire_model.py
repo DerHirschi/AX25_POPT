@@ -72,6 +72,20 @@ def rows(sensors: dict, readings: dict) -> list:
     return out
 
 
+# R83 (GCV-24/25): the reason of onewire.sensors -> text key of the state column; an unknown reason is an error
+NOTE_KEYS = {'crc': 'cfg_ow_err_crc', 'eio': 'cfg_ow_err_io', 'io': 'cfg_ow_err_io', 'bad': 'cfg_ow_err_bad',
+             'power_on': 'cfg_ow_power_on', 'missing': 'cfg_ow_missing'}
+
+
+def state_key(found: bool, note=None) -> str:
+    """ text key of the state column: not on the bus, a reason why it has no value, or found """
+    if not found:
+        return 'cfg_ow_missing'
+    if note:
+        return NOTE_KEYS.get(str(note), 'cfg_ow_err_io')
+    return 'cfg_ow_found_yes'
+
+
 def check_timer(text) -> tuple:
     """ -> (seconds or None, errors) """
     low, high = LOOP_TIMER_LIMITS

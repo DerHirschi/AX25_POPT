@@ -382,8 +382,15 @@ class _Neg:
         """ PRIO 127 a F2: when the current state (step) began """
         return self._step
 
+    on_log = None                   # P120: fnc(text) - every step also to the BBS step log (bbs.fwdneg_log)
+
     def _log(self, text: str):
         self.log_lines.append(text)
+        if callable(self.on_log):
+            try:
+                self.on_log(text)
+            except Exception:       # noqa: BLE001 - a view only, the negotiation goes on
+                self.on_log = None
 
     def _rec(self, way: str, lines, now: float = None):
         """ F6: lines in ('<') or out ('>') into the transcript, masked; never the secret, never foreign text """

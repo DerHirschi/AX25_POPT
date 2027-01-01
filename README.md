@@ -27,6 +27,7 @@ remote GUI for a PoPT on another computer.
 - **Python 3.8 or newer**, 3.10+ recommended (on 3.8/3.9 pip takes an older Pillow: 3.9 → 11.3.x, 3.8 → 10.4.0).
 - GUI: tkinter (Debian/Ubuntu/Raspberry Pi OS: `python3-tk`). Without GUI no tkinter is needed.
 - The install script needs Debian, Ubuntu or Raspberry Pi OS (apt); its dnf/pacman/zypper branches are untested.
+- Optional modules (MQTT, Meshtastic, GPIO, MySQL, Google voice): see "Optional modules" below.
 
 ## Quick start (Linux, Raspberry Pi)
 ``` sh
@@ -53,10 +54,12 @@ It clones PoPT into `./AX25_PoPT` (or uses the PoPT folder it is started in), cr
 - Without questions: `POPT_VARIANT=full|core|gui POPT_BRANCH=master|ai-dev POPT_SERVICE=A|B|N` (and
   `POPT_SUDO=yes` to allow sudo without a terminal).
 - The choice is stored in `.popt_install`; `update_popt.sh` uses it.
+- MQTT / Home Assistant (optional): Full and Core only ask "MQTT / Home Assistant?" (default no; without a
+  terminal `POPT_MQTT=0|1`). `update_popt.sh` keeps it installed.
 - Meshtastic port type (optional, GPL-3.0, never bundled): Full and Core only ask "install Meshtastic support
   too?" (default no; without a terminal `POPT_MESHTASTIC=0|1`). `update_popt.sh` keeps it installed.
   By hand: `./venv/bin/python -m pip install -r requirements-meshtastic.txt`; remove: `pip uninstall meshtastic`
-  and delete the line `POPT_MESHTASTIC=1` in `.popt_install`. Guide: `doc/meshtastic_install.txt`.
+  and delete the line `POPT_MESHTASTIC=1` in `.popt_install`. Guide: `doc/anleitungen/meshtastic_install.txt`.
 
 ### Linux: by hand
 ``` sh
@@ -65,9 +68,15 @@ git clone https://github.com/DerHirschi/AX25_POPT.git
 cd AX25_POPT
 python3 -m venv venv
 ./venv/bin/python -m pip install -r requirements.txt   # or requirements-core.txt / requirements-gui.txt
+./venv/bin/python PoPT.py                              # Core only: PoPT.py --nogui · GUI only: PoPT.py --remote
 ```
-Optional packages (MySQL, Raspberry Pi GPIO, Meshtastic, gTTS) are listed as comments at the end of the
-requirements files.
+- Use the same requirements file as the variant: `requirements.txt` (Full), `requirements-core.txt` (Core only,
+  no tkinter needed) or `requirements-gui.txt` (GUI only, remote GUI).
+- Debian 12+/Raspberry Pi OS Bookworm refuse `pip install` outside a venv (PEP 668): always use the `venv/`.
+- Optional modules: see "Optional modules" below. The design awthemes: see "awthemes (optional look)".
+- Update by hand: stop PoPT, back up `data/`, `git pull --ff-only`, then run the `pip install -r …` line again.
+- Without the install script there is no `start_popt.sh`/`update_popt.sh` and no service; the unit files are in
+  `doc/Scripts/` (see "PoPT as a service").
 
 ### macOS (Homebrew)
 ``` sh
@@ -85,11 +94,28 @@ py -m venv venv
 venv\Scripts\python -m pip install -r requirements.txt
 venv\Scripts\python PoPT.py
 ```
-A stand-alone `PoPT.exe` (no Python needed) can be built with PyInstaller: `doc/exe_bau.md`.
+A stand-alone `PoPT.exe` (no Python needed) can be built with PyInstaller / auto-py-to-exe: guide
+`doc/exe/exe_bau.md` (German), ready config for auto-py-to-exe `doc/exe/popt_auto_py_to_exe.json` (relative
+paths; `python tools/exe_hiddenimports.py --write-local` writes a copy with the paths of your PoPT folder to import).
+Optional modules (MQTT, Meshtastic, ...) only go into the exe if they are installed in the venv you build from.
 
 ### awthemes (optional look)
 The install script does it. By hand: unpack awthemes 10.4.0 (https://sourceforge.net/projects/tcl-awthemes/)
 so that the folder `data/awthemes-10.4.0/` exists.
+
+## Optional modules
+Not installed by default; install them into PoPT's venv (Windows: `venv\Scripts\python`) and restart PoPT.
+
+| Module | For | Install by hand |
+|---|---|---|
+| MQTT / Home Assistant | MQTT client (`mqtt_client/`): station values and sensors to a broker / Home Assistant | `./venv/bin/python -m pip install 'paho-mqtt>=2.1,<2.2'` (2.1.x is the last release for Python 3.8) |
+| Meshtastic | port type MESHTASTIC (MESHCORE needs nothing extra); GPL-3.0, never bundled | `./venv/bin/python -m pip install -r requirements-meshtastic.txt` · guide `doc/anleitungen/meshtastic_install.txt` |
+| GPIO (Raspberry Pi) | GPIO actions | `./venv/bin/python -m pip install gpiod` (or the system package `python3-libgpiod`) |
+| MySQL / MariaDB | database instead of SQLite | `./venv/bin/python -m pip install 'mysql-connector-python~=8.1.0'` · guide `doc/anleitungen/mysql_setup.txt` |
+| Google voice | online speech output (sends the text to Google; the local system voice is the default) | `./venv/bin/python -m pip install 'gTTS>=2.3.1'` |
+
+The install script asks for MQTT and Meshtastic itself (`POPT_MQTT=1`, `POPT_MESHTASTIC=1` in `.popt_install`).
+The same list is at the end of the requirements files.
 
 ## Start
 | Mode | Command | Notes |
@@ -127,7 +153,7 @@ sh doc/Scripts/tls/tls_schluessel.sh                            # creates ~/popt
 The log then names the address of the remote GUI listener (default port 10083, off and `127.0.0.1` by default).
 On the other computer: `PoPT.py --remote` (or the menu "Connect to a remote PoPT …"), host, port, tick TLS,
 call `MD1ABC` and the password; compare the fingerprint at the first connect. Ports and everything else can then
-be set up in the remote GUI. TLS in detail: `doc/remote_gui_tls_en.md`. Without TLS, best keep the default `127.0.0.1` (leave out
+be set up in the remote GUI. TLS in detail: `doc/anleitungen/remote_gui_tls_en.md`. Without TLS, best keep the default `127.0.0.1` (leave out
 `--web-host` and `--web-tls`) and reach it through an SSH tunnel (`ssh -L 10083:127.0.0.1:10083 <station>`, then
 connect to `127.0.0.1`). Another address without TLS is accepted with a clear text warning: password and contents
 then go through the network unencrypted, secrets stay masked (unless the switch `--web-secrets-plain` is on), a login from a public address is audited, and the
@@ -198,7 +224,7 @@ PoPT runs as a normal user; it never needs root. A few functions need one extra 
 - A service port below 1024 (Telnet, web, mail servers) would need `CAP_NET_BIND_SERVICE`; use ports from 1024
   up instead (e.g. Telnet 4719).
 
-#### Tools / Functions / Buildins
+#### Tools / Functions / Built-ins
   <img src="https://repository-images.githubusercontent.com/600855071/e2db0bca-43d0-4c66-815c-0dad85c4d500" width="60%" height="60%"/>
 
 - APRS
@@ -214,7 +240,7 @@ PoPT runs as a normal user; it never needs root. A few functions need one extra 
   port sends at a time)
 - MultiPort TNC via KISS
 - RX-Echo (Packet echoing to another Port/Device)
-- Environment variablen replacement for:
+- Environment variable replacement for:
   - Beacon
   - Scheduled Auto PR-Mail
   - C-Text, Info-Text, ...
@@ -231,7 +257,7 @@ PoPT runs as a normal user; it never needs root. A few functions need one extra 
     - Optional env-var replacement (e.g.: $uptime) 
 - UserDB
   - Priv Tool for Baycom login procedure
-- Comprehensive statistics for data traffic and AX-25network/BBS-network structures; statistics window with
+- Comprehensive statistics for data traffic and AX.25 network/BBS network structures; statistics window with
   ports, routing, MCast, APRS, sensors and security (incl. audit of admin actions)
 - Security: IP bans, call block list, event log and system schema (Tools > Security)
 - NetRom decoder
@@ -257,6 +283,17 @@ PoPT runs as a normal user; it never needs root. A few functions need one extra 
   - File area: offer files for download (console command FS)
   - Auto RNR-Mode (File transfer is paused by RNR state when other radio traffic is detected)
 - Converse (TNN conversd style, host links to other converse hosts)
+- Remote GUI: run a PoPT (also without screen) from another computer, optionally with TLS; admin sees and sets the same as locally
+- System web and web access (users, mail, BBS, converse, map) in the browser
+- Mail servers for the BBS: POP3, SMTP and NNTP (mail and news programs)
+- BBS: White Pages (WP), NETX network data, route audit, hold and release of mails, guestbook, mail beacon,
+  housekeeping, message center window
+- PRP (PoPT Remote Protocol): administer another PoPT over packet radio, also remote GPIO and sensors
+- Automation: rules for GPIO actions, sensors and schedules
+- MQTT / Home Assistant (optional module)
+- Games over packet radio (lobby; chess, checkers, mill, connect four, battleship, mastermind, poker, tic-tac-toe)
+- Setup wizard, configuration export/import, operation without screen (console tools)
+- Help pages for every console command in all languages
 
 #### QTH Locator Functions:
 - Author: 4X5DM
@@ -293,8 +330,26 @@ PoPT runs as a normal user; it never needs root. A few functions need one extra 
 - *.atx > News-Text
 - *.itx > Info-Text
 - *.litx > Long Info-Text
-- *.popt > Programm Data Files (Don't change !) 
+- *.popt > Program data files (do not change!)
 
+
+## Documentation
+| Document | Content |
+|---|---|
+| `doc/AX25_PoPT.pdf` (German), `doc/AX25_PoPT_en.pdf` (English), `doc/AX25_PoPT_nl.pdf` (Dutch) | the manual |
+| `data/help/<lang>/` | help pages of the console commands and the GUI, shown in PoPT |
+| `doc/anleitungen/remote_gui_tls_en.md`, `doc/anleitungen/fern_gui_tls.md` (German) | TLS for the remote GUI |
+| `doc/umstieg/` (German) | moving from TNN to PoPT, TNN node + PoPT BBS to one PoPT, updating PoPT |
+| `doc/anleitungen/` | guides: Dire Wolf (DCD/GPIO, second channel, TX lock, stuck carrier), Meshtastic, MySQL, TLS, automation, language packs, BBS database repair |
+| `doc/anleitungen/meshtastic_install.txt` | Meshtastic port type |
+| `doc/anleitungen/mysql_setup.txt` | MySQL / MariaDB instead of SQLite |
+| `doc/exe/exe_bau.md` (German), `doc/exe/popt_auto_py_to_exe.json` | building `PoPT.exe` (PyInstaller / auto-py-to-exe) |
+| `doc/Scripts/` | install, update, service and TLS scripts |
+| `doc/vorlagen/` | ready setup templates (Pi node: APRS, beacon, digi, GPIO, protection) |
+| `doc/protokolle/` | protocol specifications (AX.25, NET/ROM, BBS forward, COMP, mail servers, remote GUI, ...) |
+| `doc/specs/` | further specifications (TNC emulator, Telnet, Meshtastic port, converse, security API, statistics, ...) |
+| `doc/changelog.txt` | changes per version |
+| [THIRD_PARTY.md](THIRD_PARTY.md) | third-party sources and licences |
 
 ## Credits / Origin
 - PoPT is written by its author and has been substantially reworked and extended with the help of AI tools

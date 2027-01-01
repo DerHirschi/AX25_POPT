@@ -32,6 +32,26 @@ class AdminUserDBSetTest(unittest.TestCase):
                           self.entry.Connects), ('Max', 'Musterstadt', ['MD1NOD'], True, 3))
         self.db.save_data.assert_called_once()
 
+    def test_own_call_never_blocked(self):
+        """ E12.58, handbook: an own call (also another SSID of it) is never blocked over PRP admin - all or
+            nothing; an unknown station config refuses the block (fail closed); unblock stays possible """
+        from cfg.popt_config import POPT_CFG
+        with mock.patch.object(POPT_CFG, 'get_stat_CFG_keys', return_value=['MD1ABC-7']):
+            res = self.set({'Name': 'Max', 'blocked': True})
+            self.assertEqual(res['status'], 'error')
+            self.assertEqual(res['reason'], 'own call cannot be blocked')
+            self.assertEqual(self.entry.Name, '')
+            self.assertFalse(getattr(self.entry, 'blocked', False))
+            self.db.save_data.assert_not_called()
+            self.entry.blocked = True
+            self.assertEqual(self.set({'blocked': False})['status'], 'ok')
+            self.assertFalse(self.entry.blocked)
+        with mock.patch.object(POPT_CFG, 'get_stat_CFG_keys', side_effect=RuntimeError('cfg')), \
+                self.assertLogs('PoPT', 'WARNING'):
+            self.assertEqual(self.set({'blocked': True})['status'], 'error')
+        with mock.patch.object(POPT_CFG, 'get_stat_CFG_keys', return_value=['MD7OWN']):
+            self.assertEqual(self.set({'blocked': True})['status'], 'ok')
+
     def test_secrets_and_identity_are_rejected_all_or_nothing(self):
         for field in ('rights', 'auth_password', 'telnet_pw_hash', 'telnet_access', 'sys_pw', 'prp_auto_login',
                       'call_str', 'Call', 'SSID', 'AXIP', 'no_such_field'):

@@ -72,4 +72,9 @@ ENTRIES = [
     P('unit_cfg.wind_unit', 'general.units', ('Windgeschwindigkeit', 'Wind speed'), None,
       'choice', choices=tuple((name, _WIND_NAMES.get(name, (name, name))) for name in WIND_UNITS),
       owner=_OWNER),
+    P('unit_cfg.date_fmt', 'general.units', ('Datumsformat', 'Date format'),
+      ('Nur für die Anzeige in der GUI. CLI, Texte an Partner, Baken und Logs bleiben deutsch.',
+       'For what the GUI shows only. CLI, texts to partners, beacons and logs stay German.'),
+      'choice', choices=(('de', ('31.12.26 (DE)', '31.12.26 (DE)')), ('iso', ('26-12-31 (ISO)', '26-12-31 (ISO)')),
+                         ('us', ('12/31/26 (US)', '12/31/26 (US)'))), owner='DEV-GUI'),
 ]

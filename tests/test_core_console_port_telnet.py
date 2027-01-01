@@ -73,8 +73,8 @@ class Base(unittest.TestCase):
 
 class TestParse(unittest.TestCase):
     def test_defaults(self):
-        self.assertEqual(cp.parse_telnet(['TELNET']), ('TELNET', '127.0.0.1', DEFAULT_TCP_PORT, 'Telnet', ''))
-        self.assertEqual(cp.parse_spec('telnet'), ('TELNET', '127.0.0.1', DEFAULT_TCP_PORT, 'Telnet'))
+        self.assertEqual(cp.parse_telnet(['TELNET']), ('TELNET', '127.0.0.1', DEFAULT_TCP_PORT, 'TEL', ''))   # N20
+        self.assertEqual(cp.parse_spec('telnet'), ('TELNET', '127.0.0.1', DEFAULT_TCP_PORT, 'TEL'))
         self.assertEqual(cp.parse_telnet('TELNET,0.0.0.0,10093,Zugang,md1nod'.split(',')),
                          ('TELNET', '0.0.0.0', 10093, 'Zugang', 'MD1NOD'))
         self.assertEqual(cp.parse_telnet('TELNET,,10094'.split(','))[1:3], ('127.0.0.1', 10094))
@@ -97,7 +97,7 @@ class TestAdd(Base):
         self.assertEqual(self.add(cfg, 'TELNET'), 0, self.out)
         port = cfg.ports[0]
         self.assertEqual((port['parm_PortTyp'], tuple(port['parm_PortParm']), port['parm_PortName']),
-                         ('TELNET', ('127.0.0.1', DEFAULT_TCP_PORT), 'Telnet'))
+                         ('TELNET', ('127.0.0.1', DEFAULT_TCP_PORT), 'TEL'))
         self.assertEqual(port['parm_StationCalls'], ['MD1NOD'])           # only the NODE station
         for key, value in FIXED_PORT_PARAMS.items():
             self.assertEqual(port[key], value, key)

@@ -83,6 +83,19 @@ portu platí pro port přístupu. Odmítnutý název zapíše stanice do logu (a
 jen skrytě). Klient uvede důvod odmítnutí: název nepovolen, bez TLS k veřejné
 adrese jen po varování, přihlášení odmítnuto (heslo, účet nebo brzda) nebo už
 příliš mnoho GUI.
+Monitor: ve vzdáleném GUI vidí monitor jen admin, se stejnými řádky jako na
+počítači jádra. Pro operator a viewer zůstane prázdný s řádkem „Monitor
+uzamčen: ve vzdáleném GUI jen pro admin.“; boční záložka Monitor a monitor
+stanice to říkají také. Nestíhá-li vzdálené GUI (jádro drží posledních 2000
+řádků), ukáže monitor „— n řádků monitoru ztraceno (vyrovnávací paměť jádra
+plná) —“.
+Spojení ztraceno: skončí-li přihlášení, ukáže hlavní okno nahoře pruh „Spojení
+s jádrem přerušeno (důvod, čas) – zobrazená data jsou zastaralá.“ s tlačítkem
+„Znovu připojit …“. Titulky všech oken říkají „bez spojení – stav hh:mm“. Do té
+doby nastavení nic neukládá („Bez spojení s jádrem – nic neuloženo. Nejprve se
+znovu připojte“). „Znovu připojit …“ (také v menu Spojení) otevře dialog hesla
+pro stejnou stanici; s novým certifikátem se tlačítko jmenuje „Znovu připojit
+(nový certifikát) …“.
 @sub START
 Start: místně nebo vzdálená relace. Výběr při spuštění je z výroby vypnutý.
 Když je zapnutý, PoPT se při každém startu s GUI zeptá, i bez uloženého
@@ -103,6 +116,13 @@ Při spuštění s --start-blocked spustí i restart stanici místně a
 zablokovanou; přechod na vzdálenou relaci to oznámí a stanici neukončí.
 Volby pište celé: samotné --start je nejednoznačné (--start-blocked,
 --start-local), PoPT pak skončí s chybou.
+Historie: jádro drží text QSO každého kanálu, monitor a předepsaný text.
+Každé GUI, místní i vzdálené, začíná prázdné a vše bere z jádra; obě ukazují
+totéž. Jádro ukládá historie do data/history/ (čitelné jen pro vlastníka,
+každých 15 minut a při ukončení, jen když se něco změnilo), takže přežijí
+restart. Řádky s heslem jsou tam jen jako ***. Ukončená spojení vidí přes síť
+jen admin (každé přihlášení jednou v auditu), operator jen svá běžící.
+Předepsaný text sdílejí všechna GUI jednoho kanálu.
 V hlavním okně ukazuje symbol ⌨ nahoře v liště symbolů přístup vzdáleného GUI:
 šedá = vypnuto, zelená = zapnuto, oranžová = přihlášeno alespoň jedno vzdálené
 GUI. Tooltip uvádí počet, pro admina také značku, roli a od kdy, na samotné

@@ -322,11 +322,10 @@ class TestPortWriter(unittest.TestCase):
         self.done(2)
         self.assertEqual(self.result, [(False, '')])
 
-    def test_hold_stays_grey(self):
-        from gui.msgcenter import folder_model as fm
+    def test_every_write_step_there(self):
+        # BBS-295 (b): hold is there now (bbs.hold_by_hand) - before, its button stayed grey
         from gui.msgcenter import write_model as wm
-        self.assertFalse(wm.can(self.writer, fm.A_HOLD))
-        self.assertTrue(all(wm.can(self.writer, a) for a in wm.METHOD if a != fm.A_HOLD))
+        self.assertTrue(all(wm.can(self.writer, a) for a in wm.METHOD))
         with self.assertRaises(RuntimeError):
             self.writer.delete('pms_in', [1])
 

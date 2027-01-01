@@ -12,3 +12,6 @@ cima/baixo ou clique direito. Cinzento: não liga aqui (motivo no clique).
 Recentes: os últimos destinos, o mais novo em cima. O menu Histórico apaga
 tudo. Local (interno): a estação própria direto a outra estação própria deste
 PoPT, sem porta e sem rádio. Nada vai para a lista MH.
+As duas listas pertencem à estação: a janela local e cada GUI remota
+partilham-nas. Na GUI remota vêm da estação remota (a partir de operator;
+viewer não vê nada), nunca da configuração do próprio computador.

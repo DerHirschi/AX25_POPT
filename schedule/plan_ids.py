@@ -56,6 +56,11 @@ def automail_eids(tasks: list) -> list:
     return result
 
 
+def plot_eid(name: str) -> str:
+    """ PRIO 184 rest e: a plot export task (its name is unique, cfg/plot_export_cfg) """
+    return f'plot:{name}'
+
+
 def rule_eid(rule_id) -> str:
     return f'rule:{rule_id}'
 

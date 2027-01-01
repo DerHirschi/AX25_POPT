@@ -134,13 +134,13 @@ class TestWindowWithoutWaiting(unittest.TestCase):
         client.query = lambda name, *a, **k: self.sync.append(name) or query0(name, *a, **k)
         client.call = lambda name, *a, **k: self.sync.append(name) or call0(name, *a, **k)
         for patch in (mock.patch.object(POPT_CFG, 'get_guiCFG_language', lambda: 0),
-                      mock.patch('gui.bbs_gui.guiBBS_fwd_q.BBS_fwd_Q.tasker', lambda _self: None),
-                      mock.patch('gui.bbs_gui.guiBBS_fwd_q.BBS_fwd_Q._update_conn_his', lambda _self: None)):
+                      mock.patch('tests.bbs_fwdq_window.FwdQWindow.tasker', lambda _self: None),
+                      mock.patch('tests.bbs_fwdq_window.FwdQWindow._update_conn_his', lambda _self: None)):
             patch.start()
             self.addCleanup(patch.stop)
 
     def test_rows_arrive_without_a_sync_wait(self):
-        from gui.bbs_gui.guiBBS_fwd_q import BBS_fwd_Q
+        from tests.bbs_fwdq_window import FwdQWindow as BBS_fwd_Q
         win = BBS_fwd_Q(self.root_win)
         self.addCleanup(lambda: win.winfo_exists() and win._close())
         end = time.time() + 5

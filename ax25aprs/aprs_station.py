@@ -241,10 +241,10 @@ class APRSmain(object):
     def _login(self):
         self._ais_login_key = self._ais_key()
         ais_cfg    = POPT_CFG.get_CFG_aprs_ais()
-        ais_host   = ais_cfg.get('ais_host',   ('cbaprs.dyndns.org', 27234))
+        ais_host   = ais_cfg.get('ais_host',   ('', 14580))       # C1: no server from the factory
         ais_call   = ais_cfg.get('ais_call',   '')
         ais_pass   = ais_cfg.get('ais_pass',   '')
-        ais_filter = ais_cfg.get('ais_filter', 'r/0/0/99999')
+        ais_filter = ais_cfg.get('ais_filter', 'm/50')
         if not all((ais_call, ais_pass, ais_host[0])):
             logger.error("APRS-IS: Config Error.")
             self._ais_config_error(ais_config_problem(ais_call, ais_pass, ais_host))
@@ -623,7 +623,8 @@ class APRSmain(object):
     ################################
     # RX
     def aprs_ax25frame_rx(self, port_id, ax25frame_conf):
-        """ RX fm AX25Frame (HF/AXIP) """
+        """ RX fm AX25Frame (HF/AXIP); True when the APRS digi repeated it (the port's L2 digi then leaves it:
+        one copy only, DG83-7), else None """
         aprs_pack = parse_aprs_fm_ax25frame(
             ax25frame_conf,
             on_error=lambda raw, err: self.mon_stats.add_parse_error(raw, err, port_id,
@@ -656,6 +657,7 @@ class APRSmain(object):
             self.send_APRS_as_UI(digi_pack)
 
         self._aprs_process_rx(aprs_pack=aprs_pack)
+        return True if digi_pack else None
 
     def _aprs_process_rx(self, aprs_pack):
         if not aprs_pack:

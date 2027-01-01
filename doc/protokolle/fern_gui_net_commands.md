@@ -14,6 +14,8 @@ Diese Spec beschreibt die 14 Fassaden-Befehle aus dem Auftrag (und `linkprobe.re
 - sechs Kanal-Befehle: senden, trennen, alle trennen, Linkhalter, Fernbefehle der Gegenstation, verbinden;
 - sieben Linkprobe-Befehle;
 - zwei Converse-Befehle für den Nick- und Text-Speicher.
+- R83 (§4a): die Listen des Dialogs „Neue Verbindung“ (`newconn.*`, eine Abfrage, vier Befehle, ab operator):
+  Favoriten und Verlauf gehören der Station, lokale und Fern-GUI teilen sie.
 
 Zu jedem Befehl stehen Name, Argumente mit Typen, Rolle, Antwort, Fehler und Grenzen, so wie der Code sie heute
 umsetzt. Die Funde aus §6 sind in R78 gebaut (F1–F3, F5, F6); F4 bleibt wie es ist (N172), F7 ist ein Doku-Hinweis.
@@ -221,6 +223,40 @@ The stored nicks and personal texts of the converse (`converse.user_store` query
 |---|---|---|
 | `converse.user_store_set` | `name` str, `host` str `''`, `nick` str or null, `pers` str or null | null = kept, `''` = cleared |
 | `converse.user_store_del` | `name` str `''`, `host` str `''`, `all_net` bool `false` | deletes one entry; `all_net`: every entry learned from the net (then `name` and `host` must be empty, else `JobFailed` `all_net: no name or host`; text `<n> deleted`) |
+
+## 4a. Connect dialog lists (`newconn.*`, R83)
+
+R83 user bug (KOORDINATION): "New connection" in the remote GUI showed the favourites and the history of the
+computer the remote GUI runs on, with port numbers of another station. The two lists are the **station's**
+(`gui_main_parm` `gui_parm_connect_favs` / `gui_parm_connect_history`, `cfg/new_conn_lists.py`); the local window
+and every remote GUI of the station share them. Code `core/new_conn_ui_port.py`, GUI `gui/new_conn_lists.py`,
+tests `tests/test_newconn_remote_lists_r83.py` (real remote path, two stations), P176 `menu:new_conn` (the seed
+gives the station and the remote GUI's own computer different lists).
+
+- **Role:** `operator`, open for the net (`local_only=False`; release of the coordination R83, DEV-Security reads
+  in R84). A viewer is refused for all five names (the GUI shows empty lists and sends nothing).
+- **Entry:** `{own_call str, ssid int, dest_call str, target str, port_id int, local bool?, last float?}` - `target`
+  is the AX.25 path (destination and digis, calls only). In the station's config the field is `address_str`; on the
+  wire it is `target`, because a key `address...` is masked as an address (`core/ui_port/leaks.ADDR_KEY`). Strings
+  at most 128 characters; another field, a wrong type or a missing `target` is `ValueError` (nothing stored).
+- **Path:** a history entry is named by its `path` (destination and digis, 1..128 characters) - not `key`, which the
+  audit counts as a secret.
+- **Limits:** at most 20 favourites (no double ones: same path, port and own call), the newest 100 history entries.
+
+| Name | Kind | Arguments | Effect |
+|---|---|---|---|
+| `newconn.lists` | query | - | `{favs: [entry], history: {path: entry}}` (history oldest first) |
+| `newconn.favs_store` | command | `favs` list of entries | the whole favourites list (the order is by hand) |
+| `newconn.history_add` | command | `path` str, `entry` | one connect as the newest entry (an old one of the path moves up) |
+| `newconn.history_del` | command | `path` str | one entry out |
+| `newconn.history_clear` | command | - | the history empty |
+
+The remote GUI asks `newconn.lists` when the dialog opens and shows the lists when they come; until then they
+are empty. The local window reads the lists of its own process and writes them over the same commands (one way,
+the S2 rule). It sends each history change as that change (`history_add` / `history_del`), never a whole stale copy,
+and stores the favourites only after the station's list came (else it would replace them). The remote GUI never
+writes these lists into the config of its own computer (`guiMain._save_GUIvars` no longer writes them; the local
+window writes them at each change).
 
 ## 5. Versions
 

@@ -697,10 +697,16 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         self._dama_m_rx(ax25_frame)
         # Monitor / MH / Port-Statistic
         # self._gui_monitor(ax25frame=ax25_frame, tx=False)
-        isUI = False
+        isUI = aprs_sent = False
         if ax25_frame.ctl_byte.flag == 'UI':
-            self._rx_UI_handler(ax25_frame=ax25_frame)  # just APRS-IGATE
+            aprs_sent = self._rx_UI_handler(ax25_frame=ax25_frame)  # just APRS-IGATE
             isUI = True
+        elif ax25_frame.via_calls and AX25Port._own_echo(self, ax25_frame):
+            # DG83-1/2 (KOORDINATION>CORE-337, digipeater.md 3): our own repeat heard back - never a new link, a
+            # connect of an own station, a second digi link or a frame of a link (an echo of the L3 digi's frames
+            # to A was taken by A's link: REJ, the data hung)
+            AX25Port.digi_count(self, 'echo')
+            return True
         if not ax25_frame.is_digipeated and ax25_frame.via_calls:
             if not isUI and self._rx_routing_digi(ax25_frame):
                 # FlexNet / local routing: frame via our node call (TNN istomev())
@@ -711,6 +717,10 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                     return True
             if isUI and self._rx_ui_gateway(ax25_frame):
                 # UI gateway ALIAS-n (TNN gateway_ui, PRIO 9 L3 (2))
+                return True
+            if aprs_sent:
+                # DG83-7 (KOORDINATION>CORE-337): the APRS digi repeated this UI already (e.g. our call as the next
+                # element) - the L2 digi of the same call does not send it a second time
                 return True
             if self._rx_digi_handler(ax25_frame=ax25_frame):
                 # DIGI
@@ -866,11 +876,11 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             self._rx_mail_beacon(ax25_frame_conf)
         aprs_ais = self._popt_handler.get_aprs_ais()
         if hasattr(aprs_ais, 'aprs_ax25frame_rx'):
-            aprs_ais.aprs_ax25frame_rx(
+            # True: the APRS digi repeated the frame (DG83-7)
+            return aprs_ais.aprs_ax25frame_rx(
                 port_id=self.port_id,
                 ax25frame_conf=ax25_frame_conf
-            )
-            return False
+            ) is True
         return False
 
     def _rx_conn_handler(self, ax25_frame):
@@ -880,7 +890,35 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             return False
         if AX25Port._allow_late_check(self, conn, ax25_frame):     # unbound: stand-in ports of tests
             return True
+        if AX25Port._ended_link_gone(self, conn, ax25_frame):
+            return False        # GCV-81: a new connection (_rx_new_conn_handler), never the ended link's object
         conn.handle_rx(ax25_frame=ax25_frame)
+        return True
+
+    def _ended_link_gone(self, conn, ax25_frame) -> bool:
+        """ GCV-81 (TESTWACHE bisect, test_cli_states_newuser_tw): a SABM / SABME of the peer right after its DISC -
+        the ended link's object waits for its cleanup in state 1/0 (tx and GUI buffers), the SABM was taken on it:
+        UA, state 5, but the old CLI in its old state - no C text, no prompt, the session hung. Now the old object is
+        cleaned up at once and the SABM builds a new connection, as any later one. True: the object is gone. Its
+        control frames still waiting (the UA of the DISC): kept, the frame goes to the object as before.
+        GCV-102 (Jagd R83 J83-4): a DM still waiting answers a copy of the DISC (AXIP, AX-DUPE) - sent after the
+        new SABM the peer reads it as the refusal of its connect: it is dropped, the SABM builds the new link. """
+        if getattr(getattr(ax25_frame, 'ctl_byte', None), 'flag', '') not in ('SABM', 'SABME'):
+            return False
+        if conn.__dict__.get('_link_ended') is not True or getattr(conn, 'l3_state_id', None) not in (0, 1):
+            return False
+        waiting = getattr(conn, 'tx_buf_ctl', None)
+        if waiting:
+            if any(getattr(getattr(f, 'ctl_byte', None), 'flag', '') != 'DM' for f in waiting):
+                return False
+            logger.debug(f"Conn {ax25_frame.addr_uid}: SABM after the end - the DM to a copy of the DISC dropped")
+            conn.tx_buf_ctl = []
+        conn.cleanup_force = True
+        conn.conn_cleanup()
+        uid = str(ax25_frame.addr_uid)
+        if self.connections.get(uid) is conn:
+            return False
+        logger.info(f"Conn {uid}: SABM after the end of the link - the old link cleaned up, a new connection")
         return True
 
     def _allow_late_check(self, conn, ax25_frame) -> bool:
@@ -1429,6 +1467,25 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         else:
             self.send_DM_frame(ax25_frame_cfg=ax25_frame.get_frame_conf())
 
+    # first frames of no link that open one (XID: its answer comes from the state 1 of a connection, B5)
+    OPENING_FLAGS = ('SABM', 'SABME', 'XID')
+
+    def _no_link_frame(self, ax25_frame, digi_call: str = '') -> bool:
+        """ GCV-54: a frame of no link (a late I, RR, DISC after the end ...) never builds a connection. AX.25 2.0/2.2
+            disconnected state (as S1Frei): DISC, and I/RR/RNR/REJ/SREJ with P set, get DM F=1; everything else is
+            dropped. Before, the port built an AX25Conn for it: its state 1 sent the DM and ended it - a second
+            '*** Disconnected fm' 100 ms after the real end, and a connect right after it to the same pair got
+            'Same UID' and went out with SSID -1. True: handled here. """
+        ctl = getattr(ax25_frame, 'ctl_byte', None)
+        flag = getattr(ctl, 'flag', 'SABM')
+        if flag in AX25Port.OPENING_FLAGS:
+            return False
+        if flag == 'DISC' or (flag in ('I', 'RR', 'RNR', 'REJ', 'SREJ') and getattr(ctl, 'pf', False)):
+            logger.debug(f"{getattr(self, '_logTag', '')}{ax25_frame.from_call.call_str} > "
+                         f"{ax25_frame.to_call.call_str}: {flag} of no link, DM")
+            self._refuse_new_conn(ax25_frame, digi_call)
+        return True
+
     def _rx_new_conn_handler(self, ax25_frame, digi_call: str = ''):
         # New Incoming Connection
         alias_of = ''
@@ -1451,8 +1508,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             if uid not in self.connections.keys():
                 # allowlist per port (DEV-Security, SKIZZE_PORT_ALLOWLIST.md): after the block list, connects
                 # (SABM/SABME) of new links only (a running link stays when the list is switched on); log book and
-                # event by call_allowed. Other first frames (XID, RR, I of no link) are not connects: S1 answers
-                # or ignores them (KOORDINATION B2/B5: an XID gets its XID answer, no event each)
+                # event by call_allowed. Other first frames (XID, RR, I of no link) are not connects: an XID gets
+                # its answer from S1 (KOORDINATION B2/B5, no event each), the rest _no_link_frame (GCV-54)
                 verdict = (AX25Port._call_allowed(self, ax25_frame, 'sabm', alias_of or ax25_frame.to_call.call_str)
                            if getattr(getattr(ax25_frame, 'ctl_byte', None), 'flag', 'SABM') in ('SABM', 'SABME')
                            else '')
@@ -1460,6 +1517,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                     AX25Port._ui_block_hit(self)
                     if verdict == 'reject':
                         self._refuse_new_conn(ax25_frame, digi_call)
+                    return True
+                if AX25Port._no_link_frame(self, ax25_frame, digi_call):
                     return True
                 if not self._block_incoming_conn:
                     app_binder = None
@@ -1480,12 +1539,31 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                                           f"Call: {ax25_frame.from_call.call}")
                             self._refuse_new_conn(ax25_frame, digi_call)
                             return True
+                    if not AX25Port._conn_reserve(self, uid):
+                        # CORE-339: an outgoing link to this address was set up meanwhile (routing link, core
+                        # thread) - never a second link object. It is in the table: the SABM is its answer (AX.25
+                        # SABM collision); it is still being built: the SABM is dropped, the peer repeats it after
+                        # T1 and then reaches it. Outside the table lock (KOORDINATION>CORE-340)
+                        if app_binder is not None:
+                            app_binder.attach_failed()
+                        other = self.connections.get(uid) or self.connections.get(reverse_uid(uid))
+                        if other is not None:
+                            other.handle_rx(ax25_frame=ax25_frame)
+                        else:
+                            logger.info(f"Port {self.port_id}: SABM of {uid} while our link to it is being built: "
+                                        f"dropped, the peer repeats it")
+                        return True
                     try:
-                        self.connections[uid] = AX25Conn(ax25_frame, port=self, stat_cfg_alias_of=alias_of)
+                        conn = AX25Conn(ax25_frame, port=self, stat_cfg_alias_of=alias_of)
                     except ConnectionError:
+                        AX25Port._conn_unreserve(self, uid)
                         if app_binder is not None:
                             app_binder.attach_failed()      # slot and channel back (review R19f TNC-S2)
                         return False
+                    except BaseException:
+                        AX25Port._conn_unreserve(self, uid)
+                        raise
+                    AX25Port._conn_enter(self, uid, conn)
                     dup = duplicate_digi(ax25_frame.via_calls)
                     if dup:
                         # R41 3d: accepted (the peer chose the path, we answer on it), said once per link. The
@@ -1579,6 +1657,33 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
 
     ########################################################
     # DIGI
+    def _own_echo(self, ax25_frame) -> bool:
+        """ digipeater.md 3.1: a path entry with the H bit set that is one of our digi calls (station, alias, digi
+            SSID; the same rules as the choice of the digi in _rx_managed_digi): we repeated this frame, it is heard
+            back (another port of the channel, a foreign digi, full duplex, an AXIP loop). Never raises """
+        try:
+            digi_conf = dict(POPT_CFG.get_digi_CFG() or {})
+            if not digi_conf:
+                return False
+            alias_of = AX25Port._digi_alias_map(digi_conf)
+            alias_base_of = AX25Port._digi_alias_base_map(digi_conf)
+            for call in ax25_frame.via_calls:
+                if not getattr(call, 'c_bit', False):
+                    continue
+                station = AX25Port._digi_station_of(digi_conf, alias_of, call, alias_base_of)
+                cfg = digi_conf.get(station) if station else None
+                if not isinstance(cfg, dict) or not cfg.get('digi_enabled', False):
+                    continue
+                by_base = call.call_str not in digi_conf and not alias_of.get(call.call_str) and \
+                    station == call.call and call.call_str != call.call
+                if by_base and not AX25Port._digi_ssid_ours(self, cfg, call):
+                    continue
+                return True
+        except Exception as ex:     # noqa: BLE001  the frame goes its normal way
+            log_throttled(logger, logging.ERROR, ('digi_echo', self.port_id),
+                          self._logTag + f"DIGI echo check failed: {type(ex).__name__} {ex}")
+        return False
+
     def _rx_digi_handler(self, ax25_frame):
         if not POPT_CFG.get_digi_CFG():
             return False
@@ -1901,7 +2006,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         (SABM served by the digi of another port, NETROM-103 F1),
         no_port (no sending port), ui_mh_drop (UI with the rule 'mh', ui_mh_rx_port off), busy (onward
         address in use, R46 L3); collision_ssid (onward link under another SSID of ours, R47); answer (own DM
-        answers sent via send_digi_frame, GUI>AX25-11); local (delivered to a station of this instance, NETROM-106).
+        answers sent via send_digi_frame, GUI>AX25-11); local (delivered to a station of this instance, NETROM-106);
+        echo (our own repeat heard back, not taken, DG83-1/2).
         In digi_snapshot()['frames']. """
         frames = self.__dict__.setdefault('_digi_frames', {})
         frames[key] = frames.get(key, 0) + 1
@@ -2684,9 +2790,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
 
         own_call = AX25Port._is_own_station_call(ax25_frame.from_call.call)
         while True:
-            if ax25_frame.addr_uid not in self.connections.keys() and \
-                    reverse_uid(ax25_frame.addr_uid) not in self.connections.keys() and \
-                    (ax25_frame.from_call.call_str != ax25_frame.to_call.call_str):
+            if ax25_frame.from_call.call_str != ax25_frame.to_call.call_str and \
+                    AX25Port._conn_reserve(self, ax25_frame.addr_uid):
                 break
             if not own_call:
                 # R46 L1 (BEFUND_DIGI_L2_R46 B6): the call is not ours but the caller's (digi, connect on from
@@ -2714,15 +2819,53 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         #     conn = AX25Conn(ax25_frame, rx=False, port=self)
         # except AX25ConnectionERROR:
         #     return False
+        uid = ax25_frame.addr_uid
         try:
             conn = AX25Conn(ax25_frame, rx=False, port=self, stat_cfg_fallback=stat_cfg_fallback)
         except ConnectionError:
+            AX25Port._conn_unreserve(self, uid)
             logger.error(f"Port {self.port_id}: new_connection no station config for {ax25_frame.from_call.call_str}")
             return False
+        except BaseException:
+            AX25Port._conn_unreserve(self, uid)
+            raise
         # conn.digi_call = digi_call
         # conn.cli.change_cli_state(1)
-        self.connections[ax25_frame.addr_uid] = conn
+        AX25Port._conn_enter(self, uid, conn)
         return conn
+
+    # CORE-339 (flake core328, ws2): a new link's address is reserved before its AX25Conn is built and entered
+    # after it. Before, the check 'address free' came before the build (0.5 s under load) and the entry after it:
+    # the routing link of B to A (core thread) overwrote the link A had just set up to B (port thread) - two L2
+    # links for one address, B's routing on the dead one. The lock guards only these dict / set steps, nothing
+    # is built, sent or called under it (KOORDINATION>CORE-340: no deadlock with the connection manager's
+    # channel lock or the routing engine). Stand-in ports of tests get lock and set on first use.
+    def _conn_tab(self):
+        lock = self.__dict__.get('_conn_tab_lock')
+        if lock is None:
+            lock = self.__dict__.setdefault('_conn_tab_lock', threading.Lock())
+        return lock, self.__dict__.setdefault('_conn_building', set())
+
+    def _conn_reserve(self, uid) -> bool:
+        """ True: the address (either direction) has no link and none is being built - it is reserved now """
+        lock, building = AX25Port._conn_tab(self)
+        back = reverse_uid(uid)
+        with lock:
+            if uid in building or back in building or uid in self.connections or back in self.connections:
+                return False
+            building.add(uid)
+            return True
+
+    def _conn_unreserve(self, uid):
+        lock, building = AX25Port._conn_tab(self)
+        with lock:
+            building.discard(uid)
+
+    def _conn_enter(self, uid, conn):
+        lock, building = AX25Port._conn_tab(self)
+        with lock:
+            self.connections[uid] = conn
+            building.discard(uid)
 
     def del_connections(self, conn):
         self._popt_handler.connection_manager.del_link(conn.uid)

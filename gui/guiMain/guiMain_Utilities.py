@@ -11,8 +11,8 @@ from gui.guiMain.incoming_mode import MENU_MODES
 from gui.guiMain.guiMain_ViewMode import ACCEL_FULLSCREEN, ACCEL_MENUBAR
 from gui.guiMain import menubar_model as mb
 from gui import gui_modules
-from gui.guiMain.frames import text_font
-from gui.guiMain.ui_access import core_call, core_query, mirror_of, remote, snapshot
+from gui.guiMain.frames import text_font, text_wrap
+from gui.guiMain.ui_access import core_call, core_query, mirror_of, remote, snapshot, snapshot_pending
 
 
 
@@ -29,6 +29,10 @@ def module_menu_entries(utils) -> list:
 
 # R81: the reason a greyed 'close GUI only' names (PoPT_GUI_Main(gui_only=...)) -> its text
 GUI_ONLY_REASONS = {'no_console': 'gui_only_off_no_console', 'no_prompt': 'gui_only_off_no_prompt'}
+
+
+AUTO_FWD_AGAIN_MS = 150     # BBS-303: bbs.state still being fetched from a remote core - asked again
+AUTO_FWD_TRIES = 40         # ... at most this often (6 s), then as without a BBS
 
 
 class GuiUtilities:
@@ -216,6 +220,14 @@ class GuiUtilities:
                     elif action == mb.REMOTE_BACK:
                         index = menu.index('end')
                         self._chain_postcommand(menu, lambda m=menu, i=index: self._back_entry_label(m, i))
+                    elif action == mb.REMOTE_RELEASE:
+                        index = menu.index('end')
+                        self._release_entry_state(menu, index)
+                        self._chain_postcommand(menu, lambda m=menu, i=index: self._release_entry_state(m, i))
+                    elif action == mb.REMOTE_RECONNECT:
+                        index = menu.index('end')
+                        self._reconnect_entry_state(menu, index)
+                        self._chain_postcommand(menu, lambda m=menu, i=index: self._reconnect_entry_state(m, i))
                     elif action in mb.ADMIN_ONLY:
                         admin_idx.setdefault(menu, []).append(menu.index('end'))
             if menu in admin_idx:
@@ -303,8 +315,25 @@ class GuiUtilities:
         """ the BooleanVar of a checkbutton entry (mb.CHECK_ACTIONS), kept over a rebuild of the menu bar """
         held = self.__dict__.setdefault('_menu_check_vars', {})
         if action not in held:
-            held[action] = tk.BooleanVar(self._main_win, value=bool(self._start_store().setting('start_choice')))
+            if action in self._WRAP_KEYS:
+                value = text_wrap.is_on(self._WRAP_KEYS[action])
+            else:
+                value = bool(self._start_store().setting('start_choice'))
+            held[action] = tk.BooleanVar(self._main_win, value=value)
         return held[action]
+
+    _WRAP_KEYS = {mb.QSO_WRAP: text_wrap.QSO_KEY, mb.MON_WRAP: text_wrap.MON_KEY}
+
+    def _wrap_toggled(self, action):
+        """ PRIO 184 (rest a): the menu switch of the QSO / monitor line wrap """
+        text_wrap.set_on(self._root_cl, self._WRAP_KEYS[action], self._check_var(action).get())
+
+    def wrap_vars_follow(self):
+        """ the menu switches show the values after the settings page saved them """
+        for action, key in self._WRAP_KEYS.items():
+            var = self.__dict__.get('_menu_check_vars', {}).get(action)
+            if var is not None:
+                var.set(text_wrap.is_on(key))
 
     @staticmethod
     def _start_store():
@@ -359,6 +388,33 @@ class GuiUtilities:
         except tk.TclError:
             pass                        # menu gone (window closing)
 
+    def _release_entry_state(self, menu, index):
+        """ R83 GCV-4: active for an admin with gui.remote_system; else grey, the reason in the label (no tooltip on
+        a disabled menu entry on every system) - checked when the menu opens """
+        from gui.remote_connect.port_release import allowed, entry_key
+        admin, system = allowed(self._root_cl)
+        key = entry_key(admin, system)
+        try:
+            menu.entryconfigure(index, label=self._getTabStr(key),
+                                state='normal' if key == 'port_release_menu' else 'disabled')
+        except tk.TclError:
+            pass                        # menu gone (window closing)
+
+    def _reconnect_entry_state(self, menu, index):
+        """ R83 GUI-2-176: active only while the login is gone (the label says 'connected' otherwise) """
+        from gui.remote_connect.remote_link import is_lost
+        lost = is_lost(self._root_cl)
+        try:
+            menu.entryconfigure(index, label=self._getTabStr('rcon_reconnect' if lost else 'rcon_reconnect_off'),
+                                state='normal' if lost else 'disabled')
+        except tk.TclError:
+            pass                        # menu gone (window closing)
+
+    def _reconnect(self):
+        """ R83 GUI-2-176: the password dialog on the same client (remote_link.reconnect) """
+        link = getattr(self._root_cl, 'remote_link', None)
+        return link.reconnect() if link is not None else None
+
     def _remote_back_local(self):
         """ remote window: log out and close (nothing to lose, no question); without a local station PoPT then
         starts this station (remote_start.back_local -> RESTART_RC -> --start-local) """
@@ -390,6 +446,7 @@ class GuiUtilities:
             'new_conn':              tm.open_new_conn_win,
             'disconnect':            self._root_cl.disco_conn,
             'disconnect_all':        self._root_cl.disco_all,
+            'sysop_msg_all':         self._root_cl.open_sysop_msg,
             # R43: the global incoming mode of the security center (gui/guiMain/incoming_mode.py)
             'port_unblock_all':      lambda: self._root_cl.set_incoming_mode(MENU_MODES['port_unblock_all']),
             'port_block_ignore_all': lambda: self._root_cl.set_incoming_mode(MENU_MODES['port_block_ignore_all']),
@@ -401,7 +458,11 @@ class GuiUtilities:
             'remote_connect':        self._open_remote_gui,                     # R71 GUI-437: PoPT --remote
             mb.REMOTE_SWITCH:        self._remote_switch,                       # N200
             mb.REMOTE_BACK:          self._remote_back_local,                   # N200
+            mb.REMOTE_RELEASE:       self._root_cl.open_port_release,           # R83 GCV-4
+            mb.REMOTE_RECONNECT:     self._reconnect,                           # R83 GUI-2-176
             mb.START_SHOW:           self._start_show_toggled,                  # N200
+            mb.QSO_WRAP:             lambda: self._wrap_toggled(mb.QSO_WRAP),   # PRIO 184 (rest a)
+            mb.MON_WRAP:             lambda: self._wrap_toggled(mb.MON_WRAP),
             'copy':                  self._copy_select,
             'paste':                 self._clipboard_past,
             'paste_from_file':       self._insert_fm_file,
@@ -443,6 +504,7 @@ class GuiUtilities:
             'bbs_msg_center':        lambda: win('pms_msg_center'),
             'bbs_signatures':        lambda: win('pms_signatures'),             # PRIO 86 M5 (GUI-170)
             'bbs_files':             lambda: win('pms_files'),                  # PRIO 88 stage 5 (GUI-201)
+            'bbs_window':            lambda: win('bbs_window'),                 # PRIO 120 (DEV-BBS)
             'bbs_fwd_queue':         lambda: win('pms_fwq_q'),
             'bbs_fwd_routes':        self._open_fwd_routes,                     # PRIO 101 N177.4
             'bbs_auto_fwd':          self._do_pms_autoFWD,
@@ -465,6 +527,8 @@ class GuiUtilities:
             'dx_mode':               lambda: win('dx_mode'),                    # PRIO 53 (DEV-Plan-Automation)
             'remote_gpio':           lambda: win('remote_gpio'),                # R72 PRIO 106 (DEV-GUI-2)
             'right_level_editor':    lambda: win('right_level_editor'),
+            'cmd_log':               lambda: win('cmd_log'),                    # PRIO 184 (rest c)
+            'plot_export':           lambda: win('plot_export'),                # PRIO 184 (rest e)
             'security':              lambda: tm.open_security_win(),            # tab Calls: was 'Block List'
             'keybinds':              lambda: sett('keybinds'),
             'about':                 lambda: sett('about'),
@@ -616,6 +680,9 @@ class GuiUtilities:
         ch_vars.input_win_index = ind
 
     def _on_key_release_inp_txt(self, event=None):
+        share = getattr(self._root_cl, 'pre_share', None)
+        if share is not None:
+            share.typed(self._root_cl.channel_index)        # A12 / PRIO 169 b: written 2 s after the last key
         ind = str(int(float(self._inp_txt.index(tk.INSERT)))) + '.0'
         old_text = self._inp_txt.get(ind, self._inp_txt.index(tk.INSERT))
         text = zeilenumbruch(old_text)
@@ -814,9 +881,20 @@ class GuiUtilities:
         self._inp_txt.see("end")
 
     # ===================================
-    def _do_pms_autoFWD(self):
+    def _do_pms_autoFWD(self, _tries: int = 0):
         # BBS init failed (DEV-Core STARTREIHENFOLGE P4): no dialog. S2 (GUI-177): snapshot bbs.state
-        if not (snapshot(self._root_cl, 'bbs.state') or {}).get('on'):
+        from gui.guiMain.ui_access import login_offers
+        if login_offers('bbs.state') is False:
+            # BBS-303: a remote operator / viewer - bbs.state is admin; the note instead of no dialog without a word
+            from gui.guiMain.unread_note import RoleNoteWin
+            RoleNoteWin(self._root_cl, get_strTab('bbs_fwd_now_title', POPT_CFG.get_guiCFG_language()))
+            return
+        state = snapshot(self._root_cl, 'bbs.state')
+        if state is None and _tries < AUTO_FWD_TRIES and snapshot_pending(self._root_cl, 'bbs.state'):
+            # BBS-303 (P176): the remote GUI has no copy before its first fetch is back - the dialog came never
+            self._main_win.after(AUTO_FWD_AGAIN_MS, lambda: self._do_pms_autoFWD(_tries + 1))
+            return
+        if not (state or {}).get('on'):
             return
         # R34 (DEV-BBS): 'Start forward now ...', all partners preselected = the former 'Start AutoFWD'
         from gui.bbs_gui.guiBBS_fwd_start import FwdStartDialog

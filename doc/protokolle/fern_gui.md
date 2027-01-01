@@ -42,7 +42,9 @@ sind die JSON-Drahtform aus `core/ui_port/wire.py`; Fehler kommen als `{"error":
 - `web.sys`, `web.bbs`, `web.gui` aus dem Netz weiter öffnen (an, Host nicht mehr Loopback, Port, erlaubte Hosts,
   Grenzen hoch, `allow_plain`, `behind_proxy`, `sys_actions`): erlaubt mit Step-up, Hinweis „öffnet einen Listener“
   (`remote_listener`) und Audit mit den Schlüsseln. Nur `gui.remote_system` an, `gui.step_up` aus und
-  `gui.secrets_plain` bleiben am PoPT-Rechner.
+  `gui.secrets_plain` bleiben am PoPT-Rechner, dazu jede Änderung von `web.sys.net` (welche Quellen das System-Web
+  erreichen, P100; auch kein Import). Kommt `sys_actions` aus dem Netz an, sagt der Hinweis zusätzlich „System-Web
+  actions are ON“; der Kern schreibt eine Log-Warnung und ein eigenes Audit `web sys_actions_on` (R83).
 - `secret_read` (S4, §8): Ein Fern-admin sieht, was die lokale GUI zeigt, aber nur, wenn der Nutzer „anzeigen“
   wählt (`reveal`). Dann prüft der Kern Step-up (Schalter `gui.step_up`, ab Werk aus) und die Bremse (30 je Konto und
   Stunde) und schreibt das Audit `secret_read` mit den Feldnamen, nie den Werten. Hashes und Schlüssel bleiben `***`.
@@ -836,6 +838,52 @@ by the connection, not by the channel number alone:
 - `sysmsg` (`*** Disconnected ...`) and `livepath` with `reset` carry `uid` and `gen` of the connection that
   ended: the event can come after the channel holds the next connection (the core logs a WARNING then).
 
+### 6.6b Histories in the core (A12 / PRIO 169, R83, `core/ui_port/history.py`)
+
+User decision 30.12. (KOORDINATION>CORE-267): every GUI, the local one as the remote one, starts empty and takes
+the QSO of each channel, the monitor and the pre-write text from the core it is connected to; both show the same.
+
+- Both streams are on from the core's start (not from the first read): the rings hold what came before any window.
+- Every QSO entry carries `call` (the other station), `my_call` (the own one: the QSO colours) and `enc` (its text
+  encoding, `''` = UTF-8), live and restored alike; an ended connection's lines look as they did live.
+- `qso.history_index()` -> `[{ch_id, uid, gen, call, my_call, enc, last, dropped}]`: every ended QSO in the rings
+  (not the connection on its channel now), also on channels without a connection. `last`: UTC epoch seconds of its
+  last entry; `dropped`: what the ring of the channel lost (per channel). From the net only admin (F2), refused
+  below; `qso` gives a net client below admin only the connection there now (PRIO 108).
+- Audit: the first read of an ended QSO by a net login (`qso.history_index`, or `qso` with entries of an ended
+  connection) writes one line `gui history_read` (`by`, `login`, channels, count; no content) - once per login.
+- Net answers of `qso` mask host names and addresses in the text lines (SYS, PRP) with `leaks.mask_addresses`;
+  plain only for an admin on a safe transport (`secret_gate.standing`: TLS or loopback). The QSO bytes stay.
+- `pre.get(ch_id)` -> `{text, sent, rev, by}`; `pre.set(ch_id, text, base_rev=0, sent=0)` -> `{rev, overwrote}`
+  (a command with result). The last writer wins; `overwrote`: `base_rev` was not the current rev. `sent`: the
+  characters at the start that went out already (outside 0..len(text): len(text)). `text` at most
+  `PARAM_MAX_PRE_LEN` characters, no control character but line end and tab (refused otherwise). An unchanged
+  text and `sent` give no new rev. Event `pre_changed {ch_id, rev, by, sent}` (role operator, net_chan gate, not
+  coalesced); `by`: the facade's client id of the writer, `'local'` for the local GUI, never a token. Channel 0 is
+  not shared (refused), channels 1..999. Rights: local and net admin; a net operator only on his channels
+  (net_chan), and he gets the text only while the connection it was written with (uid, gen) is still there -
+  else `text ''` (the rev stays): never the draft of an ended connection. From the net at most 60 `pre.set` per
+  minute and account (its own bucket, `chan.send` keeps its budget; refused: "pre.set: too many changes").
+  Audit: never the text (`AUDIT_REDACT`, its length only); its own line `gui pre_set` (channel, length,
+  `repeated`) at most once per login, channel and minute instead of one line per command.
+- Files `data/history/` (folder 0700, files 0600, `O_NOFOLLOW`): `qso.jsonl` (one journal, a line
+  `{"v": 1, "ch", "seq", "e": entry}`), `mon.jsonl` (the last 500 frames, only at a clean stop, `axip` removed),
+  `pre.json`. The entries are masked before they reach the ring (`core/qso_secret.py`), so the files hold no
+  password line in clear. Never in `cfg.export` / GET_CONFIG or a backup (not config).
+- Writes (PRIO 164): a checkpoint every 15 min only when something changed, the new entries appended in one write
+  without fsync; `pre.json` whole (temp + fsync + rename) when a text changed; the journal is written anew from the
+  rings (temp + fsync + rename) only when it holds more than twice the lines the rings hold and at least 1 MiB. A
+  clean stop (also a restart from the menu, PRP or the service) is a last checkpoint plus the monitor;
+  `close_popt(save=False)` writes nothing. Measured on Pi 2 (one simulated hour): idle 0 bytes; 3 QSOs with a
+  60-byte line every 20 s 0.15 MB/h; 10 QSOs with a 120-byte line every 5 s 2.85 MB/h.
+- Loading is foreign input: at most 32 MiB (the end of a larger file), lines up to 64 KiB, a schema per line,
+  a broken or half last line skipped and counted (the log names the count, never content); per channel at most
+  2000 entries and 1 MiB, 16 MiB together; entries come back with `restored: true` and their old `seq` (a delta
+  read of before the restart stays valid, nothing twice); `conn_gen` numbers go on above the restored ones. A
+  journal that could not be loaded at all becomes `qso.jsonl.bad` (old and new seq never mix). A failed audit
+  write of `history_read` is tried again at the next read.
+- Release note: the QSO text a GUI kept itself (`gui_channel_vars`) is not taken over once at the change.
+
 ### 6.7 The client: `NetClient` (R71, `core/ui_port/net/client.py`, GUI>WEB-11 / WEB>GUI-9)
 
 ```
@@ -924,8 +972,9 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
 - **Secrets in answers** (R69, SECURITY>KOORDINATION-421 MUSS; `leaks.py`, `commands.py`, `queries.py`):
   - every answer to a network client, for any role, goes through `leaks.redact_result`: command results
     (`result=True`, also in `job_done.result`), job, slow and asynchronous queries, snapshots. The value under a
-    secret or address key (`leaks.SECRET_KEY`, `leaks.ADDR_KEY`) becomes `leaks.REDACTED` (`'***'`); a bool or
-    `null` there stays (`pw_set`, `prp_set`, `with_secrets` say whether, never what). Local answers are unchanged;
+    secret or address key (`leaks.SECRET_KEY`, `leaks.ADDR_KEY`) becomes `leaks.REDACTED` (`'***'`); a bool,
+    `null` or an empty string there stays (`pw_set`, `prp_set`, `with_secrets` say whether, never what; `''` since
+    R83/A13: an unset password read "set" in the remote GUI). Local answers are unchanged;
     the audit keeps `leaks.redact`.
   - `secret_result=True` on `@command`/`@query`/`@snapshot`: the answer **is** the secret, without a key the redact
     would find. For `net` it is refused in the check, **before** the handler runs (slow queries before
@@ -1028,7 +1077,9 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
       not in a list of net_admin - only `WEB_HARMLESS` (`aprs_map`, `map_tiles`, `map_max_age_min`) is free) is
       allowed with step-up `switch`, the notice `remote_listener` ("opens a listener", the keys) and an audit line
       `gui remote_listener` with the keys, never a value; narrowing is free; core_only stay only
-      `gui.remote_system` on, `gui.step_up` off and `gui.secrets_plain` either way (`gui_change`); a TLS file of any
+      `gui.remote_system` on, `gui.step_up` off, `gui.secrets_plain` either way (`gui_change`) and any change of
+      `web.sys.net` (P100, R83; an import keeps it local too); `sys.sys_actions` on adds to the notice
+      "System-Web actions are ON", a log warning and an audit line `web sys_actions_on` (R83); a TLS file of any
       listener needs `gui.remote_system`. Old and new are compared as the core runs them (normalized: a key left
       out is its default, SECURITY>CORE-131 MUSS 1). `cfg.set` of `routing` the same way (`net_admin.routing_widened`,
       step-up `switch` and notice, SECURITY>CORE-126/-129/-131): `routing.ip` per SERVER_NETROM_IP.md; outside it

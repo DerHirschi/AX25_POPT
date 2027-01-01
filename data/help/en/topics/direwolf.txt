@@ -18,4 +18,4 @@ GPIO automation or of a rule, PTT/DCD pin of Dire Wolf, pin of another port.
 If it is taken at the start after all, the port uses the DCD lines of Dire
 Wolf; the security centre names port, pin and reason.
 Never put 5 V or 12 V directly on a pin: use an optocoupler, see the guide
-doc/direwolf_dcd_gpio.md.
+doc/anleitungen/direwolf_dcd_gpio.md.

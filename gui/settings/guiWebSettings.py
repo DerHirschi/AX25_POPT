@@ -25,6 +25,7 @@ from gui.guiMain.ask_again import AskAgain, after_again
 from gui.settings import remote_fields
 
 ENTRY_WIDTH = {'host': 22, 'path': 28, 'list': 28, 'int': 8, 'float': 8, 'str': 22}
+SYS_CERT_NARROWER = 12       # chars the System-Web certificate field gives to its 'remote GUI' button
 WRAP = 480                       # px: room for 10 % wider fonts at 1280x720 (user 22.12.)
 # BBS web: what the web page offers, on an inner tab of its own, so the connection fits at 1280x720 with 10 %
 # wider fonts and the plain text warning shown (user 22.12., settings without scroll bars)
@@ -33,6 +34,19 @@ FUNC_KEYS = ('reg_radio', 'reg_approve', 'aprs_map', 'converse', 'send', 'send_b
 # the map on the functions tab (a number field, so not in FUNC_KEYS: those are the switches and the choice)
 FUNC_NUMBER_KEYS = ('map_max_age_min',)
 APPLY_POLL_MS = 100              # check of the account worker (WEB-8)
+def choice_width(widget, texts) -> int:
+    """ VOLLLAUF R83a (vps, ES/FR/PT +10 %): the combobox width in its own unit (the '0' of TkTextFont) from the
+    measured text - len() + 2 counted every letter as a '0' and made the System-Web tab 7-21 px too wide;
+    the arrow and padding: + 2 (test_gui_web_choice_width_r83a: text and arrow seen in every theme) """
+    import tkinter.font as tkfont
+    try:
+        font = tkfont.Font(root=widget, name='TkTextFont', exists=True)
+        zero = max(1, font.measure('0'))
+        return max(8, -(-max(font.measure(t) for t in texts) // zero) + 2)
+    except (tk.TclError, ValueError):
+        return max(len(t) for t in texts) + 2
+
+
 SYS_NOTE_WRAP = 370              # px: System-Web note in the limits column (2/5 of the page at 1280x720)
 FIELD_PADY = 1                   # px above/below a field row (GUI-2>WEB-2: the other ttk themes need the height)
 ACC_ROWS = 9                     # accounts list: rows shown (the list scrolls, the page does not)
@@ -115,6 +129,11 @@ class WebSettings(SettingsTab):
         limits.grid(row=0, column=1, sticky='nsew')
         rows = {id(conn): 0, id(limits): 0, id(funcs): 0}
         for field in wm.fields(area):
+            if area == 'sys' and field['key'] in wm.SYS_NO_EFFECT:
+                # W3-2: allow_plain has no effect for System-Web (web.sys.net decides) - no row (WEB-74: its row
+                # goes to web.sys.net), the value is kept as it is
+                self._vars[area][field['key']] = tk.BooleanVar(self, value=self._form[area][field['key']])
+                continue
             if field['key'] in FUNC_KEYS or (funcs is not None and field['key'] in FUNC_NUMBER_KEYS):
                 frame = funcs
             elif field['type'] in ('int', 'float') and field['key'] != 'port':
@@ -142,7 +161,8 @@ class WebSettings(SettingsTab):
             # the greyed fields carry it as tooltip too)
             box = ttk.Frame(limits)
             box.grid(row=rows[id(limits)], column=0, columnspan=3, sticky='w', pady=(3, 0))
-            note = ttk.Label(box, wraplength=SYS_NOTE_WRAP - 24, justify='left', text=self._sys_login_hint())
+            # VOLLLAUF R83a (vps, ES classic +10 %): 16 px narrower beside the ⓘ - the tab was 7 px too wide
+            note = ttk.Label(box, wraplength=SYS_NOTE_WRAP - 40, justify='left', text=self._sys_login_hint())
             note.pack(side='left', anchor='n')
             self._sys_note = note
             self._sys_stage_info = None
@@ -168,7 +188,7 @@ class WebSettings(SettingsTab):
             names = wm.choice_names(field, self._lang)
             shown = tk.StringVar(self, value=dict(names).get(value, names[0][1]))
             widget = ttk.Combobox(frame, textvariable=shown, values=[n for _v, n in names], state='readonly',
-                                  width=max(len(n) for _v, n in names) + 2)
+                                  width=choice_width(frame, [n for _v, n in names]))
             widget.grid(row=row, column=1, columnspan=2, sticky='w', pady=FIELD_PADY, padx=(6, 0))
             widget.bind('<<ComboboxSelected>>',
                         lambda _e, a=area, f=field, v=var, sh=shown: self._on_choice(a, f, v, sh))
@@ -178,7 +198,10 @@ class WebSettings(SettingsTab):
             cell = ttk.Frame(frame)
             cell.grid(row=row, column=1, columnspan=2, sticky='we', pady=FIELD_PADY, padx=(6, 0))
             wide = typ in ('path', 'list', 'host')
-            widget = ttk.Entry(cell, textvariable=var, width=ENTRY_WIDTH.get(typ, 22))
+            width = ENTRY_WIDTH.get(typ, 22)
+            if area == 'sys' and key == 'tls_cert':
+                width -= SYS_CERT_NARROWER      # W3-1: room for the remote GUI button in the same row (WEB-74)
+            widget = ttk.Entry(cell, textvariable=var, width=width)
             widget.pack(side='left', fill='x' if wide else None, expand=wide)
             if field['unit']:
                 ttk.Label(cell, text=field['unit']).pack(side='left', padx=(4, 0))
@@ -186,15 +209,20 @@ class WebSettings(SettingsTab):
                 browse = ttk.Button(cell, text='…', width=2, command=lambda a=area, k=key: self._browse(a, k))
                 browse.pack(side='left', padx=(4, 0))
                 self._browse_buttons[(area, key)] = browse
+                if area == 'sys' and key == 'tls_cert':     # PRIO 100 W3-1 (sketch §12.4): the remote GUI's files
+                    take = ttk.Button(cell, text=self._get('web_sys_tls_gui_short'), command=self._tls_from_gui)
+                    take.pack(side='left', padx=(4, 0))     # in the row of the field: no extra height (WEB-74)
+                    self._tls_from_gui_button = take
+                    self._tooltips.append(Tooltip(take, self._get('web_sys_tls_from_gui')))
             trace_owned(self, var, 'write', lambda *_a, a=area: self._update_hints(a))
         self._vars[area][key] = var
         self._widgets[area][key] = widget
         self._tooltips.append(Tooltip(widget, wm.text_of(field['help'], self._lang)))
         row += 1
-        if key == 'allow_plain':
+        if key == ('net' if area == 'sys' else 'allow_plain'):   # W3-2: the System-Web warning under web.sys.net
             plain = ttk.Label(frame, wraplength=WRAP, justify='left')
             plain.grid(row=row, column=0, columnspan=3, sticky='w', padx=(20, 0), pady=(0, 4))
-            plain.grid_remove()                     # shown only while allow_plain is on
+            plain.grid_remove()                     # shown only while allow_plain (System-Web: net, no TLS) is on
             self._plain_labels[area] = plain
             row += 1
         if key == 'map_tiles':
@@ -237,7 +265,7 @@ class WebSettings(SettingsTab):
             return False
 
     def _confirm_plain(self, area) -> bool:
-        warning = wm.plain_warning(area, {'allow_plain': True}, self._lang)[1]
+        warning = (wm.plain_warning(area, {'allow_plain': True}, self._lang) or ('', ''))[1]   # sys: None (W3-2)
         try:
             return bool(messagebox.askyesno(self._get('web_plain_confirm_title'),
                                             self._get('web_plain_confirm').format(warning),
@@ -255,6 +283,23 @@ class WebSettings(SettingsTab):
         if path:
             self._vars[area][key].set(path)
 
+    def _tls_from_gui(self):
+        """ W3-1: certificate and key of the remote GUI listener (web.gui) into the System-Web fields - the same
+        files, the listener checks them as its own (TLS 1.2, key not readable by others) """
+        try:
+            web_cfg = self.cfg_view().get_web_cfg()     # the page's facade (local POPT_CFG or the remote mirror)
+        except Exception:       # noqa: BLE001 - nothing to take, the note says so
+            web_cfg = {}
+        cert, key = wm.gui_tls_files(web_cfg)
+        if not (cert and key):
+            try:
+                messagebox.showinfo(self._get('web_sys_tls_from_gui'), self._get('web_sys_tls_gui_none'), parent=self)
+            except tk.TclError:     # the window closed meanwhile: nothing to tell
+                pass
+            return
+        self._vars['sys']['tls_cert'].set(cert)
+        self._vars['sys']['tls_key'].set(key)
+
     def _update_hints(self, area):
         if area not in self._start_labels:
             return
@@ -270,6 +315,8 @@ class WebSettings(SettingsTab):
                 label.grid_remove()
         if 'map_tiles' in form_area:
             self._update_map_hint(form_area['map_tiles'])
+        if area == 'sys':
+            self._sys_fixed_now(form_area)
         if area == 'sys' and not wm.sys_available():
             show_state(self._start_labels[area], 'wait', self._get('web_sys_w4'))
             return
@@ -336,7 +383,7 @@ class WebSettings(SettingsTab):
         bar = ttk.Scrollbar(frame, orient='vertical', command=tree.yview)
         bar.grid(row=1, column=1, sticky='ns')
         tree.configure(yscrollcommand=bar.set)
-        tree.bind('<<TreeviewSelect>>', lambda _e: self._acc_buttons_state())
+        tree.bind('<<TreeviewSelect>>', lambda _e=None: self._acc_buttons_state())
         self._acc_tree = tree
         buttons = ttk.Frame(frame)
         buttons.grid(row=2, column=0, columnspan=2, sticky='w', pady=(6, 0))
@@ -561,7 +608,7 @@ class WebSettings(SettingsTab):
         ttk.Button(buttons, text=self._get('web_acc_ok'), command=ok).pack(side='left', padx=(0, 4))
         ttk.Button(buttons, text=self._get('web_acc_abort'), command=win.destroy).pack(side='left')
         rows[0 if not chosen else 1][1].focus_set()
-        win.bind('<Escape>', lambda _e: win.destroy())
+        win.bind('<Escape>', lambda _e=None: win.destroy())
 
     # ------------------------------------------------------------------ running state (KOORDINATION>WEB-7)
     def _sys_unavailable(self):
@@ -587,11 +634,21 @@ class WebSettings(SettingsTab):
         """ A29: TLS, proxy and allowed hosts do nothing while the System-Web is for this computer only """
         if not wm.sys_stage_a():
             return
-        for key in wm.SYS_STAGE_A_FIXED:
-            for widget in (self._widgets['sys'].get(key), self._browse_buttons.get(('sys', key))):
-                if widget is not None:
-                    widget.state(['disabled'])
-                    self._tooltips.append(Tooltip(widget, self._get('web_sys_stage_a')))
+        for key in wm.SYS_STAGE_A_FIXED + wm.SYS_NO_EFFECT:  # greyed (allowed_hosts while net off): the note says why
+            widget = self._widgets['sys'].get(key)
+            if widget is not None:
+                self._tooltips.append(Tooltip(widget, self._get('web_sys_stage_a')))
+        self._sys_fixed_now(self._form_now()['sys'])
+
+    def _sys_fixed_now(self, form_area):
+        """ W3-2: allowed_hosts is free while web.sys.net is on (home or public), else greyed as in stage A """
+        if not wm.sys_stage_a():
+            return
+        fixed = wm.sys_fixed(form_area)
+        for key in set(wm.SYS_STAGE_A_FIXED + wm.SYS_NO_EFFECT):
+            widget = self._widgets['sys'].get(key)
+            if widget is not None:
+                widget.state(['disabled'] if key in fixed else ['!disabled'])
 
     def _show_run_state(self, status):
         form = self._form_now()

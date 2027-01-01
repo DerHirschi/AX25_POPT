@@ -1,0 +1,2476 @@
+{
+ "schema": 1,
+ "titel": "Erwartungstabelle Erkennung Weiter-Connect und Reconnect (Auftrag 209 A2-E, DEV-Testwache)",
+ "stand": "2026-12-31, Basis integration/2026-12-30-r83; Nutzerentscheidungen 31.12. zu Punkt 1-3 eingearbeitet; A2-I-Ergebnisse 31.12. (DEV-TestBBS, Feld a2i)",
+ "hinweis": "Erwartungen aus Handbuechern, Spezifikationen und Bestandstests, NICHT aus ax25/ax25_l3/fwd_connect.py. Calls MD<n>xxx; Ersetzungen je Eintrag unter 'ersetzt'. Eintraege mit 'vorschlag' muessen Koordination/Nutzer bestaetigen.",
+ "quellen": {
+  "Q-TNN": "TheNetNode 1.79 Handbuch (NORD><LINK, 18.10.2006), Befehle CONNECT, QUIT, CQ, Monitor; Projektablage AGENTS/spezifikationen/tnn179_handbuch/TNN179mh05.txt (Handbuch, kein Quelltext; liegt ausserhalb des Repos, im Repo zitiert von WEITER_CONNECT.md)",
+  "Q-WC": "doc/protokolle/WEITER_CONNECT.md (Spezifikation Weiter-Connect, Abschnitt angegeben)",
+  "Q-HB": "doc/AX25_PoPT.pdf/.odt, Kapitel 'Weiter-Connect ueber einen Knoten' und 'Monitor: EAX.25 und DAMA'",
+  "Q-BF": "doc/protokolle/bbs_forward.md 3.7 (Forward ueber den eigenen Knoten, Connect-Skript-Schritt)",
+  "Q-NRD": "doc/protokolle/netrom_popt_deviations.md (Circuits zu verlorenem Knoten, 3.12)",
+  "Q-FT": "doc/protokolle/foreign_protocols_file_transfer.md (DIDADIT-Resume nach AutoBIN, Fremdtext am Ende)",
+  "Q-HELP": "data/help/en/alias.txt und data/help/de/alias.txt (PoPT-Knoten, lokale Hops)",
+  "Q-POPT": "Ausgabetexte des PoPT-Knotens im Code ausserhalb der Erkennung: core/connection_manager.py (Link Setup), cli/cli_commands/cli_cmd_routing.py (Interlink setup), ax25/ax25_netrom/l4_session.py (Connected/Busy/Failure/Reconnected), ax25/ax25_l3/ax25Connection.py (Failed to connect, Reconnected). Erste Hand fuer den Typ PoPT-Knoten, aber kein Handbuch",
+  "BT-R42": "Bestandstest tests/test_ax25_fwd_connect_r42.py (zweite Hand)",
+  "BT-BPQ": "Bestandstest tests/test_ax25_fwd_connect_bpq_r66.py (zweite Hand; Docstring: Nutzer 26.12., anonymisiert, N132)",
+  "BT-XR": "Bestandstest tests/test_ax25_fwd_connect_xrouter_r66.py (zweite Hand; Docstring: Nutzer 26.12., anonymisiert, N132)",
+  "BT-SEC": "Bestandstest tests/test_ax25_fwd_connect_security_r43.py (zweite Hand)",
+  "BT-S8": "Bestandstest tests/test_ax25_weiter_connect_spec8.py (zweite Hand; TNN-Livetest TEST02/03 22.12. im Docstring)",
+  "BT-TW": "Bestandstest tests/test_ax25_fwd_typed_reconnect_tw.py (zweite Hand)",
+  "BT-243": "Bestandstest tests/test_fwd_connect_alias_own_call_243a.py (zweite Hand)",
+  "VORSCHLAG": "keine Quelle im Repo; Erwartung von der Testwache vorgeschlagen, muss Koordination/Nutzer bestaetigen",
+  "Q-NE": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination): 1. blankes Connected to nur bei offenem eigenem C, Skripte nicht ueberholen; 2. reconnected/connected am Zeilenanfang im Strom, nicht zitiert, nicht im Lesefenster, Route erst nach Prompt/C-Text, Prompt-Lernen je Verbindung; 3. end nimmt den Hop zurueck, Rufzeichen-Check im Folgetext",
+  "A2I-TB": "Interop-Insel TEST02, Mitschnitte DEV-TestBBS 31.12. (209 A2-I): Xnet/LINUX 1.39, XRouter 504v, LinBPQ 6.0.26.7 gegen Stand-in-Gegenstellen (besetzt/trennt/nur C-Text/verstummt), Linux-Kernel-AX.25 7.0 ohne Knotenprogramm; Replay tests/fixtures/fwd_a2i_island.json Faelle TB_*"
+ },
+ "kontexte": {
+  "nach_C": "eigener strenger Connect-Befehl 'C <ziel>' (WEITER_CONNECT 2.3) auf ausgehender Verbindung, Fenster 180 s offen, Erwartung noch nicht verbraucht. Start: Link MD1ABC -> MD2NOA, der Knoten meldet sich als NOA:MD2NOA, gespeicherter Alias des Start-Hops leer (BT-S8), Stapel leer",
+  "nach_hop": "wie nach_C, die Antwort wurde genommen: Gegenstation = ziel, Stapel = [MD2NOA (Start)]; keine Erwartung offen",
+  "laufend": "ausgehende Verbindung ohne offene Erwartung und ohne Kurzbefehl-Fenster",
+  "kurzbefehl": "eigene Zeile ohne Connect-Befehl (z. B. 'm') an einen Knoten mit User-DB-Typ NODE (Quelle M), Fenster 30 s (WEITER_CONNECT 3.6); blankes Connected to zaehlt hier nie (kein C-Befehl, Q-NE 1)",
+  "eingehend": "eingehende Verbindung (die Gegenstation hat uns connected)"
+ },
+ "klassen": {
+  "progress": "Fortschritt; kein Ende, Erwartung bleibt, kein Wechsel",
+  "answer": "Antwort/connected; passt das Rufzeichen (WEITER_CONNECT 3.2): Wechsel auf ziel, alter Ruf auf den Stapel, Erwartung verbraucht. Route (NETZ_LAGEBILD 3.3) erst nach Bestaetigung durch Prompt oder C-Text des erwarteten Knotens, sonst nicht eindeutig (uncertain, keine Route) [Q-NE 2]. Blanke Form ohne *** und Praefix nur bei offenem eigenem C [Q-NE 1]",
+  "fail": "Fehlschlag; Erwartung endet ohne Wechsel; spaeteres 'connected to' wird nicht mehr genommen",
+  "back": "Rueckkehr; nur zu einem frueheren Hop des Stapels; uebernommen werden Ruf und Alias aus dem Stapel, Hops darueber fallen weg; Ruf bleibt unbestaetigt. Zaehlt am Zeilenanfang im zusammengesetzten Strom (auch mitten im Frame, ueber Frames), nie mit > zitiert, nie im Lesefenster; Route erst nach Bestaetigung wie answer [Q-NE 2]",
+  "end": "Ende der Zielstation: nennt die Zeile den AKTUELLEN Ruf, wird dieser Hop sofort abgenommen (zurueck auf den Hop darunter, Ruf unbestaetigt). Zweiter Check: Rufzeichen im folgenden Prompt bzw. C-Text gegen den erwarteten Knoten; passt es nicht oder fehlt es: nicht eindeutig [Q-NE 3]",
+  "none": "kein Statuswechsel, keine Wirkung auf Erwartung (ausser wo vermerkt)"
+ },
+ "kontexte_zusatz": {
+  "nach_hop2": "Stapel [MD2NOA (Start, Alias leer), MD2NOB (Alias XRA)], aktuell MD4USR; keine Erwartung offen",
+  "skript_schritt": "FWD-Connect-Skript (schedule/tasks/AutoConnTask._conn_script) sendet einen Schritt {cmd, dest_call, expect, wait}; Erwartungstext = expect bzw. dest_call (expect_onward_connect, explicit); der Schritt geht weiter, wenn der Ruf des Links dest_call ist oder wait abgelaufen ist",
+  "lesefenster": "nach_hop bzw. laufend, eigene Zeile ist ein Lesebefehl (R, L o. ae., z. B. R 12, L, LM) an eine Box/einen Knoten; das Fenster endet mit dem naechsten Prompt der Gegenstation",
+  "bestaetigung": "nach einer answer-/back-/end-Zeile: die folgenden Zeilen bis zum Prompt bzw. der C-Text der Gegenstation; bestaetigt die Route, wenn sie das Rufzeichen des erwarteten Knotens nennen oder der gelernte Prompt dieses Hops kommt"
+ },
+ "typen": {
+  "TNN": [
+   {
+    "id": "TNN-01",
+    "text": "Interlink setup (via MD3NOB) ...",
+    "quelle": "Q-TNN CONNECT",
+    "erwartet": "progress",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "ersetzt": "TNN-Handbuch: Handbuchruf-1->MD2NOA (Alias BS->NOA), Handbuchruf-2->MD3NOB (Alias H bleibt), Handbuchruf-3->MD4USR, Handbuchruf-4->MD5USR, Handbuchruf-5->MD6NOC (Alias KS bleibt), Handbuchruf-6->MD2NOA",
+    "hinweis": "in Klammern der direkte Nachbar, kein Ziel"
+   },
+   {
+    "id": "TNN-02",
+    "text": "Link setup (70cm_1200)...",
+    "quelle": "Q-TNN CONNECT",
+    "erwartet": "progress",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "port": "70cm_1200",
+    "ersetzt": "Portname aus dem Handbuch (Handbuchruf-5-Beispiel)"
+   },
+   {
+    "id": "TNN-03",
+    "text": "NOA:MD2NOA> Downlink setup (axip) ...",
+    "quelle": "BT-S8 (TNN 1.79 live TEST02/03)",
+    "erwartet": "progress",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR 2",
+    "port": "axip"
+   },
+   {
+    "id": "TNN-04",
+    "text": "NOA:MD2NOA> Connected to H:MD3NOB",
+    "quelle": "Q-TNN CONNECT; Q-WC 2.1",
+    "erwartet": "answer",
+    "kontext": "nach_C",
+    "getippt": "C MD3NOB",
+    "ziel": "MD3NOB",
+    "alias": "H",
+    "ersetzt": "TNN-Handbuch: Handbuchruf-1->MD2NOA (Alias BS->NOA), Handbuchruf-2->MD3NOB (Alias H bleibt), Handbuchruf-3->MD4USR, Handbuchruf-4->MD5USR, Handbuchruf-5->MD6NOC (Alias KS bleibt), Handbuchruf-6->MD2NOA"
+   },
+   {
+    "id": "TNN-05",
+    "text": "NOA:MD2NOA> Connected to MD3NOB",
+    "quelle": "Q-TNN CONNECT; Q-WC 2.1",
+    "erwartet": "answer",
+    "kontext": "nach_C",
+    "getippt": "C MD3NOB",
+    "ziel": "MD3NOB",
+    "ersetzt": "TNN-Handbuch: Handbuchruf-1->MD2NOA (Alias BS->NOA), Handbuchruf-2->MD3NOB (Alias H bleibt), Handbuchruf-3->MD4USR, Handbuchruf-4->MD5USR, Handbuchruf-5->MD6NOC (Alias KS bleibt), Handbuchruf-6->MD2NOA"
+   },
+   {
+    "id": "TNN-06",
+    "text": "*** connected to MD4USR",
+    "quelle": "Q-WC 2.1 (TNN, Mitschnitte); BT-R42",
+    "erwartet": "answer",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "ziel": "MD4USR"
+   },
+   {
+    "id": "TNN-07",
+    "text": "*** CONNECTED to NOD:MD4USR",
+    "quelle": "BT-R42 (Gross/klein egal, Q-WC 2.1)",
+    "erwartet": "answer",
+    "kontext": "nach_C",
+    "getippt": "c md4usr",
+    "ziel": "MD4USR",
+    "alias": "NOD"
+   },
+   {
+    "id": "TNN-08",
+    "text": "Failure with MD4USR",
+    "quelle": "Q-TNN CONNECT; Q-WC 2.2",
+    "erwartet": "fail",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "ziel": "MD4USR"
+   },
+   {
+    "id": "TNN-09",
+    "text": "Busy from MD4USR",
+    "quelle": "Q-TNN CONNECT; Q-WC 2.2",
+    "erwartet": "fail",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "ziel": "MD4USR"
+   },
+   {
+    "id": "TNN-10",
+    "text": "Node not avilabile",
+    "quelle": "Q-TNN CONNECT (Schreibweise des Handbuchs); Q-WC 2.2",
+    "erwartet": "fail",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR"
+   },
+   {
+    "id": "TNN-11",
+    "text": "*** Node not available",
+    "quelle": "Q-WC 2.2; BT-S8",
+    "erwartet": "fail",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR"
+   },
+   {
+    "id": "TNN-12",
+    "text": "NOA:MD2NOA> Node busy",
+    "quelle": "Q-TNN CONNECT; BT-S8",
+    "erwartet": "fail",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR"
+   },
+   {
+    "id": "TNN-13",
+    "text": "Link table full",
+    "quelle": "Q-TNN CONNECT; BT-S8",
+    "erwartet": "fail",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR"
+   },
+   {
+    "id": "TNN-14",
+    "text": "*** Circuit table full",
+    "quelle": "Q-TNN CONNECT; BT-S8",
+    "erwartet": "fail",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR"
+   },
+   {
+    "id": "TNN-15",
+    "text": "Port not in use",
+    "quelle": "Q-TNN CONNECT; Q-WC 2.2",
+    "erwartet": "fail",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR 70cm_9600",
+    "port": "70cm_9600"
+   },
+   {
+    "id": "TNN-16",
+    "text": "Busy from MD2NOA.",
+    "quelle": "Q-TNN CONNECT (Connect ohne Argument zum Host, belegt)",
+    "erwartet": "fail",
+    "kontext": "nach_C",
+    "getippt": "C",
+    "ersetzt": "TNN-Handbuch: Handbuchruf-1->MD2NOA (Alias BS->NOA), Handbuchruf-2->MD3NOB (Alias H bleibt), Handbuchruf-3->MD4USR, Handbuchruf-4->MD5USR, Handbuchruf-5->MD6NOC (Alias KS bleibt), Handbuchruf-6->MD2NOA",
+    "hinweis": "'C' allein ist kein Connect-Befehl (Q-WC 2.3): keine Erwartung, Zeile dann none; mit offener Erwartung fail"
+   },
+   {
+    "id": "TNN-17",
+    "text": "*** DISCONNECTED",
+    "quelle": "Q-WC 2.2 (Runde 50); Q-HB; BT-R42",
+    "erwartet": "fail",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR"
+   },
+   {
+    "id": "TNN-18",
+    "text": "*** no route to MD4USR",
+    "quelle": "Q-WC 2.2 (Mitschnitte); BT-R42",
+    "erwartet": "fail",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "ziel": "MD4USR"
+   },
+   {
+    "id": "TNN-19",
+    "text": "*** link failure with MD4USR",
+    "quelle": "Q-WC 2.2 (Mitschnitte); BT-R42",
+    "erwartet": "fail",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "ziel": "MD4USR"
+   },
+   {
+    "id": "TNN-20",
+    "text": "WARNING: Loop detected (HELP LOOP)",
+    "quelle": "Q-TNN CONNECT ('nur eine WARNUNG, die Verbindung kann trotzdem aufgebaut werden')",
+    "erwartet": "progress",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR"
+   },
+   {
+    "id": "TNN-21",
+    "text": "*** LOOP DETECTED",
+    "quelle": "Q-TNN CONNECT; Q-WC 2.2; BT-S8",
+    "erwartet": "progress",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR"
+   },
+   {
+    "id": "TNN-22",
+    "text": "Node / User unknown! Please specify port ... CONNECT MD4USR axip",
+    "quelle": "BT-S8 Docstring (TNN 1.79 live TEST02/03)",
+    "erwartet": "fail",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "ziel": "MD4USR",
+    "port": "axip",
+    "entschieden": "Koordination 31.12. (CORE-FWDCONN-R83): ja, auch \"Link to X lost\" beendet eine offene Erwartung als fail, ohne Wechsel. Frueherer Vorschlag: Q-WC 2.2 nennt den Text nicht. Der Knoten baut nichts auf und wartet auf einen neuen Befehl; das Warten bis 180 s wuerde ein spaeteres fremdes 'connected to MD4USR' noch nehmen. Daher fail."
+   },
+   {
+    "id": "TNN-23",
+    "text": "*** reconnected to NOA:MD2NOA",
+    "quelle": "Q-WC 2.1; Q-TNN QUIT ('zum vorher connecteten Knoten reconnected')",
+    "erwartet": "back",
+    "kontext": "nach_hop",
+    "ziel": "MD2NOA",
+    "alias": "NOA"
+   },
+   {
+    "id": "TNN-24",
+    "text": "NOA:MD2NOA> Reconnected to NOA:MD2NOA",
+    "quelle": "BT-S8; BT-R42 (Form mit '}')",
+    "erwartet": "back",
+    "kontext": "nach_hop",
+    "ziel": "MD2NOA",
+    "alias": "NOA",
+    "wirkung": "Alias aus dem Stapel (beim Start leer), nicht aus der Zeile"
+   },
+   {
+    "id": "TNN-25",
+    "text": "KS:MD6NOC> Connected to MD4USR",
+    "quelle": "Q-TNN CQ (Meldung bei der rufenden Station, wenn jemand ihren CQ ueber den Knoten beantwortet)",
+    "erwartet": "answer",
+    "kontext": "kurzbefehl",
+    "ziel": "MD4USR",
+    "vorschlag": "Nach dem eigenen 'CQ <text>' kommt die Antwort oft nach Minuten. Nach Q-WC 3.6 nur im 30-s-Fenster und nur bei Knoten Typ NODE; danach none. Vorschlag: so lassen (none ausserhalb des Fensters), denn ohne Connect-Befehl gibt es kein Ziel zum Pruefen.",
+    "ersetzt": "TNN-Handbuch: Handbuchruf-1->MD2NOA (Alias BS->NOA), Handbuchruf-2->MD3NOB (Alias H bleibt), Handbuchruf-3->MD4USR, Handbuchruf-4->MD5USR, Handbuchruf-5->MD6NOC (Alias KS bleibt), Handbuchruf-6->MD2NOA",
+    "a2i": "pending: CQ-Antwort nicht gemessen; Fensterregel ist keine Messfrage"
+   },
+   {
+    "id": "TNN-26",
+    "text": "NOA:MD2NOA> Connected to H:MD3NOB",
+    "quelle": "Q-TNN; Q-WC 2.1",
+    "erwartet": "none",
+    "kontext": "laufend",
+    "ziel": "MD3NOB",
+    "alias": "H",
+    "hinweis": "dieselbe Antwort ohne eigenen Befehl: none (Q-WC 3.1)"
+   },
+   {
+    "id": "TNN-27",
+    "text": "C -12",
+    "quelle": "Q-TNN CONNECT (Kurzform zum Digicall mit SSID)",
+    "erwartet": "none",
+    "kontext": "laufend",
+    "hinweis": "kein Connect-Befehl nach Q-WC 2.3/5: setzt keine Erwartung. Als 'andere eigene Zeile' oeffnet sie aber das 30-s-Kurzbefehl-Fenster (Q-WC 3.6): bei Knoten Typ NODE (Quelle M) waere 'connected to MD2NOA-12' dann answer (unbestaetigt), sonst none"
+   }
+  ],
+  "TheNet_NETROM": [
+   {
+    "id": "TNT-01",
+    "text": "NOA:MD2NOA} Connected to DIG:MD4DIG",
+    "quelle": "Q-WC 2.1 (TheNet/NET/ROM, Mitschnitte); BT-R42",
+    "erwartet": "answer",
+    "kontext": "nach_C",
+    "getippt": "C MD4DIG",
+    "ziel": "MD4DIG",
+    "alias": "DIG"
+   },
+   {
+    "id": "TNT-02",
+    "text": "NOA:MD2NOA} Connected to MD4USR",
+    "quelle": "Q-WC 2.1; BT-R42",
+    "erwartet": "answer",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "ziel": "MD4USR"
+   },
+   {
+    "id": "TNT-03",
+    "text": "MD2NOA-0} Connected to BOX:MD5BOX-1",
+    "quelle": "BT-R42 (Praefix nur CALL, SSID -0)",
+    "erwartet": "answer",
+    "kontext": "nach_C",
+    "getippt": "C NOD:MD5BOX-1",
+    "ziel": "MD5BOX-1",
+    "alias": "BOX"
+   },
+   {
+    "id": "TNT-04",
+    "text": "NOA:MD2NOA} Failure with MD4USR",
+    "quelle": "Q-WC 2.2 (gleiche Praefixe wie 2.1); BT-R42",
+    "erwartet": "fail",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "ziel": "MD4USR"
+   },
+   {
+    "id": "TNT-05",
+    "text": "NOA:MD2NOA} Busy from MD4USR",
+    "quelle": "Q-WC 2.2",
+    "erwartet": "fail",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "ziel": "MD4USR"
+   },
+   {
+    "id": "TNT-06",
+    "text": "NOA:MD2NOA} Port not in use",
+    "quelle": "Q-WC 2.2; BT-S8",
+    "erwartet": "fail",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR"
+   },
+   {
+    "id": "TNT-07",
+    "text": "NOA:MD2NOA} Reconnected to NOA:MD2NOA",
+    "quelle": "Q-WC 2.1 (Knotenpraefix-Formen mit 'Reconnected to'); BT-R42",
+    "erwartet": "back",
+    "kontext": "nach_hop",
+    "ziel": "MD2NOA",
+    "alias": "NOA"
+   },
+   {
+    "id": "TNT-08",
+    "text": "NOA:MD2NOA} Connected to MD9BAD",
+    "quelle": "BT-R42",
+    "erwartet": "none",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "hinweis": "anderes Rufzeichen als getippt: fremder Text, Erwartung bleibt (Q-WC 3.1 Schritt 4)"
+   },
+   {
+    "id": "TNT-09",
+    "text": "NOA:MD2NOA} Trying MD4USR",
+    "quelle": "VORSCHLAG",
+    "erwartet": "progress",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "vorschlag": "Fuer TheNet/NET/ROM liegt kein Fortschrittstext im Repo. Form wie XRouter (BT-XR): Fortschritt darf die Erwartung nicht beenden.",
+    "a2i": "pending: keine TheNet-Gegenstelle"
+   },
+   {
+    "id": "TNT-10",
+    "text": "NOA:MD2NOA} Link to MD4USR lost",
+    "quelle": "VORSCHLAG (Form wie XRouter BT-XR); Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)",
+    "erwartet": "end",
+    "kontext": "nach_hop",
+    "ziel": "MD4USR",
+    "wirkung": "end: MD4USR ist der aktuelle Ruf, Hop sofort ab, zurueck auf MD2NOA (unbestaetigt); zweiter Check: Rufzeichen MD2NOA im folgenden Prompt/C-Text, sonst nicht eindeutig",
+    "vorschlag": "nur der Text selbst ist unbelegt (kein Mitschnitt); die Klasse folgt Q-NE 3",
+    "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/ax25Connection.py:4218-4221 (Endantwort nur bei offener Erwartung; laufend none, kein Hop-Abbau, kein Rufzeichen-Check im Folgetext)",
+    "a2i": "pending: keine TheNet-Gegenstelle"
+   }
+  ],
+  "BPQ": [
+   {
+    "id": "BPQ-01",
+    "text": "MD1GW:MD1GWY> Interlink setup (AXIP) ...",
+    "quelle": "BT-BPQ (Nutzer 26.12.)",
+    "erwartet": "progress",
+    "kontext": "nach_C",
+    "getippt": "c md3nod",
+    "port": "AXIP",
+    "ersetzt": "Bestandstest: Knotenruf mit SAW aus dem Bestandstest -> MD1GW:MD1GWY, MD3NET:MD3NOD -> NET:MD3NOD; Calls sonst Bestand"
+   },
+   {
+    "id": "BPQ-02",
+    "text": "*** Connected to NET:MD3NOD",
+    "quelle": "BT-BPQ (Nutzer 26.12.)",
+    "erwartet": "answer",
+    "kontext": "nach_C",
+    "getippt": "c md3nod",
+    "ziel": "MD3NOD",
+    "alias": "NET",
+    "ersetzt": "Bestandstest: Knotenruf mit SAW aus dem Bestandstest -> MD1GW:MD1GWY, MD3NET:MD3NOD -> NET:MD3NOD; Calls sonst Bestand"
+   },
+   {
+    "id": "BPQ-03",
+    "text": "RaspBerry PILIN-BPQ",
+    "quelle": "BT-BPQ (Banner des Ziels nach der Antwort)",
+    "erwartet": "none",
+    "kontext": "nach_hop"
+   },
+   {
+    "id": "BPQ-04",
+    "text": "<C>ONNECT <B>YE <I>NFO <R>OUTES <P>ORTS <MH>EARD",
+    "quelle": "BT-BPQ (Befehlszeile des Ziels)",
+    "erwartet": "none",
+    "kontext": "nach_hop",
+    "hinweis": "enthaelt das Wort CONNECT, ist kein Status"
+   },
+   {
+    "id": "BPQ-05",
+    "text": "NOA:MD2NOA} Connected to MD4USR",
+    "quelle": "Q-WC 2.1 und 7 (BPQ, Mitschnitte)",
+    "erwartet": "answer",
+    "kontext": "nach_C",
+    "getippt": "C 2 MD4USR",
+    "ziel": "MD4USR",
+    "port": "2"
+   },
+   {
+    "id": "BPQ-06",
+    "text": "MD2NOA} Connected to MD4DIG",
+    "quelle": "BT-R42 (BPQ-Form ohne Alias)",
+    "erwartet": "answer",
+    "kontext": "nach_C",
+    "getippt": "connect 2 MD4DIG",
+    "ziel": "MD4DIG",
+    "port": "2"
+   },
+   {
+    "id": "BPQ-07",
+    "text": "Returned to Node NOA:MD2NOA",
+    "quelle": "Q-WC 2.1 und 3.3 (BPQ32 mit Stay-Flag, Livebericht R68)",
+    "erwartet": "back",
+    "kontext": "nach_hop",
+    "getippt": "C 1 MD4USR S",
+    "ziel": "MD2NOA",
+    "alias": "NOA"
+   },
+   {
+    "id": "BPQ-08",
+    "text": "Returned to NOA:MD2NOA",
+    "quelle": "Q-WC 2.1",
+    "erwartet": "back",
+    "kontext": "nach_hop",
+    "ziel": "MD2NOA",
+    "alias": "NOA"
+   },
+   {
+    "id": "BPQ-09",
+    "text": "Returned to the menu",
+    "quelle": "Q-WC 3.3",
+    "erwartet": "none",
+    "kontext": "nach_hop",
+    "hinweis": "Ziel kein Rufzeichen mit Ziffer"
+   },
+   {
+    "id": "BPQ-10",
+    "text": "NOA:MD2NOA} Busy from MD4USR",
+    "quelle": "Q-WC 2.2; Q-BF 3.7 ('TNN/BPQ forms')",
+    "erwartet": "fail",
+    "kontext": "nach_C",
+    "getippt": "C 2 MD4USR",
+    "ziel": "MD4USR"
+   },
+   {
+    "id": "BPQ-11",
+    "text": "NOA:MD2NOA} Failure with MD4USR",
+    "quelle": "Q-WC 2.2; Q-BF 3.7",
+    "erwartet": "fail",
+    "kontext": "nach_C",
+    "getippt": "C 2 MD4USR",
+    "ziel": "MD4USR"
+   },
+   {
+    "id": "BPQ-12",
+    "text": "(kein Text; L2-DISC des ersten Knotens)",
+    "quelle": "Q-WC 2.1 und 3.3 (BPQ ohne Stay-Flag beendet die ganze Verbindung)",
+    "erwartet": "none",
+    "kontext": "nach_hop",
+    "getippt": "C 2 MD4USR",
+    "hinweis": "kein Text: normales Verbindungsende, kein Hop-Wechsel noetig"
+   }
+  ],
+  "FlexNet": [
+   {
+    "id": "FLX-01",
+    "text": "*** connected to MD4USR",
+    "quelle": "Q-WC 2.1 und 7 (Xnet, FlexNet: Mitschnitte)",
+    "erwartet": "answer",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "ziel": "MD4USR"
+   },
+   {
+    "id": "FLX-02",
+    "text": "*** reconnected to MD2NOA",
+    "quelle": "Q-WC 2.1 (gleiche Software nach QUIT/DISC der Gegenseite)",
+    "erwartet": "back",
+    "kontext": "nach_hop",
+    "ziel": "MD2NOA"
+   },
+   {
+    "id": "FLX-03",
+    "text": "Reconnected to MD2NOA",
+    "quelle": "Q-WC 2.1 und 3.3 (blankes 'Reconnected to', TNN, FlexNet u. a., Livebericht R68)",
+    "erwartet": "back",
+    "kontext": "nach_hop",
+    "ziel": "MD2NOA"
+   },
+   {
+    "id": "FLX-04",
+    "text": "*** failure with MD4USR",
+    "quelle": "Q-WC 2.2 (generisch); BT-S8",
+    "erwartet": "fail",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "ziel": "MD4USR",
+    "vorschlag": "Q-WC 7 belegt fuer FlexNet nur die connected-Form; Fehltexte als generische 2.2-Formen angenommen",
+    "a2i": "pending: keine FlexNet-Gegenstelle"
+   },
+   {
+    "id": "FLX-05",
+    "text": "*** busy from MD4USR",
+    "quelle": "Q-WC 2.2 (generisch)",
+    "erwartet": "fail",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "ziel": "MD4USR",
+    "vorschlag": "wie FLX-04",
+    "a2i": "pending: keine FlexNet-Gegenstelle"
+   },
+   {
+    "id": "FLX-06",
+    "text": "C -12",
+    "quelle": "Q-TNN CONNECT ('wie bei Flexnet')",
+    "erwartet": "none",
+    "kontext": "laufend",
+    "hinweis": "kein Connect-Befehl nach Q-WC 2.3; Q-WC 8.4 offen"
+   },
+   {
+    "id": "FLX-07",
+    "text": "*** link setup to MD4USR ...",
+    "quelle": "VORSCHLAG",
+    "erwartet": "progress",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "vorschlag": "kein FlexNet-Fortschrittstext im Repo; jede Fortschrittszeile mit 'setup', 'trying', 'connecting', 'wait' darf die Erwartung nicht beenden",
+    "a2i": "pending: keine FlexNet-Gegenstelle"
+   }
+  ],
+  "Xnet": [
+   {
+    "id": "XN-01",
+    "text": "*** connected to MD4USR",
+    "quelle": "Q-WC 2.1 und 7 (Xnet: Mitschnitte)",
+    "erwartet": "answer",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "ziel": "MD4USR"
+   },
+   {
+    "id": "XN-02",
+    "text": "*** Connected to NOX:MD4USR",
+    "quelle": "Q-WC 2.1 ([ALIAS:]CALL)",
+    "erwartet": "answer",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "ziel": "MD4USR",
+    "alias": "NOX"
+   },
+   {
+    "id": "XN-03",
+    "text": "*** reconnected to MD2NOA",
+    "quelle": "Q-WC 2.1",
+    "erwartet": "back",
+    "kontext": "nach_hop",
+    "ziel": "MD2NOA"
+   },
+   {
+    "id": "XN-04",
+    "text": "*** busy from MD4USR",
+    "quelle": "Q-WC 2.2 (generisch); A2I-TB",
+    "erwartet": "fail",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "ziel": "MD4USR",
+    "a2i": "belegt: Xnet 1.39 auf DM der Zielstation: \"*** busy from MD5BSY\", danach im selben Frame \"*** reconnected to <Knoten>\" und Prompt \"=>\" (TB_X1)"
+   },
+   {
+    "id": "XN-05",
+    "text": "*** link failure with MD4USR",
+    "quelle": "Q-WC 2.2 (generisch); A2I-TB",
+    "erwartet": "fail",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "ziel": "MD4USR",
+    "a2i": "belegt (Xnet-Form angepasst): Xnet 1.39 sendet bei Ausfall nicht \"*** failure with\", sondern \"*** link failure with MD4USR\" (TB_X4, A_MD5XNT); Text auf diese Form gesetzt, Klasse fail unveraendert"
+   },
+   {
+    "id": "XN-06",
+    "text": "*** MD4USR disconnected",
+    "quelle": "VORSCHLAG; Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)",
+    "erwartet": "end",
+    "kontext": "nach_hop",
+    "ziel": "MD4USR",
+    "wirkung": "end: MD4USR ist der aktuelle Ruf, Hop sofort ab, zurueck auf MD2NOA (unbestaetigt); zweiter Check: Rufzeichen MD2NOA im folgenden Prompt/C-Text, sonst nicht eindeutig",
+    "vorschlag": "nur der Text selbst ist unbelegt (kein Mitschnitt); die Klasse folgt Q-NE 3",
+    "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/ax25Connection.py:4218-4221 (Endantwort nur bei offener Erwartung; laufend none, kein Hop-Abbau, kein Rufzeichen-Check im Folgetext)",
+    "a2i": "nicht beobachtet: Xnet 1.39 meldet das Ende der Gegenstelle (DISC, TB_X2) und den Abbruch nach T1/N2 (TB_X4) nur mit \"*** reconnected to <Knoten>\" (= XN-03), nie \"*** X disconnected\"; Form bleibt ohne Gegenstelle"
+   }
+  ],
+  "XRouter": [
+   {
+    "id": "XR-01",
+    "text": "MD1GW:MD1GWY> Interlink setup (AXIP) ...",
+    "quelle": "BT-XR (Nutzer 26.12.)",
+    "erwartet": "progress",
+    "kontext": "nach_C",
+    "getippt": "c md2nob",
+    "ersetzt": "Bestandstest: Knotenruf mit SAW aus dem Bestandstest -> MD1GW:MD1GWY, MD3NET:MD3NOD -> NET:MD3NOD; Calls sonst Bestand"
+   },
+   {
+    "id": "XR-02",
+    "text": "{XRouter-505c}",
+    "quelle": "BT-XR (Banner)",
+    "erwartet": "none",
+    "kontext": "nach_C",
+    "getippt": "c md2nob"
+   },
+   {
+    "id": "XR-03",
+    "text": "XRA:MD2NOB} BBS BYE CHAT CONNECT INFO MHEARD NODES PORTS ROUTES STATS USERS",
+    "quelle": "BT-XR (Befehlszeile)",
+    "erwartet": "none",
+    "kontext": "nach_C",
+    "getippt": "c md2nob",
+    "ersetzt": "MD4ALI:MD4NOD -> XRA:MD2NOB",
+    "hinweis": "Praefix wie eine Antwort und das Wort CONNECT: kein Status; verbraucht die Erwartung nicht"
+   },
+   {
+    "id": "XR-04",
+    "text": "*** Connected to XRA:MD2NOB",
+    "quelle": "BT-XR",
+    "erwartet": "answer",
+    "kontext": "nach_C",
+    "getippt": "c md2nob",
+    "ziel": "MD2NOB",
+    "alias": "XRA",
+    "ersetzt": "MD4ALI:MD4NOD -> XRA:MD2NOB"
+   },
+   {
+    "id": "XR-05",
+    "text": "MD2NOB:XRA} Trying MD4USR...",
+    "quelle": "BT-XR",
+    "erwartet": "progress",
+    "kontext": "nach_hop",
+    "getippt": "c md4usr",
+    "ziel": "MD4USR",
+    "ersetzt": "Bestandstest: MD4NOD:MD4ALI -> MD2NOB:XRA (Reihenfolge CALL:ALIAS bleibt), Zielruf mit SAW aus dem Bestandstest -> MD4USR, MD6OTH -> MD9BAD"
+   },
+   {
+    "id": "XR-06",
+    "text": "MD2NOB:XRA} Connected to MD4USR",
+    "quelle": "BT-XR (Reihenfolge CALL:ALIAS, ohne '***')",
+    "erwartet": "answer",
+    "kontext": "nach_hop",
+    "getippt": "c md4usr",
+    "ziel": "MD4USR",
+    "ersetzt": "Bestandstest: MD4NOD:MD4ALI -> MD2NOB:XRA (Reihenfolge CALL:ALIAS bleibt), Zielruf mit SAW aus dem Bestandstest -> MD4USR, MD6OTH -> MD9BAD"
+   },
+   {
+    "id": "XR-07",
+    "text": "MD2NOB:XRA} Failure with MD4USR",
+    "quelle": "BT-XR",
+    "erwartet": "fail",
+    "kontext": "nach_hop",
+    "getippt": "c md4usr",
+    "ziel": "MD4USR",
+    "ersetzt": "Bestandstest: MD4NOD:MD4ALI -> MD2NOB:XRA (Reihenfolge CALL:ALIAS bleibt), Zielruf mit SAW aus dem Bestandstest -> MD4USR, MD6OTH -> MD9BAD"
+   },
+   {
+    "id": "XR-08",
+    "text": "MD2NOB:XRA} Busy from MD4USR",
+    "quelle": "BT-XR",
+    "erwartet": "fail",
+    "kontext": "nach_hop",
+    "getippt": "c md4usr",
+    "ziel": "MD4USR",
+    "ersetzt": "Bestandstest: MD4NOD:MD4ALI -> MD2NOB:XRA (Reihenfolge CALL:ALIAS bleibt), Zielruf mit SAW aus dem Bestandstest -> MD4USR, MD6OTH -> MD9BAD"
+   },
+   {
+    "id": "XR-09",
+    "text": "MD2NOB:XRA} Link failure with MD4USR",
+    "quelle": "BT-XR",
+    "erwartet": "fail",
+    "kontext": "nach_hop",
+    "getippt": "c md4usr",
+    "ziel": "MD4USR",
+    "ersetzt": "Bestandstest: MD4NOD:MD4ALI -> MD2NOB:XRA (Reihenfolge CALL:ALIAS bleibt), Zielruf mit SAW aus dem Bestandstest -> MD4USR, MD6OTH -> MD9BAD"
+   },
+   {
+    "id": "XR-10",
+    "text": "MD2NOB:XRA} Link to MD4USR lost",
+    "quelle": "BT-XR",
+    "erwartet": "fail",
+    "kontext": "nach_hop",
+    "getippt": "c md4usr",
+    "ziel": "MD4USR",
+    "vorschlag": "Bestand: waehrend der Erwartung keine Endantwort (Erwartung bleibt). Vorschlag: fail, sonst nimmt ein spaeteres fremdes 'Connected to MD4USR' das Ziel noch.",
+    "ersetzt": "Bestandstest: MD4NOD:MD4ALI -> MD2NOB:XRA (Reihenfolge CALL:ALIAS bleibt), Zielruf mit SAW aus dem Bestandstest -> MD4USR, MD6OTH -> MD9BAD",
+    "a2i": "nicht beobachtet: XRouter 504v: DM der Zielstation -> \"Failure with X\" (TB_R1), Gegenstelle trennt (TB_R2) oder verstummt (TB_R4) -> XRouter trennt den ganzen Uplink ohne Text; \"Link to X lost\" kam nicht; Klassenfrage bleibt"
+   },
+   {
+    "id": "XR-11",
+    "text": "MD2NOB:XRA} Link to MD4USR lost",
+    "quelle": "BT-XR; Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)",
+    "erwartet": "end",
+    "kontext": "nach_hop2",
+    "ziel": "MD4USR",
+    "wirkung": "end: MD4USR ist der aktuelle Ruf, Hop sofort ab, zurueck auf MD2NOB (unbestaetigt); zweiter Check: Rufzeichen MD2NOB im folgenden Prompt/C-Text, sonst nicht eindeutig",
+    "ersetzt": "Bestandstest: MD4NOD:MD4ALI -> MD2NOB:XRA (Reihenfolge CALL:ALIAS bleibt), Zielruf mit SAW aus dem Bestandstest -> MD4USR, MD6OTH -> MD9BAD",
+    "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/ax25Connection.py:4218-4221 (Endantwort nur bei offener Erwartung; laufend none, kein Hop-Abbau, kein Rufzeichen-Check im Folgetext)"
+   },
+   {
+    "id": "XR-12",
+    "text": "MD2NOB:XRA} Reconnected to MD2NOB",
+    "quelle": "BT-XR",
+    "erwartet": "back",
+    "kontext": "nach_hop2",
+    "ziel": "MD2NOB",
+    "wirkung": "zurueck auf MD2NOB mit gespeichertem Alias XRA",
+    "ersetzt": "Bestandstest: MD4NOD:MD4ALI -> MD2NOB:XRA (Reihenfolge CALL:ALIAS bleibt), Zielruf mit SAW aus dem Bestandstest -> MD4USR, MD6OTH -> MD9BAD"
+   },
+   {
+    "id": "XR-13",
+    "text": "*** Reconnected to XRA:MD2NOB",
+    "quelle": "BT-XR (TNN-Form mit Alias)",
+    "erwartet": "back",
+    "kontext": "nach_hop2",
+    "ziel": "MD2NOB",
+    "alias": "XRA"
+   },
+   {
+    "id": "XR-14",
+    "text": "MD2NOB:XRA} Reconnected to MD9BAD",
+    "quelle": "BT-XR",
+    "erwartet": "none",
+    "kontext": "nach_hop2",
+    "hinweis": "nie auf dem Stapel"
+   },
+   {
+    "id": "XR-15",
+    "text": "*** Reconnected to MD2NOA",
+    "quelle": "BT-XR (zurueck zum Start ueber zwei Hops)",
+    "erwartet": "back",
+    "kontext": "nach_hop2",
+    "ziel": "MD2NOA"
+   }
+  ],
+  "PoPT_Knoten": [
+   {
+    "id": "PK-01",
+    "text": "*** Link Setup to MD4USR > Port 0",
+    "quelle": "Q-BF 3.7 ('Not a failure: Link Setup to'); Q-POPT core/connection_manager.py",
+    "erwartet": "progress",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "ziel": "MD4USR",
+    "port": "0"
+   },
+   {
+    "id": "PK-02",
+    "text": "MD2NOA> Interlink setup (axip) ...",
+    "quelle": "Q-POPT cli_cmd_routing (NET/ROM-Ziel, Praefix node_id> )",
+    "erwartet": "progress",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "port": "axip",
+    "hinweis": "Praefix der Form CALL> bzw. ALIAS:CALL> je nach node_id"
+   },
+   {
+    "id": "PK-03",
+    "text": "*** Connected to MD4USR",
+    "quelle": "Q-POPT ax25Connection/l4_session; Q-WC 2.1",
+    "erwartet": "answer",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "ziel": "MD4USR"
+   },
+   {
+    "id": "PK-04",
+    "text": "*** Connected to USR:MD4USR",
+    "quelle": "Q-POPT l4_session ('*** Connected to ALIAS:CALL')",
+    "erwartet": "answer",
+    "kontext": "nach_C",
+    "getippt": "C USR",
+    "ziel": "MD4USR",
+    "alias": "USR",
+    "wirkung": "Alias getippt: jedes Rufzeichen genommen, unbestaetigt (Q-WC 3.2/3.4)"
+   },
+   {
+    "id": "PK-05",
+    "text": "*** Failed to connect to MD4USR > Port 0",
+    "quelle": "Q-WC 2.2 (Runde 50); Q-HB; BT-R42",
+    "erwartet": "fail",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "ziel": "MD4USR",
+    "port": "0"
+   },
+   {
+    "id": "PK-06",
+    "text": "*** Failed to connect to MD4USR - (Hans) > Port 1",
+    "quelle": "BT-R42",
+    "erwartet": "fail",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "ziel": "MD4USR",
+    "port": "1"
+   },
+   {
+    "id": "PK-07",
+    "text": "*** Link Busy: MD4USR",
+    "quelle": "Q-WC 2.2; Q-HB; BT-R42",
+    "erwartet": "fail",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "ziel": "MD4USR"
+   },
+   {
+    "id": "PK-08",
+    "text": "*** Busy fm MD4USR (NOA:MD2NOA)",
+    "quelle": "Q-WC 2.2; Q-HB; BT-R42",
+    "erwartet": "fail",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "ziel": "MD4USR"
+   },
+   {
+    "id": "PK-09",
+    "text": "*** Busy from MD4USR",
+    "quelle": "Q-POPT l4_session (TNN-Text)",
+    "erwartet": "fail",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "ziel": "MD4USR"
+   },
+   {
+    "id": "PK-10",
+    "text": "*** Failure with MD4USR (NET/ROM): node unreachable",
+    "quelle": "Q-NRD 3.12; Q-POPT l4_session",
+    "erwartet": "fail",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "ziel": "MD4USR"
+   },
+   {
+    "id": "PK-11",
+    "text": "*** Disconnected fm MD4USR (NOA:MD2NOA)",
+    "quelle": "Q-WC 2.2 (Runde 50, waehrend der Erwartung)",
+    "erwartet": "fail",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "ziel": "MD4USR"
+   },
+   {
+    "id": "PK-12",
+    "text": "*** Disconnected fm MD4USR (NOA:MD2NOA)",
+    "quelle": "Q-WC 2.2 ('on a running link they are normal text'); Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)",
+    "erwartet": "end",
+    "kontext": "nach_hop",
+    "ziel": "MD4USR",
+    "wirkung": "end: MD4USR ist der aktuelle Ruf, Hop sofort ab, zurueck auf MD2NOA (unbestaetigt); zweiter Check: Rufzeichen MD2NOA im folgenden Prompt/C-Text, sonst nicht eindeutig",
+    "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/ax25Connection.py:4218-4221 (Endantwort nur bei offener Erwartung; laufend none, kein Hop-Abbau, kein Rufzeichen-Check im Folgetext)"
+   },
+   {
+    "id": "PK-13",
+    "text": "*** Reconnected to NOA:MD2NOA",
+    "quelle": "Q-HELP ('Leave it with B or QUIT: *** Reconnected to ...'); Q-POPT l4_session/ax25Connection",
+    "erwartet": "back",
+    "kontext": "nach_hop",
+    "ziel": "MD2NOA",
+    "alias": "NOA"
+   },
+   {
+    "id": "PK-14",
+    "text": "*** Failure with MD4USR",
+    "quelle": "Q-HELP ('*** Failure with ...: station off, without CLI, a loop')",
+    "erwartet": "fail",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "ziel": "MD4USR"
+   }
+  ],
+  "Linux_NETROM": [
+   {
+    "id": "LNX-01",
+    "text": "Trying MD4USR... Type <RETURN> to abort",
+    "quelle": "VORSCHLAG",
+    "erwartet": "progress",
+    "kontext": "nach_C",
+    "getippt": "c md4usr",
+    "vorschlag": "Keine Quelle im Repo (foreign_protocols_ax25_kernel.md nennt keine Texte). Form des Linux-Knotenprogramms nach allgemeiner Betriebserfahrung, nicht belegt; Mitschnitt noetig. Fortschritt darf die Erwartung nicht beenden.",
+    "a2i": "pending: Programm node fehlt auf TEST02 (ax25-node ohne Kandidat)"
+   },
+   {
+    "id": "LNX-02",
+    "text": "Connected to MD4USR",
+    "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination); Form ohne Praefix nach Q-WC 2.1/2.2",
+    "erwartet": "answer",
+    "kontext": "nach_C",
+    "getippt": "c md4usr",
+    "ziel": "MD4USR",
+    "vorschlag": "Linux-Form selbst weiter unbelegt (Mitschnitt fehlt); die Klasse folgt der Nutzerentscheidung wie UNK-01",
+    "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/fwd_connect.py:66 (_ANSWER verlangt *** oder Knotenpraefix), :97-116 (parse_answer: blanke Form nur als Rueckkehr); Bestandstest tests/test_ax25_fwd_returned_r68.py:45-48 erwartet heute none und muss mit; Code: none",
+    "a2i": "pending: node fehlt"
+   },
+   {
+    "id": "LNX-03",
+    "text": "Reconnected to NOA:MD2NOA",
+    "quelle": "VORSCHLAG (Form nach Q-WC 2.1 'bare Reconnected to')",
+    "erwartet": "back",
+    "kontext": "nach_hop",
+    "ziel": "MD2NOA",
+    "alias": "NOA",
+    "vorschlag": "unbelegt",
+    "a2i": "pending: node fehlt"
+   },
+   {
+    "id": "LNX-04",
+    "text": "Failure with MD4USR: Connection timed out",
+    "quelle": "VORSCHLAG",
+    "erwartet": "fail",
+    "kontext": "nach_C",
+    "getippt": "c md4usr",
+    "ziel": "MD4USR",
+    "vorschlag": "unbelegt; Ursache hinter ':' darf die Klasse nicht aendern",
+    "a2i": "pending: node fehlt"
+   },
+   {
+    "id": "LNX-05",
+    "text": "Failure with MD4USR: Connection refused",
+    "quelle": "VORSCHLAG",
+    "erwartet": "fail",
+    "kontext": "nach_C",
+    "getippt": "c md4usr",
+    "ziel": "MD4USR",
+    "vorschlag": "unbelegt",
+    "a2i": "pending: node fehlt"
+   },
+   {
+    "id": "LNX-06",
+    "text": "(kein Text; Kernel-NET/ROM ohne Knotenprogramm)",
+    "quelle": "A2I-TB",
+    "erwartet": "none",
+    "kontext": "nach_C",
+    "getippt": "c md4usr",
+    "a2i": "belegt: Kernel-AX.25 ohne Knotenprogramm: SABM->UA, \"c md4usr\" nur mit RR quittiert, kein Text bis zum DISC (ax25_call MD5PKX-3 -> MD5KNL-1, Mitschnitt ax2b 31.12.); NET/ROM-Dienst liefert nur die Ausgabe des Programms (Lauf 2, 30.12.)"
+   }
+  ],
+  "unbekannt_minimal": [
+   {
+    "id": "UNK-01",
+    "text": "Connected to MD4USR",
+    "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination); Q-WC 2.2 (Praefix none); frueher dagegen Q-WC 3.3 und tests/test_ax25_fwd_returned_r68.py",
+    "erwartet": "answer",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "ziel": "MD4USR",
+    "hinweis": "entschieden: answer, aber NUR solange ein eigener C-Befehl auf Antwort wartet (Fenster offen, nicht verbraucht); Rufzeichen-Vergleich wie 3.2. Spec 3.3 und r68-Test sind nachzufuehren",
+    "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/fwd_connect.py:66 (_ANSWER verlangt *** oder Knotenpraefix), :97-116 (parse_answer: blanke Form nur als Rueckkehr); Bestandstest tests/test_ax25_fwd_returned_r68.py:45-48 erwartet heute none und muss mit; Code: none"
+   },
+   {
+    "id": "UNK-02",
+    "text": "connected to md4usr",
+    "quelle": "Q-WC 2.1 (Gross/klein egal); Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)",
+    "erwartet": "answer",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "ziel": "MD4USR",
+    "hinweis": "blanke Form: answer nur mit offenem eigenem C (wie UNK-01)",
+    "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/fwd_connect.py:66 (_ANSWER verlangt *** oder Knotenpraefix), :97-116 (parse_answer: blanke Form nur als Rueckkehr); Bestandstest tests/test_ax25_fwd_returned_r68.py:45-48 erwartet heute none und muss mit; Code: none"
+   },
+   {
+    "id": "UNK-03",
+    "text": "  *** Connected to MD4USR.",
+    "quelle": "Q-WC 2.1 (fuehrende Leerzeichen erlaubt, '.,;()[]<>' am Ende fallen weg)",
+    "erwartet": "answer",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "ziel": "MD4USR"
+   },
+   {
+    "id": "UNK-04",
+    "text": "*** connected to MD4USR-0",
+    "quelle": "Q-WC 2.1 (-0 = ohne SSID); BT-R42",
+    "erwartet": "answer",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "ziel": "MD4USR"
+   },
+   {
+    "id": "UNK-05",
+    "text": "*** connected to MD4USR-2",
+    "quelle": "Q-WC 3.2 (SSID genau); BT-R42",
+    "erwartet": "none",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "hinweis": "Erwartung bleibt"
+   },
+   {
+    "id": "UNK-06",
+    "text": "*** CONNECTED",
+    "quelle": "VORSCHLAG",
+    "erwartet": "none",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "vorschlag": "Zeile ohne Ziel: kein Wechsel (Q-WC 2.1: 'A line whose destination is not such a call is no answer'). Moeglich waere answer mit dem getippten Rufzeichen; abgelehnt, weil die Zeile nichts belegt. Erwartung bleibt.",
+    "a2i": "pending: kein Knoten sandte die Form"
+   },
+   {
+    "id": "UNK-07",
+    "text": "Connected",
+    "quelle": "VORSCHLAG",
+    "erwartet": "none",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "vorschlag": "wie UNK-06",
+    "a2i": "pending: kein Knoten sandte die Form"
+   },
+   {
+    "id": "UNK-08",
+    "text": "*** connected with MD4USR",
+    "quelle": "VORSCHLAG",
+    "erwartet": "none",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "vorschlag": "andere Praeposition: keine Quelle; none, bis ein Mitschnitt die Form belegt",
+    "a2i": "pending: kein Knoten sandte die Form"
+   },
+   {
+    "id": "UNK-09",
+    "text": "Link established to MD4USR",
+    "quelle": "VORSCHLAG",
+    "erwartet": "none",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "vorschlag": "wie UNK-08",
+    "a2i": "pending: kein Knoten sandte die Form"
+   },
+   {
+    "id": "UNK-10",
+    "text": "*** connected to MD4USR via MD5DIG",
+    "quelle": "VORSCHLAG",
+    "erwartet": "answer",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR v MD5DIG",
+    "ziel": "MD4USR",
+    "vorschlag": "Ziel ist das erste Rufzeichen; ein via-Anhang ist kein anderes Ziel. Keine Quelle im Repo.",
+    "a2i": "pending: kein Knoten haengt \"via\" an die Antwort"
+   },
+   {
+    "id": "UNK-11",
+    "text": "Reconnected to NOA:MD2NOA",
+    "quelle": "Q-WC 2.1/3.3 (blank, ohne '***' und Praefix)",
+    "erwartet": "back",
+    "kontext": "nach_hop",
+    "ziel": "MD2NOA",
+    "alias": "NOA"
+   },
+   {
+    "id": "UNK-12",
+    "text": "Returned to Node NOA:MD2NOA",
+    "quelle": "Q-WC 3.3 (blank: nur Rueckkehr, nie neuer Ruf)",
+    "erwartet": "back",
+    "kontext": "nach_hop",
+    "ziel": "MD2NOA",
+    "alias": "NOA"
+   },
+   {
+    "id": "UNK-13",
+    "text": "Returned to Node MD9BAD",
+    "quelle": "Q-WC 3.3",
+    "erwartet": "none",
+    "kontext": "nach_hop",
+    "hinweis": "kein frueherer Hop"
+   },
+   {
+    "id": "UNK-14",
+    "text": "Reconnected to XRA",
+    "quelle": "Q-WC 3.3 ('a bare alias: no answer' fuer blanke Formen)",
+    "erwartet": "none",
+    "kontext": "nach_hop2"
+   },
+   {
+    "id": "UNK-15",
+    "text": "*** reconnected to XRA",
+    "quelle": "Q-WC 3.3 (nur Alias zaehlt, wenn er der gespeicherte Alias des Hops ist)",
+    "erwartet": "back",
+    "kontext": "nach_hop2",
+    "ziel": "MD2NOB",
+    "alias": "XRA"
+   },
+   {
+    "id": "UNK-15b",
+    "text": "*** reconnected to NOA",
+    "quelle": "Q-WC 3.3; BT-S8 (Start-Hop ohne gespeicherten Alias)",
+    "erwartet": "none",
+    "kontext": "nach_hop",
+    "hinweis": "Start-Hop hat keinen gespeicherten Alias: Alias allein passt nicht"
+   },
+   {
+    "id": "UNK-16",
+    "text": "*** Node busyness",
+    "quelle": "BT-S8 (Wortende)",
+    "erwartet": "none",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR"
+   },
+   {
+    "id": "UNK-17",
+    "text": "*** No routes here",
+    "quelle": "BT-S8 (Wortende)",
+    "erwartet": "none",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR"
+   },
+   {
+    "id": "UNK-18",
+    "text": "*** no route",
+    "quelle": "BT-S8",
+    "erwartet": "fail",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR"
+   },
+   {
+    "id": "UNK-19",
+    "text": "Connecting to MD4USR ...",
+    "quelle": "Q-WC 3.6 (Fortschritt 'Connecting')",
+    "erwartet": "progress",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "ziel": "MD4USR"
+   },
+   {
+    "id": "UNK-20",
+    "text": "please wait ...",
+    "quelle": "Q-WC 3.6 (Fortschritt 'wait')",
+    "erwartet": "progress",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR"
+   },
+   {
+    "id": "UNK-21",
+    "text": "*** connected to MD2ABC",
+    "quelle": "BT-243",
+    "erwartet": "none",
+    "kontext": "nach_C",
+    "getippt": "C BOX",
+    "hinweis": "MD2ABC sei eigenes Rufzeichen: Alias-Antwort mit eigenem Ruf nie als naechster Hop (BBS-243 a)"
+   },
+   {
+    "id": "BL-01",
+    "text": "Connected to MD4USR",
+    "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)",
+    "erwartet": "none",
+    "kontext": "laufend",
+    "hinweis": "blanke Zeile ohne offenen C: zaehlt nicht (auch nicht, wenn MD4USR der Partner sein koennte)"
+   },
+   {
+    "id": "BL-02",
+    "text": "Connected to MD4USR",
+    "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination); Q-WC 3.6",
+    "erwartet": "none",
+    "kontext": "kurzbefehl",
+    "getippt": "m",
+    "hinweis": "Kurzbefehl-Fenster ist kein C-Befehl: blanke Form zaehlt nicht; die Zeile verbraucht das Kurzbefehl-Fenster (andere Zeile des Knotens, Q-WC 3.6)"
+   },
+   {
+    "id": "BL-03",
+    "text": "Connected to MD4USR",
+    "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination); Q-WC 3.1 Schritt 5",
+    "erwartet": "none",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "hinweis": "181 s nach dem C: Fenster abgelaufen, kein offener C"
+   },
+   {
+    "id": "BL-04",
+    "text": "Connected to MD9BAD",
+    "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination); Q-WC 3.1 Schritt 4",
+    "erwartet": "none",
+    "kontext": "nach_C",
+    "getippt": "C MD4USR",
+    "hinweis": "anderes Rufzeichen: fremder Text, Erwartung bleibt offen"
+   },
+   {
+    "id": "BL-05",
+    "text": "Connected to MD4USR",
+    "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination); Q-WC 3.2/3.4",
+    "erwartet": "none",
+    "kontext": "nach_C",
+    "getippt": "C USR",
+    "wirkung": "GCV-107 (KOORDINATION>CORE-303/304, Nutzer 31.12.): Zuordnung USR unbekannt: nur Kandidat, erst der Prompt von MD4USR bestaetigt (tests/test_fwd_alias_known_gcv107.py)",
+    "hinweis": "die Nutzerentscheidung schraenkt nicht auf getippte Rufzeichen ein (frueherer Testwache-Vorschlag UNK-01 tat das)",
+    "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/fwd_connect.py:66 (_ANSWER verlangt *** oder Knotenpraefix), :97-116 (parse_answer: blanke Form nur als Rueckkehr); Bestandstest tests/test_ax25_fwd_returned_r68.py:45-48 erwartet heute none und muss mit; Code: none"
+   },
+   {
+    "id": "BL-06",
+    "text": "Connected to MD4USR",
+    "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination); Q-WC 3.1 Schritt 2",
+    "erwartet": "none",
+    "kontext": "nach_hop",
+    "getippt": "C MD4USR",
+    "hinweis": "zweite blanke Zeile nach genommener Antwort: Erwartung verbraucht, kein zweiter Hop"
+   },
+   {
+    "id": "BL-07",
+    "text": "Connected to MD4USR",
+    "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)",
+    "erwartet": "none",
+    "kontext": "eingehend",
+    "hinweis": "eingehende Verbindung: nie ausgewertet"
+   }
+  ],
+  "FWD_Skript": [
+   {
+    "id": "SK-01",
+    "text": "Connected to MD4USR",
+    "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)",
+    "erwartet": "answer",
+    "kontext": "skript_schritt",
+    "schritt": {
+     "cmd": "C MD4USR",
+     "dest_call": "MD4USR",
+     "expect": "MD4USR"
+    },
+    "ziel": "MD4USR",
+    "wirkung": "Skript mit Erwartungstext: Ruf wechselt einmal auf MD4USR, der Schritt geht genau einmal weiter (conn_script_i + 1), ein Hop auf dem Stapel; die Regel beendet den Schritt nicht selbst und loest keinen zweiten Schritt aus",
+    "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/fwd_connect.py:66 (_ANSWER verlangt *** oder Knotenpraefix), :97-116 (parse_answer: blanke Form nur als Rueckkehr); Bestandstest tests/test_ax25_fwd_returned_r68.py:45-48 erwartet heute none und muss mit; schedule/tasks/AutoConnTask.py:300 (Schritt geht nur weiter, wenn der Ruf des Links dest_call ist oder wait gesetzt ist) und :318 (sonst Abbruch t_o_script): ohne Rufwechsel laeuft der Schritt in den Timeout; Code: none, Schritt endet mit t_o_script"
+   },
+   {
+    "id": "SK-02",
+    "text": "Connected to MD5BOX",
+    "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination); Q-BF 3.7",
+    "erwartet": "answer",
+    "kontext": "skript_schritt",
+    "schritt": {
+     "cmd": "BOX",
+     "dest_call": "MD5BOX",
+     "expect": "MD5BOX"
+    },
+    "ziel": "MD5BOX",
+    "wirkung": "Schritt ohne C, Erwartung vom Skript (expect_onward_connect, explicit) gilt als eigener C: answer, Schritt einmal weiter",
+    "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/fwd_connect.py:66 (_ANSWER verlangt *** oder Knotenpraefix), :97-116 (parse_answer: blanke Form nur als Rueckkehr); Bestandstest tests/test_ax25_fwd_returned_r68.py:45-48 erwartet heute none und muss mit; schedule/tasks/AutoConnTask.py:300 (Schritt geht nur weiter, wenn der Ruf des Links dest_call ist oder wait gesetzt ist) und :318 (sonst Abbruch t_o_script): ohne Rufwechsel laeuft der Schritt in den Timeout; Code: none"
+   },
+   {
+    "id": "SK-03",
+    "text": "Connected to MD4USR",
+    "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)",
+    "erwartet": "answer",
+    "kontext": "skript_schritt",
+    "schritt": {
+     "cmd": "C MD4USR",
+     "wait": 20
+    },
+    "ziel": "MD4USR",
+    "wirkung": "Skript ohne Erwartungstext, aber mit C im Befehl (send_data setzt die Erwartung): Ruf wechselt; der Schritt geht trotzdem erst nach wait (20 s) weiter, nicht frueher",
+    "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/fwd_connect.py:66 (_ANSWER verlangt *** oder Knotenpraefix), :97-116 (parse_answer: blanke Form nur als Rueckkehr); Bestandstest tests/test_ax25_fwd_returned_r68.py:45-48 erwartet heute none und muss mit; Code: none (Schritt geht nach wait weiter, Ruf bleibt der Knoten)"
+   },
+   {
+    "id": "SK-04",
+    "text": "Connected to MD5BOX",
+    "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)",
+    "erwartet": "none",
+    "kontext": "skript_schritt",
+    "schritt": {
+     "cmd": "BOX",
+     "wait": 20
+    },
+    "hinweis": "Skript ohne Erwartungstext und ohne C: kein offener C, blanke Zeile zaehlt nicht; Schritt nach wait"
+   },
+   {
+    "id": "SK-05",
+    "text": "Connected to MD9BAD",
+    "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)",
+    "erwartet": "none",
+    "kontext": "skript_schritt",
+    "schritt": {
+     "cmd": "C MD4USR",
+     "dest_call": "MD4USR",
+     "expect": "MD4USR"
+    },
+    "hinweis": "blanke Antwort mit fremdem Ruf waehrend des Schritts: kein Wechsel, Schritt laeuft weiter, kein fail_line, kein vorzeitiges Ende; die spaetere passende Antwort wird noch genommen"
+   },
+   {
+    "id": "SK-06",
+    "text": "Connected to MD3NOB",
+    "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination); Q-WC 3.1 Schritt 2",
+    "erwartet": "none",
+    "kontext": "skript_schritt",
+    "schritt": [
+     {
+      "cmd": "C MD3NOB",
+      "dest_call": "MD3NOB"
+     },
+     {
+      "cmd": "C MD4USR",
+      "dest_call": "MD4USR"
+     }
+    ],
+    "hinweis": "Schritt 1 schon mit *** connected to MD3NOB beantwortet, Schritt 2 gesendet; die verspaetete blanke Zeile zu Schritt 1 verdoppelt nichts (kein zweiter Hop MD3NOB, Schritt 2 bleibt offen)"
+   },
+   {
+    "id": "SK-07",
+    "text": "Connected to MD4USR",
+    "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)",
+    "erwartet": "answer",
+    "kontext": "skript_schritt",
+    "schritt": {
+     "cmd": "C MD4USR",
+     "dest_call": "MD4USR"
+    },
+    "ziel": "MD4USR",
+    "frames": [
+     "Connected to MD4USR\\r*** connected to MD4USR\\r"
+    ],
+    "wirkung": "blanke und ***-Form im selben Frame: genau eine answer, ein Hop, Schritt einmal weiter",
+    "hinweis": "heute zaehlt nur die ***-Zeile; mit der neuen Regel darf die zweite Zeile keinen zweiten Wechsel ausloesen (Erwartung nach der ersten verbraucht)"
+   }
+  ],
+  "Reconnect_Strom": [
+   {
+    "id": "RS-01",
+    "text": "*** reconnected to MD2NOA",
+    "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination); Q-WC 3.5",
+    "erwartet": "back",
+    "kontext": "nach_hop",
+    "ziel": "MD2NOA",
+    "frames": [
+     "Bitte warten ...\\r*** reconnected to MD2NOA\\r"
+    ],
+    "hinweis": "mitten im Frame, aber am Zeilenanfang im Strom: zaehlt"
+   },
+   {
+    "id": "RS-02",
+    "text": "Reconnected to NOA:MD2NOA",
+    "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination); Q-WC 3.5",
+    "erwartet": "back",
+    "kontext": "nach_hop",
+    "ziel": "MD2NOA",
+    "alias": "NOA",
+    "frames": [
+     "73 de MD4USR\\rReconn",
+     "ected to NOA:MD2NOA\\r"
+    ],
+    "hinweis": "ueber zwei Frames: genau eine back-Wirkung mit Frame 2"
+   },
+   {
+    "id": "RS-03",
+    "text": "> *** reconnected to MD2NOA",
+    "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination); Q-WC 2.1",
+    "erwartet": "none",
+    "kontext": "nach_hop",
+    "hinweis": "mit > zitiert"
+   },
+   {
+    "id": "RS-04",
+    "text": ">Reconnected to MD2NOA",
+    "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)",
+    "erwartet": "none",
+    "kontext": "nach_hop",
+    "hinweis": "Zitat ohne Leerzeichen"
+   },
+   {
+    "id": "RS-05",
+    "text": "> > NOA:MD2NOA} Reconnected to NOA:MD2NOA",
+    "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)",
+    "erwartet": "none",
+    "kontext": "nach_hop",
+    "hinweis": "doppelt zitiert mit Knotenpraefix"
+   },
+   {
+    "id": "RS-06",
+    "text": "*** Reconnected to MD2NOA",
+    "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)",
+    "erwartet": "none",
+    "kontext": "lesefenster",
+    "getippt": "R 12",
+    "frames": [
+     "Msg 12 von MD5USR\\r",
+     "*** Reconnected to MD2NOA\\rso ging es weiter\\r"
+    ],
+    "hinweis": "nach eigenem R, vor dem Prompt der Box",
+    "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/ax25Connection.py:4228-4239 (back ohne Lesefenster-Pruefung); ax25/ax25_l3/fwd_connect.py:252-270 (note_tx kennt keinen Lesebefehl, kein Fensterende am Prompt); Code: back"
+   },
+   {
+    "id": "RS-07",
+    "text": "Reconnected to MD2NOA",
+    "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)",
+    "erwartet": "none",
+    "kontext": "lesefenster",
+    "getippt": "L",
+    "hinweis": "Listenausgabe nach L (z. B. Betreffzeile allein auf einer Zeile)",
+    "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/ax25Connection.py:4228-4239 (back ohne Lesefenster-Pruefung); ax25/ax25_l3/fwd_connect.py:252-270 (note_tx kennt keinen Lesebefehl, kein Fensterende am Prompt); Code: back"
+   },
+   {
+    "id": "RS-08",
+    "text": "*** reconnected to MD2NOA",
+    "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)",
+    "erwartet": "back",
+    "kontext": "lesefenster",
+    "getippt": "R 12",
+    "ziel": "MD2NOA",
+    "frames": [
+     "...Ende Msg 12\\r(12) MD4USR BBS> ",
+     "\\r*** reconnected to MD2NOA\\r"
+    ],
+    "hinweis": "der Prompt der Box beendet das Lesefenster; die Zeile danach zaehlt wieder"
+   },
+   {
+    "id": "RS-09",
+    "text": "*** reconnected to MD2NOA",
+    "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)",
+    "erwartet": "none",
+    "kontext": "lesefenster",
+    "getippt": "R 12",
+    "hinweis": "die Box faellt waehrend des Lesens weg und der Knoten meldet sich echt: die Zeile zaehlt trotzdem nicht (Lesefenster); der Kanal bleibt bis zur naechsten Statuszeile nach dem Prompt bzw. bis zur end-Regel stehen",
+    "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/ax25Connection.py:4228-4239 (back ohne Lesefenster-Pruefung); ax25/ax25_l3/fwd_connect.py:252-270 (note_tx kennt keinen Lesebefehl, kein Fensterende am Prompt); Code: back"
+   }
+  ],
+  "Routen_Bestaetigung": [
+   {
+    "id": "RT-01",
+    "text": "*** reconnected to NOA:MD2NOA",
+    "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination); NETZ_LAGEBILD 3.3",
+    "erwartet": "back",
+    "kontext": "bestaetigung",
+    "ziel": "MD2NOA",
+    "folgezeile": "NOA:MD2NOA} ",
+    "route": "bestaetigt: Prompt nennt MD2NOA",
+    "wirkung": "Kanal sofort zurueck (wie bisher); Route erst mit dem Prompt",
+    "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/ax25Connection.py:4305-4309 (learn_livepath sofort mit onward_kind, ohne Bestaetigung durch Prompt/C-Text)"
+   },
+   {
+    "id": "RT-02",
+    "text": "*** connected to MD4USR",
+    "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination); NETZ_LAGEBILD 3.3",
+    "erwartet": "answer",
+    "kontext": "bestaetigung",
+    "getippt": "C MD4USR",
+    "ziel": "MD4USR",
+    "folgezeile": "Hallo, hier ist MD4USR, Box im Aufbau",
+    "route": "bestaetigt: C-Text nennt MD4USR",
+    "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/ax25Connection.py:4305-4309 (learn_livepath sofort mit onward_kind, ohne Bestaetigung durch Prompt/C-Text)"
+   },
+   {
+    "id": "RT-03",
+    "text": "*** reconnected to MD2NOA",
+    "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination); NETZ_LAGEBILD 3.3 (uncertain)",
+    "erwartet": "back",
+    "kontext": "bestaetigung",
+    "ziel": "MD2NOA",
+    "folgezeile": "(nichts mehr, nur Daten ohne Rufzeichen)",
+    "route": "nicht eindeutig: zaehlt nicht als Route (kind/cert uncertain, keine Kante)",
+    "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/ax25Connection.py:4305-4309 (learn_livepath sofort mit onward_kind, ohne Bestaetigung durch Prompt/C-Text); Code: Kante mit onward_kind (netrom/node_ax25 moeglich)"
+   },
+   {
+    "id": "RT-04",
+    "text": "*** reconnected to MD2NOA",
+    "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)",
+    "erwartet": "back",
+    "kontext": "bestaetigung",
+    "ziel": "MD2NOA",
+    "folgezeile": "XRA:MD2NOB} ",
+    "route": "nicht eindeutig: Prompt nennt einen anderen Knoten",
+    "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/ax25Connection.py:4305-4309 (learn_livepath sofort mit onward_kind, ohne Bestaetigung durch Prompt/C-Text)"
+   },
+   {
+    "id": "RT-05",
+    "text": "*** connected to MD4USR",
+    "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)",
+    "erwartet": "answer",
+    "kontext": "bestaetigung",
+    "getippt": "C MD4USR",
+    "ziel": "MD4USR",
+    "folgezeile": "Willkommen! Bitte Befehl eingeben",
+    "route": "nicht eindeutig: C-Text ohne Rufzeichen, kein gelernter Prompt",
+    "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/ax25Connection.py:4305-4309 (learn_livepath sofort mit onward_kind, ohne Bestaetigung durch Prompt/C-Text)"
+   },
+   {
+    "id": "RT-06",
+    "text": "MD2NOB:XRA} Reconnected to MD2NOB",
+    "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination); BT-XR",
+    "erwartet": "back",
+    "kontext": "bestaetigung",
+    "ziel": "MD2NOB",
+    "folgezeile": "MD2NOB:XRA} ",
+    "route": "bestaetigt (Stapel nach_hop2)",
+    "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/ax25Connection.py:4305-4309 (learn_livepath sofort mit onward_kind, ohne Bestaetigung durch Prompt/C-Text)"
+   }
+  ],
+  "Prompt_Lernen": [
+   {
+    "id": "PR-01",
+    "text": "NOA:MD2NOA} ",
+    "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)",
+    "erwartet": "none",
+    "kontext": "laufend",
+    "frames": [
+     "Befehle: C B I L N P R U\\rNOA:MD2NOA} ",
+     "Nodes: ...\\rNOA:MD2NOA} "
+    ],
+    "wirkung": "gleiche Schlusszeile ohne CR zweimal auf diesem Hop: als Prompt von MD2NOA gelernt; spaeter bestaetigt dieser Prompt ein reconnected to MD2NOA (RT-01) und beendet ein Lesefenster",
+    "vorschlag": "Schwelle zweimal gleich ist Vorschlag der Testwache",
+    "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/fwd_connect.py:239-250 (FwdConnect hat keinen Prompt-Zustand je Verbindung/Hop)",
+    "a2i": "Form belegt, Schwelle offen: Echte Prompts sind Frame-Enden ohne CR, die sich je Antwort wiederholen: Xnet \"=>\" nach jeder Ausgabe, TNN \"MD5POP de MD5TNN (hh:mm)>\" mit Zeitfeld; XRouter und LinBPQ senden keinen Prompt. Die Schwelle \"zweimal gleich\" ist keine Messfrage"
+   },
+   {
+    "id": "PR-02",
+    "text": "MD2NOA 12:03:44> ",
+    "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)",
+    "erwartet": "none",
+    "kontext": "laufend",
+    "frames": [
+     "...\\rMD2NOA 12:03:44> ",
+     "...\\rMD2NOA 12:04:10> ",
+     "...\\r[17] MD2NOA> ",
+     "...\\r[18] MD2NOA> "
+    ],
+    "wirkung": "variabler Prompt (Uhrzeit, Zaehler): als Muster gelernt (feste Teile, Ziffernfelder variabel: MD2NOA #:#:#> und [#] MD2NOA>), nie als fester String (Koordination 31.12., wie gebaut); Bestaetigung ueber das Rufzeichen MD2NOA in der Zeile (Punkt 3) oder den gelernten Musterprompt",
+    "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/fwd_connect.py:239-250 (FwdConnect hat keinen Prompt-Zustand je Verbindung/Hop)"
+   },
+   {
+    "id": "PR-03",
+    "text": "|  ** MD2NOA **  |",
+    "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)",
+    "erwartet": "none",
+    "kontext": "laufend",
+    "frames": [
+     "+-----------------+\\r|  ** MD2NOA **  |\\r+-----------------+\\r",
+     " (o_o) "
+    ],
+    "wirkung": "ASCII-Art (Rahmen, Bild): nie als Prompt gelernt, bestaetigt keine Route, beendet kein Lesefenster",
+    "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/fwd_connect.py:239-250 (FwdConnect hat keinen Prompt-Zustand je Verbindung/Hop)"
+   },
+   {
+    "id": "PR-04",
+    "text": "NOA:MD2NOA} ",
+    "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)",
+    "erwartet": "none",
+    "kontext": "laufend",
+    "wirkung": "Prompt nur je Verbindung: auf Verbindung A gelernt, gilt auf Verbindung B zum selben Knoten nicht; nach Verbindungsende vergessen",
+    "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/fwd_connect.py:239-250 (FwdConnect hat keinen Prompt-Zustand je Verbindung/Hop)"
+   }
+  ]
+ },
+ "varianten": [
+  {
+   "id": "V-01",
+   "variante": "ohne '***'",
+   "beispiele": [
+    "Connected to MD4USR",
+    "Reconnected to NOA:MD2NOA",
+    "Failure with MD4USR"
+   ],
+   "erwartet": "gleiche Klasse wie mit ***; fuer Connected to (answer) nur, solange ein eigener C-Befehl wartet, sonst none",
+   "quelle": "Q-WC 2.1/2.2/3.3; BT-XR; Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)"
+  },
+  {
+   "id": "V-02",
+   "variante": "Kleinschreibung",
+   "beispiele": [
+    "*** connected to md4usr",
+    "noa:md2noa} reconnected to noa:md2noa",
+    "busy from md4usr"
+   ],
+   "erwartet": "gleiche Klasse; Rufzeichen gross verglichen",
+   "quelle": "Q-WC 2.1 ('Case does not matter'); BT-R42"
+  },
+  {
+   "id": "V-03",
+   "variante": "Zeitstempel davor",
+   "beispiele": [
+    "12:00:01 *** connected to MD4USR",
+    "12:00 *** reconnected to MD2NOA"
+   ],
+   "erwartet": "none (Monitor-Kopf), auch wenn Klasse sonst answer/back waere",
+   "quelle": "Q-WC 3.5; BT-R42",
+   "hinweis": "Ein Knoten, der seine Statuszeilen mit Uhrzeit schreibt, wuerde nie erkannt; kein solcher Knoten im Repo belegt"
+  },
+  {
+   "id": "V-04",
+   "variante": "CR, LF, CRLF als Zeilenende",
+   "beispiele": [
+    "*** connected to MD4USR\\r",
+    "*** connected to MD4USR\\n",
+    "*** connected to MD4USR\\r\\n"
+   ],
+   "erwartet": "jeweils gleiche Klasse, genau einmal ausgewertet; das LF nach CR ergibt keine zweite Auswertung",
+   "quelle": "Q-WC 3.5; BT-SEC (test_lf_line_ends)"
+  },
+  {
+   "id": "V-04b",
+   "variante": "LF CR (vertauscht)",
+   "beispiele": [
+    "*** connected to MD4USR\\n\\r"
+   ],
+   "erwartet": "gleiche Klasse, einmal; die leere Zeile danach ist none",
+   "quelle": "VORSCHLAG",
+   "vorschlag": "keine Quelle; leere Zeilen duerfen weder zaehlen noch ein Fenster verbrauchen",
+   "a2i": "nicht beobachtet: LF CR kam von keinem Knoten; Xnet und XRouter stellen ein CR voran (\"\\rMD5XRT:XRT5} Trying ...\"), es gibt also echte Leerzeilen vor Statuszeilen"
+  },
+  {
+   "id": "V-05",
+   "variante": "Zeile ueber zwei Frames",
+   "beispiele": [
+    "Frame 1: 'Hello\\r*** connec'",
+    "Frame 2: 'ted to MD4USR\\rmore'"
+   ],
+   "erwartet": "answer, erst mit Frame 2 (wenn das Zeilenende kommt), genau einmal; Frame 1 none",
+   "quelle": "Q-WC 3.5; BT-R42"
+  },
+  {
+   "id": "V-05b",
+   "variante": "Zeile ueber zwei Frames, Monitor-Kopf am Frame-Ende",
+   "beispiele": [
+    "Frame 1: 'fm MD5AAA to MD5BBB ctl I00 pid F0\\r'",
+    "Frame 2: '*** connected to MD4USR\\r'"
+   ],
+   "erwartet": "none fuer die eine Zeile, die den Kopf fortsetzt (Nutzdaten des Monitors)",
+   "quelle": "Q-WC 3.5 ('across a frame boundary the one line that continues it'); BT-SEC"
+  },
+  {
+   "id": "V-06",
+   "variante": "Zeile zusammen mit Daten im selben Frame",
+   "beispiele": [
+    "'Welcome\\r*** Connected to MD4USR\\rRaspBerry PILIN-BPQ\\r>\\r'"
+   ],
+   "erwartet": "answer; Zeilen davor und danach none; nach dem ersten Wechsel keine zweite Auswertung im selben Frame",
+   "quelle": "Q-WC 3.5; BT-BPQ (test_all_in_one_frame); BT-TW (gefaelschtes reconnect im Frame der Antwort)"
+  },
+  {
+   "id": "V-06b",
+   "variante": "zwei Antworten im selben Frame, erste passt nicht",
+   "beispiele": [
+    "'*** connected to MD9BAD\\r*** connected to MD4USR\\r'"
+   ],
+   "erwartet": "answer fuer MD4USR (die nicht passende erste ist none)",
+   "quelle": "BT-R42"
+  },
+  {
+   "id": "V-07",
+   "variante": "nur der C-Text der Zielstation, keine Statuszeile",
+   "beispiele": [
+    "'Hallo, hier ist die Station von MD4USR.\\r'"
+   ],
+   "erwartet": "none; Gegenstation bleibt der Knoten; die Erwartung bleibt bis 180 s (im Kurzbefehl-Fenster verbraucht die Zeile das Fenster)",
+   "quelle": "Q-WC 3.1/3.6; VORSCHLAG",
+   "vorschlag": "Ein C-Text belegt kein Rufzeichen. Vorschlag zusaetzlich: kein Wechsel aus Stationskennungen wie [PoPT-...] oder [FBB-...]; hoechstens ein GUI-Hinweis 'Ziel moeglicherweise erreicht'.",
+   "a2i": "nicht beobachtet: Xnet, XRouter und LinBPQ melden vor dem C-Text immer eine Statuszeile (TB_X3, TB_R3, TB_L3); nur-C-Text ohne Status kam nicht"
+  },
+  {
+   "id": "V-08",
+   "variante": "gar keine Statuszeile, nur Daten",
+   "beispiele": [
+    "'>\\r'",
+    "'Login: '"
+   ],
+   "erwartet": "none; nach 180 s ist die Erwartung weg, eine spaetere Antwort zaehlt nicht",
+   "quelle": "Q-WC 3.1 Schritt 5; BT-R42 (test_window_runs_out)"
+  },
+  {
+   "id": "V-09",
+   "variante": "Statuszeile ohne Zeilenende am Frame-Ende",
+   "beispiele": [
+    "'*** connected to MD4USR' (kein CR, nichts folgt)"
+   ],
+   "erwartet": "none bis das Zeilenende kommt; dann answer",
+   "quelle": "Q-WC 3.5 ('Only complete lines')",
+   "hinweis": "Vorschlag zur Klaerung: kommt das Zeilenende nie, bleibt der Ruf falsch; kein Knoten im Repo belegt das"
+  },
+  {
+   "id": "V-10",
+   "variante": "Leerzeile/CR davor",
+   "beispiele": [
+    "'\\r*** Connected to MD4USR\\r'"
+   ],
+   "erwartet": "answer (PoPT-Knoten sendet so)",
+   "quelle": "Q-POPT; Q-WC 3.5"
+  },
+  {
+   "id": "V-11",
+   "variante": "Praefix '>' ohne Leerzeichen bzw. ohne Alias",
+   "beispiele": [
+    "NOA:MD2NOA>Connected to MD4USR",
+    "MD2NOA> Connected to MD4USR"
+   ],
+   "erwartet": "none (Chat-/Converse-Form bzw. Monitor X>Y)",
+   "quelle": "Q-WC 2.1; BT-S8"
+  },
+  {
+   "id": "V-12",
+   "variante": "Fenster abgelaufen",
+   "beispiele": [
+    "*** connected to MD4USR nach 181 s"
+   ],
+   "erwartet": "none",
+   "quelle": "Q-WC 3.1 Schritt 5; BT-R42"
+  },
+  {
+   "id": "V-13",
+   "variante": "Antwort nach Verbrauch",
+   "beispiele": [
+    "zweites '*** Connected to MD5OTH:MD5XXX' nach genommener Antwort"
+   ],
+   "erwartet": "none",
+   "quelle": "Q-WC 3.1 Schritt 2; BT-BPQ"
+  },
+  {
+   "id": "V-14",
+   "variante": "Nicht-ASCII-Bytes in der Zeile",
+   "beispiele": [
+    "'*** connected to MD4USR \\xe4'"
+   ],
+   "erwartet": "VORSCHLAG: Klasse unveraendert (Ziel ist das Rufzeichen), Rest ignoriert",
+   "quelle": "VORSCHLAG",
+   "vorschlag": "Q-WC 2.3 regelt Nicht-ASCII nur fuer den eigenen Befehl, nicht fuer Antworten",
+   "a2i": "pending: kein Knoten sandte Nicht-ASCII in Statuszeilen"
+  },
+  {
+   "id": "V-15",
+   "variante": "PacLen 60, Statuszeile auf 2 Frames",
+   "beispiele": [
+    "MD2NOA BBS-Knoten, Port 2 axip, Ziel wird gesucht ...\\rNOA:MD",
+    "2NOA} Reconnected to NOA:MD2NOA\\r"
+   ],
+   "erwartet": "back (nach_hop) einmal, mit Frame 2",
+   "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)"
+  },
+  {
+   "id": "V-16",
+   "variante": "PacLen 60, Statuszeile auf 3 Frames",
+   "beispiele": [
+    "NOA:MD2NOA} Link setup to MD4USR (axip) ...\\r*** con",
+    "nected to ",
+    "MD4USR\\rRaspBerry PILIN-BPQ\\r"
+   ],
+   "erwartet": "progress, dann answer (nach_C, C MD4USR) einmal, mit Frame 3",
+   "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)",
+   "hinweis": "kurze Frames entstehen, wenn der Knoten vor PacLen sendet"
+  },
+  {
+   "id": "V-17",
+   "variante": "PacLen 80, Statuszeile mitten im Frame nach Fortschrittszeile",
+   "beispiele": [
+    "NOA:MD2NOA} Link setup to MD4USR (axip) ...\\r*** connected to MD4USR\\rWillkommen\\r"
+   ],
+   "erwartet": "progress, dann answer (nach_C, C MD4USR)",
+   "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)"
+  },
+  {
+   "id": "V-18",
+   "variante": "PacLen 80, Fortschritt ohne CR, Status in derselben Zeile",
+   "beispiele": [
+    "Link setup to MD4USR ...*** connected to MD4USR\\r"
+   ],
+   "erwartet": "answer (nach_C, C MD4USR)",
+   "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)",
+   "entschieden": "Koordination 31.12. (CORE-FWDCONN-R83): ja, nur waehrend einer offenen Erwartung, mit der normalen Zielpruefung. Frueherer Vorschlag: Lesart der Testwache: nur wenn die Zeile mit einer Fortschrittsform beginnt und der Rest mit *** oder Knotenpraefix; sonst bleibt der Zeilenanfang Pflicht",
+   "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/fwd_connect.py:66 (_ANSWER mit ^ verankert): Code none"
+  },
+  {
+   "id": "V-19",
+   "variante": "PacLen 80, reconnected nach Fortschritt im selben Frame",
+   "beispiele": [
+    "MD2NOB:XRA} Trying MD4USR...\\rMD2NOB:XRA} Reconnected to MD2NOB\\r"
+   ],
+   "erwartet": "progress, dann back (nach_hop2) zu MD2NOB",
+   "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)"
+  }
+ ],
+ "fehltreffer": [
+  {
+   "id": "F-01",
+   "text": "<MD5USR>: ich bin jetzt connected to MD4USR",
+   "kontext": "laufend",
+   "erwartet": "none",
+   "begruendung": "Chattext; keine eigene Erwartung (Q-WC 3.1) und keine Antwortform (Q-WC 2.1)",
+   "quelle": "Q-WC 2.1/3.1"
+  },
+  {
+   "id": "F-02",
+   "text": "*** connected to MD4USR",
+   "kontext": "laufend (Partner MD4USR tippt die Zeile selbst)",
+   "erwartet": "none",
+   "begruendung": "ohne eigenen Connect-Befehl zaehlt kein 'connected to' (Q-WC 3.1, Security S1)",
+   "quelle": "Q-WC 3.1/6; BT-R42"
+  },
+  {
+   "id": "F-03",
+   "text": "*** connected to MD9BAD",
+   "kontext": "nach_C (getippt C MD4USR)",
+   "erwartet": "none",
+   "begruendung": "anderes Rufzeichen als getippt: fremder Text, Erwartung bleibt",
+   "quelle": "Q-WC 3.1 Schritt 4; BT-R42"
+  },
+  {
+   "id": "F-04",
+   "text": "fm MD5AAA to MD5BBB via MD6NOC* ctl UI^ pid F0",
+   "kontext": "nach_C",
+   "erwartet": "none",
+   "begruendung": "Monitorkopf (TNN-Format), Nutzdaten in der Folgezeile werden uebersprungen",
+   "quelle": "Q-TNN (Monitor/CQ-Beispiel 'fm Handbuchruf-4 to CQ via Handbuchruf-5* ctl UI^'), Q-WC 3.5; Ersetzung Handbuchruf-4->MD5AAA, Handbuchruf-5->MD6NOC"
+  },
+  {
+   "id": "F-05",
+   "text": "fm MD5AAA to MD5BBB ctl I00 pid F0 *** connected to MD4USR",
+   "kontext": "nach_C",
+   "erwartet": "none",
+   "begruendung": "Monitorzeile, ' ctl ' bzw. 'fm X to Y'",
+   "quelle": "Q-WC 3.5; BT-R42"
+  },
+  {
+   "id": "F-06",
+   "text": "MD5AAA>MD5BBB: *** connected to MD4USR",
+   "kontext": "nach_C",
+   "erwartet": "none",
+   "begruendung": "Monitorform X>Y ohne Leerzeichen",
+   "quelle": "Q-WC 3.5; BT-S8"
+  },
+  {
+   "id": "F-07",
+   "text": "MD5AAA-5 to MD5BBB cmd I37,100+ [EAX]",
+   "kontext": "nach_C (PoPT-Knoten zeigt seinen CLI-Monitor)",
+   "erwartet": "none, auch fuer die Folgezeile '*** connected to MD4USR'",
+   "begruendung": "PoPT-Monitorformat aus dem Handbuch (ohne 'fm', ohne ' ctl '); Folgezeile ist Nutzdaten des Monitors",
+   "quelle": "Q-HB (Monitor-Kapitel, Beispiel 'MD2XYZ-5 to MD1ABC cmd I37,100+ [EAX]'); Ersetzung MD2XYZ->MD5AAA, MD1ABC->MD5BBB",
+   "vorschlag": "Q-WC 3.5 nennt dieses Format nicht als Monitorkopf",
+   "a2i": "pending: PoPT-Monitorformat, keine Fremdgegenstelle"
+  },
+  {
+   "id": "F-08",
+   "text": "Mail-Text: '... dann kam *** Reconnected to MD2NOA und weg war er ...'",
+   "kontext": "nach_hop (Gegenstation BBS MD4BOX, Stapel [MD2NOA]), Nutzer liest eine Mail",
+   "erwartet": "none",
+   "begruendung": "nicht am Zeilenanfang (Text davor) und zudem im Lesefenster: none",
+   "quelle": "Auftrag (Nutzer); Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)"
+  },
+  {
+   "id": "F-09",
+   "text": "*** Reconnected to MD2NOA",
+   "kontext": "lesefenster (getippt R 12; Zeile steht allein auf einer Zeile der Mail, vor dem Prompt)",
+   "erwartet": "none",
+   "begruendung": "im Lesefenster zaehlt kein reconnected/connected to, auch wortgleich am Zeilenanfang",
+   "quelle": "Auftrag (Nutzer); Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)",
+   "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/ax25Connection.py:4228-4239 (back ohne Lesefenster-Pruefung); ax25/ax25_l3/fwd_connect.py:252-270 (note_tx kennt keinen Lesebefehl, kein Fensterende am Prompt); Code: back zu MD2NOA"
+  },
+  {
+   "id": "F-10",
+   "text": "> *** connected to MD4USR",
+   "kontext": "nach_C (Nutzer zitiert)",
+   "erwartet": "none",
+   "begruendung": "Zitatzeichen '> ' davor ist kein Knotenpraefix (Q-WC 2.1: '>' nur als ALIAS:CALL> )",
+   "quelle": "Q-WC 2.1; Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)"
+  },
+  {
+   "id": "F-11",
+   "text": "MD5USR schrieb: NOA:MD2NOA} Reconnected to NOA:MD2NOA",
+   "kontext": "nach_hop",
+   "erwartet": "none",
+   "begruendung": "Zitat; Zeile beginnt mit Fremdtext, der Praefix steht nicht am Zeilenanfang",
+   "quelle": "Q-WC 2.1 (Format beginnt am Zeilenanfang, nur fuehrende Leerzeichen erlaubt)"
+  },
+  {
+   "id": "F-12",
+   "text": "Spiel/Chat: '*** MD5USR hat sich connected to Tisch 3'",
+   "kontext": "laufend",
+   "erwartet": "none",
+   "begruendung": "kein Rufzeichen als Ziel ('Tisch'), keine Erwartung",
+   "quelle": "Q-WC 2.1 ('destination is not such a call')"
+  },
+  {
+   "id": "F-13",
+   "text": "Spiel/Chat: 'Reconnected to MD2NOA, Runde 2 beginnt'",
+   "kontext": "nach_hop",
+   "erwartet": "none",
+   "begruendung": "Spieltext; nach dem Rufzeichen folgt weiterer Text",
+   "quelle": "VORSCHLAG",
+   "vorschlag": "Q-WC 2.1 laesst nur Satzzeichen am Ende fallen; ein Text nach dem Rufzeichen soll die Zeile ungueltig machen. Nicht in der Spec ausdruecklich.",
+   "a2i": "pending: Spieltext, keine Fremdgegenstelle"
+  },
+  {
+   "id": "F-14",
+   "text": "XRA:MD2NOB} BBS BYE CHAT CONNECT INFO MHEARD NODES PORTS ROUTES STATS USERS",
+   "kontext": "nach_C",
+   "erwartet": "none",
+   "begruendung": "Befehlszeile eines Knotens mit Praefix",
+   "quelle": "BT-XR"
+  },
+  {
+   "id": "F-15",
+   "text": "Returned to the menu",
+   "kontext": "nach_hop",
+   "erwartet": "none",
+   "begruendung": "Ziel kein Rufzeichen mit Ziffer",
+   "quelle": "Q-WC 3.3"
+  },
+  {
+   "id": "F-16",
+   "text": "*** reconnected to MD3NOD (am Ende eines AutoBIN-Rests)",
+   "kontext": "Dateiempfang laeuft",
+   "erwartet": "none",
+   "begruendung": "Daten an der Erkennung vorbei (Dateiuebertragung); Zeilenanfang danach gilt nicht als Zeilenstart",
+   "quelle": "Q-FT; Q-WC 3.5",
+   "vorschlag": "Q-FT nennt den Text als Fremdtext am Rest-Ende; ob er dann noch als Reconnect zaehlen soll (er kann echt sein), regelt keine Quelle",
+   "a2i": "pending: AutoBIN-Rest, keine Fremdgegenstelle"
+  },
+  {
+   "id": "F-17",
+   "text": "*** connected to MD4USR",
+   "kontext": "eingehend",
+   "erwartet": "none",
+   "begruendung": "auf eingehender Verbindung nie ausgewertet",
+   "quelle": "Q-WC 3.5; BT-R42"
+  },
+  {
+   "id": "F-18",
+   "text": "*** connected to MD4USR",
+   "kontext": "Daten einer App-Bindung (Pipe, TNC-Emulator)",
+   "erwartet": "none",
+   "begruendung": "App-Daten nie ausgewertet",
+   "quelle": "Q-WC 3.1 Schritt 1"
+  },
+  {
+   "id": "F-19",
+   "text": "*** DISCONNECTED",
+   "kontext": "laufend (kein Warten)",
+   "erwartet": "none",
+   "begruendung": "Endantworten nur waehrend der Erwartung",
+   "quelle": "Q-WC 2.2"
+  },
+  {
+   "id": "F-20",
+   "text": "*** Node busy",
+   "kontext": "laufend, Chattext des Partners",
+   "erwartet": "none",
+   "begruendung": "Endantworten nur waehrend der Erwartung",
+   "quelle": "Q-WC 2.2"
+  }
+ ],
+ "mehrstufig": [
+  {
+   "id": "M-01",
+   "stapel_vorher": [
+    "MD2NOA"
+   ],
+   "aktuell": "MD4USR",
+   "zeile": "*** reconnected to NOA:MD2NOA",
+   "erwartet": "back",
+   "danach_aktuell": "MD2NOA",
+   "stapel_danach": [],
+   "abgenommen": [
+    "MD4USR"
+   ],
+   "quelle": "Q-WC 3.3; BT-R42"
+  },
+  {
+   "id": "M-02",
+   "beschreibung": "A->N1->N2->Z, Z geht",
+   "stapel_vorher": [
+    "MD2NOA",
+    "MD3NOB"
+   ],
+   "aktuell": "MD4USR",
+   "zeile": "MD3NOB:NOB} Reconnected to MD3NOB",
+   "erwartet": "back",
+   "danach_aktuell": "MD3NOB",
+   "stapel_danach": [
+    "MD2NOA"
+   ],
+   "abgenommen": [
+    "MD4USR"
+   ],
+   "quelle": "Q-WC 3.3; BT-XR"
+  },
+  {
+   "id": "M-03",
+   "beschreibung": "A->N1->N2->Z, N2 faellt weg, N1 meldet",
+   "stapel_vorher": [
+    "MD2NOA",
+    "MD3NOB"
+   ],
+   "aktuell": "MD4USR",
+   "zeile": "*** reconnected to NOA:MD2NOA",
+   "erwartet": "back",
+   "danach_aktuell": "MD2NOA",
+   "stapel_danach": [],
+   "abgenommen": [
+    "MD4USR",
+    "MD3NOB"
+   ],
+   "quelle": "Q-WC 3.3 ('it may jump back over several'); BT-SEC; BT-XR test_back_to_the_start"
+  },
+  {
+   "id": "M-04",
+   "beschreibung": "A->N1->N2->N3->Z (3 tief), Z geht",
+   "stapel_vorher": [
+    "MD2NOA",
+    "MD3NOB",
+    "MD5NOC"
+   ],
+   "aktuell": "MD4USR",
+   "zeile": "*** reconnected to MD5NOC",
+   "erwartet": "back",
+   "danach_aktuell": "MD5NOC",
+   "stapel_danach": [
+    "MD2NOA",
+    "MD3NOB"
+   ],
+   "abgenommen": [
+    "MD4USR"
+   ],
+   "quelle": "Q-WC 3.3"
+  },
+  {
+   "id": "M-05",
+   "beschreibung": "Reconnect zu einem Ruf, der nie auf dem Stapel war",
+   "stapel_vorher": [
+    "MD2NOA",
+    "MD3NOB"
+   ],
+   "aktuell": "MD4USR",
+   "zeile": "*** reconnected to MD9BAD",
+   "erwartet": "none",
+   "danach_aktuell": "MD4USR",
+   "stapel_danach": [
+    "MD2NOA",
+    "MD3NOB"
+   ],
+   "abgenommen": [],
+   "quelle": "Q-WC 3.3; BT-XR"
+  },
+  {
+   "id": "M-06",
+   "beschreibung": "Reconnect zum aktuellen Ruf selbst",
+   "stapel_vorher": [
+    "MD2NOA"
+   ],
+   "aktuell": "MD4USR",
+   "zeile": "*** reconnected to MD4USR",
+   "erwartet": "none",
+   "danach_aktuell": "MD4USR",
+   "stapel_danach": [
+    "MD2NOA"
+   ],
+   "abgenommen": [],
+   "quelle": "Q-WC 3.3 ('any one below the current call')"
+  },
+  {
+   "id": "M-07",
+   "beschreibung": "Z geht, Knoten N2 meldet Ende mit Rufzeichen, keine Rueckkehrzeile",
+   "stapel_vorher": [
+    "MD2NOA",
+    "MD3NOB"
+   ],
+   "aktuell": "MD4USR",
+   "zeile": "MD3NOB:NOB} Link to MD4USR lost",
+   "erwartet": "end",
+   "danach_aktuell": "MD3NOB (sofort), bestaetigt nur mit MD3NOB im folgenden Prompt/C-Text, sonst nicht eindeutig",
+   "stapel_danach": [
+    "MD2NOA"
+   ],
+   "abgenommen": [
+    "MD4USR"
+   ],
+   "quelle": "BT-XR (Bestand); Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)",
+   "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/ax25Connection.py:4218-4221 (Endantwort nur bei offener Erwartung; laufend none, kein Hop-Abbau, kein Rufzeichen-Check im Folgetext); Code: MD4USR bleibt"
+  },
+  {
+   "id": "M-08",
+   "beschreibung": "end nennt einen tieferen Hop: N1 meldet, N2 ist weg",
+   "stapel_vorher": [
+    "MD2NOA",
+    "MD3NOB"
+   ],
+   "aktuell": "MD4USR",
+   "zeile": "NOA:MD2NOA} Link to MD3NOB lost",
+   "erwartet": "none",
+   "danach_aktuell": "MD4USR",
+   "stapel_danach": [
+    "MD2NOA",
+    "MD3NOB"
+   ],
+   "abgenommen": [],
+   "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination) (end nur, wenn die Zeile zum aktuellen Ziel passt)",
+   "hinweis": "MD3NOB ist nicht der aktuelle Ruf: kein Abbau; frueherer Vorschlag (zurueck auf MD2NOA) entfaellt"
+  },
+  {
+   "id": "M-09",
+   "beschreibung": "end ohne Rufzeichen ('*** DISCONNECTED') auf laufendem Hop",
+   "stapel_vorher": [
+    "MD2NOA",
+    "MD3NOB"
+   ],
+   "aktuell": "MD4USR",
+   "zeile": "*** DISCONNECTED",
+   "erwartet": "none",
+   "danach_aktuell": "MD4USR",
+   "stapel_danach": [
+    "MD2NOA",
+    "MD3NOB"
+   ],
+   "abgenommen": [],
+   "quelle": "Q-WC 2.2 (laufend normaler Text); VORSCHLAG; Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)",
+   "vorschlag": "ohne Rufzeichen ist nicht zu sagen, welcher Hop endete; auf die back-Zeile warten",
+   "a2i": "pending: \"*** DISCONNECTED\" ohne Ruf kam von keinem Knoten"
+  },
+  {
+   "id": "M-10",
+   "beschreibung": "erneuter Weiter-Connect nach Ende ohne Reconnect-Zeile",
+   "stapel_vorher": [
+    "MD2NOA"
+   ],
+   "aktuell": "MD4USR (Partner ging, Knoten meldete nichts)",
+   "zeile": "C MD5USR -> *** connected to MD5USR",
+   "erwartet": "answer",
+   "danach_aktuell": "MD5USR",
+   "stapel_danach": "Bestand/Spec: [MD2NOA, MD4USR] (falscher Ruf MD4USR landet auf dem Stapel, Q-WC 3.3 Begruendung). Vorschlag: bleibt so, da ohne Text nicht erkennbar",
+   "abgenommen": [],
+   "quelle": "Q-WC 3.3; BT-SEC test_remote_side_leaves_then_a_new_onward_connect"
+  },
+  {
+   "id": "M-12",
+   "beschreibung": "back waehrend einer offenen Erwartung (C MD5USR an MD4USR, dann Rueckkehr)",
+   "stapel_vorher": [
+    "MD2NOA"
+   ],
+   "aktuell": "MD4USR, Erwartung MD5USR offen",
+   "zeile": "*** reconnected to MD2NOA, spaeter '*** connected to MD5USR'",
+   "erwartet": "back; danach none fuer die spaetere Zeile",
+   "danach_aktuell": "MD2NOA",
+   "stapel_danach": [],
+   "abgenommen": [
+    "MD4USR"
+   ],
+   "quelle": "VORSCHLAG",
+   "entschieden": "Koordination 31.12. (CORE-FWDCONN-R83): ja. Frueherer Vorschlag: Q-WC regelt das nicht. Der Befehl galt dem Knoten MD4USR, der nicht mehr da ist: die Erwartung soll mit dem back enden."
+  },
+  {
+   "id": "M-11",
+   "beschreibung": "Kurzbefehl m, B, m am selben Knoten",
+   "stapel_vorher": [
+    "MD2NOA"
+   ],
+   "aktuell": "MD6BBS (per 'm')",
+   "zeile": "*** reconnected to MD2NOA, dann 'm' -> *** Connected to BOX:MD6BBS",
+   "erwartet": "back, dann answer",
+   "danach_aktuell": "MD6BBS",
+   "stapel_danach": [
+    "MD2NOA"
+   ],
+   "abgenommen": [
+    "MD6BBS (beim back)"
+   ],
+   "quelle": "BT-TW; Q-WC 3.6"
+  },
+  {
+   "id": "M-13",
+   "beschreibung": "end zum aktuellen Ziel, Prompt bestaetigt",
+   "stapel_vorher": [
+    "MD2NOA"
+   ],
+   "aktuell": "MD4USR",
+   "zeile": "NOA:MD2NOA} Link to MD4USR lost",
+   "folgezeile": "NOA:MD2NOA} ",
+   "erwartet": "end",
+   "danach_aktuell": "MD2NOA (unbestaetigt), Route bestaetigt",
+   "stapel_danach": [],
+   "abgenommen": [
+    "MD4USR"
+   ],
+   "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)",
+   "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/ax25Connection.py:4218-4221 (Endantwort nur bei offener Erwartung; laufend none, kein Hop-Abbau, kein Rufzeichen-Check im Folgetext)"
+  },
+  {
+   "id": "M-14",
+   "beschreibung": "end zum aktuellen Ziel, Prompt eines anderen Knotens",
+   "stapel_vorher": [
+    "MD2NOA"
+   ],
+   "aktuell": "MD4USR",
+   "zeile": "*** Disconnected fm MD4USR (NOA:MD2NOA)",
+   "folgezeile": "XRA:MD2NOB} ",
+   "erwartet": "end",
+   "danach_aktuell": "MD2NOA, nicht eindeutig (keine Route)",
+   "stapel_danach": [],
+   "abgenommen": [
+    "MD4USR"
+   ],
+   "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)",
+   "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/ax25Connection.py:4218-4221 (Endantwort nur bei offener Erwartung; laufend none, kein Hop-Abbau, kein Rufzeichen-Check im Folgetext)"
+  },
+  {
+   "id": "M-15",
+   "beschreibung": "end zum aktuellen Ziel, kein Prompt/C-Text folgt",
+   "stapel_vorher": [
+    "MD2NOA",
+    "MD2NOB"
+   ],
+   "aktuell": "MD4USR",
+   "zeile": "MD2NOB:XRA} Link to MD4USR lost",
+   "folgezeile": "(nichts)",
+   "erwartet": "end",
+   "danach_aktuell": "MD2NOB, nicht eindeutig",
+   "stapel_danach": [
+    "MD2NOA"
+   ],
+   "abgenommen": [
+    "MD4USR"
+   ],
+   "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)",
+   "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/ax25Connection.py:4218-4221 (Endantwort nur bei offener Erwartung; laufend none, kein Hop-Abbau, kein Rufzeichen-Check im Folgetext)"
+  },
+  {
+   "id": "M-16",
+   "beschreibung": "end, danach noch die back-Zeile des Knotens",
+   "stapel_vorher": [
+    "MD2NOA"
+   ],
+   "aktuell": "MD4USR",
+   "zeile": "NOA:MD2NOA} Link to MD4USR lost, dann NOA:MD2NOA} Reconnected to NOA:MD2NOA",
+   "erwartet": "end, dann none",
+   "danach_aktuell": "MD2NOA",
+   "stapel_danach": [],
+   "abgenommen": [
+    "MD4USR"
+   ],
+   "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination); Q-WC 3.3 (Reconnect zum aktuellen Ruf: none, M-06)",
+   "hinweis": "kein doppelter Abbau; die back-Zeile bestaetigt hoechstens die Route",
+   "code_vorl\u00e4ufig_abweichend": "ax25/ax25_l3/ax25Connection.py:4218-4221 (Endantwort nur bei offener Erwartung; laufend none, kein Hop-Abbau, kein Rufzeichen-Check im Folgetext)"
+  },
+  {
+   "id": "M-17",
+   "beschreibung": "end mit fremdem Rufzeichen",
+   "stapel_vorher": [
+    "MD2NOA"
+   ],
+   "aktuell": "MD4USR",
+   "zeile": "NOA:MD2NOA} Link to MD9BAD lost",
+   "erwartet": "none",
+   "danach_aktuell": "MD4USR",
+   "stapel_danach": [
+    "MD2NOA"
+   ],
+   "abgenommen": [],
+   "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)"
+  },
+  {
+   "id": "M-18",
+   "beschreibung": "end-Zeile im Lesefenster (Mailtext)",
+   "stapel_vorher": [
+    "MD2NOA"
+   ],
+   "aktuell": "MD4BOX",
+   "zeile": "Link to MD4BOX lost",
+   "erwartet": "none",
+   "danach_aktuell": "MD4BOX",
+   "stapel_danach": [
+    "MD2NOA"
+   ],
+   "abgenommen": [],
+   "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination) (Lesefenster aus Punkt 2)",
+   "vorschlag": "Punkt 2 nennt das Lesefenster fuer reconnected/connected; die Testwache wendet es auch auf end an",
+   "a2i": "pending: Lesefenster, keine Fremdgegenstelle"
+  }
+ ],
+ "end_regel": {
+  "definition": "Die Zielstation (oberster Hop) ist weg, der meldende Knoten (Hop darunter) steht weiter und spricht wieder mit uns.",
+  "spec_stand": "Q-WC kennt keine Klasse end: 2.2-Texte gelten nur waehrend der Erwartung, laufend ist alles normaler Text; nur back-Zeilen (3.3) wechseln. BT-XR: 'Link to X lost' laesst den Hop stehen und wartet auf 'Reconnected to'.",
+  "entscheidung": [
+   "1. end-Zeile mit Rufzeichen X (Link to X lost, Disconnected fm X, *** X disconnected), X ist der AKTUELLE Ruf: der Hop X wird sofort abgenommen, der Kanal geht auf den Hop direkt darunter (den meldenden Knoten), Ruf unbestaetigt (wie call_by_reconnect).",
+   "2. Zweiter Check: das Rufzeichen im folgenden Prompt bzw. C-Text muss der erwartete Knoten (der Hop darunter) sein. Passt es nicht oder fehlt es: nicht eindeutig (keine Route, uncertain).",
+   "3. X liegt nur tiefer auf dem Stapel (nicht aktuell), fehlt (*** DISCONNECTED) oder ist fremd: none.",
+   "4. Waehrend einer offenen Erwartung bleibt die Zeile fail (XR-10, Punkt 4 unveraendert).",
+   "5. Eine back-Zeile zum selben Hop danach baut nichts doppelt ab (M-16)."
+  ],
+  "quelle": "Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination)",
+  "ersetzt": "frueherer Vorschlag mit 30-s-Wartezeit und Abbau auch fuer tiefere Hops (M-08) entfaellt"
+ },
+ "abweichungen_vorlaeufig": [
+  {
+   "id": "A2E-1",
+   "eintraege": [
+    "UNK-01",
+    "UNK-02",
+    "LNX-02",
+    "BL-05",
+    "SK-01",
+    "SK-02",
+    "SK-03"
+   ],
+   "text": "Connected to MD4USR (nach C MD4USR)",
+   "erwartet": "answer, nur solange ein eigener C wartet (Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination))",
+   "code": "none: _ANSWER verlangt '***' oder Knotenpraefix, _BACK nimmt nur reconnected/returned",
+   "stelle": "ax25/ax25_l3/fwd_connect.py:66 (_ANSWER verlangt *** oder Knotenpraefix), :97-116 (parse_answer: blanke Form nur als Rueckkehr); Bestandstest tests/test_ax25_fwd_returned_r68.py:45-48 erwartet heute none und muss mit; schedule/tasks/AutoConnTask.py:300 (Schritt geht nur weiter, wenn der Ruf des Links dest_call ist oder wait gesetzt ist) und :318 (sonst Abbruch t_o_script): ohne Rufwechsel laeuft der Schritt in den Timeout"
+  },
+  {
+   "id": "A2E-2",
+   "eintraege": [
+    "TNN-01",
+    "TNN-03",
+    "BPQ-01",
+    "XR-01",
+    "PK-02",
+    "TNN-20",
+    "TNN-21"
+   ],
+   "text": "'Interlink setup (...) ...', 'NOA:MD2NOA> Downlink setup (axip) ...', 'WARNING: Loop detected', '*** LOOP DETECTED'",
+   "erwartet": "progress",
+   "code": "keine Fortschrittszeile (_PROGRESS kennt nur link setup|trying|connecting|please wait|wait am Anfang); im Kurzbefehl-Fenster verbraucht die Zeile das Fenster, die folgende Antwort wird nicht genommen. Mit offener Erwartung ohne Wirkung",
+   "stelle": "ax25/ax25_l3/fwd_connect.py:83; ax25/ax25_l3/ax25Connection.py:4222-4223"
+  },
+  {
+   "id": "A2E-3",
+   "eintraege": [
+    "TNN-22"
+   ],
+   "text": "Node / User unknown! Please specify port ... CONNECT MD4USR axip",
+   "erwartet": "fail (Vorschlag)",
+   "code": "keine Endantwort: Erwartung bleibt bis 180 s",
+   "stelle": "ax25/ax25_l3/fwd_connect.py:77-80"
+  },
+  {
+   "id": "A2E-4",
+   "eintraege": [
+    "XR-10"
+   ],
+   "text": "MD2NOB:XRA} Link to MD4USR lost (waehrend der Erwartung)",
+   "erwartet": "fail (Vorschlag)",
+   "code": "keine Endantwort: Erwartung bleibt (Bestandstest test_link_lost_keeps_the_hop prueft nur, dass ein fremder Ruf nicht genommen wird)",
+   "stelle": "ax25/ax25_l3/fwd_connect.py:77-80"
+  },
+  {
+   "id": "A2E-5",
+   "eintraege": [
+    "TNT-10",
+    "XN-06",
+    "XR-11",
+    "PK-12",
+    "M-07",
+    "M-13",
+    "M-14",
+    "M-15",
+    "M-16"
+   ],
+   "text": "end-Zeilen auf laufendem Hop ('Link to X lost', 'Disconnected fm X', '*** X disconnected')",
+   "erwartet": "end nach end_regel.entscheidung (Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination))",
+   "code": "keine Klasse end: Endantworten nur bei offener Erwartung; laufend none, Ruf bleibt bis zu einer back-Zeile",
+   "stelle": "ax25/ax25_l3/ax25Connection.py:4218-4221 (Endantwort nur bei offener Erwartung; laufend none, kein Hop-Abbau, kein Rufzeichen-Check im Folgetext)"
+  },
+  {
+   "id": "A2E-6",
+   "eintraege": [
+    "F-09",
+    "RS-06",
+    "RS-07",
+    "RS-09"
+   ],
+   "text": "reconnected to im Lesefenster (nach eigenem R/L bis zum Prompt); F-08 (nicht am Zeilenanfang) ist im Code schon none",
+   "erwartet": "none (Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination))",
+   "code": "back: jede reconnect-Zeile zu einem Hop des Stapels zaehlt, ein Lesefenster gibt es nicht",
+   "stelle": "ax25/ax25_l3/ax25Connection.py:4228-4239 (back ohne Lesefenster-Pruefung); ax25/ax25_l3/fwd_connect.py:252-270 (note_tx kennt keinen Lesebefehl, kein Fensterende am Prompt)"
+  },
+  {
+   "id": "A2E-7",
+   "eintraege": [
+    "F-13"
+   ],
+   "text": "Reconnected to MD2NOA, Runde 2 beginnt",
+   "erwartet": "none (Vorschlag)",
+   "code": "back: dest ist nur das erste Wort, Komma wird abgeschnitten, Rest der Zeile ignoriert",
+   "stelle": "ax25/ax25_l3/fwd_connect.py:70, :109"
+  },
+  {
+   "id": "A2E-8",
+   "eintraege": [
+    "F-07"
+   ],
+   "text": "PoPT-Monitorkopf 'MD5AAA-5 to MD5BBB cmd I37,100+ [EAX]' + Folgezeile '*** connected to MD4USR'",
+   "erwartet": "none",
+   "code": "Kopf nicht als Monitor erkannt (_MONITOR_HEAD kennt fm X to, Uhrzeit, X>Y; _MONITOR_CTL ' ctl '); die Folgezeile wird als Antwort genommen, wenn der Ruf zur Erwartung passt",
+   "stelle": "ax25/ax25_l3/fwd_connect.py:85-87"
+  },
+  {
+   "id": "A2E-9",
+   "eintraege": [
+    "M-12"
+   ],
+   "text": "back waehrend offener Erwartung",
+   "erwartet": "back, Erwartung endet (Vorschlag)",
+   "code": "back nimmt den Hop, fwd.expect bleibt offen; ein spaeteres passendes 'connected to' wird noch genommen",
+   "stelle": "ax25/ax25_l3/ax25Connection.py:4228-4239"
+  },
+  {
+   "id": "A2E-10",
+   "eintraege": [
+    "alle back-Eintraege"
+   ],
+   "text": "Lokale-Link-Variante (Forward ueber den eigenen Knoten): back-Zeilen",
+   "erwartet": "back (wie AX.25-Link)",
+   "code": "local_link._onward_rx nimmt 'reconnected to' nie (gewollt laut bbs_forward.md 3.7 Schritt 3: 'reconnected to takes nothing'); nur Hinweis, keine Abweichung zur Spec",
+   "stelle": "ax25/ax25_netrom/local_link.py:79"
+  },
+  {
+   "id": "A2E-11",
+   "eintraege": [
+    "RT-01",
+    "RT-02",
+    "RT-03",
+    "RT-04",
+    "RT-05",
+    "RT-06"
+   ],
+   "text": "Route erst nach Bestaetigung durch Prompt/C-Text",
+   "erwartet": "sonst nicht eindeutig (Nutzerentscheidung 31.12. (TESTWACHE-211/Koordination))",
+   "code": "learn_livepath sofort mit der Statuszeile; Folgetext wird nicht geprueft",
+   "stelle": "ax25/ax25_l3/ax25Connection.py:4305-4309 (learn_livepath sofort mit onward_kind, ohne Bestaetigung durch Prompt/C-Text)"
+  },
+  {
+   "id": "A2E-12",
+   "eintraege": [
+    "PR-01",
+    "PR-02",
+    "PR-03",
+    "PR-04"
+   ],
+   "text": "Prompt-Lernen je Verbindung",
+   "erwartet": "gelernt / nicht gelernt (variabel, ASCII-Art)",
+   "code": "kein Prompt-Lernen",
+   "stelle": "ax25/ax25_l3/fwd_connect.py:239-250 (FwdConnect hat keinen Prompt-Zustand je Verbindung/Hop)"
+  },
+  {
+   "id": "A2E-13",
+   "eintraege": [
+    "V-18"
+   ],
+   "text": "Status hinter Fortschritt in derselben Zeile",
+   "erwartet": "answer (Vorschlag)",
+   "code": "none: _ANSWER am Zeilenanfang verankert",
+   "stelle": "ax25/ax25_l3/fwd_connect.py:66"
+  }
+ ]
+}

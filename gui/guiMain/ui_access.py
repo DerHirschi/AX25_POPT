@@ -129,7 +129,10 @@ def _step_up_or(owner, ex, retry, cancel) -> bool:
 # dropped, never sent the old, waiting way (it would change nothing):
 #   alarm.reset    switches an alarm off (name=...): twice off = off
 #   chan.bell_ack  takes the bell of a channel back (ch_id=...): twice taken back = taken back
-FIRE_AND_FORGET = frozenset(('alarm.reset', 'chan.bell_ack'))
+#   text.sysop_active  the sysop is at a PoPT window (PRIO 184 b2): twice active = active, the AFK clock starts again
+# A15 (N165, R83): ft.ask_available - the lease of the FT ask bar (flag, front), said again every HEARTBEAT_S; its
+# waiting call froze the Tk thread ~0.5 s at 200 ms when a window with the bar opened or closed
+FIRE_AND_FORGET = frozenset(('alarm.reset', 'chan.bell_ack', 'text.sysop_active', 'ft.ask_available'))
 FAF_PENDING_MAX_S = 30.0     # a fire-and-forget still without its end this long: its done got lost, send again
 _faf_pending = weakref.WeakKeyDictionary()      # client -> {(name, args): sent at}; a closed client goes with it
 
@@ -280,6 +283,30 @@ def login_offers(name: str):
     if isinstance(names, (frozenset, set)):
         return name in names
     return None
+
+
+def login_reads_snapshot(name: str):
+    """ GCV-27 (CORE-GCV26): False when the remote login may not read the snapshot name - its role below the
+    snapshot's, or a local_only one below admin (R66; the admin reads them through the core's net_admin table: left
+    to the core). None locally / without a login list. The snapshots are not in query_names: the same rule as the
+    core's queries.may_read_snapshot without the net_admin table """
+    client = _MAIN_CLIENT[0] if _MAIN_CLIENT else None
+    if not isinstance(getattr(client, 'query_names', None), (frozenset, set)):
+        return None                 # local, or a core without the login list: as before
+    role = getattr(client, 'role', None)
+    from core.ui_port.queries import SNAPSHOTS, role_rank
+    q = SNAPSHOTS.get(name)
+    if q is None or not isinstance(role, str):
+        return None
+    try:
+        if role_rank(role) < role_rank(q.role):
+            return False
+        if q.local_only and role_rank(role) < role_rank('admin'):
+            return False
+    except Exception as ex:          # an unknown role name: the core decides
+        logger.debug(f'login_reads_snapshot {name}: {ex!r}')
+        return None
+    return True
 
 
 JOB_WAITERS_MAX = 64          # results waited for at once; an older one is dropped (its job_done got lost)
@@ -1006,12 +1033,39 @@ def _snapshot_later(owner, client, name: str, version: int, cache: dict, hit) ->
     def done(ok, _error, value):
         pending.pop(name, None)
         if ok:
+            old = cache.get(name)
             cache[name] = (asked, value)
+            if old is None or old[1] != value:
+                _snapshot_came(owner, name)
     pending[name] = now
     if core_query_async(owner, name, done) > 0:
         return True
     pending.pop(name, None)
     return False
+
+
+def _snapshot_came(owner, name: str):
+    """ GCV-27: a snapshot fetched without waiting came with a new value - the main window draws what it drew from
+        the held one at an event (the channel buttons at a status change: the operator's button stayed '1' and red
+        after a connect, one change behind) """
+    fnc = getattr(main_of(owner), 'snapshot_came', None)
+    if callable(fnc):
+        try:
+            fnc(name)
+        except Exception as ex:     # noqa: BLE001  a drawing error must not lose the answer
+            log_throttled(logger, logging.WARNING, ('ui_access_snapshot_came', name),
+                          f"GUI: snapshot {name!r} came, not drawn: {ex!r}")
+
+
+def snapshot_pending(owner, name: str) -> bool:
+    """ GCV-33: the remote GUI holds the last value of the snapshot while ONE fetch of its newer version is out
+    (_snapshot_later) - True then, so a window can count as busy instead of showing the held one as current.
+    Locally (no asynchronous fetch) always False """
+    client = client_of(owner)
+    if client is None:
+        return False
+    sent = client.__dict__.get('_gui_snap_pending', {}).get(name)
+    return sent is not None and time.monotonic() - sent < SNAP_PENDING_MAX_S
 
 
 def held_snapshot(owner, name: str):

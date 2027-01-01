@@ -19,4 +19,4 @@ Pin der GPIO-Automation oder einer Regel, PTT/DCD-Pin von Dire Wolf, Pin
 eines anderen Ports. Ist er beim Start doch belegt, nimmt der Port die
 DCD-Zeilen von Dire Wolf; das Sicherheitszentrum nennt Port, Pin und Grund.
 Nie 5 V oder 12 V direkt an einen Pin legen: Optokoppler, siehe die
-Anleitung doc/direwolf_dcd_gpio.md.
+Anleitung doc/anleitungen/direwolf_dcd_gpio.md.

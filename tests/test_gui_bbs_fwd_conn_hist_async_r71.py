@@ -7,6 +7,7 @@ import unittest
 from unittest import mock
 
 from gui.bbs_gui import guiBBS_fwd_q as fq
+from tests.bbs_fwdq_window import FwdQWindow
 
 UA = 'gui.bbs_gui.guiBBS_fwd_q.ui_access'
 
@@ -18,10 +19,10 @@ def page(seq, n, gen='g1', more=False):
 
 class Win:
     """ the conn-hist methods of BBS_fwd_Q on a bare object: the table itself is not the point here """
-    _update_conn_his = fq.BBS_fwd_Q._update_conn_his
-    _ask_conn_page = fq.BBS_fwd_Q._ask_conn_page
-    _drop_conn_ask = fq.BBS_fwd_Q._drop_conn_ask
-    _read_conn_his = fq.BBS_fwd_Q._read_conn_his
+    _update_conn_his = FwdQWindow._update_conn_his
+    _ask_conn_page = FwdQWindow._ask_conn_page
+    _drop_conn_ask = FwdQWindow._drop_conn_ask
+    _read_conn_his = FwdQWindow._read_conn_his
 
     def __init__(self):
         self._root_win = 'root'
@@ -109,7 +110,7 @@ class TestConnHistAsync(unittest.TestCase):
 
 class TestWindowCloses(unittest.TestCase):
     def test_close_and_filter_drop_the_ask(self):
-        src = fq.BBS_fwd_Q._close.__code__.co_names + fq.BBS_fwd_Q._on_filter_select.__code__.co_names
+        src = fq.FwdQPanel._close_panel.__code__.co_names + fq.FwdQPanel._on_filter_select.__code__.co_names
         self.assertEqual(src.count('_drop_conn_ask'), 2)
 
 

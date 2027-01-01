@@ -7,7 +7,8 @@ remote GUI).
                         1-Wire tab only then)
     onewire.sensors     query, slow (reading a DS18B20 takes ~1 s each): {'readings': {device path: °C as str or
                         None}, 'max': max sensors of the bus master, 'error': '' or the reason the read failed
-                        (no rights on the bus, module missing - AP-10 B9)}
+                        (no rights on the bus, module missing - AP-10 B9), 'notes': {device path: why it has
+                        no value: 'crc', 'eio', 'io', 'power_on', 'missing', 'bad' (R83 GCV-24/25)}}
 
 operator; read only, no argument from the client (the device paths come from the bus, never from the caller).
 Network clients (Fern-GUI) may ask too (SECURITY>CONFIG-36): a failed read is logged throttled (one line per
@@ -29,34 +30,41 @@ MAX_SENSORS = 64
 CACHE_S = 10.0
 _read_lock = threading.Lock()
 _last = {}                  # 'at': monotonic time, 'answer': the last answer of onewire.sensors
-BUSY = {'readings': {}, 'max': 0, 'error': 'busy: the bus is being read, try again'}
+BUSY = {'readings': {}, 'max': 0, 'error': 'busy: the bus is being read, try again', 'notes': {}}
 
 
 def read_bus():
-    """ ({device path: °C as str or None}, max sensors) of this computer's bus """
-    from fnc.one_wire_fnc import is_1wire_device, get_all_1wire_paths, get_1wire_temperature, get_max_1wire
+    """ ({device path: °C as str or None}, max sensors, {device path: reason}) of this computer's bus; one bad
+    sensor gives its reason and the others are read (R83 GCV-24) """
+    from fnc.one_wire_fnc import is_1wire_device, get_all_1wire_paths, read_1wire, get_max_1wire
     if not is_1wire_device():
-        return {}, 0
-    readings = {}
+        return {}, 0, {}
+    readings, notes = {}, {}
     for path in get_all_1wire_paths()[:MAX_SENSORS]:
         try:
-            readings[str(path)] = str(get_1wire_temperature(path)[0])
-        except (IndexError, TypeError):
-            readings[str(path)] = None
-    return readings, int(get_max_1wire())
+            value, reason = read_1wire(path)
+        except Exception as ex:                      # noqa: BLE001 - one sensor never empties the page
+            value, reason = None, type(ex).__name__
+        readings[str(path)] = None if value is None else str(value)
+        if reason:
+            notes[str(path)] = str(reason)[:40]
+    return readings, int(get_max_1wire()), notes
 
 
 def read_result(read=None) -> dict:
     """ the answer of onewire.sensors: a failing read gives its reason - logged once per read - instead of looking
     like "no sensor" (AP-10 B9) """
     try:
-        readings, max_sensors = (read or read_bus)()
+        readings, max_sensors, *more = (read or read_bus)()
+        notes = dict(more[0]) if more and isinstance(more[0], dict) else {}
     except Exception as ex:
         error = f'{type(ex).__name__}: {ex}'
         log_throttled(logger, logging.WARNING, ('onewire_read', type(ex).__name__),
                       f'1-Wire settings: reading the bus failed: {error}')
-        return {'readings': {}, 'max': 0, 'error': error}
-    return {'readings': dict(list(dict(readings).items())[:MAX_SENSORS]), 'max': int(max_sensors or 0), 'error': ''}
+        return {'readings': {}, 'max': 0, 'error': error, 'notes': {}}
+    readings = dict(list(dict(readings).items())[:MAX_SENSORS])
+    return {'readings': readings, 'max': int(max_sensors or 0), 'error': '',
+            'notes': {p: n for p, n in notes.items() if p in readings}}
 
 
 def cached_read(read=None, clock=time.monotonic) -> dict:
@@ -76,7 +84,7 @@ def cached_read(read=None, clock=time.monotonic) -> dict:
 
 
 def _copy(answer: dict) -> dict:
-    return dict(answer, readings=dict(answer.get('readings') or {}))
+    return dict(answer, readings=dict(answer.get('readings') or {}), notes=dict(answer.get('notes') or {}))
 
 
 def bus_available() -> bool:

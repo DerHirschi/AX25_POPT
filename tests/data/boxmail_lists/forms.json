@@ -1,0 +1,277 @@
+{
+ "about": "TW213 M3 (KOORDINATION>CORE-311/316): invented box mail lists, calls MD<n>xxx only, no capture. One list per form: lines as the box sends them (CR between, the prompt last), rows = what a reader of the list sees (written by hand, not by a parser). TNN has no box: the TNN way is a list through a node (test_boxmail_harness_tw, via_node).",
+ "forms": {
+  "popt": {
+   "source": "PoPT box (cli/cli_frontends/cliBOX.py, LM output, f-string of _cmd_box_lm), rows written here once",
+   "box": "MD5TBX",
+   "cmd": "LM",
+   "fmt": "popt",
+   "prompt": "(12:00:00) MD5TBX>",
+   "lines": [
+    "",
+    "Msg#  TSLD Byte   To    @ BBS   From   Dat./Time Head",
+    "===== ==== ====== ====== ====== ====== ====/==== ======",
+    "401   PN   812    MD1USR@MD5TBX MD2ABC 1230/2315 Antenna question",
+    "402   B    1530   ALL   @DEU    MD3XYZ 1230/0805 Meeting on Saturday",
+    "403   B    7120   TECH  @EU     MD4QRP 1231/1101 Contest results",
+    "404   P    88     MD1USR@MD5TBX MD5DX  1231/1230 Re: the TNC",
+    "405   B    512    ALL   @DEU    MD6NEW 1231/1400 Happy new year to all",
+    ""
+   ],
+   "rows": [
+    {
+     "nr": 401,
+     "to": "MD1USR",
+     "at": "MD5TBX",
+     "frm": "MD2ABC",
+     "date": "1230/2315",
+     "title": "Antenna question",
+     "size": 812
+    },
+    {
+     "nr": 402,
+     "to": "ALL",
+     "at": "DEU",
+     "frm": "MD3XYZ",
+     "date": "1230/0805",
+     "title": "Meeting on Saturday",
+     "size": 1530
+    },
+    {
+     "nr": 403,
+     "to": "TECH",
+     "at": "EU",
+     "frm": "MD4QRP",
+     "date": "1231/1101",
+     "title": "Contest results",
+     "size": 7120
+    },
+    {
+     "nr": 404,
+     "to": "MD1USR",
+     "at": "MD5TBX",
+     "frm": "MD5DX",
+     "date": "1231/1230",
+     "title": "Re: the TNC",
+     "size": 88
+    },
+    {
+     "nr": 405,
+     "to": "ALL",
+     "at": "DEU",
+     "frm": "MD6NEW",
+     "date": "1231/1400",
+     "title": "Happy new year to all",
+     "size": 512
+    }
+   ]
+  },
+  "fbb": {
+   "source": "invented after the column order of the FBB \"L\" list (Msg# TSLD Size To @BBS From Date/Time Subject)",
+   "box": "MD5FBB",
+   "cmd": "L",
+   "fmt": "loose",
+   "prompt": "MD1USR de MD5FBB>",
+   "lines": [
+    "",
+    "Msg#  TSLD  Size To     @ BBS   From   Date/Time Subject",
+    "2101   PN    812 MD1USR @MD5FBB MD2ABC 1230/2315 Antenna question",
+    "2102   B$   1530 ALL    @WW     MD3XYZ 1230/0805 Meeting on Saturday",
+    "2103   BF   7120 TECH   @EU     MD4QRP 1231/1101 Contest results",
+    "2104   PY     88 MD1USR @MD5FBB MD5DX  1231/1230 Re: your question",
+    "2105   B$    512 ALL    @WW     MD6NEW 1231/1400 Happy new year to all",
+    ""
+   ],
+   "rows": [
+    {
+     "nr": 2101,
+     "to": "MD1USR",
+     "at": "MD5FBB",
+     "frm": "MD2ABC",
+     "date": "1230/2315",
+     "title": "Antenna question",
+     "size": 812
+    },
+    {
+     "nr": 2102,
+     "to": "ALL",
+     "at": "WW",
+     "frm": "MD3XYZ",
+     "date": "1230/0805",
+     "title": "Meeting on Saturday",
+     "size": 1530
+    },
+    {
+     "nr": 2103,
+     "to": "TECH",
+     "at": "EU",
+     "frm": "MD4QRP",
+     "date": "1231/1101",
+     "title": "Contest results",
+     "size": 7120
+    },
+    {
+     "nr": 2104,
+     "to": "MD1USR",
+     "at": "MD5FBB",
+     "frm": "MD5DX",
+     "date": "1231/1230",
+     "title": "Re: your question",
+     "size": 88
+    },
+    {
+     "nr": 2105,
+     "to": "ALL",
+     "at": "WW",
+     "frm": "MD6NEW",
+     "date": "1231/1400",
+     "title": "Happy new year to all",
+     "size": 512
+    }
+   ]
+  },
+  "openbcm": {
+   "source": "invented after the OpenBCM \"L <board>\" list (numbers per board, Nr From Date Time Bytes Title)",
+   "box": "MD5BCM",
+   "cmd": "L TECH",
+   "fmt": "loose",
+   "prompt": "(TECH) MD1USR de MD5BCM>",
+   "lines": [
+    "",
+    "Board: TECH (3 messages)",
+    " Nr Von     Datum    Zeit  Bytes Titel",
+    "  1 MD2ABC  30.12.26 23:15   812 Firmware update for the node",
+    "  2 MD3XYZ  31.12.26 08:05  1530 New filter for the TNC",
+    "  3 MD4QRP  31.12.26 11:01  7120 Contest software",
+    ""
+   ],
+   "rows": [
+    {
+     "nr": 1,
+     "to": "",
+     "at": "",
+     "frm": "MD2ABC",
+     "date": "30.12.26 23:15",
+     "title": "Firmware update for the node",
+     "size": 812
+    },
+    {
+     "nr": 2,
+     "to": "",
+     "at": "",
+     "frm": "MD3XYZ",
+     "date": "31.12.26 08:05",
+     "title": "New filter for the TNC",
+     "size": 1530
+    },
+    {
+     "nr": 3,
+     "to": "",
+     "at": "",
+     "frm": "MD4QRP",
+     "date": "31.12.26 11:01",
+     "title": "Contest software",
+     "size": 7120
+    }
+   ]
+  },
+  "openbcm_board2": {
+   "source": "as openbcm, a second board with the same numbers (V6: numbers are per board)",
+   "box": "MD5BCM",
+   "cmd": "L ALL",
+   "fmt": "loose",
+   "prompt": "(ALL) MD1USR de MD5BCM>",
+   "lines": [
+    "",
+    "Board: ALL (3 messages)",
+    " Nr Von     Datum    Zeit  Bytes Titel",
+    "  1 MD6NEW  31.12.26 14:00   512 Happy new year to all",
+    "  2 MD5DX   31.12.26 15:30    88 Meeting on Saturday",
+    "  3 MD2ABC  31.12.26 16:45  2048 Lost and found",
+    ""
+   ],
+   "rows": [
+    {
+     "nr": 1,
+     "to": "",
+     "at": "",
+     "frm": "MD6NEW",
+     "date": "31.12.26 14:00",
+     "title": "Happy new year to all",
+     "size": 512
+    },
+    {
+     "nr": 2,
+     "to": "",
+     "at": "",
+     "frm": "MD5DX",
+     "date": "31.12.26 15:30",
+     "title": "Meeting on Saturday",
+     "size": 88
+    },
+    {
+     "nr": 3,
+     "to": "",
+     "at": "",
+     "frm": "MD2ABC",
+     "date": "31.12.26 16:45",
+     "title": "Lost and found",
+     "size": 2048
+    }
+   ]
+  },
+  "bpq": {
+   "source": "invented after the column order of the LinBPQ mail list (Msg# Date Type Len To @BBS From Subject)",
+   "box": "MD5BPQ",
+   "cmd": "L",
+   "fmt": "loose",
+   "prompt": "de MD5BPQ>",
+   "lines": [
+    "",
+    "   301 30-Dec PN     812 MD1USR @MD5BPQ MD2ABC Antenna question",
+    "   302 30-Dec BN    1530 ALL    @WW     MD3XYZ Meeting on Saturday",
+    "   303 31-Dec BN    7120 TECH   @EU     MD4QRP Contest results",
+    "   304 31-Dec PN      88 MD1USR @MD5BPQ MD5DX  Re: your question",
+    ""
+   ],
+   "rows": [
+    {
+     "nr": 301,
+     "to": "MD1USR",
+     "at": "MD5BPQ",
+     "frm": "MD2ABC",
+     "date": "30-Dec",
+     "title": "Antenna question",
+     "size": 812
+    },
+    {
+     "nr": 302,
+     "to": "ALL",
+     "at": "WW",
+     "frm": "MD3XYZ",
+     "date": "30-Dec",
+     "title": "Meeting on Saturday",
+     "size": 1530
+    },
+    {
+     "nr": 303,
+     "to": "TECH",
+     "at": "EU",
+     "frm": "MD4QRP",
+     "date": "31-Dec",
+     "title": "Contest results",
+     "size": 7120
+    },
+    {
+     "nr": 304,
+     "to": "MD1USR",
+     "at": "MD5BPQ",
+     "frm": "MD5DX",
+     "date": "31-Dec",
+     "title": "Re: your question",
+     "size": 88
+    }
+   ]
+  }
+ }
+}

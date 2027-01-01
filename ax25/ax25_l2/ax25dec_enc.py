@@ -922,6 +922,10 @@ class AX25Frame:
                     break
 
         index = 7 * n
+        # DG83-3 (KOORDINATION>CORE-337): the bytes behind the address field as heard. A digi repeats them
+        # byte for byte (only the address is new, H bits): it does not know the modulus of a foreign link, and a
+        # modulo 128 S frame read as modulo 8 lost its second control octet (EAX through the digi hung)
+        self.rx_tail = bytes(raw_data[index:])
         # Dec C-Byte
         try:
             if modulo == 128 and self.data_bytes[index] & 0x03 != 0x03:
@@ -1155,6 +1159,10 @@ class AX25Frame:
                             break
                         nxt.c_bit = True
                     self.encode_ax25frame(digi=True)    # TODO !!! Double encoding ??
+                    tail = self.__dict__.get('rx_tail')
+                    if tail is not None:
+                        # DG83-3: a heard frame goes on as heard behind its (new) address field
+                        self.data_bytes = bytes(self.data_bytes[:7 * (2 + len(self.via_calls))]) + tail
                 return True
         return False
 

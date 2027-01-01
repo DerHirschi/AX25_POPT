@@ -65,6 +65,30 @@ class TestCompare(unittest.TestCase):
             self.assertEqual('leak', iface.compare(cat, {'a query': plain}, {'a query': plain})['a query'][0])
         self.assertEqual('diff', iface.compare(cat, {'a query': plain}, {'a query': star})['a query'][0])
 
+    def test_plain_with_standing(self):
+        """ host masking R83 point 6 (524991df1): netrep.get / bbs.mailsrv_state plain for an admin with standing
+            (a mask there is a difference), '***' without standing (plain there is a leak) - both ways """
+        from gui_compare import masks
+        plain = iface.record(True, '', {'via': [{'host': '198.51.100.7'}], 'bind': '127.0.0.1'})
+        star = iface.record(True, '', {'via': [{'host': '***'}], 'bind': '***'})
+        for name in ('netrep.get', 'bbs.mailsrv_state'):
+            cat = {name: {'local_only': False}}
+            q = f'{name} query'
+            with self.subTest(name=name, standing=True):
+                self.assertEqual('same', iface.compare(cat, {q: plain}, {q: plain}, True)[q][0])
+                self.assertEqual('diff', iface.compare(cat, {q: plain}, {q: star}, True)[q][0])
+            with self.subTest(name=name, standing=False):
+                self.assertEqual('masked', iface.compare(cat, {q: plain}, {q: star}, False)[q][0])
+                self.assertEqual('leak', iface.compare(cat, {q: plain}, {q: plain}, False)[q][0])
+        self.assertTrue(masks.standing('', False))
+        self.assertTrue(masks.standing('admin', False))
+        for role, clear in (('admin', True), ('operator', False), ('viewer', False), ('operator', True)):
+            self.assertFalse(masks.standing(role, clear), (role, clear))
+        # the other listed masks stay masks with standing
+        cat = {'bbs.import_state': {'local_only': False}}
+        q = 'bbs.import_state query'
+        self.assertEqual('leak', iface.compare(cat, {q: plain}, {q: plain}, True)[q][0])
+
     def test_frozen_local_equals_wire(self):
         from types import MappingProxyType
         local = iface.record(True, '', MappingProxyType({0: MappingProxyType({'a': (1, 2)})}))
@@ -88,7 +112,9 @@ class IfaceCase:
         with open(os.path.join(cls.out, 'catalog.json'), encoding='utf-8') as fh:
             cls.cat = json.load(fh)
         cls.local, cls.remote = _load(cls.out, 'local'), _load(cls.out, 'remote')
-        cls.verdicts = iface.compare(cls.cat, cls.local, cls.remote)
+        from gui_compare import masks
+        cls.verdicts = iface.compare(cls.cat, cls.local, cls.remote,
+                                     masks.standing(os.environ.get('GC_ROLE', ''), bool(os.environ.get('GC_CLEAR_NET'))))
         counts = {}
         for key, (verdict, _detail) in cls.verdicts.items():
             counts[verdict] = counts.get(verdict, 0) + 1

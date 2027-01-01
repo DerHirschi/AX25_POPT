@@ -52,8 +52,10 @@ locks on single routes with probation (local only).
 | Tested against | TNN 1.79cb53 (connect through the node, data, disconnect) |
 
 What PoPT supports: setup, data, acknowledgement, choke (busy), disconnect; window negotiation (the smaller
-value of both sides applies); buffering of frames out of order; retries fixed at 3 as in TNN, times derived from
-the measured round-trip time.
+value of both sides applies, 7 bits, in the CONREQ and in the CONACK; a CONREQ with window 0 is not taken, a CONACK
+with window 0 counts as 1 - before CORE-340 the CONACK byte was taken as it came: 20 or 200 open frames, 0 hung
+the circuit until the no-activity timeout); buffering of frames out of order; retries fixed at 3 as in TNN, times
+derived from the measured round-trip time.
 
 PoPT deviations: none in the wire format. Locally, hanging circuits are highlighted in the display.
 
@@ -175,7 +177,9 @@ An L3 payload longer than 256 bytes (for example a NODES or RIF frame; IP datagr
 on NET/ROM routes since R42, see `netrom_popt_deviations.md` 3.6) is sent as several I frames with PID 0x08 of at most 256 bytes. The first segment carries
 `0x80 | n` and the original PID, each following one `n`, where `n` is the number of segments still to come. The
 receiver collects the segments per link until `n` is 0. At most 127 following segments; a larger payload is not
-sent.
+sent. Each following segment must carry exactly the count after the one before (R83, AX83-5); a lost, doubled or
+swapped segment drops the packet, the rest of it is ignored until the next first segment (counter `errors`). Up
+to R83 every following segment was appended: a gap or a copy handed one wrong packet to L3.
 
 ## 9. Compatibility summary
 

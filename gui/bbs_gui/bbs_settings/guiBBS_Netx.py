@@ -4,8 +4,8 @@ partner, opened by the button in the partner tab (no new tab, the main frame nev
 - WP: WP out off / on / auto, interval daily / weekly (for on), the help says that name, QTH and zip of the own users
   go public (SECURITY>BBS-94 KANN 1); asking WP automatically after the first contact, the gap between two requests
   (1-168 h) and 'For all partners' (the ticked state to every configured partner).
-- NETX: the switch and the kinds routes / links, interval weekly / monthly (the kinds only while the switch is on).
-  netx_udb stays hidden while the kind udb is not built.
+- NETX: the switch and the kinds routes / links, interval daily / weekly / monthly (the kinds only while the switch is on).
+  netx_udb since R83 A6 (bbs_netx.md 3.7).
 The NETX switches share data of the station (a warning line: every change is audited, bbs_share_audit - no step-up,
 user 29.12.); the WP group says that WP goes only when entries changed (FBB /U, KOORDINATION>BBS-264). A partner
 whose SID names no NETX software has the NETX group shut with a note, one without a SID yet a note that it works once
@@ -28,12 +28,13 @@ from gui.bbs_gui.bbs_settings.bbs_link import when_done
 from gui.guiMain.ask_again import AskAgain, after_again
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.gui_classes.text_colors import hint_fg
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 WRAP = 400
 
 
 def _when(ts: float) -> str:
-    return time.strftime('%d.%m. %H:%M', time.localtime(ts))
+    return date_fmt.strftime('%d.%m. %H:%M', time.localtime(ts))
 
 
 class BBSNetxDialog(tk.Toplevel):
@@ -55,6 +56,7 @@ class BBSNetxDialog(tk.Toplevel):
         self._netx = tk.BooleanVar(self, value=form['netx'])
         self._routes = tk.BooleanVar(self, value=form['netx_routes'])
         self._links = tk.BooleanVar(self, value=form['netx_links'])
+        self._udb = tk.BooleanVar(self, value=form['netx_udb'])
         self._netx_iv = tk.StringVar(self, value=tr('bbs_netx_' + form['netx_interval']))
         self._note = tk.StringVar(self, value='')
         self._cap = None                # netx_model.capability: None until bbs.netx_state answered
@@ -117,7 +119,8 @@ class BBSNetxDialog(tk.Toplevel):
             .grid(row=3, column=0, columnspan=2, sticky='w', pady=(6, 0))
         ask = ttk.Frame(wp)
         ask.grid(row=4, column=0, columnspan=2, sticky='w', pady=(8, 0))
-        ttk.Checkbutton(ask, text=self._tr('bbs_netx_ask_auto'), variable=self._ask).grid(row=0, column=0, sticky='w')
+        self._ask_box = ttk.Checkbutton(ask, text=self._tr('bbs_netx_ask_auto'), variable=self._ask)
+        self._ask_box.grid(row=0, column=0, sticky='w')
         self._btn_all = ttk.Button(ask, text=self._tr('bbs_netx_ask_all'), command=self.ask_all)
         self._btn_all.grid(row=0, column=1, sticky='w', padx=(8, 0))
         gap = ttk.Frame(wp)
@@ -127,6 +130,23 @@ class BBSNetxDialog(tk.Toplevel):
         self._gap_box = ttk.Spinbox(gap, from_=nm.GAP_LOW, to=nm.GAP_HIGH, increment=1, width=5,
                                     textvariable=self._gap)
         self._gap_box.grid(row=0, column=1, sticky='w', padx=(6, 0))
+        self._ask_off = ttk.Label(wp, text='', foreground=hint_fg(wp), wraplength=WRAP, justify=tk.LEFT)
+        self._ask_off.grid(row=6, column=0, columnspan=2, sticky='w', pady=(2, 0))
+        self._ask_off.grid_remove()             # R83 F5: only while the box key wp_ask is off
+
+    def show_ask_switch(self, on):
+        """ R83 F5 (bbs_netx.md 3.11.2): the box key wp_ask off - the automatic query and its gap grey with the
+            hint (the stored values stay as they are); None (no answer): as they are """
+        if on is None:
+            return
+        state = ['!disabled'] if on else ['disabled']
+        for widget in (self._ask_box, self._btn_all, self._gap_box):
+            widget.state(state)
+        if on:
+            self._ask_off.grid_remove()
+        else:
+            self._ask_off.configure(text=self._tr('bw_wp_off'))
+            self._ask_off.grid()
 
     def _build_netx(self, page):
         nx = ttk.LabelFrame(page, text=self._tr('bbs_netx_grp_netx'), padding=6)
@@ -134,10 +154,13 @@ class BBSNetxDialog(tk.Toplevel):
         self._chk_netx = ttk.Checkbutton(nx, text=self._tr('bbs_netx_netx'), variable=self._netx,
                                          command=self._netx_changed)
         self._chk_netx.grid(row=0, column=0, columnspan=2, sticky='w')
+        # R83 A6: routes and links side by side, the user data (udb, 3.7) below - the group keeps its height
         self._chk_routes = ttk.Checkbutton(nx, text=self._tr('bbs_netx_routes'), variable=self._routes)
-        self._chk_routes.grid(row=1, column=0, columnspan=2, sticky='w', padx=(16, 0), pady=(4, 0))
+        self._chk_routes.grid(row=1, column=0, sticky='w', padx=(16, 0), pady=(4, 0))
         self._chk_links = ttk.Checkbutton(nx, text=self._tr('bbs_netx_links'), variable=self._links)
-        self._chk_links.grid(row=2, column=0, columnspan=2, sticky='w', padx=(16, 0), pady=(2, 0))
+        self._chk_links.grid(row=1, column=1, sticky='w', padx=(8, 0), pady=(4, 0))
+        self._chk_udb = ttk.Checkbutton(nx, text=self._tr('bbs_netx_udb'), variable=self._udb)
+        self._chk_udb.grid(row=2, column=0, columnspan=2, sticky='w', padx=(16, 0), pady=(2, 0))
         ttk.Label(nx, text=self._tr('bbs_netx_interval') + ':').grid(row=3, column=0, sticky='w', padx=(16, 0),
                                                                       pady=(6, 0))
         self._netx_ivs = {self._tr('bbs_netx_' + v): v for v in nm.NETX_INTERVALS}
@@ -161,7 +184,7 @@ class BBSNetxDialog(tk.Toplevel):
         self._send_hint_lbl = ttk.Label(send, textvariable=self._send_hint, foreground=hint_fg(nx),
                                         wraplength=WRAP - 120, justify=tk.LEFT)
         self._send_hint_lbl.grid(row=0, column=1, sticky='w', padx=(8, 0))
-        for var in (self._routes, self._links, self._netx_iv):
+        for var in (self._routes, self._links, self._udb, self._netx_iv):
             var.trace_add('write', lambda *_a: self._update_send())
 
     def _mode_changed(self):
@@ -172,7 +195,7 @@ class BBSNetxDialog(tk.Toplevel):
         shut = self._cap == nm.NOT_CAPABLE
         self._chk_netx.state(['disabled'] if shut else ['!disabled'])
         on = nm.netx_sub_active(self.form_now()) and not shut
-        for widget in (self._chk_routes, self._chk_links):
+        for widget in (self._chk_routes, self._chk_links, self._chk_udb):
             widget.state(['!disabled'] if on else ['disabled'])
         self._netx_combo.configure(state='readonly' if on else 'disabled')
         self._update_send()
@@ -209,6 +232,8 @@ class BBSNetxDialog(tk.Toplevel):
         self._cap_text.set(self._tr(nm.CAP_HINT[self._cap]) if self._cap in nm.CAP_HINT else '')
         self._entry_state = nm.partner_state(state, self._call)
         self._send_text.set('\n'.join(nm.send_lines(self._entry_state, self._tr, _when)))
+        box = (state or {}).get('box') if isinstance(state, dict) else None
+        self.show_ask_switch((box.get('wp_ask') is True) if isinstance(box, dict) and 'wp_ask' in box else None)
         self._netx_changed()
 
     def busy(self) -> bool:
@@ -274,8 +299,8 @@ class BBSNetxDialog(tk.Toplevel):
                 'wp_out_interval': self._intervals.get(self._interval.get(), nm.WP_INTERVALS[0]),
                 'wp_ask_auto': bool(self._ask.get()), 'wp_ask_gap_h': self._gap_value(),
                 'netx': bool(self._netx.get()), 'netx_routes': bool(self._routes.get()),
-                'netx_links': bool(self._links.get()),
-                'netx_interval': self._netx_ivs.get(self._netx_iv.get(), nm.NETX_INTERVALS[0])}
+                'netx_links': bool(self._links.get()), 'netx_udb': bool(self._udb.get()),
+                'netx_interval': self._netx_ivs.get(self._netx_iv.get(), nm.NETX_INTERVAL_FACTORY)}
 
     def ask_all(self):
         """ 'For all partners': the ticked state to every configured partner of the window config (OK keeps it,

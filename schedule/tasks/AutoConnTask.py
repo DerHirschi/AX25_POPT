@@ -7,6 +7,7 @@ from cfg.constant import SERVICE_CH_START, TASK_TYP_FWD
 from cfg.logger_config import logger, BBS_LOG
 from cfg.popt_config import POPT_CFG
 from cli import NoneCLI
+from fnc.line_end import to_cr
 
 
 # KOORDINATION>BBS-84: answers of a node that say a connect script step will not come off. The TNN/BPQ forms are
@@ -41,7 +42,7 @@ class ScriptCLI(NoneCLI):
         return super().cli_exec(inp)
 
     def _script_watch(self, data: bytes):
-        buf = (getattr(self, '_script_buf', b'') + data).replace(b'\r\n', b'\r').replace(b'\n', b'\r')
+        buf = to_cr(getattr(self, '_script_buf', b'') + data)
         *lines, rest = buf.split(b'\r')
         self._script_buf = rest[-SCRIPT_LINE_MAX:]
         for line in lines + ([rest] if is_script_fail(rest) else []):

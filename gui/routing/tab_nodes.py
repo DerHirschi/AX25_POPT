@@ -11,7 +11,7 @@ from gui.gui_classes.row_menu_model import call_from_shown
 from gui.gui_classes.guiCL_tooltip import CellTip, Tooltip
 from gui.routing import locks_model
 from gui.routing.topology import ways_count
-from gui.routing.node_menu import l4_stations
+from gui.routing.node_menu import l4_stations, table_calls
 
 NODE_COLUMNS = [
     ('node', 'rt_col_alias_call', 150),
@@ -80,8 +80,10 @@ class NodesTab(ttk.Frame):
         self.nodes.tree.bind('<<TreeviewSelect>>', lambda _e: self._show_routes())
         self.nodes.row_menu([('action', 'rt_btn_check_route', self._check_route),
                              ('action', 'rt_btn_trace', lambda _c: self._trace()),
-                             ('action', 'rt_btn_l4_connect', lambda _c: self._connect()), ('sep',),
-                             ('copy', 'rm_copy_call', 'node', call_from_shown), ('copy_rows', 'rm_copy_rows')])
+                             ('action', 'rt_btn_l4_connect', lambda _c: self._connect()), ('sep',)] +
+                            table_calls(window, self.nodes, 'node', 'port') +
+                            [('sep',), ('copy', 'rm_copy_call', 'node', call_from_shown),
+                             ('copy_rows', 'rm_copy_rows')])
         self._snap = {}
         self.dirty = False
 

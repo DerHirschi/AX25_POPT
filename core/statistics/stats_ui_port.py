@@ -18,6 +18,12 @@ GUI-2>KOORDINATION-118): what the statistics window and the route audit window r
                                                             the answer has 'more': {offset, total} (ask again with
                                                             offset), a table also rows_total; nothing to cut and
                                                             still too big: a clean refusal. Local: everything
+                                                            R83 point 6: the providers give hosts plain; a net
+                                                            client without standing (admin on TLS / loopback,
+                                                            net_mask.plain_ok) gets the address columns of a
+                                                            table (column id 'host', leaks.ADDR_KEY) as '***',
+                                                            an event's 'host' argument through the answer's
+                                                            redaction
     command stats.port_reset                      admin     clears the port statistics of the MH (PortStat_reset)
     command stats.audit_export_restart            admin     restarts the audit file export after its settings
                                                             changed (slow: stopping waits up to 2 s)
@@ -46,7 +52,7 @@ ARGS = {'series': {'query'}, 'table': {'table_id', 'start', 'end', 'entity_ids',
         'kpis': {'start', 'end', 'public_only'}, 'events': {'start', 'end', 'kinds', 'public_only'},
         'entities': {'entity_type', 'start', 'end'}, 'snapshot': set(), 'audit': {'start', 'end'},
         'routes': {'start', 'end', 'filters'}, 'route_detail': {'route_id', 'start', 'end'},
-        'conditions': {'public_only'}, 'suggestions': {'force', 'with_hidden', 'rev'}}
+        'conditions': {'public_only'}, 'suggestions': {'force', 'with_hidden', 'with_resolved', 'rev'}}
 QUERY_KEYS = ('metric_ids', 'start', 'end', 'resolution', 'entity_ids')
 READY_EVENT = 'stats_ready'
 DEPTH_MAX = 12
@@ -258,6 +264,38 @@ def net_cut(value, offset=0, size=None):
     return shown, ({'offset': end, 'total': total} if end < total else None)
 
 
+def host_columns(core, provider: str, table_id) -> list:
+    """ indexes of the address columns of a table (column id an address key: 'host'), from the provider's
+    TableDef; [] for a table it does not declare """
+    from core.ui_port.leaks import ADDR_KEY
+    describe = getattr(_hub(core), 'describe', None)
+    desc = (describe(provider) if callable(describe) else None) or {}
+    for tdef in desc.get('tables') or []:
+        if isinstance(tdef, dict) and tdef.get('id') == table_id:
+            return [i for i, col in enumerate(tdef.get('columns') or [])
+                    if isinstance(col, dict) and ADDR_KEY.search(str(col.get('id') or ''))]
+    return []
+
+
+def mask_columns(plain, cols):
+    """ a plain table with the cells of cols '***' (an empty cell stays empty: 'no host'); new containers,
+    the memo's plain stays as it is """
+    if not cols or not isinstance(plain, dict) or not isinstance(plain.get('rows'), list):
+        return plain
+    from core.ui_port.leaks import REDACTED
+
+    def row_of(row):
+        if not isinstance(row, list):
+            return row
+        return [REDACTED if i in cols and cell not in (None, '') else cell for i, cell in enumerate(row)]
+    return dict(plain, rows=[row_of(r) for r in plain['rows']])
+
+
+def _plain_ok(core, client) -> bool:
+    from core.security.net_mask import plain_ok
+    return plain_ok(core, client)
+
+
 def _net_rows(value):
     """ the first part of net_cut (route audit window, TW-P147-5/-8) """
     return net_cut(value)[0]
@@ -305,6 +343,10 @@ def _cached(core, kind, provider, args, max_age, offset=0, client=None):
     if value is None or not _from_net(core, client):
         return {'value': plain_of(value), 'pending': bool(pending)}
     plain, size = plain_sized(value)
+    if kind == 'table' and not _plain_ok(core, client):        # point 6: hosts '***' without standing
+        cols = host_columns(core, provider, hargs.get('table_id'))
+        if cols:
+            plain, size = mask_columns(plain, cols), None
     if kind == 'series' and size > net_fit() and getattr(hargs.get('query'), 'resolution', '') != 'day':
         plain, size, waiting = _coarser(kind, provider, hargs, plain, core, float(max_age))
         if waiting:                         # the coarser one is on its way: stats_ready follows, ask again

@@ -18,6 +18,7 @@ from core.routing.config import get_node_stations, get_own_calls, resolve_node_c
     LOCAL_LINK_TYPES, AUTO_LIMITS, BEACON_LIMITS, get_station_ports, normalize_auto_cfg, getNew_link_cfg, \
     normalize_beacon_cfg
 from core.routing.config import CTEXT_HOLD_MAX, ctext_hold_default
+from core.routing.config import getNew_axip_share_cfg, normalize_axip_share_cfg
 from core.routing.config_check import validate, has_errors, merge_configs, ERROR
 import core.routing.param_doc as param_doc   # R78 arch_s2: the allowed form (as gui/routing/param_tips)
 from core.routing.constants import PARAM_LIMITS
@@ -37,10 +38,12 @@ from gui.routing import param_tips as pt
 from gui.routing import share_model as sm
 from gui.routing import reach_model, stab_model
 from gui.routing import ip_servers_model as ism
+from gui.gui_classes.guiCL_wrap import follow_wrap
 
 # (key, string key); TNN PARMS number in the text
 WRAP_PARAM = 285           # px: long parameter names wrap (FR/ES/PT/UK with wider fonts, all-language fit test);
                            # GUI-2-139: 15 px less, the PoPT box beside it needs them (WRAP_POPT, vps EN/CZ)
+PARAM_CUT = 24             # px: the parameter names are that much narrower than their wrap (see _param_label)
 WRAP_AUTO = 460            # px: hints below the autorouting filter; 380 cost RU a line too many (PRIO 124 fit)
 WRAP_POPT = 250            # px: the PoPT box sits beside the TNN box; PL/RU with 10 % wider fonts were 19 px too wide
                            # on vps (DejaVu Sans) after the L4 parameters joined it (R41 NR-F1, R42 fit check);
@@ -115,6 +118,97 @@ def _port_no(pid):
     except (TypeError, ValueError):
         return None
 
+CHECK_ROOM_AUTO = WRAP_AUTO - 24  # px: text of a check box in the autorouting filter (box + gap beside it): as wide as
+                                  # the hints under it; longer (DE locks, wider fonts on pi2/vps: 10-27 px) gets …
+LIMIT_LABEL_ROOM = 260     # px: a limit label of the autorouting filter ('max. Entfernung (km, 0 = ohne Grenze)': RU
+                           # 359 px made the page 66 px too wide on vps); longer gets …, the tooltip has it whole
+AUTO_NOTE_WRAP = 320            # px: the note below the Autorouting ports (beside a port: 102 px too wide at 1280)
+MASK = '***'                    # leaks.REDACTED: the core's mark for a value it does not send (GCV-2)
+MASKABLE = {'ip': 'ip', 'axip_share': 'share'}          # routing sections the net may get masked -> their page
+MASK_TITLES = {'ip': 'rt_cfg_ip', 'axip_share': 'rt_cfg_axip_share'}
+MASK_DEFAULTS = {'ip': getNew_ip_cfg, 'axip_share': getNew_axip_share_cfg}
+
+
+def has_mask(value) -> bool:
+    """ GCV-2: the core's mark anywhere in value """
+    if isinstance(value, str):
+        return value == MASK
+    if isinstance(value, dict):
+        return any(has_mask(v) for v in value.values())
+    if isinstance(value, (list, tuple)):
+        return any(has_mask(v) for v in value)
+    return False
+
+
+def shown_ip(value) -> dict:
+    """ GCV-2: the IP section as the core sent it, for the locked page only - every entry kept, a masked address
+    shown as '***' (routes and ARP entries numbered: a row each), the rest as sent, missing keys as the factory """
+    out = getNew_ip_cfg()
+    for key, val in value.items():
+        if key in out and isinstance(val, type(out[key])):
+            out[key] = val                                  # my_ip '***' too: shown as masked, not as unset
+        elif key == 'allowed_nets' and val == MASK:
+            out[key] = [MASK]
+    route0 = dict(dest='', bits=32, iface='NETROM', gateway='', metric=0, dynamic=False)
+    arp0 = dict(ip='', iface='NETROM', call='', digis=[], mode=0, publish=False)
+    out['routes'] = [dict(route0, **r) for r in out['routes'] if isinstance(r, dict)]
+    out['arp'] = [dict(arp0, **a) for a in out['arp'] if isinstance(a, dict)]
+    for n, entry in enumerate(out['routes'] + out['arp'], 1):
+        for field in ('dest', 'ip'):
+            if entry.get(field) == MASK:
+                entry[field] = f'{MASK} {n}'
+    for entry in out['arp']:
+        if not isinstance(entry.get('mode'), int) or not 0 <= entry['mode'] <= 2:
+            entry['mode'] = 0
+        if not isinstance(entry.get('digis'), list):
+            entry['digis'] = []
+    out['kernel'] = dict(getNew_ip_cfg()['kernel'], **out['kernel'])
+    return out
+
+
+def unmasked(value):
+    """ value without the core's marks: a masked field empty, a masked list element dropped (shown only) """
+    if isinstance(value, dict):
+        return {k: ('' if v == MASK else unmasked(v)) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [unmasked(v) for v in value if v != MASK]
+    return value
+
+
+def lock_tree(widget, locked: bool):
+    """ GCV-2: every input of a page greyed (or free again); labels and frames have no state """
+    for child in widget.winfo_children():
+        try:
+            if hasattr(child, 'state') and child.winfo_class().startswith('T') and child.winfo_class() not in (
+                    'TFrame', 'TLabelframe', 'TLabel', 'TNotebook'):
+                child.state(['disabled'] if locked else ['!disabled'])
+            elif child.winfo_class() in ('Listbox', 'Entry', 'Text', 'Spinbox', 'Checkbutton', 'Button'):
+                child.configure(state=tk.DISABLED if locked else tk.NORMAL)
+        except tk.TclError:
+            pass                        # a widget without that state
+        lock_tree(child, locked)
+
+
+def capped_text(box, text: str, key: str, room: int = 0):
+    """ the text of a check box or label of the autorouting filter cut with … to room px (default
+    CHECK_ROOM_AUTO; a ttk check box cannot wrap, a wrapped label made the page too high); cut, its tooltip
+    starts with the whole text, then the parameter reference (param_tip) """
+    import tkinter.font as tkfont
+    font = tkfont.nametofont('TkDefaultFont')
+    room = room or CHECK_ROOM_AUTO
+    shown = text
+    if font.measure(text) > room:
+        while shown and font.measure(shown + '…') > room:
+            shown = shown[:-1]
+        shown = shown.rstrip() + '…'
+    box.configure(text=shown)
+    box.full_text = text
+    if shown == text:
+        param_tip(key, box)
+        return
+    Tooltip(box, lambda: '\n'.join(t for t in (text, pt.tip(key, POPT_CFG.get_guiCFG_language())) if t))
+
+
 class ConfigTab(ttk.Frame):
     parts = ('peers', 'auto')           # automatic links are listed with the configured ones
 
@@ -126,6 +220,7 @@ class ConfigTab(ttk.Frame):
         s = self._getTabStr
         self._base = self._mcfg.get_routing_cfg()
         self._cfg = copy.deepcopy(self._base)
+        self._unmask()                      # GCV-2: before the pages read the sections
         self._audit_base = am.load(self._mcfg)     # route audit thresholds (own config key, NETROM-92)
         self._dirty = False
         self._loading = False
@@ -307,15 +402,30 @@ class ConfigTab(ttk.Frame):
         s = self._getTabStr
         for row, (key, text_key) in enumerate(params):
             low, high = PARAM_LIMITS[key]
-            label = ttk.Label(box, text=s(text_key), wraplength=wrap, justify=tk.LEFT)
+            label = ttk.Label(box, wraplength=wrap, justify=tk.LEFT)
             label.grid(row=row, column=0, sticky='w', padx=(2, 2))
             var = tk.StringVar(self)
             trace_owned(self, var, 'write', lambda *_a: self._mark())
             spin = ttk.Spinbox(box, from_=low, to=high, textvariable=var, width=7)
             spin.grid(row=row, column=1, padx=4)
             ttk.Label(box, text=f'{low}…{high}').grid(row=row, column=2, sticky='w')
-            param_tip(pt.param_key(key), label, spin)
+            self._param_label(label, s(text_key), pt.param_key(key), wrap)
+            param_tip(pt.param_key(key), spin)
             self._params[key] = var
+
+    @staticmethod
+    def _param_label(label, text: str, key: str, wrap: int):
+        """ R83 fit (KOORDINATION>GUI-2-195, vps/pi2 RU/FR +10 %: the parameter page 1-14 px too wide): a name of
+        one line is cut with … at wrap - PARAM_CUT px (its tooltip has it whole), a longer one wraps there as before
+        (a wrap for the one-line names cost RU height, which has none left) """
+        import tkinter.font as tkfont
+        room = wrap - PARAM_CUT
+        width = tkfont.nametofont('TkDefaultFont').measure(text)
+        if width <= room or width > wrap:
+            label.configure(text=text, wraplength=room if width > wrap else wrap)
+            param_tip(key, label)
+        else:
+            capped_text(label, text, key, room)
 
     def _build_audit(self, frame):
         """Route audit thresholds (NETROM-92): connect paths left, NET/ROM and APRS beacons right."""
@@ -416,6 +526,7 @@ class ConfigTab(ttk.Frame):
         # third column PT/RU with 10 % wider fonts were 11 px too wide at 1280x720)
         allow = ttk.LabelFrame(frame, text=s('rt_share_box_allow'), padding=6)
         allow.grid(row=2, column=0, sticky='nw', padx=4, pady=4)
+        self._share_allow_box = allow           # GCV-2: locked alone when the core masks the addresses
         self._share_allow = tk.Listbox(allow, height=5, width=26, exportselection=False)
         self._share_allow.grid(row=0, column=0, columnspan=2, sticky='we')
         self._share_addr = tk.StringVar(self)
@@ -469,7 +580,7 @@ class ConfigTab(ttk.Frame):
     def _build_beacon(self, frame):
         """Status beacon (like TNN Statusbake): interval and the radio ports it goes out on."""
         s = self._getTabStr
-        box = ttk.LabelFrame(frame, text=s('rt_cfg_beacon'), padding=(6, 2))     # GUI-2-139: the right column
+        box = ttk.LabelFrame(frame, text=s('rt_cfg_beacon'), padding=(6, 0))     # GUI-2-139: the right column
         box.grid(row=0, column=1, sticky='nw', padx=4, pady=(4, 0))                # was 16 px too high (RU)
         # the hint behind ⓘ (user 22.12.: the page fits 1280x720 with wider fonts, no scroll bar)
         _default, low, high = BEACON_LIMITS['status_interval']
@@ -482,9 +593,8 @@ class ConfigTab(ttk.Frame):
         ttk.Label(box, text=f'{low}…{high}').grid(row=1, column=2, sticky='w')
         param_tip(pt.BEACON_INTERVAL, label, spin)
         ports = ttk.Label(box, text=s('rt_beacon_ports'))
-        ports.grid(row=2, column=0, columnspan=2, sticky='w', pady=(6, 1))
         # the hint behind ⓘ, in a column that is there anyway (user 22.12.: fits 1280x720 with wider fonts)
-        info_icon(box, s('rt_hint_beacon')).grid(row=2, column=2, sticky='e', pady=(6, 1))
+        self._beacon_head = (ports, info_icon(box, s('rt_hint_beacon')))      # gridded with the port rows
         param_tip(pt.BEACON_PORTS, ports)
         self._beacon_box = box
         self._draw_beacon_ports()
@@ -502,15 +612,29 @@ class ConfigTab(ttk.Frame):
             # ports at once (P176 compares the widget paths)
             made.append(ttk.Label(box, text=s('rt_auto_no_ports'), name='no_ports'))
             made[-1].grid(row=3, column=0, columnspan=3, sticky='w')
+        # GCV-2 fit: from 3 ports two a row - one a row, 4 ports made the page 20 px too high (1280x720, +10 %)
+        per_row = 2 if len(choices) > 2 else 1
+        label, info = self._beacon_head
+        # over the interval label and its box: alone in column 0 the long FR text made the page too wide
+        head_y = (6, 1) if per_row == 1 else (1, 0)     # two a row: the head row tight (RU, awthemes 12 px high)
+        label.grid(row=2, column=0, columnspan=2, sticky='w', pady=head_y)
+        if per_row == 1:
+            info.grid(row=2, column=2, sticky='e', pady=head_y)
+        else:                               # two a row: 'METRIC' once above each column, not beside every box
+            info.grid(row=2, column=3, sticky='w', padx=(8, 0), pady=head_y)
+            for col in (2, 5):
+                made.append(ttk.Label(box, text='METRIC'))
+                made[-1].grid(row=2, column=col, sticky='w', pady=head_y)
         for index, (port_id, (name, typ)) in enumerate(choices):
+            row, col = 3 + index // per_row, 3 * (index % per_row)
             var = tk.BooleanVar(self)
             check = ttk.Checkbutton(box, text=f'{port_id}: {name} ({typ})', variable=var, command=self._mark)
-            check.grid(row=3 + index, column=0, columnspan=2, sticky='w')
+            check.grid(row=row, column=col, columnspan=2, sticky='w', padx=(8, 0) if col else 0)
             param_tip(pt.BEACON_PORTS, check)
             self._beacon_ports[port_id] = var
             metric = tk.BooleanVar(self)
-            check2 = ttk.Checkbutton(box, text='METRIC', variable=metric, command=self._mark)
-            check2.grid(row=3 + index, column=2, sticky='w')
+            check2 = ttk.Checkbutton(box, text='METRIC' if per_row == 1 else '', variable=metric, command=self._mark)
+            check2.grid(row=row, column=col + 2, sticky='w')
             param_tip(pt.BEACON_METRIC, check2)
             self._metric_ports[port_id] = metric
             made += [check, check2]
@@ -728,8 +852,7 @@ class ConfigTab(ttk.Frame):
         Tooltip(nets, s('rt_tip_ip_allowed_nets'))
         self._srv_warn = ttk.Label(box, text=s('rt_ip_servers_warn'), foreground=palette(self)['down'],
                                    wraplength=WRAP_SERVERS, justify=tk.LEFT)
-        box.bind('<Configure>', lambda e: self._srv_warn.configure(wraplength=max(WRAP_SERVERS, e.width - 12)),
-                 add='+')
+        follow_wrap(box, (self._srv_warn,), lambda w: max(WRAP_SERVERS, w - 12))
         self._srv_warn.grid(row=row + 1, column=0, columnspan=span + 1, sticky='w', pady=(2, 0))
 
     def _collect_ip_servers(self) -> tuple:
@@ -757,7 +880,7 @@ class ConfigTab(ttk.Frame):
         param_tip(pt.auto_key('enabled'), main)
         hint = ttk.Label(frame, text=s('rt_hint_auto'), wraplength=760, justify=tk.LEFT)
         hint.pack(fill=tk.X, anchor='w', padx=8, pady=(2, 2))
-        hint.bind('<Configure>', lambda e: hint.configure(wraplength=max(400, e.width - 4)), add='+')
+        follow_wrap(hint, (hint,), lambda w: max(400, w - 4))
         row = ttk.Frame(frame)
         row.pack(fill=tk.X, anchor='nw', padx=4)
         ports = ttk.LabelFrame(row, text=s('rt_auto_ports'), padding=6)
@@ -772,31 +895,38 @@ class ConfigTab(ttk.Frame):
         self._drop_port_widgets('auto')
         for widget in ports.winfo_children():
             widget.destroy()
-        self._auto_modes = {}           # port_id -> (combobox, note label)
+        self._auto_modes = {}           # port_id -> (combobox, port label: ' *' when the node call is not on it)
         self._auto_holds = {}           # port_id -> StringVar of the C-Text hold ('' = by the port)
         modes = mode_texts(s)
         choices = sorted(self._win.port_choices().items())
         if not choices:
             ttk.Label(ports, text=s('rt_auto_no_ports'), name='no_ports').grid(row=0, column=0, sticky='w')  # PRP-136
         else:
-            ttk.Label(ports, text=s('rt_auto_ctext_hold')).grid(row=0, column=3, columnspan=2, sticky='w')
-        for index, (port_id, (name, typ)) in enumerate(choices, start=1):
-            ttk.Label(ports, text=f'{port_id}: {name} ({typ})').grid(row=index, column=0, sticky='w', pady=1)
-            box = ttk.Combobox(ports, state='readonly', width=14, values=modes)
+            ttk.Label(ports, text=s('rt_auto_ctext_hold')).grid(row=0, column=2, columnspan=2, sticky='w')
+        for number, (port_id, (name, typ)) in enumerate(choices):
+            index = number + 1
+            # GCV-2 fit: the note 'node call not on this port' once below the ports, a port marked with ' *' -
+            # a note beside each port made the page too wide, one below each too high (4 ports, +10 % fonts)
+            label = ttk.Label(ports, text=f'{port_id}: {name} ({typ})')
+            label.grid(row=index, column=0, sticky='w', pady=1)
+            # 12: the longest mode text has 11 characters ('THENET (N-)'); 14 made ES 6 px too wide (awthemes)
+            box = ttk.Combobox(ports, state='readonly', width=12, values=modes)
             box.grid(row=index, column=1, padx=6)
             box.bind('<<ComboboxSelected>>', lambda _e: (self._mark(), self._update_auto_ports()))
             param_tip(pt.AUTO_PORT, box)
-            note = ttk.Label(ports, text='')
-            note.grid(row=index, column=2, sticky='w')
-            self._auto_modes[port_id] = (box, note)
+            self._auto_modes[port_id] = (box, label)
             hold = tk.StringVar(self)
             trace_owned(self, hold, 'write', lambda *_a: self._mark())
             spin = ttk.Spinbox(ports, from_=0, to=CTEXT_HOLD_MAX, textvariable=hold, width=4)
-            spin.grid(row=index, column=3, padx=(6, 2))
+            spin.grid(row=index, column=2, padx=(6, 2))
             std = ctext_hold_default(self._mcfg.get_port_CFG_fm_id(port_id) or {})
-            ttk.Label(ports, text=s('rt_auto_ctext_hold_std').format(std)).grid(row=index, column=4, sticky='w')
+            ttk.Label(ports, text=s('rt_auto_ctext_hold_std').format(std)).grid(row=index, column=3, sticky='w')
             param_tip(pt.AUTO_HOLD, spin)
             self._auto_holds[port_id] = hold
+        # named: Tk's automatic names of the rows stay those of a tab that had the ports at once (PRP-136, P176)
+        self._auto_note = ttk.Label(ports, text='', wraplength=AUTO_NOTE_WRAP, justify=tk.LEFT, name='auto_note')
+        self._auto_note.grid(row=len(choices) + 1, column=0, columnspan=4, sticky='w', pady=(2, 0))
+        self._auto_note.grid_remove()       # shown while a port is marked (_update_auto_ports)
 
     def _build_auto_rest(self, row):
         s = self._getTabStr
@@ -808,25 +938,26 @@ class ConfigTab(ttk.Frame):
         self._auto_vals = {}
         for index, key in enumerate(('max_km', 'max_links', 'idle_min')):
             _default, low, high = AUTO_LIMITS[key]
-            label = ttk.Label(limits, text=s(f'rt_auto_{key}'))
+            label = ttk.Label(limits)
             label.grid(row=index, column=0, sticky='w')
             var = tk.StringVar(self)
             trace_owned(self, var, 'write', lambda *_a: self._mark())
             spin = ttk.Spinbox(limits, from_=low, to=high, textvariable=var, width=7)
             spin.grid(row=index, column=1, padx=4)
-            param_tip(pt.auto_key(key), label, spin)
+            capped_text(label, s(f'rt_auto_{key}'), pt.auto_key(key), LIMIT_LABEL_ROOM)
+            param_tip(pt.auto_key(key), spin)
             ttk.Label(limits, text=f'{low}…{high}').grid(row=index, column=2, sticky='w')
             self._auto_vals[key] = var
         self._auto_unknown = tk.BooleanVar(self)
-        unknown = ttk.Checkbutton(limits, text=s('rt_auto_unknown'), variable=self._auto_unknown, command=self._mark)
+        unknown = ttk.Checkbutton(limits, variable=self._auto_unknown, command=self._mark)
         unknown.grid(row=3, column=0, columnspan=3, sticky='w', pady=(2, 0))
-        param_tip(pt.auto_key('unknown'), unknown)
+        capped_text(unknown, s('rt_auto_unknown'), pt.auto_key('unknown'))
         self._auto_locks = {}           # lock_export / lock_transit -> BooleanVar
         for index, key in enumerate(('lock_export', 'lock_transit')):
             var = tk.BooleanVar(self)
-            lock = ttk.Checkbutton(limits, text=s(f'rt_auto_{key}'), variable=var, command=self._mark)
+            lock = ttk.Checkbutton(limits, variable=var, command=self._mark)
             lock.grid(row=4 + index, column=0, columnspan=3, sticky='w')
-            param_tip(pt.auto_key(key), lock)
+            capped_text(lock, s(f'rt_auto_{key}'), pt.auto_key(key))
             self._auto_locks[key] = var
         ttk.Label(limits, text=s('rt_auto_lock_hint'), wraplength=WRAP_AUTO,
                   justify=tk.LEFT).grid(row=6, column=0, columnspan=3, sticky='w', pady=(2, 0))
@@ -844,14 +975,24 @@ class ConfigTab(ttk.Frame):
         changeable (to switch it off) and is marked."""
         s = self._getTabStr
         node_ports = set(get_station_ports(self._mcfg, self._node_call.get()))
-        for port_id, (box, note) in self._auto_modes.items():
+        marked = False
+        for port_id, (box, label) in self._auto_modes.items():
             mode = box.current()
+            text = label.cget('text').rstrip(' *')
             if port_id in node_ports:
                 box.state(['!disabled'])
-                note.configure(text='')
+                label.configure(text=text)
             else:
                 box.state(['!disabled'] if mode > 0 else ['disabled'])
-                note.configure(text=s('rt_auto_port_not_node'))
+                label.configure(text=f'{text} *')
+                marked = True
+        note = getattr(self, '_auto_note', None)
+        if note is not None:
+            note.configure(text=f"* {s('rt_auto_port_not_node')}" if marked else '')
+            if marked:
+                note.grid()
+            else:
+                note.grid_remove()
 
     def _fill_auto(self):
         auto = normalize_auto_cfg(self._cfg.get('auto', {}))
@@ -869,7 +1010,43 @@ class ConfigTab(ttk.Frame):
         self._update_auto_ports()
 
     # ================================================================ fill / collect
+    def _unmask(self):
+        """ GCV-2 (Testwache, KOORDINATION>GUI-322, remote GUI): the core masks addresses of the routing area
+        (leaks, routing place rule): axip_share.allow, the address fields of ip - or a whole section ('***', an older
+        core). Shown as stored they read like factory values or no entries, and a save would carry them. A section
+        with a mask is locked (ip: any address masked), the allowed addresses alone when only they are masked; the
+        draft carries what the core sent back there (the core keeps what is stored). Shown meanwhile: the rest of
+        the section as sent, the masked fields empty, greyed. """
+        self._masked = {key for key in MASKABLE
+                        if key == 'ip' and (has_mask(self._cfg.get(key)) or has_mask(self._base.get(key)))
+                        or self._cfg.get(key) == MASK or self._base.get(key) == MASK}
+        share = self._cfg.get('axip_share')
+        self._allow_masked = 'axip_share' not in self._masked and isinstance(share, dict) and (
+            share.get('allow') == MASK or (self._base.get('axip_share') or {}).get('allow') == MASK)
+        if self._allow_masked:
+            self._cfg['axip_share'] = dict(share, allow=[])
+        for key in self._masked:
+            value = self._cfg.get(key)
+            self._cfg[key] = (shown_ip(value) if key == 'ip' else normalize_axip_share_cfg(
+                unmasked(value))) if isinstance(value, dict) else MASK_DEFAULTS[key]()
+        if not hasattr(self, '_pages'):     # __init__: the pages come later, _fill_all locks them
+            return
+        locked = getattr(self, '_locked_pages', set())
+        wanted = {MASKABLE[key] for key in self._masked} | ({'share_allow'} if self._allow_masked else set())
+        widgets = dict({page: self._pages[page] for page in MASKABLE.values()}, share_allow=self._share_allow_box)
+        for name, widget in widgets.items():
+            if (name in wanted) != (name in locked):    # only what this locked is freed again
+                lock_tree(widget, name in wanted)
+                locked ^= {name}
+        self._locked_pages = locked
+        titles = [self._getTabStr(MASK_TITLES[k]) for k in sorted(self._masked)]
+        if self._allow_masked:
+            titles.append(self._getTabStr('rt_share_box_allow'))
+        if titles:
+            self._state.configure(text=self._getTabStr('rt_cfg_masked').format(parts=', '.join(titles)))
+
     def _fill_all(self):
+        self._unmask()
         self._loading = True
         cfg = self._cfg
         ip_cfg = cfg.get('ip') or getNew_ip_cfg()
@@ -1041,6 +1218,10 @@ class ConfigTab(ttk.Frame):
                                                      for pid, (box, _n) in self._auto_modes.items()}, values)
         cfg['axip_share'] = sm.collect(dict({key: var.get() for key, var in self._share.items()},
                                             allow=self._share_allowed()))
+        for key in getattr(self, '_masked', ()):     # GCV-2: the core's mark - it keeps its stored section
+            cfg[key] = MASK         # (the section as sent, its address fields '***', fails validate: Gegenlesung A)
+        if getattr(self, '_allow_masked', False):
+            cfg['axip_share']['allow'] = MASK
         return cfg
 
     @staticmethod

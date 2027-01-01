@@ -39,8 +39,13 @@ from gui.bbs_gui.bbs_settings.guiBBS_Mail_Settings import BBSMailSrvSettings
 from gui.bbs_gui.bbs_settings.guiBBS_Attach_Settings import BBSAttachSettings
 from gui.bbs_gui.bbs_settings.guiBBS_Housekeeping_Settings import BBSHousekeepingSettings
 from gui.bbs_gui.bbs_settings.guiBBS_MailAccess_Settings import BBSMailAccessSettings
+from gui.gui_classes.guiCL_wrap import follow_wrap
 
 
+
+
+UNREAD_AREAS = ('bbs_main', 'port_cfgs')     # GUI-323: what the window shows of the core
+UNREAD_ROUND_MS = 1000
 
 
 class BBSSettingsMain(tk.Toplevel):
@@ -119,7 +124,7 @@ class BBSSettingsMain(tk.Toplevel):
         # error / note line (symbol + text, never colour only)
         self._msg_label = ttk.Label(main_f, justify='left', wraplength=1100)
         # wrap with the window width, never cut off (review GUI>MULTICAST-8 NIT 1)
-        main_f.bind('<Configure>', lambda e: self._msg_label.configure(wraplength=max(200, e.width - 24)), add='+')
+        follow_wrap(main_f, (self._msg_label,), lambda w: max(200, w - 24))
         btn_frame = ttk.Frame(main_f, height=50)
         # bottom first (before= the notebook): a long error line never pushes the buttons out of the window
         btn_frame.pack(side=tk.BOTTOM, expand=False, fill=tk.X, padx=10, pady=(4, 10), before=self._tabControl)
@@ -138,6 +143,14 @@ class BBSSettingsMain(tk.Toplevel):
         abort_btn.pack(side=tk.RIGHT, anchor=tk.E)
         self.bind('<Escape>', lambda _e: self._abort_btn())
         self.bind('<Return>', self._on_return)
+        # KOORDINATION>GUI-323 (GCV-12, Testwache 31.12.): built before the core's BBS config or ports came (remote
+        # GUI under load: the first cfg.get had no answer within 0.5 s) - the forward ports were empty and OK would
+        # send the factory BBS config whole (bbs.cfg_apply). Until they came: a note, nothing saved; then the window
+        # opens again by itself unless it holds input
+        self._unread = BBSSettingsMain._unread_now(self)
+        if self._unread:
+            BBSSettingsMain._say_unread(self)
+            self.after(UNREAD_ROUND_MS, lambda: BBSSettingsMain._unread_round(self))
 
     TITLE_KEY = {'fwd_settings': 'bbs_tab_partner', 'mail_srv_settings': 'mailsrv_tab',
                  'attach_settings': 'bbs_tab_attach',
@@ -268,9 +281,14 @@ class BBSSettingsMain(tk.Toplevel):
             box.append(saved)
             done(saved)
 
+        def own_done(saved):
+            if saved:       # GCV-45 siblings: the praise only when the own areas (mail footer ...) were written too
+                self._root_win.sysMsg_to_monitor(lob_gen(self._lang))
+            finish(saved)
+
         def answer(res):
             if self._applied(res):
-                self._save_own(finish)
+                self._save_own(own_done)
             else:
                 finish(False)
         cfg = copy.deepcopy(self._pms_cfg)
@@ -335,7 +353,6 @@ class BBSSettingsMain(tk.Toplevel):
             self._msg_label.configure(text='')
         self._root_win.sysMsg_to_monitor(
             self._getTabStr('setting_saved').format(self.title()))
-        self._root_win.sysMsg_to_monitor(lob_gen(self._lang))
         return True
 
     def _show_errors(self, lines: list, tab_name: str):
@@ -393,10 +410,52 @@ class BBSSettingsMain(tk.Toplevel):
         self._ok_btn()
         return 'break'
 
+    # ---- GUI-323: a window built without the core's values is not saved
+    def _unread_now(self) -> list:
+        mirror = ui_access.mirror_of(self._root_win)
+        unread = getattr(mirror, 'unread', None)
+        return list(unread(UNREAD_AREAS)) if callable(unread) else []
+
+    def _say_unread(self):
+        try:
+            show_state(self._msg_label, 'down', get_strTab('cfg_page_unread_note', self._lang).format(
+                areas=', '.join(self._unread)))
+        except tk.TclError:
+            pass                            # closed meanwhile: nothing to say
+
+    def _unread_round(self):
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        if BBSSettingsMain._unread_now(self):
+            self.after(UNREAD_ROUND_MS, lambda: BBSSettingsMain._unread_round(self))
+            return
+        if self.has_changes():
+            return                          # input on factory values: kept, still not saved (the note stays)
+        root = self._root_win
+        self.destroy_win()
+        manager = getattr(root, 'toplevel_manager', None)
+        if manager is not None:
+            root.main_win.after(0, lambda: manager.open_settings_window('pms_all_sett'))
+
     def _run_save(self, close: bool = False):
         """ one save at a time; buttons grey until the core answered (OK clicked twice = one apply). close: OK -
             the window closes after a successful save. True / False if answered at once, None while waiting """
         if self._busy:
+            return False
+        if getattr(self, '_unread', None):
+            BBSSettingsMain._say_unread(self)      # GUI-323: nothing of a window without the core's values
+            self._root_win.sysMsg_to_monitor(get_strTab('cfg_page_unread_skipped', self._lang).format(
+                pages='PMS/BBS'))
+            if self.has_changes():
+                # GCV-45 siblings: input typed on the factory values is lost - a dialog, not only the lines
+                try:
+                    messagebox.showwarning(self.title(), get_strTab('cfg_page_unread_lost', self._lang).format(
+                        pages='PMS/BBS'), parent=self)
+                except tk.TclError:
+                    pass            # closing: the monitor line says it
             return False
         self._busy = True
         for btn in (self._ok_b, self._save_b):

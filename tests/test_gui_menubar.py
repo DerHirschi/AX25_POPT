@@ -11,6 +11,7 @@ from fnc.str_fnc import get_strTab
 from gui.guiMain import menubar_model as mb
 
 NEW_ACTIONS = {'show_monitor', 'font_bigger', 'font_smaller',    # new in menu 'View' (were keys only)
+               'bbs_window',                                       # menu 'PMS/BBS': BBS window (PRIO 120)
                'converse_win',                                     # menu 'Network': converse window
                'dama_diag',                                        # menu 'Network': DAMA diagnosis (PRIO 46)
                'dx_mode',                                          # menu 'Network': DX mode (PRIO 53, optional)
@@ -19,6 +20,12 @@ NEW_ACTIONS = {'show_monitor', 'font_bigger', 'font_smaller',    # new in menu '
                'planner',                                          # menu 'Network': planner (PRIO 69 S4)
                'restart',                                          # menu 'Connections': restart PoPT (R43)
                'gui_only_close',                                   # menu 'Connections': close GUI only (R81)
+               'remote_port_release',                              # 'Connections': release ports, remote (R83)
+               'remote_reconnect',                                 # 'Connections': reconnect, remote (GUI-2-176)
+               'qso_wrap', 'mon_wrap',                             # menu 'View': line wrap (PRIO 184 rest a)
+               'cmd_log',                                          # menu 'Settings': command log (P184 rest c)
+               'plot_export',                                      # menu 'Network': plot export (P184 rest e)
+               'sysop_msg_all',                                    # menu 'Connections': message to all (P184 a)
                'remote_connect',                                   # menu 'Connections': remote GUI process (R71)
                'remote_switch', 'remote_back_local',               # menu 'Connections': N200 local <-> remote
                'remote_start_show',                                # menu 'Connections': N200 start choice switch
@@ -144,7 +151,9 @@ class TestBuild(unittest.TestCase):
         menus = self._menus(u)
         self.assertEqual(len(menus), len(mb.MENUBAR))
         view = menus['Ansicht']
-        self.assertEqual([lab for kind, lab, _a in view if kind == 'checkbutton'], ['Vollbild', 'Menüleiste'])
+        # PRIO 184 (rest a): the two line wrap switches below full screen and menu bar
+        self.assertEqual([lab for kind, lab, _a in view if kind == 'checkbutton'],
+                         ['Vollbild', 'Menüleiste', 'QSO-Umbruch bei 100 Zeichen', 'Monitor-Zeilenumbruch'])
         self.assertEqual(view[0][1:], ('Monitor', 'F12'))
         self.assertIn(('command', 'Trennen', 'Alt+D'), menus['Verbindungen'])
         self.assertNotIn('Block List', [lab for items in menus.values() for _k, lab, _a in items])

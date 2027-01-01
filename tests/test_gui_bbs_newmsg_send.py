@@ -105,12 +105,14 @@ class TestSaveWatch(unittest.TestCase):
         var = lambda v: NS(get=lambda: v)
         w = NS(_save_watch=self.watch, _from_call_var=var('MD1USR'), _to_call_var=var('MD2ABC'),
                _msg_typ_var=var('P'), _subject_var=var('s'), _text=NS(get=lambda *a: 't\n'), _reply_msg={},
-               winfo_exists=lambda: True, _getTabStr=lambda k: k, _remember_signature=lambda *_a, **_k: None)
+               winfo_exists=lambda: True, _getTabStr=lambda k: k, _remember_signature=lambda *_a, **_k: None,
+               _tell_center=mock.Mock())
         with mock.patch('bbs.bbs_center_write.BbsCenterWrite', return_value=writer), \
                 mock.patch.object(nm.messagebox, 'showinfo') as info:
             W._btn_save_template(w)
             self.tk.run(self.world)
         self.assertEqual((w._template_mid, info.call_count), (9, 1))
+        w._tell_center.assert_called_once_with()                       # GCV-105: the open center shows it
         self.assertEqual(writer.save_template.call_args[0][0]['from_call'], 'MD1USR')
 
     def test_one_way_no_event_subscription(self):

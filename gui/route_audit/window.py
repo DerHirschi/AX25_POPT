@@ -24,6 +24,7 @@ import core.statistics.csv_export as csv_export
 import core.statistics.route_findings as rf
 from core.statistics.route_const import ROUTE_COLUMNS
 from core.statistics.types import Kpi, Table
+from gui.guiMain import ui_access
 from gui.guiMain.ui_access import core_call_result, core_call_then_try
 from gui.bbs_gui.bbs_settings.settings_draft import can_take, open_bbs_settings_draft
 from gui.gui_classes.guiCL_tooltip import CellTip, Tooltip
@@ -35,6 +36,12 @@ from gui.route_audit.model import (NEIGHBOUR_EXPORT, OVERVIEW, PERIODS, ROUTES_T
                                    path_text, port_filter, route_hops, stab_cell, stab_tip)
 from gui.routing.common import SortableTree, palette
 from gui.netmap.open import NET_AREAS, frame_class
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
+from gui.netmap import model as model_netmap
+from gui.netmap.chain_panel import ChainPanel
+from gui.route_audit import chains as cc
+from gui.route_audit import take_over
+from gui.gui_classes.guiCL_wrap import follow_wrap
 
 POLL_MS = 100
 EXPORT = object()                   # inbox marker: result of a CSV export (not a hub generation)
@@ -45,6 +52,9 @@ CHUNK_GAP_MS = 30                   # ... the pause between two chunks: clicks a
 REFRESH_LOG = Throttle(900.0)       # a lasting refresh fault: one log line per 15 min, not one per refresh
 TIME_FMT = '%d.%m.%Y %H:%M'
 COL = {c: i for i, c in enumerate(ROUTE_COLUMNS)}
+CC_AREA = 'ax25_routes'     # A16: the area with the connect chain panel (core/statistics/ax25_routes_provider.id)
+NOTE_WRAP = 480             # px: the note above the suggestions (its own line; long languages wrap)
+RESOLVED = 'resolved'        # a row of the suggestions marked resolved (KOORDINATION>BBS-296)
 HIDE_DAYS = 30              # a hidden suggestion comes back after this (core/route_audit/engine.HIDE_DAYS)
 EXPORT_HEADS = ('ra_c_target', 'ra_c_path', 'ra_c_port', 'ra_c_last', 'ra_c_heard', 'ra_c_connects', 'ra_c_ok',
                 'ra_c_quality', 'ra_c_hops')
@@ -73,18 +83,22 @@ LOCAL_KPIS = (('dead', 'ra_k_lb_dead'), ('flap', 'ra_k_lb_flap'), ('echo', 'ra_k
 _TAKE_THROTTLE = Throttle(300)
 # Security-364 KANN: the hint text of a draft only from this list - the key comes with the suggestion over the
 # facade, the window never shows an arbitrary text key of it
-UNDO_HINT_KEYS = frozenset(('ra_s_b_undo',))
+UNDO_HINT_KEYS = frozenset(('ra_s_b_undo', 'ra_s_ax_undo', 'ra_s_nr_undo'))     # R83 B13: AX.25, NET/ROM
 
 
 def _time(ts) -> str:
-    return datetime.fromtimestamp(ts).strftime(TIME_FMT) if ts else '–'
+    return date_fmt.strftime(TIME_FMT, ts) if ts else '–'
 
 
 class RouteAuditWindow(PoPTToplevel):
     def __init__(self, root_win, hub=None, manager_attr: str = ''):
         # R64 S2 (KOORDINATION): the statistics hub over the facade stats.* (FacadeHub), as the statistics window;
         # before: the core's live StatisticsHub over the main window's handler
-        self._hub = hub if hub is not None else get_facade_hub(root_win)
+        # GCV-34 (KOORDINATION>GUI-2-186): stats.* is local_only - a remote operator / viewer gets no hub (nothing
+        # asked that is refused for sure, no tiles of an older state) and the note line of GCV-31; admin as before
+        from gui.guiMain.ui_access import login_offers
+        self._role_locked = hub is None and login_offers('stats.providers') is False
+        self._hub = hub if hub is not None else (None if self._role_locked else get_facade_hub(root_win))
         super().__init__(root_win, size=(1100, 720), manager_attr=manager_attr)
         self.title(self._getTabStr('ra_win_title'))
         self._gen = 0
@@ -102,13 +116,22 @@ class RouteAuditWindow(PoPTToplevel):
         self._sug = None                    # last result of hub 'suggestions' (R6)
         self._kpis_area = None              # area the tiles in _kpis belong to (kept over a refresh)
         self._detail_for = ''               # route id the detail shows
+        self._cc_for = ''                   # A16: route id the connect chain panel is for
+        self._cc_facts = {}                 # ... its facts (route_detail) and net.route answer
+        self._cc_route = None
+        self._cc_note = ''                  # ... a refusal of net.route (remote operator: 'only admin')
+        self._cc_tickets = []               # open net.route / net.station queries of the panel
         self._sug_rows = []                 # [(Suggestion, hidden)] as listed
         self._net_frames = {}               # PRIO 101 N177.4: area id -> frame of gui/netmap, built when first chosen
         self._net_area = ''                 # the network frame shown ('' = the audit body)
         self.model = RouteAuditModel(self._hub) if self._hub is not None else None
         self._build()
         if self.model is None:
-            self._status.configure(text=self._getTabStr('ra_not_available'))
+            if self._role_locked:
+                from gui.guiMain.unread_note import role_refused
+                role_refused(self, self._getTabStr('ra_win_title'))
+            else:
+                self._status.configure(text=self._getTabStr('ra_not_available'))
             return
         self.model.subscribe(self._model_changed)
         self._fill_nav()
@@ -190,15 +213,26 @@ class RouteAuditWindow(PoPTToplevel):
                 ('quality', s('ra_c_quality') + ' %', 70, tk.E), ('hops', s('ra_c_hops'), 50, tk.E)]
         self._table = SortableTree(self._routes_box, cols, height=12, translate=False)
         self._table.pack(fill=tk.BOTH, expand=True, pady=(4, 0))
-        self._table.row_menu([('action', 'rm_show_lagebild', self._show_in_lagebild, self._lagebild_ok),
-                              ('copy_rows', 'rm_copy_rows')])
+        self._table.row_menu([('action', 'rm_show_lagebild', self._show_in_lagebild, self._lagebild_ok), ('sep',)] +
+                             self._call_entries(self._table, 'target') + [('sep',), ('copy_rows', 'rm_copy_rows')])
         self._table.tree.bind('<<TreeviewSelect>>', self._route_selected, add='+')
         self._chain = ttk.Frame(self._routes_box)
         self._chain.pack(fill=tk.X, pady=4)
-        self._detail = SortableTree(self._routes_box, [('time', s('stat_win_ev_time'), 130),
-                                                       ('text', s('stat_win_ev_text'), 400)],
+        # PRIO 144 A16 (R83, sketch F1): the connect events and the panel "Connect chain" side by side, no extra
+        # height; the panel only in the AX.25 area (its chains are AX.25 ways)
+        detail_row = ttk.Frame(self._routes_box)
+        detail_row.pack(fill=tk.BOTH, expand=False)
+        self._detail = SortableTree(detail_row, [('time', s('stat_win_ev_time'), 130),
+                                                 ('text', s('stat_win_ev_text'), 300)],
                                     height=6, translate=False)
-        self._detail.pack(fill=tk.BOTH, expand=False)
+        self._detail.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self._cc = ChainPanel(detail_row, s('ra_cc_title'),
+                              [('link', s('ra_cc_c_link'), 90), ('cert', s('nm_c_cert'), 75),
+                               ('reason', s('nm_c_reason'), 230)],
+                              s('nm_nr_copy'), s('ra_cc_connect'), root_win=self._root_win,
+                              check_text=s('ra_cc_check'), on_check=self._cc_check, height=2, box_width=24)
+        # height 2 (R83 fit, classic +10 %): combobox, 2 links and the buttons as high as the 6 events beside it
+        Tooltip(self._cc.label, lambda: s('nm_nr_by_hand'))         # nothing is sent (sketch: as NET/ROM)
         # R71 user find: the overview has only tiles (kpis of every area, no routes): a hint instead of the empty
         # route table and event list
         self._overview_box = ttk.Frame(body)
@@ -206,8 +240,7 @@ class RouteAuditWindow(PoPTToplevel):
         self._overview_hint = ttk.Label(self._overview_box, text=s('ra_overview_hint'), anchor=tk.W, justify=tk.LEFT,
                                         wraplength=500)
         self._overview_hint.pack(fill=tk.X, pady=(8, 0))
-        self._overview_box.bind('<Configure>', lambda e: self._overview_hint.configure(
-            wraplength=max(200, e.width - 8)), add='+')
+        follow_wrap(self._overview_box, (self._overview_hint,), lambda w: max(200, w - 8))
         self._other_box = ttk.Frame(body)               # packed instead of _routes_box on another sub tab
         self._note = ttk.Label(self._other_box, text='', anchor=tk.W, justify=tk.LEFT)
         self._note.pack(fill=tk.X, pady=(4, 0))
@@ -225,14 +258,32 @@ class RouteAuditWindow(PoPTToplevel):
         box = self._sug_box = ttk.Frame(body)
         top = ttk.Frame(box)
         top.pack(fill=tk.X, pady=(4, 0))
-        ttk.Label(top, text=s('ra_s_note'), anchor=tk.W).pack(side=tk.LEFT, fill=tk.X, expand=True)
-        self._hidden_var = tk.BooleanVar(top, value=False)
-        ttk.Checkbutton(top, text=s('ra_s_show_hidden'), variable=self._hidden_var,
-                        command=lambda: self.model.set_show_hidden(self._hidden_var.get())).pack(side=tk.RIGHT)
-        self._sug_tree = SortableTree(box, [(c, s(k), w, a) for c, k, w, a in SUG_COLS], height=12,
+        # BBS-296: the note on its own line, the two filter check boxes below it on the right (fit, +10 %: beside
+        # the note they squeezed it to nothing in German / classic at 1280)
+        ttk.Label(top, text=s('ra_s_note'), anchor=tk.W, justify=tk.LEFT,
+                  wraplength=NOTE_WRAP).pack(side=tk.TOP, fill=tk.X)
+        opts = ttk.Frame(box)
+        opts.pack(fill=tk.X)
+        self._hidden_var = tk.BooleanVar(opts, value=False)
+        self._resolved_var = tk.BooleanVar(opts, value=False)     # KOORDINATION>BBS-296
+        ttk.Checkbutton(opts, text=s('ra_s_show_resolved'), variable=self._resolved_var,
+                        command=lambda: self.model.set_show_resolved(self._resolved_var.get())).pack(side=tk.RIGHT)
+        ttk.Checkbutton(opts, text=s('ra_s_show_hidden'), variable=self._hidden_var,
+                        command=lambda: self.model.set_show_hidden(self._hidden_var.get())).pack(side=tk.RIGHT,
+                                                                                                 padx=(0, 8))
+        # height: rows asked for (it grows with the window) - 10, the filter row above took one line (BBS-296 fit)
+        self._sug_tree = SortableTree(box, [(c, s(k), w, a) for c, k, w, a in SUG_COLS], height=10,
                                       translate=False)
         self._sug_tree.pack(fill=tk.BOTH, expand=True, pady=(4, 0))
-        self._sug_tree.row_menu([('copy_rows', 'rm_copy_rows')])
+        # R83 B13 (PLAN 5.3): take over (a draft in the owner's window), the owner's window, hide, copy the reason
+        self._sug_tree.row_menu([
+            ('action', 'rm_ra_take', self._take_row, lambda v: self._row_take_ok(v.get('#iid'))),
+            ('action', 'rm_ra_owner', self._owner_row, lambda v: self._row_jump_ok(v.get('#iid'))),
+            ('action', 'rm_ra_hide', lambda _iid: self._hide_suggestion(), lambda v: self._hide_ok(v.get('#iid'))),
+            ('action', 'rm_ra_resolve', lambda _iid: self._resolve_suggestion()),
+            ('action', 'rm_ra_copy_reason', self._copy_reason_row),
+            ('sep',),
+            ('copy_rows', 'rm_copy_rows')])
         self._sug_tree.tree.bind('<<TreeviewSelect>>', self._sug_selected, add='+')
         info = ttk.Frame(box)
         info.pack(fill=tk.X, pady=4)
@@ -247,6 +298,10 @@ class RouteAuditWindow(PoPTToplevel):
         btns.pack(fill=tk.X)
         self._hide_btn = ttk.Button(btns, text=s('ra_s_hide'), command=self._hide_suggestion, state=tk.DISABLED)
         self._hide_btn.pack(side=tk.LEFT)
+        self._resolve_btn = ttk.Button(btns, text=s('ra_s_resolve'), command=self._resolve_suggestion,
+                                       state=tk.DISABLED)
+        self._resolve_btn.pack(side=tk.LEFT, padx=(8, 0))
+        Tooltip(self._resolve_btn, lambda: s('ra_s_resolve_tip'))
         # R7: greyed without a draft, without the role admin or when the BBS side cannot take it (can_take);
         # the tooltip says why, the undo hint of the draft stands beside it
         self._take_btn = ttk.Button(btns, text=s('ra_s_take'), command=self._take, state=tk.DISABLED)
@@ -277,6 +332,12 @@ class RouteAuditWindow(PoPTToplevel):
         self._nav.selection_set(OVERVIEW)
 
     # ================================================================ events of the controls
+    def _call_entries(self, table, column: str) -> list:
+        """ PRIO 149 stage 2: connect (New connection prefilled, nothing sent) and the user DB at the row's call;
+        the route is this window itself """
+        from gui.gui_classes import call_menu
+        return call_menu.tree_entries(self, lambda iid: table.tree.set(iid, column), column, ('connect', 'userdb'))
+
     def _call(self, fnc, *args):
         try:
             fnc(*args)
@@ -461,6 +522,7 @@ class RouteAuditWindow(PoPTToplevel):
         if on_routes:
             self._other_box.pack_forget()
             self._routes_box.pack(fill=tk.BOTH, expand=True)
+            self._cc_place()
             return
         self._routes_box.pack_forget()
         self._other_box.pack(fill=tk.BOTH, expand=True)
@@ -641,7 +703,9 @@ class RouteAuditWindow(PoPTToplevel):
     def _show_suggestions(self):
         s = self._getTabStr
         res = self._sug or {}
-        pairs = [(sug, False) for sug in res.get('open') or []] + [(sug, True) for sug in res.get('hidden') or []]
+        # (suggestion, hidden): False open, True hidden, RESOLVED resolved (truthy: no report, no take-over)
+        pairs = [(sug, False) for sug in res.get('open') or []] + [(sug, True) for sug in res.get('hidden') or []] \
+            + [(sug, RESOLVED) for sug in res.get('resolved') or []]
         if self._nav.exists(SUGGESTIONS):
             self._nav.item(SUGGESTIONS, text=f"{s('ra_suggestions')} ({len(res.get('open') or [])})")
         if self.model is None or self.model.area != SUGGESTIONS:
@@ -651,7 +715,7 @@ class RouteAuditWindow(PoPTToplevel):
         for idx, (sug, hidden) in enumerate(pairs):
             title = self._sug_text(sug.title_key, sug.params)
             if hidden:
-                title += ' ' + s('ra_s_hidden_mark')
+                title += ' ' + s('ra_s_resolved_mark' if hidden == RESOLVED else 'ra_s_hidden_mark')
             rows.append((idx, [s(f'ra_s_risk_{sug.risk}'), s(f'ra_kind_{sug.kind}'), sug.rule, title,
                                _time(sug.since)], ('off',) if hidden else
                          ((RISK_TAG[sug.risk],) if RISK_TAG.get(sug.risk) else ())))
@@ -672,13 +736,17 @@ class RouteAuditWindow(PoPTToplevel):
                 if key != 'ra_s_reason' or self._sug_rows:
                     lbl.configure(text='')
             self._hide_btn.configure(state=tk.DISABLED, text=s('ra_s_hide'))
+            self._resolve_btn.configure(state=tk.DISABLED, text=s('ra_s_resolve'))
             self._update_take(None)
             return
         self._sug_info['ra_s_reason'].configure(text=self._sug_text(sug.reason_key, sug.reason_params))
         # the benefit may name the same things as the reason (BBS: the alternative partner, PRIO 87)
         self._sug_info['ra_s_benefit'].configure(text=self._sug_text(sug.benefit_key, sug.reason_params))
         self._sug_info['ra_s_c_risk'].configure(text=s(f'ra_s_risk_{sug.risk}'))
-        self._hide_btn.configure(state=tk.NORMAL, text=s('ra_s_unhide') if hidden else s('ra_s_hide'))
+        self._hide_btn.configure(state=tk.DISABLED if hidden == RESOLVED else tk.NORMAL,
+                                 text=s('ra_s_unhide') if hidden is True else s('ra_s_hide'))
+        self._resolve_btn.configure(state=tk.NORMAL,
+                                    text=s('ra_s_unresolve') if hidden == RESOLVED else s('ra_s_resolve'))
         self._update_take(sug)
 
     # ---------------------------------------------------------------- take over (R7)
@@ -687,18 +755,20 @@ class RouteAuditWindow(PoPTToplevel):
         client = getattr(self._root_win, 'ui_client', None)
         return getattr(client, 'role', '') == 'admin'
 
+    def _role(self) -> str:
+        return str(getattr(getattr(self._root_win, 'ui_client', None), 'role', '') or '')
+
     @staticmethod
     def _apply_of(sug):
-        apply = getattr(sug, 'apply', None) if sug is not None else None
-        return apply if isinstance(apply, dict) and apply.get('owner') == 'bbs' else None
+        return take_over.apply_of(sug)
 
     def take_state(self, sug) -> tuple:
-        """ (ok, reason key) of 'take over' for this suggestion; reason '' or a text key """
+        """ (ok, reason key) of 'take over' for this suggestion; reason '' or a text key. R83 B13: AX.25 (connect
+        dialog, role operator) and NET/ROM (routing window, admin, local only) besides BBS (admin) """
         apply = self._apply_of(sug)
-        if apply is None:
-            return False, 'ra_s_take_none'
-        if not self._is_admin():
-            return False, 'ra_s_take_admin'
+        ok, reason = take_over.state(apply, self._role(), ui_access.remote(self))
+        if not ok or apply['owner'] != 'bbs':
+            return ok, reason
         try:
             return can_take(self._root_win, apply)
         except Exception:               # noqa: BLE001  the BBS side failing greys the button, never the window
@@ -718,19 +788,105 @@ class RouteAuditWindow(PoPTToplevel):
         self._take_hint.configure(text=s(hint) if hint else '')
 
     def _take(self):
-        """ the BBS settings window with the draft; checked again (role, config may have changed) """
+        """ the owner's window with the draft; checked again (role, config may have changed). Nothing is applied
+        here: BBS settings prefilled, the connect dialog prefilled, the routing window on the way to lock """
         s = self._getTabStr
         sug, _hidden = self._chosen_suggestion()
         ok, reason = self.take_state(sug)
         if ok:
+            apply = self._apply_of(sug)
             try:
-                ok, reason = open_bbs_settings_draft(self._root_win, self._apply_of(sug))
+                ok, reason = {'bbs': lambda a: open_bbs_settings_draft(self._root_win, a),
+                              'connect': self._open_connect_draft,
+                              'routing': self._open_lock_draft}[apply['owner']](apply)
             except Exception:           # noqa: BLE001
-                logger.exception('Route audit: open_bbs_settings_draft failed')
-                ok, reason = False, 'bbs_draft_bad'
+                logger.exception(f"Route audit: take over ({apply.get('owner')}) failed")
+                ok, reason = False, 'ra_s_take_failed'
         if reason:
             self._status.configure(text=s(reason))
         self._update_take(sug)
+
+    def _manager(self):
+        main = ui_access.main_of(self._root_win) or self._root_win
+        return getattr(main, 'toplevel_manager', None)
+
+    def _open_connect_draft(self, apply) -> tuple:
+        """ A1/A2: the connect dialog with target, port and way; connecting or saving the favourite is the user's """
+        from gui.netmap.open import connect_dialog
+        args = apply['args']
+        if not connect_dialog(self._root_win, take_over.connect_text(args), take_over.connect_port(args)):
+            return False, 'ra_s_take_failed'
+        return True, ''
+
+    def _open_lock_draft(self, apply) -> tuple:
+        """ N1/N3: the routing window, tab Check, the way chosen and the hint to press "Lock" there """
+        manager = self._manager()
+        if manager is None or not hasattr(manager, 'open_RoutingTab_win'):
+            return False, 'ra_s_take_failed'
+        args = apply['args']
+        manager.open_RoutingTab_win('network', 'check', select=take_over.routing_select(args))
+        win = getattr(manager, 'routingTab_win', None)
+        if hasattr(win, 'set_status'):
+            s = self._getTabStr
+            key = 'ra_s_nr_draft' if args.get('nbr') else 'ra_s_nr_draft_dest'
+            win.set_status(s(key).format(dest=args.get('dest', ''), nbr=args.get('nbr', ''),
+                                         btn=s('rt_btn_block')))
+        return True, ''
+
+    # ---------------------------------------------------------------- the suggestion's row menu (R83 B13)
+    def _row_sug(self, iid):
+        try:
+            return self._sug_rows[int(iid)][0]
+        except (TypeError, ValueError, IndexError):
+            return None
+
+    def _row_take_ok(self, iid) -> bool:
+        sug = self._row_sug(iid)
+        return sug is not None and sug.risk in ('low', 'medium') and self.take_state(sug)[0]
+
+    def _take_row(self, iid):
+        """ the row is selected by the menu first (RM4): its suggestion is the chosen one """
+        self._sug_selected()
+        if self._row_sug(iid) is not None:
+            self._take()
+
+    def _row_jump_ok(self, iid) -> bool:
+        return take_over.jump_of(self._row_sug(iid)) is not None
+
+    def _owner_row(self, iid):
+        """ "go to the owner's window" (Suggestion.target): the window only, nothing prefilled beyond the key """
+        jump = take_over.jump_of(self._row_sug(iid))
+        manager = self._manager()
+        if jump is None or manager is None:
+            return
+        kind, key = jump
+        try:
+            if kind == 'connect':
+                from gui.netmap.open import connect_dialog
+                connect_dialog(self._root_win, key)
+            elif kind == 'mh':
+                manager.open_MH_win()
+            elif kind == 'routing':
+                manager.open_RoutingTab_win('network', 'check', select=key)
+            elif kind == 'bbs_fwd':
+                manager.open_settings_window('pms_all_sett')
+            elif kind == 'aprs_settings':
+                manager.open_settings_window('aprs_sett')
+            elif kind == 'aprs':
+                manager.open_window('aprs_mon')
+        except Exception:               # noqa: BLE001  a menu entry never takes the window down
+            logger.exception(f'Route audit: owner window {kind} failed')
+
+    def _copy_reason_row(self, iid):
+        sug = self._row_sug(iid)
+        if sug is None:
+            return
+        text = self._sug_text(sug.reason_key, sug.reason_params)
+        try:
+            self.clipboard_clear()
+            self.clipboard_append(text)
+        except tk.TclError:
+            pass                        # no clipboard (closing window): nothing to copy into
 
     def _sug_selected(self, _event=None):
         sel = self._sug_tree.tree.selection()
@@ -769,9 +925,34 @@ class RouteAuditWindow(PoPTToplevel):
         self._report_dlg = ReportDialog(self, self._getTabStr, chosen)     # R67: settings from the core
         return self._report_dlg
 
-    def _hide_suggestion(self):
+    def _hide_ok(self, iid) -> bool:
+        """ the row menu: a resolved suggestion is not hidden (take the mark back first) """
+        try:
+            return self._sug_rows[int(iid)][1] != RESOLVED
+        except (TypeError, ValueError, IndexError):
+            return False
+
+    def _resolve_suggestion(self):
+        """ KOORDINATION>BBS-296: mark the chosen suggestion resolved or take the mark back """
         sug, hidden = self._chosen_suggestion()
         if sug is None or self._hub is None:
+            return False
+        back = hidden == RESOLVED
+
+        def done(ok, error=''):
+            if not ok:
+                logger.warning(f'Route audit: suggestion {sug.id} not {"taken back" if back else "resolved"}: {error}')
+            if self.model is not None:
+                self.model.select_suggestion('')
+                self.model.suggestions_changed()
+        job, why = core_call_then_try(self, 'routeaudit.unresolve' if back else 'routeaudit.resolve', done, id=sug.id)
+        if not job:
+            done(False, why or 'no connection to the core')
+        return bool(job)
+
+    def _hide_suggestion(self):
+        sug, hidden = self._chosen_suggestion()
+        if sug is None or self._hub is None or hidden == RESOLVED:
             return
         def done(ok, error=''):
             if not ok:
@@ -826,6 +1007,8 @@ class RouteAuditWindow(PoPTToplevel):
                     unit = units[col] if col < len(units) else ''
                     if value is None:
                         cells.append('–')
+                    elif isinstance(value, bool):       # R83 (user): yes / no, translated - not 'True'
+                        cells.append(s('stat_win_yes' if value else 'stat_win_no'))
                     elif unit == 'key':                 # a text key (BBS route state, PRIO 87)
                         cells.append(s(str(value)))
                         tag = STATE_TAG.get(value, tag)
@@ -886,6 +1069,142 @@ class RouteAuditWindow(PoPTToplevel):
                 pass
         self.after(CHUNK_GAP_MS, step)
 
+    # ================================================================ A16 connect chain (PRIO 144)
+    def _cc_area(self) -> bool:
+        return self.model is not None and self.model.area == CC_AREA
+
+    def _cc_place(self):
+        if self._cc_area():
+            self._cc.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(6, 0))
+        else:
+            self._cc.pack_forget()
+
+    def _cc_refused(self, error) -> str:
+        """ F3 (KOORDINATION 28.12.): net.route / net.station are local_only - locally and for a remote admin
+        (N172); the core refuses a remote operator: the hint 'only admin' instead of the core's text """
+        if ui_access.LOCAL_ONLY in str(error or ''):
+            return self._getTabStr('ra_cc_only_admin')
+        return self._getTabStr('nm_refused').format(error=error or '-')
+
+    def _cc_cancel(self):
+        for ticket in self._cc_tickets:
+            ui_access.core_query_cancel(self, ticket)
+        self._cc_tickets = []
+
+    def _cc_period(self) -> str:
+        name = getattr(self.model, 'period_name', '') if self.model is not None else ''
+        return self._getTabStr(f'stat_win_p_{name}') if name else '-'
+
+    def _cc_show(self, rid: str, facts):
+        """ a route chosen (its detail came): the history chain at once, the ways of net.route when they come """
+        if not self._cc_area():
+            return
+        same = rid == self._cc_for
+        if not same:
+            self._cc_cancel()
+            self._cc_route, self._cc_note = None, ''
+        self._cc_for, self._cc_facts = rid, dict(facts or {})
+        if not rid:
+            self._cc.set_chains([], '')
+            self._cc.set_check(False)
+            return
+        self._cc_fill(keep=same)          # a refresh (REFRESH_MS) keeps the chain chosen
+        if not same:
+            self._cc_ask_route()
+
+    def _cc_fill(self, keep: bool = False):
+        s = self._getTabStr
+        index = self._cc.index
+        hist = cc.history_chain(s, self._cc_for, self._cc_facts, self._cc_period(), self._cc_route)
+        _port, _target, digis = cc.split_route_id(self._cc_for)
+        chains = [hist] + cc.graph_chains(s, self._cc_route, digis)
+        self._cc.set_chains(chains)
+        if keep and 0 <= index < len(chains):
+            self._cc.chain_box.current(index)
+            self._cc.show(index)
+        if self._cc_note:                   # a refusal of the core stays shown
+            self._cc.set_note(self._cc_note)
+        self._cc.set_check(not self._cc_note)
+
+    def _cc_ask_route(self, then=None):
+        rid = self._cc_for
+        _port, target, _digis = cc.split_route_id(rid)
+        if not target:
+            return
+
+        def done(ok, error, value):
+            if not self._cc_alive() or rid != self._cc_for:
+                return
+            if ok:
+                from core.ui_port.plain import thaw
+                self._cc_route, self._cc_note = model_netmap.parse_route(thaw(value), target), ''
+                self._cc_fill(keep=True)
+            else:
+                self._cc_note = self._cc_refused(error)
+                self._cc.set_note(self._cc_note)
+                self._cc.set_check(ui_access.LOCAL_ONLY not in str(error or ''))
+                if ui_access.LOCAL_ONLY in str(error or ''):
+                    return
+            if then is not None:
+                then()
+        ticket = ui_access.core_query_async(self, 'net.route', done, dest=target, mode='all',
+                                            max_hops=cc.MAX_HOPS)
+        if ticket:
+            self._cc_tickets.append(ticket)
+        elif then is not None:
+            then()
+
+    def _cc_check(self):
+        """ F2: "check way" sends nothing - it asks net.route again and net.station for each link of the chain
+        shown; their last heard time goes into the reasons """
+        chain, index, rid = self._cc.current, self._cc.index, self._cc_for
+        if chain is None:
+            return
+        self._cc.set_check(False)
+        self._cc.set_note(self._getTabStr('nm_waiting'))
+        stations = {}
+        calls = [c for c in chain.calls if c]
+
+        def station_done(call):
+            def done(ok, _error, value):
+                if not self._cc_alive() or rid != self._cc_for:
+                    return
+                from core.ui_port.plain import thaw
+                stations[call] = thaw(value) if ok and value is not None else None
+                if len(stations) == len(calls):
+                    self._cc_checked(index, stations)
+            return done
+
+        def ask_stations():
+            if not self._cc_alive() or rid != self._cc_for:
+                return
+            if not calls:
+                self._cc.set_check(True)
+                return
+            for call in calls:
+                ticket = ui_access.core_query_async(self, 'net.station', station_done(call), call=call)
+                if ticket:
+                    self._cc_tickets.append(ticket)
+                else:
+                    stations[call] = None
+            if len(stations) == len(calls):
+                self._cc_checked(index, stations)
+        self._cc_ask_route(then=ask_stations)
+
+    def _cc_checked(self, index: int, stations: dict):
+        chain = self._cc.chains[index] if 0 <= index < len(self._cc.chains) else None
+        if chain is not None:
+            self._cc.chain_box.current(index)
+            self._cc.show(index)
+            self._cc.replace(index, cc.checked(self._getTabStr, chain, stations))
+        self._cc.set_check(True)
+
+    def _cc_alive(self) -> bool:
+        try:
+            return bool(self.winfo_exists())
+        except tk.TclError:
+            return False
+
     def _clear_detail(self):
         self._detail_for = ''
         for child in self._chain.winfo_children():
@@ -894,6 +1213,8 @@ class RouteAuditWindow(PoPTToplevel):
 
     def _show_detail(self, detail):
         self._clear_detail()
+        if self.model is not None:
+            self._cc_show(self.model.route_id if detail else '', (detail or {}).get('facts'))
         if not detail:
             return
         s = self._getTabStr
@@ -976,6 +1297,7 @@ class RouteAuditWindow(PoPTToplevel):
                 pass
             self._poll_id = None
         self._gen += 1
+        self._cc_cancel()
         for var, trace_id in self._traces:
             try:
                 var.trace_remove('write', trace_id)

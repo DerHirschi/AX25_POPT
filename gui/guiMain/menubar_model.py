@@ -23,9 +23,17 @@ START_SHOW = 'remote_start_show'
 # R81 (PLAN-HEADLESS>GUI-18): 'close GUI only' - the window goes, the core runs on (console: GUI again / end); only in
 # the window of this station; greyed with the reason when PoPT has no console to come back from
 GUI_ONLY = 'gui_only_close'
+# R83 GCV-4: release the ports of --start-blocked from a remote GUI (gui/remote_connect/port_release.py) - only in a
+# remote window, greyed with the reason for operator / viewer and without gui.remote_system
+REMOTE_RELEASE = 'remote_port_release'
+# R83 GUI-2-176: log in again after the login ended (the password again) - remote window only, active only then
+REMOTE_RECONNECT = 'remote_reconnect'
 LOCAL_WINDOW_ONLY = (REMOTE_SWITCH, GUI_ONLY)
-REMOTE_WINDOW_ONLY = (REMOTE_BACK,)
-CHECK_ACTIONS = (START_SHOW,)
+REMOTE_WINDOW_ONLY = (REMOTE_BACK, REMOTE_RELEASE, REMOTE_RECONNECT)
+# PRIO 184 (rest a): the line wrap of QSO and monitor (gui/guiMain/frames/text_wrap), checkbuttons in View
+QSO_WRAP = 'qso_wrap'
+MON_WRAP = 'mon_wrap'
+CHECK_ACTIONS = (START_SHOW, QSO_WRAP, MON_WRAP)
 
 # accelerators: text only; the bindings are in GuiUtilities.set_keybinds() and ViewMode.bind_keys()
 ACCEL_NEW_CONN   = 'Esc / Alt+C'
@@ -44,13 +52,16 @@ MENUBAR = (
         ('new_conn', 'new_conn', ACCEL_NEW_CONN),
         ('disconnect', 'disconnect', ACCEL_DISCONNECT),
         ('disconnect_all', 'disconnect_all'),
+        ('sysop_msg_all', 'sysop_msg_all'),     # PRIO 184 (a): one text to every connected channel
         SEP,
         ('port_unblock_all', 'port_unblock_all'),
         ('port_block_ignore_all', 'port_block_ignore_all'),
         ('port_block_reject_all', 'port_block_reject_all'),
+        ('port_release_menu', REMOTE_RELEASE),     # R83 GCV-4: remote window only, a warning dialog first
         SEP,
         ('rcon_menu', 'remote_connect'),  # R71 (GUI-437): a second process 'PoPT --remote', the local PoPT runs on
         ('rcon_switch', REMOTE_SWITCH),     # N200: end this station, PoPT starts again with the remote login
+        ('rcon_reconnect', REMOTE_RECONNECT),   # R83 GUI-2-176: remote window only, while the login is gone
         ('rcon_back_local', REMOTE_BACK),   # N200: remote window only - log out, PoPT starts this station
         ('rcon_start_show_menu', START_SHOW),   # N200: checkbutton, the start choice at a start
         SEP,
@@ -76,6 +87,9 @@ MENUBAR = (
         ('monf_menu', 'monitor_filter'),
         CHECK_VIEW,
         SEP,
+        ('gui_wrap_qso', QSO_WRAP),
+        ('gui_wrap_mon', MON_WRAP),
+        SEP,
         ('mb_font_bigger', 'font_bigger', ACCEL_FONT_UP),
         ('mb_font_smaller', 'font_smaller', ACCEL_FONT_DOWN),
     )),
@@ -92,6 +106,7 @@ MENUBAR = (
         ('cv_win_menu', 'converse_win'),
         ('statistic', 'statistic'),
         ('planner_menu', 'planner'),                        # PRIO 69 S4: planner window (DEV-Scheduler)
+        ('pe_win_title', 'plot_export'),                    # PRIO 184 rest e: timed plot export (scheduler tasks)
         ('ra_win_title', 'route_audit'),                    # PRIO 73: route audit window (DEV-Statistik)
         ('nm_nav_lagebild', 'net_lagebild'),                # PRIO 101 R71 B2: the audit on the Lagebild frame
         SEP,
@@ -127,6 +142,7 @@ MENUBAR = (
         ('mc_sig_open', 'bbs_signatures'),          # PRIO 86 M5 (GUI-170)
         ('mc_files_title', 'bbs_files'),            # PRIO 88 stage 5 (GUI-201): received 7plus files
         SEP,
+        ('bw_menu', 'bbs_window'),                  # PRIO 120: the BBS window (DEV-BBS)
         ('fwd_list', 'bbs_fwd_queue'),
         ('fwd_path', 'bbs_fwd_routes'),
         SEP,
@@ -141,6 +157,7 @@ MENUBAR = (
         ('pg_menu', 'port_group'),
         ('right_level_editor', 'right_level_editor'),
         ('mb_security', 'security'),
+        ('cl_win_title', 'cmd_log'),            # PRIO 184 (rest c): window 'Command log' (admin)
     )),
     # user 28.12. (KOORDINATION>PLAN-WIZARD-48): the assistants in a menu of their own - the setup center, then
     # station/ports/access, node/NET/ROM/TNN, BBS/forward, APRS/beacon/converse

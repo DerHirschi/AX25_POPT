@@ -592,7 +592,9 @@ IMPORT_LOCAL_PATHS = {
     # stays out: a file may switch the listener off, never on (IMPORT_NEVER_SWITCHED_ON)
     'web': tuple((area, key) for area in WEB_AREAS if area != WEB_GUI_AREA
                  for key in ('host', 'port', 'tls_cert', 'tls_key', 'behind_proxy', 'allowed_hosts'))
-           + tuple((WEB_GUI_AREA, key) for key in sorted(getNew_web_area_cfg(WEB_GUI_AREA)) if key != 'enabled'),
+           + tuple((WEB_GUI_AREA, key) for key in sorted(getNew_web_area_cfg(WEB_GUI_AREA)) if key != 'enabled')
+           # System-Web from the network (P100 W3-2, KOORDINATION): set only at this computer, never by a file
+           + (('sys', 'net'),),
 }
 # Config key -> (path to the rules dict, modes from weak to strong, normalizer): an import that makes a mode
 # weaker than the local one is taken, but reported for a local check. Compared are the effective modes
@@ -786,7 +788,9 @@ IMPORT_NEVER_SWITCHED_ON = {
                  # R42 block A: master switch for outgoing forward calls; a file never switches them on here
                  ('auto_conn',),
                  # UDB GET (PRIO 91 S3f): giving the user DB out as a file is a decision of this sysop
-                 ('udb_get_enabled',)),
+                 ('udb_get_enabled',),
+                 # R83 P120 F5: WP queries at other boxes send PNs in this sysop's name (KOORDINATION>BBS-591)
+                 ('wp_ask',)),
     # RNR channel courtesy (R43, B-0500): PoPT then sends RNR to its peers by itself - switched on only locally
     # timing automatic (P99 (2), SECURITY>DIREWOLF-24): changes port values from measurements the air can sway -
     # switched on only locally
@@ -827,7 +831,8 @@ IMPORT_NEVER_SWITCHED_ON = {
     'converse': (('host_enabled',), ('tcp_listen',)),
     # own APRS bulletins (N128, SECURITY>RECHTE-27 MUSS 1): PoPT then sends by itself, user lines under the
     # user's call - switched on only locally; the sysop lines of a file arrive stopped (_bln_lines_stopped)
-    'aprs_ais': (('aprs_bln_tx_active',), ('aprs_bln_user_tx',)),
+    # D13.28: an APRS beacon of the file goes on air at once - switched on only where the same one is on here
+    'aprs_ais': (('aprs_bln_tx_active',), ('aprs_bln_user_tx',), ('aprs_beacons', '*', 'be_enabled')),
     # the file area (R73, SECURITY>KOORDINATION-593 S2): files of this computer for radio users, uploads onto its
     # disk, private folders - a file may switch them off, never on
     'ft_cfg': (('share_enabled',), ('share_upload_enabled',), ('share_private_enabled',), ('share_yapp_ri',),
@@ -887,6 +892,19 @@ def _incoming_mode_never_opens(old, new, kept):
     new['incoming_mode'] = result
 
 
+def _route_auto_never_applied(old, new, kept):
+    """ NETX automatic mode (bbs_netx.md 3.6.2): a file never switches stage 2 (apply with limits) on - its 2 is
+    taken as 1 (suggest) unless the local value is 2 already; 0 and 1 of the file are taken (it may lower it). The
+    bool rule of IMPORT_NEVER_SWITCHED_ON would turn the int into False. kept gets the path when 2 became 1. """
+    if not isinstance(new, dict) or 'route_auto' not in new:
+        return
+    before = old.get('route_auto') if isinstance(old, dict) else None
+    after = new['route_auto']
+    if after == 2 and type(after) is int and not (before == 2 and type(before) is int):
+        new['route_auto'] = 1
+        kept.append('bbs_main.route_auto')
+
+
 _LINK_ID = ('name', 'call', 'mode', 'port_id', 'via')
 _BLN_LINE_ID = ('id', 'group', 'text', 'ports')
 
@@ -908,6 +926,48 @@ def _bln_lines_stopped(old, new, kept):
             stopped = True
     if stopped:
         kept.append('aprs_ais.aprs_bln_tx.active')
+
+
+# GCV-96 (blackbox E10.08G, handbook: 1 to 7): written out, cfg imports nothing from ax25aprs (CONFIG>APRS-12);
+# a test compares them with ax25aprs.aprs_limits_constant
+DIGI_MAX_HOPS_RANGE = (1, 7)
+DIGI_MAX_HOPS_DEFAULT = 2
+
+
+def _digi_hops_in_range(old, new, kept):
+    """ aprs_digi.digi_max_hops of the file outside 1..7 (or no whole number) is not taken: the local value stays
+    (the default if that is unusable too); kept gets the path. Before, 0 and 9 were stored without a word (the digi
+    itself clamps them, but the settings showed a value the handbook does not allow). """
+    if not isinstance(new, dict) or 'digi_max_hops' not in new:
+        return
+    low, high = DIGI_MAX_HOPS_RANGE
+
+    def usable(value):
+        return isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
+
+    if usable(new['digi_max_hops']):
+        return
+    before = (old or {}).get('digi_max_hops') if isinstance(old, dict) else None
+    new['digi_max_hops'] = before if usable(before) else DIGI_MAX_HOPS_DEFAULT
+    kept.append('aprs_digi.digi_max_hops')
+
+
+def _beacons_stopped(old, new, kept):
+    """ D13.28: a beacon of the file (beacon_tasks) arrives switched off unless the same entry (port, own call,
+    destination, type - _local_entry_id) is on here already; with the beacons switched on it would send at once.
+    kept gets the path when one was switched off. """
+    if not isinstance(new, list):
+        return
+    local_on = {_local_entry_id('beacon_tasks', item) for item in (old if isinstance(old, list) else [])
+                if isinstance(item, dict) and item.get('is_enabled') is True}
+    stopped = False
+    for item in new:
+        if isinstance(item, dict) and item.get('is_enabled') is True \
+                and _local_entry_id('beacon_tasks', item) not in local_on:
+            item['is_enabled'] = False
+            stopped = True
+    if stopped:
+        kept.append('beacon_tasks.is_enabled')
 
 
 def _limit_value(cfg, key, default, low, high) -> int:
@@ -1764,6 +1824,8 @@ def _build_section(cfg, name, payload, mode, stripped_paths, kept=None, weaker=N
         if key in new and key in payload:
             for path in paths:
                 _never_switched_on(old.get(key), new[key], path)
+    if 'bbs_main' in new and 'bbs_main' in payload:
+        _route_auto_never_applied(old.get('bbs_main'), new['bbs_main'], kept if kept is not None else [])
     if not local and 'security' in new and 'security' in payload:
         _incoming_mode_never_opens(old.get('security'), new['security'], kept if kept is not None else [])
     if not local and 'prp_cfg' in new and 'prp_cfg' in payload:
@@ -1787,6 +1849,10 @@ def _build_section(cfg, name, payload, mode, stripped_paths, kept=None, weaker=N
         _converse_links_never_switched_on(old.get('converse'), new['converse'])
     if not local and 'aprs_ais' in new and 'aprs_ais' in payload:
         _bln_lines_stopped(old.get('aprs_ais'), new['aprs_ais'], kept if kept is not None else [])
+    if 'aprs_digi' in new and 'aprs_digi' in payload:
+        _digi_hops_in_range(old.get('aprs_digi'), new['aprs_digi'], kept if kept is not None else [])
+    if not local and 'beacon_tasks' in new and 'beacon_tasks' in payload:
+        _beacons_stopped(old.get('beacon_tasks'), new['beacon_tasks'], kept if kept is not None else [])
     if 'routing' in new and 'routing' in payload:
         _routing_import_rules(old.get('routing'), new['routing'])
     if name == 'stations':

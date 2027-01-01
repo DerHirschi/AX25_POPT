@@ -26,6 +26,16 @@ def remote(win) -> bool:
         return False
 
 
+def remote_gui(owner) -> bool:
+    """ the GUI is a network client of the core (its config mirror is remote, PRIO 172). Here, not in speech_block:
+        a page that imports it does not take over the speech block's commands (test_settings_remote_pages) """
+    try:
+        from gui.guiMain.ui_access import mirror_of
+        return getattr(mirror_of(owner), 'remote', False) is True
+    except Exception:           # noqa: BLE001  no main window / mirror (tests): this computer
+        return False
+
+
 def text(key: str) -> str:
     from cfg.popt_config import POPT_CFG     # the GUI's own language (a GUI area)
     from fnc.str_fnc import get_strTab

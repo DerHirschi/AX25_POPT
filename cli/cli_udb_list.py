@@ -55,6 +55,8 @@ def udb_list(calls, args, tr) -> str:
     found = matching(calls, pattern)
     if not found:
         return '\r' + tr('cli_udb_list_none').format(pattern=pattern or '*') + '\r'
+    pages = page_lines(found, 1)[1]
+    page = min(page, pages)             # E12.75: a page past the end shows the last one (was 'page 2/1', empty)
     lines, pages = page_lines(found, page)
     out = [tr('cli_udb_list_head').format(pattern=pattern or '*', n=len(found), page=page, pages=pages)]
     out += lines

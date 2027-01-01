@@ -32,6 +32,18 @@ NET_RELEASED = frozenset((     # names DEV-Security released for the network (S3
     'netrep.list', 'netrep.get',                    # SECURITY>BBS-105 (NETX S2, admin, address values masked)
     'bbs.mailsrv_state',                            # KOORDINATION>BBS-226 (Security 770, admin, addresses masked)
     'ext.gpio_state',                               # SECURITY>DIREWOLF-39 (P182 F6, viewer, no pins, no program)
+    'ext.txlock', 'ext.txlock_set',                 # KOORDINATION DW-150 (R83 N2, admin, audited; Security R84)
+    # R83 user bug (KOORDINATION release, Security reads R84): the connect dialog's lists, operator
+    'newconn.lists', 'newconn.favs_store', 'newconn.history_add', 'newconn.history_del', 'newconn.history_clear',
+    # PRIO 184 rest b (DEV-GUI, sketch answer 2): text variant of the own stations, operator - release by
+    # DEV-Security asked before the pick (as in test_ui_port_failclosed_r66 NET_NAMES)
+    'text.variants', 'text.variant_set', 'text.sysop_active',
+    # KOORDINATION>BBS-588 (P120 diagnostics, admin; rx read / delete audited by file name; Security reads it in R84)
+    'bbs.hold_log', 'bbs.rx_errors', 'bbs.rx_error_read', 'bbs.rx_error_delete', 'bbs.fwdneg_log',
+    'bbs.route_auto_undo',                          # KOORDINATION>BBS-587 F3 (NETX stage 2, admin, audited)
+    'ext.carrier', 'ext.carrier_release',           # KOORDINATION R83 N3 (admin, audited; Security R84)
+    'gpio.remote_sensors', 'gpio.live',             # R83 GCV-29 (admin, read only; Security review asked)
+    'pre.get', 'pre.set',       # A12 / PRIO 169 (Security review D1-D4, KOORDINATION>CORE-271 picked): operator
 ))
 
 

@@ -75,6 +75,13 @@ _DE_EN = {
     'nm_fwd_src': ('von', 'from'),
     'nm_fwd_dst': ('nach', 'to'),
     'nm_fwd_bl': ('Bulletins', 'Bulletins'),
+    # A18 (SKIZZE_PRIO101 3.2): the view 'Partner' of the forward network
+    'nm_fwd_v_partners': ('Partner', 'Partners'),
+    'nm_c_runs': ('Sitzungen', 'Sessions'),
+    'nm_c_aborts': ('Abbrüche', 'Aborts'),
+    'nm_c_last_good': ('Letzte gute', 'Last good'),
+    'nm_fwd_balance_pn': ('PN-Verteilung', 'PM balance'),
+    'nm_fwd_bl_group': ('BL-Gruppe', 'BL group'),
     'nm_fwd_med': ('Laufzeit', 'Run time'),
     'nm_fwd_origin': ('Herkunft', 'Origin'),
     'nm_fwd_via': ('über', 'via'),
@@ -117,6 +124,12 @@ _DE_EN = {
     'nm_no_route': ('Kein Weg zu {dest} bekannt', 'No known way to {dest}'),
     'nm_nearest': ('nächster bekannter: {call}', 'nearest known: {call}'),
     'nm_path': ('{n} Hops, {u} unsicher', '{n} hops, {u} uncertain'),
+    # R83 (user): no hit for "surroundings of"; the further ways of a search (was "(+1)")
+    'nm_no_hit': ('Kein Treffer für {call}', 'No hit for {call}'),
+    'nm_no_hit_port': ('{call} auf Port {port} nicht gesehen', '{call} not seen on port {port}'),
+    'nm_no_route_port': ('Kein Weg über Port {port} zu {dest}', 'No way over port {port} to {dest}'),
+    'nm_route_other_ports': ('{n} Wege über andere Ports - Port-Filter auf alle stellen', '{n} ways over other ports - set the port filter to all'),
+    'nm_path_more': ('(+{n}): so viele weitere Wege gefunden - gezeigt und für Connect genutzt wird der erste', '(+{n}): this many more ways found - the first one is shown and used for Connect'),
     'nm_c_call': ('Rufzeichen', 'Callsign'),
     'nm_c_alias': ('Alias', 'Alias'),
     'nm_c_typ': ('Typ', 'Type'),
@@ -515,9 +528,9 @@ _DE_EN = {
         'Remote GUI'),
     'rgui_intro': (
         'Eine Fern-GUI bedient diese Station über das Netz. Ab Werk aus und nur für diesen Rechner '
-        '(127.0.0.1). Eine andere Adresse geht nur mit TLS.',
+        '(127.0.0.1). Eine andere Adresse am besten mit TLS; ohne TLS geht alles im Klartext durchs Netz.',
         'A remote GUI controls this station over the network. Off by default and for this computer only '
-        '(127.0.0.1). Another address works only with TLS.'),
+        '(127.0.0.1). Another address best with TLS; without TLS everything goes through the network in clear text.'),
     'rgui_grp_role': (
         'Rolle',
         'Role'),
@@ -609,10 +622,10 @@ _DE_EN = {
     # N199 (SECURITY>KOORDINATION-594 SOLL A, C): without TLS in the home network - red, no error
     'rgui_tip_plain': (
         'Ohne TLS: Passwort und alle Inhalte gehen im Klartext durchs Netz – nur in einem Netz nutzen, dem man '
-        'vertraut; ein eigenes Passwort nur für die Fern-GUI vergeben. Zugang nur von Heimnetz-Adressen. '
+        'vertraut; ein eigenes Passwort nur für die Fern-GUI vergeben. Auch öffentliche Adressen kommen an (Warnung, Audit). '
         'Keine Portweiterleitung und keinen Proxy auf diesen Port; für Zugriff von außen TLS einschalten.',
         'Without TLS: password and all contents go through the network in clear text – use it only in a network '
-        'you trust; give the remote GUI a password of its own. Access only from home network addresses. '
+        'you trust; give the remote GUI a password of its own. Public addresses get through too (warning, audit). '
         'No port forwarding and no proxy to this port; for access from outside switch TLS on.'),
     'rgui_hint_plain': ('Ohne TLS: alles im Klartext – nur im vertrauten Netz.',
                         'Without TLS: all in clear text – only in a trusted network.'),
@@ -765,12 +778,25 @@ _DE_EN = {
         'Set up the login: {} (role and own password).',
     ),
     'web_note_stage_a_cleared': (
-        'System-Web: Stufe A läuft nur auf diesem Rechner – die alten Werte {} wurden ignoriert und gelöscht.',
-        'System web: stage A runs on this computer only – the old values {} were ignored and cleared.',
+        'System-Web: noch kein Reverse-Proxy (folgt später) – der alte Wert {} wurde ignoriert und gelöscht.',
+        'System web: no reverse proxy yet (follows later) – the old value {} was ignored and cleared.',
     ),
     'web_sys_stage_a': (
-        'Stufe A: nur dieser Rechner (127.0.0.1) und nur lesen – alle Rollen sehen dasselbe. TLS, Proxy und erlaubte Hosts wirken erst ab Stufe B.',
-        'Stage A: this computer only (127.0.0.1) and read only – every role sees the same. TLS, proxy and allowed hosts take effect from stage B on.',
+        'Wer System-Web erreicht, entscheidet „Aus dem Netz“ (TLS oder ohne). Erlaubte Hosts nur damit; „Ohne TLS erlauben“ wirkt hier nicht; Proxy folgt später.',
+        'Who reaches System-Web is decided by "From the network" (with TLS or without). Allowed hosts only with it; "Allow without TLS" has no effect here; proxy follows later.',
+    ),
+    # PRIO 100 W3-1: System-Web takes the TLS files of the remote GUI (sketch §12.4)
+    'web_sys_tls_from_gui': (
+        'Dateien der Fern-GUI übernehmen',
+        'Use the remote GUI files',
+    ),
+    'web_sys_tls_gui_none': (
+        'Die Fern-GUI hat noch kein Zertifikat und keinen Schlüssel eingetragen.',
+        'The remote GUI has no certificate and key set yet.',
+    ),
+    'web_sys_tls_gui_short': (
+        'Fern-GUI',
+        'Remote GUI',
     ),
     # gap audit R42 A3/A4: BBS web accounts in the settings tab (gui/settings/guiWebSettings.py)
     'web_grp_accounts': (
@@ -952,6 +978,17 @@ _DE_EN = {
     ),
     'svc_router_neighbour_lost': ('Gelb: ein Nachbar-Link ist weggefallen', 'Yellow: a neighbour link was lost'),
     'svc_router_problem': ('Gelb: {}', 'Yellow: {}'),
+    # PRIO 100 W3-2: System-Web and web.sys.net (who reaches it)
+    'web_hint_sys_net': ('Startet so nicht: Eine Adresse außerhalb von 127.0.0.1 braucht „Aus dem Netz“ '
+                         '(Heimnetz oder auch öffentlich).',
+                         'Will not start like this: an address outside 127.0.0.1 needs "From the network" '
+                         '(home network or public too).'),
+    'web_sys_net_plain': ('WARNUNG: ohne TLS gehen Sysop-Passwort und Inhalte im Klartext durchs Netz. Geheimnisse '
+                          'zeigt die Seite nie.',
+                          'WARNING: without TLS the sysop password and contents cross the network in clear text. The '
+                          'page never shows secrets.'),
+    'web_sys_net_public': ('ZWEITE WARNUNG: auch aus dem Internet, ohne TLS – jede Anmeldung von dort steht im Audit.',
+                           'SECOND WARNING: from the internet too, without TLS – every login from there is audited.'),
     'web_hint_needs_tls': ('Startet so nicht: Adresse außerhalb von 127.0.0.1 braucht TLS-Zertifikat und '
                            '-Schlüssel (oder „Ohne TLS erlauben“).',
                            'Will not start like this: an address outside 127.0.0.1 needs a TLS certificate and '
@@ -1592,6 +1629,12 @@ _TR_MON = {
     'nm_fwd_src': ('van', 'de', 'od', 'od', 'de', 'da', 'от', 'від', 'de'),
     'nm_fwd_dst': ('naar', 'vers', 'do', 'do', 'para', 'a', 'к', 'до', 'a'),
     'nm_fwd_bl': ('Bulletins', 'Bulletins', 'Bulletiny', 'Biuletyny', 'Boletins', 'Bollettini', 'Бюллетени', 'Бюлетені', 'Boletines'),
+    'nm_fwd_v_partners': ('Partners', 'Partenaires', 'Partneři', 'Partnerzy', 'Parceiros', 'Partner', 'Партнёры', 'Партнери', 'Socios'),
+    'nm_c_runs': ('Sessies', 'Sessions', 'Relace', 'Sesje', 'Sessões', 'Sessioni', 'Сеансы', 'Сеанси', 'Sesiones'),
+    'nm_c_aborts': ('Afbrekingen', 'Abandons', 'Přerušení', 'Przerwania', 'Abortos', 'Interruzioni', 'Обрывы', 'Обриви', 'Cortes'),
+    'nm_c_last_good': ('Laatste goede', 'Dernière bonne', 'Poslední dobrá', 'Ostatnia dobra', 'Última boa', 'Ultima buona', 'Последний удачный', 'Останній вдалий', 'Última buena'),
+    'nm_fwd_balance_pn': ('PB-verdeling', 'Répartition PM', 'Rozdělení PZ', 'Podział PW', 'Distribuição MP', 'Ripartizione MP', 'Распределение ЛС', 'Розподіл ОП', 'Reparto MP'),
+    'nm_fwd_bl_group': ('BL-groep', 'Groupe BL', 'Skupina BL', 'Grupa BL', 'Grupo BL', 'Gruppo BL', 'Группа BL', 'Група BL', 'Grupo BL'),
     'nm_fwd_med': ('Looptijd', 'Durée', 'Doba', 'Czas', 'Tempo', 'Durata', 'Время', 'Час', 'Tiempo'),
     'nm_fwd_origin': ('Herkomst', 'Origine', 'Původ', 'Pochodzenie', 'Origem', 'Origine', 'Происхождение', 'Походження', 'Origen'),
     'nm_fwd_via': ('via', 'via', 'přes', 'przez', 'via', 'via', 'через', 'через', 'vía'),
@@ -1634,6 +1677,11 @@ _TR_MON = {
     'nm_no_route': ('Geen bekende weg naar {dest}', 'Aucun chemin connu vers {dest}', 'Žádná známá cesta k {dest}', 'Brak znanej drogi do {dest}', 'Nenhum caminho conhecido para {dest}', 'Nessun percorso noto verso {dest}', 'Путь к {dest} неизвестен', 'Шлях до {dest} невідомий', 'Ningún camino conocido a {dest}'),
     'nm_nearest': ('dichtstbijzijnde bekende: {call}', 'le plus proche connu : {call}', 'nejbližší známý: {call}', 'najbliższy znany: {call}', 'mais próximo conhecido: {call}', 'più vicino noto: {call}', 'ближайший известный: {call}', 'найближчий відомий: {call}', 'más cercano conocido: {call}'),
     'nm_path': ('{n} sprongen, {u} onzeker', '{n} sauts, {u} incertains', '{n} skoků, {u} nejistých', '{n} skoków, {u} niepewnych', '{n} saltos, {u} incertos', '{n} salti, {u} incerti', '{n} переходов, {u} неточных', '{n} переходів, {u} неточних', '{n} saltos, {u} inciertos'),
+    'nm_no_hit': ('Geen treffer voor {call}', 'Aucun résultat pour {call}', 'Žádný výsledek pro {call}', 'Brak wyników dla {call}', 'Nenhum resultado para {call}', 'Nessun risultato per {call}', 'Нет результата для {call}', 'Немає результату для {call}', 'Ningún resultado para {call}'),
+    'nm_no_hit_port': ('{call} niet gezien op poort {port}', '{call} non vu sur le port {port}', '{call} na portu {port} neviděn', '{call} nie widziany na porcie {port}', '{call} não visto na porta {port}', '{call} non visto sulla porta {port}', '{call} не виден на порту {port}', '{call} не видно на порту {port}', '{call} no visto en el puerto {port}'),
+    'nm_no_route_port': ('Geen weg via poort {port} naar {dest}', 'Aucun chemin par le port {port} vers {dest}', 'Žádná cesta přes port {port} k {dest}', 'Brak drogi przez port {port} do {dest}', 'Nenhum caminho pela porta {port} para {dest}', 'Nessun percorso via porta {port} verso {dest}', 'Нет пути через порт {port} к {dest}', 'Немає шляху через порт {port} до {dest}', 'Ningún camino por el puerto {port} a {dest}'),
+    'nm_route_other_ports': ('{n} wegen via andere poorten - poortfilter op alle zetten', '{n} chemins par d\'autres ports - mettre le filtre de port sur tous', '{n} cest přes jiné porty - filtr portů nastavit na vše', '{n} dróg przez inne porty - ustaw filtr portu na wszystkie', '{n} caminhos por outras portas - pôr o filtro de porta em todas', '{n} percorsi via altre porte - impostare il filtro porta su tutte', 'путей через другие порты: {n} - фильтр порта на все', 'шляхів через інші порти: {n} - фільтр порту на всі', '{n} caminos por otros puertos - poner el filtro de puerto en todos'),
+    'nm_path_more': ('(+{n}): zoveel andere wegen gevonden - de eerste wordt getoond en voor Connect gebruikt', '(+{n}) : autant d\'autres chemins trouvés - le premier est affiché et utilisé pour Connect', '(+{n}): tolik dalších cest nalezeno - zobrazena a pro Connect použita je první', '(+{n}): tyle innych dróg znaleziono - pokazana i użyta do Connect jest pierwsza', '(+{n}): tantos outros caminhos encontrados - o primeiro é mostrado e usado para Connect', '(+{n}): tanti altri percorsi trovati - il primo è mostrato e usato per Connect', '(+{n}): столько ещё путей найдено - показан и используется для Connect первый', '(+{n}): стільки ще шляхів знайдено - показано й використано для Connect перший', '(+{n}): tantos caminos más encontrados - el primero se muestra y se usa para Connect'),
     'nm_c_call': ('Roepnaam', 'Indicatif', 'Značka', 'Znak', 'Indicativo', 'Nominativo', 'Позывной', 'Позивний', 'Indicativo'),
     'nm_c_alias': ('Alias', 'Alias', 'Alias', 'Alias', 'Alias', 'Alias', 'Алиас', 'Аліас', 'Alias'),
     'nm_c_typ': ('Type', 'Type', 'Typ', 'Typ', 'Tipo', 'Tipo', 'Тип', 'Тип', 'Tipo'),
@@ -3074,23 +3122,23 @@ _TR_MON = {
         'GUI remota'),
     'rgui_intro': (
         'Een externe GUI bedient dit station via het netwerk. Standaard uit en alleen voor deze '
-        'computer (127.0.0.1). Een ander adres alleen met TLS.',
+        'computer (127.0.0.1). Een ander adres liefst met TLS; zonder TLS gaat alles onversleuteld door het netwerk.',
         'Une GUI à distance pilote cette station par le réseau. Désactivée par défaut et pour cet '
-        'ordinateur seulement (127.0.0.1). Une autre adresse seulement avec TLS.',
+        'ordinateur seulement (127.0.0.1). Une autre adresse de préférence avec TLS ; sans TLS tout passe en clair.',
         'Vzdálené GUI ovládá tuto stanici po síti. Výchozí stav vypnuto, jen pro tento počítač '
-        '(127.0.0.1). Jiná adresa jen s TLS.',
+        '(127.0.0.1). Jiná adresa nejlépe s TLS; bez TLS jde vše sítí nešifrovaně.',
         'Zdalne GUI steruje tą stacją przez sieć. Domyślnie wyłączone i tylko dla tego komputera '
-        '(127.0.0.1). Inny adres tylko z TLS.',
+        '(127.0.0.1). Inny adres najlepiej z TLS; bez TLS wszystko idzie otwartym tekstem.',
         'Uma GUI remota controla esta estação pela rede. Desligada por omissão e só para este '
-        'computador (127.0.0.1). Outro endereço só com TLS.',
+        'computador (127.0.0.1). Outro endereço de preferência com TLS; sem TLS tudo passa em texto simples.',
         'Una GUI remota controlla questa stazione via rete. Spenta di default e solo per questo '
-        'computer (127.0.0.1). Un altro indirizzo solo con TLS.',
+        'computer (127.0.0.1). Un altro indirizzo meglio con TLS; senza TLS tutto passa in chiaro.',
         'Удалённый GUI управляет станцией по сети. По умолчанию выключен и только для этого компьютера '
-        '(127.0.0.1). Другой адрес только с TLS.',
+        '(127.0.0.1). Другой адрес лучше с TLS; без TLS всё идёт открытым текстом.',
         'Віддалений GUI керує станцією через мережу. Типово вимкнено і лише для цього комп’ютера '
-        '(127.0.0.1). Інша адреса лише з TLS.',
+        '(127.0.0.1). Іншу адресу краще з TLS; без TLS усе йде відкритим текстом.',
         'Una GUI remota controla esta estación por la red. Apagada por defecto y solo para este '
-        'ordenador (127.0.0.1). Otra dirección solo con TLS.'),
+        'ordenador (127.0.0.1). Otra dirección mejor con TLS; sin TLS todo va en texto claro.'),
     'rgui_grp_role': (
         'Rol',
         'Rôle',
@@ -3751,32 +3799,32 @@ _TR_MON = {
         'En la red, con TLS. Cualquiera puede conectarse: protegen el login y el freno.'),
     'rgui_tip_plain': (
         'Zonder TLS: wachtwoord en alle inhoud gaan onversleuteld door het netwerk – alleen gebruiken in een '
-        'netwerk dat u vertrouwt; geef de remote GUI een eigen wachtwoord. Toegang alleen vanaf thuisnetadressen. '
+        'netwerk dat u vertrouwt; geef de remote GUI een eigen wachtwoord. Ook openbare adressen komen binnen (waarschuwing, audit). '
         'Geen port forwarding en geen proxy naar deze poort; voor toegang van buiten TLS inschakelen.',
         'Sans TLS : mot de passe et tous les contenus passent en clair sur le réseau – à n’utiliser que dans un '
-        'réseau de confiance ; donner à la GUI distante un mot de passe à elle. Accès seulement depuis des '
-        'adresses du réseau domestique. '
+        'réseau de confiance ; donner à la GUI distante un mot de passe à elle. Les adresses publiques passent '
+        'aussi (avertissement, audit). '
         'Pas de redirection de port ni de proxy vers ce port ; pour un accès de l’extérieur, activer TLS.',
         'Bez TLS: heslo a veškerý obsah jdou sítí nešifrovaně – používat jen v síti, které důvěřujete; dát '
-        'vzdálenému GUI vlastní heslo. Přístup jen z adres domácí sítě. '
+        'vzdálenému GUI vlastní heslo. Projdou i veřejné adresy (varování, audit). '
         'Žádné přesměrování portu ani proxy na tento port; pro přístup zvenku zapnout TLS.',
         'Bez TLS: hasło i cała treść idą przez sieć otwartym tekstem – używać tylko w sieci, której się ufa; '
-        'nadać zdalnemu GUI własne hasło. Dostęp tylko z adresów sieci domowej. '
+        'nadać zdalnemu GUI własne hasło. Publiczne adresy też przechodzą (ostrzeżenie, audyt). '
         'Bez przekierowania portu i bez proxy na ten port; dla dostępu z zewnątrz włączyć TLS.',
         'Sem TLS: a palavra-passe e todo o conteúdo passam pela rede em texto simples – usar só numa rede de '
-        'confiança; dar à GUI remota uma palavra-passe própria. Acesso só de endereços da rede doméstica. '
+        'confiança; dar à GUI remota uma palavra-passe própria. Endereços públicos também passam (aviso, auditoria). '
         'Sem reencaminhamento de porta nem proxy para esta porta; para acesso de fora, ligar TLS.',
         'Senza TLS: password e tutti i contenuti passano in chiaro nella rete – usarlo solo in una rete di '
-        'fiducia; dare alla GUI remota una password propria. Accesso solo da indirizzi della rete di casa. '
+        'fiducia; dare alla GUI remota una password propria. Passano anche indirizzi pubblici (avviso, audit). '
         'Nessun port forwarding né proxy su questa porta; per l’accesso dall’esterno attivare TLS.',
         'Без TLS: пароль и всё содержимое идут по сети открытым текстом – использовать только в сети, '
-        'которой вы доверяете; дать удалённому GUI собственный пароль. Доступ только с адресов домашней сети. '
+        'которой вы доверяете; дать удалённому GUI собственный пароль. Публичные адреса тоже проходят (предупреждение, аудит). '
         'Без проброса порта и без прокси на этот порт; для доступа извне включить TLS.',
         'Без TLS: пароль і весь вміст ідуть мережею відкритим текстом – використовувати лише в мережі, якій ви '
-        'довіряєте; дати віддаленому GUI власний пароль. Доступ лише з адрес домашньої мережі. '
+        'довіряєте; дати віддаленому GUI власний пароль. Публічні адреси теж проходять (попередження, аудит). '
         'Без переадресації порту й без проксі на цей порт; для доступу ззовні увімкнути TLS.',
         'Sin TLS: la contraseña y todo el contenido van por la red en texto claro – usarlo solo en una red de '
-        'confianza; dar a la GUI remota una contraseña propia. Acceso solo desde direcciones de la red de casa. '
+        'confianza; dar a la GUI remota una contraseña propia. También pasan direcciones públicas (aviso, auditoría). '
         'Sin redirección de puerto ni proxy a este puerto; para acceso desde fuera, activar TLS.'),
     'rgui_hint_plain': (
         'Zonder TLS: alles onversleuteld – alleen in een vertrouwd net.',
@@ -3937,26 +3985,59 @@ _TR_MON = {
         'Configurar el acceso: {} (rol y contraseña propia).',
     ),
     'web_note_stage_a_cleared': (
-        'Systeem-web: fase A draait alleen op deze computer – de oude waarden {} zijn genegeerd en gewist.',
-        'Web système : l’étape A ne fonctionne que sur cet ordinateur – les anciennes valeurs {} ont été ignorées et effacées.',
-        'Systémový web: fáze A běží jen na tomto počítači – staré hodnoty {} byly ignorovány a smazány.',
-        'Web systemowy: etap A działa tylko na tym komputerze – stare wartości {} zostały pominięte i usunięte.',
-        'Web do sistema: a fase A só funciona neste computador – os valores antigos {} foram ignorados e apagados.',
-        'Web di sistema: la fase A funziona solo su questo computer – i vecchi valori {} sono stati ignorati e cancellati.',
-        'Системный веб: этап A работает только на этом компьютере – старые значения {} проигнорированы и удалены.',
-        'Системний веб: етап A працює лише на цьому комп’ютері – старі значення {} проігноровано й видалено.',
-        'Web del sistema: la fase A solo funciona en este ordenador – los valores antiguos {} se ignoraron y borraron.',
+        'Systeem-web: nog geen reverse proxy (volgt later) – de oude waarde {} is genegeerd en gewist.',
+        'Web système : pas encore de proxy inverse (plus tard) – l’ancienne valeur {} a été ignorée et effacée.',
+        'Systémový web: zatím bez reverzní proxy (přijde později) – stará hodnota {} byla ignorována a smazána.',
+        'Web systemowy: jeszcze bez odwrotnego proxy (później) – stara wartość {} została pominięta i usunięta.',
+        'Web do sistema: ainda sem proxy reverso (vem depois) – o valor antigo {} foi ignorado e apagado.',
+        'Web di sistema: ancora nessun reverse proxy (più avanti) – il vecchio valore {} è stato ignorato e cancellato.',
+        'Системный веб: пока без обратного прокси (позже) – старое значение {} проигнорировано и удалено.',
+        'Системний веб: поки без зворотного проксі (згодом) – старе значення {} проігноровано й видалено.',
+        'Web del sistema: aún sin proxy inverso (más adelante) – el valor antiguo {} se ignoró y borró.',
     ),
     'web_sys_stage_a': (
-        'Fase A: alleen deze computer (127.0.0.1) en alleen lezen – elke rol ziet hetzelfde. TLS, proxy en toegestane hosts werken pas vanaf fase B.',
-        'Étape A : cet ordinateur seulement (127.0.0.1) et lecture seule – tous les rôles voient la même chose. TLS, proxy et hôtes autorisés n’agissent qu’à partir de l’étape B.',
-        'Fáze A: jen tento počítač (127.0.0.1) a jen čtení – všechny role vidí totéž. TLS, proxy a povolené hosty platí až od fáze B.',
-        'Etap A: tylko ten komputer (127.0.0.1) i tylko odczyt – każda rola widzi to samo. TLS, proxy i dozwolone hosty działają dopiero od etapu B.',
-        'Fase A: só este computador (127.0.0.1) e só leitura – todas as funções veem o mesmo. TLS, proxy e hosts permitidos só valem a partir da fase B.',
-        'Fase A: solo questo computer (127.0.0.1) e sola lettura – ogni ruolo vede lo stesso. TLS, proxy e host ammessi valgono solo dalla fase B.',
-        'Этап A: только этот компьютер (127.0.0.1) и только чтение – все роли видят одно и то же. TLS, прокси и разрешённые хосты действуют с этапа B.',
-        'Етап A: лише цей комп’ютер (127.0.0.1) і лише читання – усі ролі бачать те саме. TLS, проксі та дозволені хости діють з етапу B.',
-        'Fase A: solo este ordenador (127.0.0.1) y solo lectura – todos los roles ven lo mismo. TLS, proxy y hosts permitidos valen a partir de la fase B.',
+        'Wie System-Web bereikt, bepaalt "Vanuit het netwerk" (met TLS of zonder). Toegestane hosts alleen daarmee; "Toestaan zonder TLS" werkt hier niet; proxy volgt later.',
+        'Qui atteint System-Web dépend de « Depuis le réseau » (avec TLS ou sans). Hôtes autorisés seulement avec lui ; « Autoriser sans TLS » n’agit pas ici ; le proxy suivra.',
+        'Kdo dosáhne na System-Web, určuje „Ze sítě“ (s TLS nebo bez). Povolené hosty jen s tím; „Povolit bez TLS“ zde neplatí; proxy přijde později.',
+        'Kto dociera do System-Web, decyduje „Z sieci” (z TLS lub bez). Dozwolone hosty tylko z tym; „Zezwól bez TLS” tu nie działa; proxy później.',
+        'Quem chega ao System-Web decide "A partir da rede" (com TLS ou sem). Hosts permitidos só com isso; "Permitir sem TLS" não vale aqui; o proxy vem depois.',
+        'Chi raggiunge System-Web lo decide "Dalla rete" (con TLS o senza). Host ammessi solo con esso; "Consenti senza TLS" qui non vale; il proxy segue.',
+        'Кто достигает System-Web, решает «Из сети» (с TLS или без). Разрешённые хосты только с ним; «Разрешить без TLS» здесь не действует; прокси позже.',
+        'Хто досягає System-Web, вирішує «З мережі» (з TLS або без). Дозволені хости лише з ним; «Дозволити без TLS» тут не діє; проксі згодом.',
+        'Quién llega a System-Web lo decide "Desde la red" (con TLS o sin). Hosts permitidos solo con ello; "Permitir sin TLS" no vale aquí; el proxy vendrá.',
+    ),
+    'web_sys_tls_from_gui': (
+        'Bestanden van de remote GUI gebruiken',
+        'Reprendre les fichiers de la GUI distante',
+        'Převzít soubory vzdáleného GUI',
+        'Użyj plików zdalnego GUI',
+        'Usar os ficheiros da GUI remota',
+        'Usa i file della GUI remota',
+        'Взять файлы удалённого GUI',
+        'Взяти файли віддаленого GUI',
+        'Usar los archivos de la GUI remota',
+    ),
+    'web_sys_tls_gui_short': (
+        'Remote GUI',
+        'GUI distante',
+        'Vzdálené GUI',
+        'Zdalne GUI',
+        'GUI remota',
+        'GUI remota',
+        'Удал. GUI',
+        'Відд. GUI',
+        'GUI remota',
+    ),
+    'web_sys_tls_gui_none': (
+        'De remote GUI heeft nog geen certificaat en sleutel ingesteld.',
+        'La GUI distante n’a pas encore de certificat ni de clé.',
+        'Vzdálené GUI zatím nemá certifikát ani klíč.',
+        'Zdalne GUI nie ma jeszcze certyfikatu ani klucza.',
+        'A GUI remota ainda não tem certificado nem chave.',
+        'La GUI remota non ha ancora certificato e chiave.',
+        'У удалённого GUI ещё нет сертификата и ключа.',
+        'Віддалений GUI ще не має сертифіката й ключа.',
+        'La GUI remota aún no tiene certificado ni clave.',
     ),
     'web_grp_accounts': (
         'Accounts',
@@ -4444,6 +4525,45 @@ _TR_MON = {
     'svc_icon_web_problem': ('Niet gestart – {}: {}', 'Non démarré – {} : {}', 'Nespuštěno – {}: {}',
                              'Nie uruchomiono – {}: {}', 'Não iniciado – {}: {}', 'Non avviato – {}: {}',
                              'Не запущено – {}: {}', 'Не запущено – {}: {}', 'No iniciado – {}: {}'),
+    'web_hint_sys_net': (
+        'Start zo niet: een adres buiten 127.0.0.1 heeft "Vanuit het netwerk" nodig (thuisnetwerk of ook publiek).',
+        'Ne démarre pas ainsi : une adresse hors de 127.0.0.1 exige « Depuis le réseau » (réseau domestique ou public '
+        'aussi).',
+        'Takto se nespustí: adresa mimo 127.0.0.1 potřebuje „Ze sítě“ (domácí síť nebo i veřejné).',
+        'Tak się nie uruchomi: adres spoza 127.0.0.1 wymaga „Z sieci” (sieć domowa lub także publiczne).',
+        'Assim não arranca: um endereço fora de 127.0.0.1 precisa de "A partir da rede" (rede doméstica ou também '
+        'público).',
+        'Così non si avvia: un indirizzo fuori da 127.0.0.1 richiede "Dalla rete" (rete domestica o anche pubblici).',
+        'Так не запустится: адресу вне 127.0.0.1 нужно «Из сети» (домашняя сеть или и публичные).',
+        'Так не запуститься: адресі поза 127.0.0.1 потрібно «З мережі» (домашня мережа або і публічні).',
+        'Así no arranca: una dirección fuera de 127.0.0.1 necesita "Desde la red" (red doméstica o también públicas).',
+    ),
+    'web_sys_net_plain': (
+        'WAARSCHUWING: zonder TLS gaan sysop-wachtwoord en inhoud onversleuteld over het netwerk; nooit geheimen.',
+        'AVERTISSEMENT : sans TLS, mot de passe sysop et contenu traversent le réseau en clair. La page ne montre '
+        'jamais de secrets.',
+        'VAROVÁNÍ: bez TLS jdou heslo sysopa a obsah sítí nešifrovaně. Stránka nikdy neukáže tajemství.',
+        'OSTRZEŻENIE: bez TLS hasło sysopa i treść idą przez sieć jawnym tekstem. Strona nie pokazuje sekretów.',
+        'AVISO: sem TLS a senha do sysop e o conteúdo passam pela rede em texto claro. A página nunca mostra '
+        'segredos.',
+        'AVVISO: senza TLS password del sysop e contenuti passano in rete in chiaro. La pagina non mostra mai '
+        'segreti.',
+        'ВНИМАНИЕ: без TLS пароль сисопа и содержимое идут по сети открытым текстом. Секреты страница не показывает.',
+        'УВАГА: без TLS пароль сисопа і вміст ідуть мережею відкритим текстом. Секретів сторінка не показує.',
+        'AVISO: sin TLS la contraseña del sysop y el contenido pasan por la red en claro. La página nunca muestra '
+        'secretos.',
+    ),
+    'web_sys_net_public': (
+        'TWEEDE WAARSCHUWING: ook vanaf internet, zonder TLS – elke aanmelding vandaar staat in de audit.',
+        'DEUXIÈME AVERTISSEMENT : depuis Internet aussi, sans TLS – chaque connexion de là est auditée.',
+        'DRUHÉ VAROVÁNÍ: i z internetu, bez TLS – každé přihlášení odtud je v auditu.',
+        'DRUGIE OSTRZEŻENIE: także z internetu, bez TLS – każde logowanie stamtąd jest w audycie.',
+        'SEGUNDO AVISO: também da internet, sem TLS – cada login de lá fica na auditoria.',
+        'SECONDO AVVISO: anche da internet, senza TLS – ogni accesso da lì è nell’audit.',
+        'ВТОРОЕ ПРЕДУПРЕЖДЕНИЕ: и из интернета, без TLS – каждый вход оттуда в аудите.',
+        'ДРУГЕ ПОПЕРЕДЖЕННЯ: і з інтернету, без TLS – кожен вхід звідти в аудиті.',
+        'SEGUNDO AVISO: también desde internet, sin TLS – cada inicio de sesión desde allí queda auditado.',
+    ),
     'web_hint_needs_tls': (
         'Start zo niet: een adres buiten 127.0.0.1 heeft een TLS-certificaat en -sleutel nodig (of "Zonder TLS '
         'toestaan").',

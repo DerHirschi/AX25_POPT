@@ -23,7 +23,7 @@ from cfg.schema.gui import MSGC_TEXT_SIZE_RANGE
 from cfg.popt_config import POPT_CFG
 from gui.bbs_gui.bbs_MSGcenter_gui.hold_view import HoldRunner, POLL_MS, reason_help, reason_text
 from gui.aprs.guiAPRS_SMS.route_schema import RouteSchema
-from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import decode_body
+from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import decode_body, is_auto, mail_charset, writable
 from gui.gui_classes.guiCL_popup import popup_menu
 from gui.gui_classes.guiCL_row_menu import RowMenu, mouse_buttons
 from gui.gui_classes.guiCL_tooltip import CellTip, Tooltip
@@ -38,6 +38,8 @@ from gui.msgcenter import way_model as wy
 from gui.msgcenter import write_model as wm
 from gui.settings.port_settings.common import text_colors
 from gui import fonts
+from gui.gui_classes.guiCL_wrap import follow_wrap
+import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
 WIN_SIZE = (1220, 660)          # fits 1280x720 with the window frame (user rule: no window scroll)
 TREE_WIDTH = 230
@@ -114,7 +116,7 @@ def hold_help(folder: str, row: dict, mail: dict, get) -> str:
 def fmt_time(row: dict) -> str:
     if row.get('time') is None:
         return row.get('time_text', '')
-    return time.strftime(TIME_FMT, time.localtime(row['time']))
+    return date_fmt.strftime(TIME_FMT, time.localtime(row['time']))
 
 
 def fmt_size(size) -> str:
@@ -184,6 +186,9 @@ def compose_msg(action: str, mail: dict, own_call: str = '', folder: str = '', o
     base = {'flag': 'E', 'typ': typ, 'from_call': '', 'to_call': '', 'to_bbs': '', 'subject': '',
             'enc': mail.get('enc', 'Auto')}
     if action == fm.A_REPLY:
+        # PRIO 211: what the mail answered was read in - the compose window's Auto follows it (rule 2 b)
+        enc = mail.get('enc', 'Auto')
+        base['answered_charset'] = writable(mail_charset(mail.get('msg', b'')) if is_auto(enc) else enc)
         quote = quote_cfg(owner)
         msg = {'from': mail.get('from_call', ''), 'body': body}
         to_call, to_bbs = (mail.get('to_call', ''), mail.get('to_bbs', '')) if typ == 'B' else \
@@ -293,6 +298,7 @@ class MessageCenter(PoPTToplevel):
         self._bbs_on = True
         self._tips = []
         self._write_error = ''
+        self._write_note = ''                # GCV-105: shown once beside the counts of the next tree read
         self._windows = 0
         self._loading = None                # GUI-168: token of the list query on its way
         self._list_error = None             # why the last list read failed (shown with 'no data')
@@ -387,7 +393,7 @@ class MessageCenter(PoPTToplevel):
         # fonts of vps are wider); it takes the page's width and wraps a longer text
         self._status = ttk.Label(page, anchor='w', width=1)
         self._status.pack(side=tk.BOTTOM, fill=tk.X, pady=(4, 0))
-        self._status.bind('<Configure>', lambda e: self._status.configure(wraplength=max(e.width - 4, 50)), add='+')
+        follow_wrap(self._status, (self._status,), lambda w: max(w - 4, 50))
         split = self._split = ttk.PanedWindow(page, orient=tk.HORIZONTAL)
         split.pack(fill=tk.BOTH, expand=True)
         left = ttk.Frame(split, width=TREE_WIDTH)
@@ -426,14 +432,30 @@ class MessageCenter(PoPTToplevel):
         self._list.bind('<Double-1>', lambda _e: self._do(self._default_action()))
         # N5: the row menu only opens or files away, it never sends or deletes
         # PRIO 114 (user): save the mail as file or template, all read - open or file away only (N5)
-        RowMenu(self._list, [('action', 'mc_ab_add_sender', self._add_sender, 'from'), ('sep',),
+        # BBS-295 (user): copy the BID and the full sender address - from the row's data, not the shown text (the
+        # mail list has no BID column); local and remote alike, the clipboard is this computer's
+        RowMenu(self._list, [('action', 'mc_rm_copy_bid', self.copy_bid, '#iid',
+                              lambda v: bool(self.row_value(v.get('#iid'), 'bid'))),
+                             ('action', 'mc_rm_copy_from', self.copy_sender, '#iid',
+                              lambda v: bool(self.row_value(v.get('#iid'), 'from'))), ('sep',),
+                             ('action', 'mc_ab_add_sender', self._add_sender, 'from'), ('sep',),
                              ('action', 'mc_rm_save_file', self.save_mail_file, '#iid'),
                              ('action', 'mc_rm_save_template', self.save_as_template, '#iid',
                               lambda _v: self.can_save_template(), lambda _v: self.can_save_template(True)),
                              ('sep',),
                              ('action', 'mc_all_read', lambda _v: self.mark_all_read(fm.folder_of(self._item)),
                               '#iid', lambda _v: self.can_all_read(fm.folder_of(self._item)),
-                              lambda _v: fm.folder_of(self._item) in ALL_READ_FOLDERS)],
+                              lambda _v: fm.folder_of(self._item) in ALL_READ_FOLDERS),
+                             # BBS-295 (b, user): 'Hold' in the BBS admin area - the reason in the label when it
+                             # cannot (Tk shows no tooltip on a grey menu line, GUI-2-350)
+                             ('sep',),
+                             ('action', 'mc_a_hold', self.hold_row, '#iid', lambda v: self.can_hold_row(v),
+                              lambda v: self.row_hold_state(v) == wm.HOLD_OK),
+                             ('action', 'mc_rm_hold_running', self.hold_row, '#iid', lambda _v: False,
+                              lambda v: self.row_hold_state(v) == wm.HOLD_RUNNING),
+                             ('action', 'mc_rm_hold_no_fwd', self.hold_row, '#iid', lambda _v: False,
+                              lambda v: self.row_hold_state(v) == wm.HOLD_NO_OPEN
+                              and fm.folder_of(self._item) in wm.HOLD_FOLDERS)],
                 self._getTabStr)
         self._tips.append(CellTip(self._list, self.cell_tip))
         right.add(top, weight=2)
@@ -484,6 +506,13 @@ class MessageCenter(PoPTToplevel):
         self.way_help = ''          # PRIO 119 (a): a held mail - the reason in plain text and the way to release it
         self._tips.append(Tooltip(self._way, lambda: '\n'.join(t for t in (self.way_text, self.way_help,
                                                                          self._getTabStr('mc_tip_way')) if t)))
+        # B9 (R83): a mail the BBS repair B0.17 could not restore in full (BbsCenterRead.read / bbs.msg_read give
+        # text_incomplete) - one red line under the head, hidden as the way line when there is nothing to say
+        self._incomplete = ttk.Label(head, anchor='w', width=1, foreground='#b00020',
+                                     text=self._getTabStr('mc_text_incomplete'))
+        self._incomplete.grid(row=4, column=0, columnspan=2, sticky='ew', pady=(2, 0))
+        self._incomplete.grid_remove()
+        self._tips.append(Tooltip(self._incomplete, self._getTabStr('mc_tip_text_incomplete')))
         head.columnconfigure(0, weight=1)
         ttk.Separator(bottom, orient=tk.HORIZONTAL).pack(side=tk.TOP, fill=tk.X, pady=(2, 2))
         fg, bg, cursor = text_colors(self)
@@ -594,7 +623,9 @@ class MessageCenter(PoPTToplevel):
         else:
             text = self._getTabStr('mc_status').format(
                 *(status.get(k) if status.get(k) is not None else '–' for k in ('new', 'queue', 'active', 'hold')))
-        self._status.configure(text=f'{text}    {self._write_error}' if self._write_error else text)
+        extra = self._write_error or self._write_note
+        self._write_note = ''
+        self._status.configure(text=f'{text}    {extra}' if extra else text)
 
     def show_tree(self, items):
         """ the tree from folder_model items; open branches and the selection stay """
@@ -766,6 +797,54 @@ class MessageCenter(PoPTToplevel):
         self._read('read', fm.folder_of(self._item), dm.key_of(self._item, row), on_done=done)
         return True
 
+    def row_value(self, iid, key: str) -> str:
+        """ a field of the list row iid ('' without one): bid, from (CALL@BBS.#HIER.ARCHIE as the row has it) """
+        iid = str(iid or '')
+        if not iid.isdigit() or int(iid) >= len(self._rows):
+            return ''
+        return str(self._rows[int(iid)].get(key) or '').strip()
+
+    def _to_clipboard(self, text: str) -> bool:
+        if not text:
+            return False
+        try:
+            self.clipboard_clear()
+            self.clipboard_append(text)
+        except tk.TclError:
+            return False
+        return True
+
+    def copy_bid(self, iid) -> bool:
+        """ row menu 'Copy BID' (BBS-295) """
+        return self._to_clipboard(self.row_value(iid, 'bid'))
+
+    def copy_sender(self, iid) -> bool:
+        """ row menu 'Copy sender address' (BBS-295): CALL@BBS.#HIER.ARCHIE; an own mail of the out folders
+            with its from_bbs (bbs_web_out_page wide), a local one without a box: the call alone """
+        return self._to_clipboard(self.row_value(iid, 'from'))
+
+    def _menu_row(self, values) -> dict:
+        iid = str((values or {}).get('#iid', '') if isinstance(values, dict) else values or '')
+        return self._rows[int(iid)] if iid.isdigit() and int(iid) < len(self._rows) else {}
+
+    def row_hold_state(self, values) -> str:
+        """ BBS-295 (b): wm.hold_state of the row under the mouse (loaded data, no query) """
+        row = self._menu_row(values)
+        return wm.hold_state(self._item, [row] if row else [])
+
+    def can_hold_row(self, values) -> bool:
+        return self.row_hold_state(values) == wm.HOLD_OK and wm.can(self._writer(), fm.A_HOLD)
+
+    def hold_row(self, iid) -> bool:
+        """ row menu 'Hold' (BBS-295 b): this row's mail by hand, as the toolbar button does (bbs.hold_by_hand;
+            reversible over Hold > Release, so no question); the status line says why when the core refuses """
+        row = self._menu_row({'#iid': iid})
+        plan = wm.write_plan(fm.A_HOLD, self._item, [row] if row else [])
+        if not plan or not self.can_hold_row({'#iid': iid}):
+            return False
+        self._run_write(plan, on_done=self._write_done)
+        return True
+
     def save_mail_file(self, iid) -> bool:
         """ row menu 'save mail': the mail as text file on this computer (the remote GUI's: where its user sits) """
         from gui.guiMsgBoxes import save_file_dialog
@@ -787,6 +866,10 @@ class MessageCenter(PoPTToplevel):
         def saved(ok, error='', _result=None):
             if self._closing or not self.winfo_exists():
                 return
+            if ok:
+                # GCV-105: the templates folder with its new count; the note stays beside the counts of that read
+                self._write_note = self._getTabStr('mc_template_saved')
+                self.on_bbsTab_select()
             self._status.configure(text=self._getTabStr('mc_template_saved') if ok else
                                    f"{self._getTabStr('mc_rm_template_failed')} {error or ''}".strip())
 
@@ -1089,6 +1172,14 @@ class MessageCenter(PoPTToplevel):
         self.routes = rm.mail_route(mail, self._own_call(), (row or {}).get('partner', '')) if mail else []
         self._route.set_routes(self.routes)
         self._show_way(mail, row)
+        self._show_incomplete(mail)
+
+    def _show_incomplete(self, mail):
+        """ B9: the red line when the core says the text is incomplete (an older core: no field, no line) """
+        if mail and mail.get('text_incomplete') is True:
+            self._incomplete.grid()
+        else:
+            self._incomplete.grid_remove()
 
     def _why_done(self, why, error, key):
         """ stage B: route_why came back - the way line gets the 'why' (still the same mail) """
@@ -1144,6 +1235,8 @@ class MessageCenter(PoPTToplevel):
         rows = self.selected_rows()
         if len(rows) != 1 or not wy.can_reroute(rows[0]):     # stage B: only a waiting entry moves
             acts.discard(fm.A_REROUTE)
+        if wm.hold_state(self._item, rows) != wm.HOLD_OK:      # BBS-295 (b): only a mail with an open forward
+            acts.discard(fm.A_HOLD)
         return frozenset(acts)
 
     def folder_buttons(self) -> tuple:
@@ -1225,6 +1318,8 @@ class MessageCenter(PoPTToplevel):
             return
         ok, text = result if error is None and result else (False, '')
         # the status line keeps the error until the next write (the 5 s refresh would wipe it)
+        if not ok and str(text or '').startswith('bbs_hbh_'):
+            text = self._getTabStr(text)                # BBS-295 (b): why the hold by hand was refused
         self._write_error = '' if ok else (text or self._getTabStr('mc_no_data'))
         self.on_bbsTab_select()
 

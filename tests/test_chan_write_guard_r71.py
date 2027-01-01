@@ -379,7 +379,11 @@ class TestNetReach(unittest.TestCase):
     core/ui_port/net_chan.py (tests/test_net_chan_prio108.py) """
     NET_CHANNEL_COMMANDS = {'chan.bell_ack', 'chan.set_rnr',
                             'chan.send', 'chan.disconnect', 'chan.disconnect_all', 'chan.linkholder', 'chan.cli_remote',
-                            'chan.connect'}     # PRIO 108 c: its own rule, net_chan.connect_refusal
+                            'chan.connect',     # PRIO 108 c: its own rule, net_chan.connect_refusal
+                            # A12 / CORE-495: the shared pre-write text - sends nothing on the link; from the net
+                            # below admin history._pre_check takes net_chan.net_chan_refusal (the rule of
+                            # check_writable) and its own bucket (PRE_SETS_PER_MIN), channel 0 never
+                            'pre.set'}
     # (the four link setters and conn.comp_set stay local only, KOORDINATION 27.12.)
 
     @classmethod

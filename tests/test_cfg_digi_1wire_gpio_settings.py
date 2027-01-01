@@ -228,7 +228,7 @@ class TabsTest(TmpDataDirMixin, unittest.TestCase):
         self.assertIn('PermissionError', text)
         self.assertNotIn(tab._get('cfg_ow_no_sensor'), text)
         self.assertFalse(tab.has_changes())              # nothing read: the assignment stays
-        self.assertEqual(owp.read_result(lambda: ({'x': '1'}, 3)), {'readings': {'x': '1'}, 'max': 3, 'error': ''})
+        self.assertEqual(owp.read_result(lambda: ({'x': '1'}, 3)), {'readings': {'x': '1'}, 'max': 3, 'error': '', 'notes': {}})
 
     def test_onewire_asks_the_core_not_this_computer(self):
         """ R58: the readings are the core's (onewire.sensors); counter-check: without a core nothing is read

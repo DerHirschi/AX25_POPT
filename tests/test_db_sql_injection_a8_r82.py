@@ -43,7 +43,7 @@ class TestForwardMailKept(unittest.TestCase):
     def test_text_with_pattern_is_stored_and_not_logged(self):
         res, log = self._logged(lambda: mail(self.db, 'A00001MD1BBS', msg=SECRET.encode() + b'\r\n'))
         self.assertTrue(res)
-        self.assertEqual(stored(self.db)['A00001MD1BBS'][1], SECRET.encode() + b'\n')
+        self.assertEqual(stored(self.db)['A00001MD1BBS'][1], SECRET.encode() + b'\r')    # GCV-68: CR line ends
         self.assertIn('A00001MD1BBS', log)
         self.assertIn('msg', log)
         self.assertNotIn('Anna', log)

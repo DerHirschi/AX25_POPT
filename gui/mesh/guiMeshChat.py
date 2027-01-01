@@ -13,6 +13,7 @@ from gui.mesh.chat_model import GAP, MeshChatModel, SEND_OK
 from gui.guiToplevelBase import PoPTToplevel, theme_scrolled_text
 from gui.settings.port_settings.common import show_state, state_color, text_colors
 from gui import fonts
+from gui.gui_classes.guiCL_wrap import follow_wrap
 
 POLL_MS = 250
 ALL_PORTS = '*'
@@ -21,7 +22,7 @@ ALL_PORTS = '*'
 def _wrapping_label(parent, **kwargs) -> ttk.Label:
     """ ttk.Label that wraps its text at its own width (packed with fill='x'). """
     label = ttk.Label(parent, justify='left', **kwargs)
-    label.bind('<Configure>', lambda event: label.configure(wraplength=max(80, event.width - 4)))
+    follow_wrap(label, (label,), lambda w: max(80, w - 4), add=None)
     return label
 
 

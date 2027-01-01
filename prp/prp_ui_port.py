@@ -18,7 +18,10 @@ R56 step 1 (KOORDINATION>PRP-58): the admin window runs on these, not on conn.pr
     prp.logout          command, admin
     prp.rem_mon_wish    command, admin: the monitor filter the side bar sends with its next start
     prp.state_update    command, admin: state update to the remote (white list), own=True sets the own states
-                        first (cli_esc: both sides); nothing sent -> JobFailed; own_only=True: the own states only
+                        first (cli_esc: both sides); nothing sent -> JobFailed; own_only=True: the own states only;
+                        expect {key: the remote value the GUI showed} (GCV-38, as cfg.patch GCV-13): another value
+                        at the core now -> JobFailed 'conflict', nothing sent (a remote GUI must not write back a
+                        value it showed after the link changed)
 
 R56 step 2b: the side bar of the main window (gui/prp/guiPRP_control.py) shows the PRP link of the channel - any,
 not only a station of the list - and may start its handshake by hand (KOORDINATION, option b):
@@ -342,15 +345,32 @@ def _rem_mon_wish(core, ch_id, uid, wish):
     _target(core, ch_id, uid).rem_mon_wish = _checked_updates(wish)
 
 
+STATE_CONFLICT = 'conflict: the PRP state changed since it was shown - read it again'
+
+
+def _check_state_expect(prp, updates: dict, expect):
+    """ GCV-38: expect {key: the remote value the client showed}, each key one of updates; None: not checked (old
+    clients). Another value at the core (the link went down, a new handshake, another GUI) -> JobFailed """
+    if expect is None:
+        return
+    if not isinstance(expect, dict) or any(k not in updates for k in expect):
+        raise ValueError('expect: keys of updates only')
+    rem = prp.get_rem_states or {}
+    for key in sorted(expect, key=str):
+        if _plain(rem.get(key)) != _plain(_checked_updates({key: expect[key]})[key]):
+            raise JobFailed(STATE_CONFLICT)
+
+
 @command('prp.state_update', role='admin', local_only=True,
-         args=dict(ARGS, updates=dict, own=(bool, False), own_only=(bool, False)))
-def _state_update(core, ch_id, uid, updates, own, own_only):
+         args=dict(ARGS, updates=dict, own=(bool, False), own_only=(bool, False), expect=(dict, None)))
+def _state_update(core, ch_id, uid, updates, own, own_only, expect):
     """ state update to the remote (white list STATE_KEYS); own=True sets the own states first, own_only=True
-    sets them and sends nothing (the side bar: cli_esc after the update it sent) """
+    sets them and sends nothing (the side bar: cli_esc after the update it sent); expect: see _check_state_expect """
     updates = _checked_updates(updates)
     if not updates:
         raise ValueError('no state')
     prp = _target(core, ch_id, uid)
+    _check_state_expect(prp, updates, expect)
     if own_only:
         if not prp.update_own_states(dict(updates)):
             raise JobFailed('own state refused')

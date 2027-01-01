@@ -357,7 +357,21 @@ class BbsCenterWrite:
         done = self._bbs().get_hold().apply([_text(b) for b in bids], ACT_RELEASE, self._by(), VIA_GUI)
         return (True, '') if done else (False, 'nothing released')
 
-    # hold(bids): BBSHold has no hand hold (only release / discard / restore) - left out, the button stays grey
+    def hold(self, bids):
+        """ BBS-295 (b): mails with an open forward held by hand (bbs_hold_hand); (ok, text key): the first
+            refusal's key (bbs_hbh_*) when one of them was not held """
+        return self._do('hold', self._hold, _keys(bids))
+
+    def _hold(self, bids):
+        if self._too_many(bids):
+            return self._too_many(bids)
+        from bbs.bbs_hold import VIA_GUI
+        from bbs import bbs_hold_hand as hh
+        done = hh.hold(self._bbs(), [_text(b) for b in bids], self._by(), VIA_GUI)
+        refused = [key for key in done.values() if key != hh.OK]
+        if not done:
+            return False, hh.REFUSE_NO_OPEN
+        return (False, refused[0]) if refused else (True, '')
 
     def dequeue(self, fwd_ids):
         """ forward queue entries out (flag DL as the old window); the window asked before (N5) """

@@ -34,6 +34,9 @@ class PRP_ControlFrame(ttk.Frame):
         self._polling_fallback = polling_fallback
         self._pending_cmd_since = None
         self._prp_cli_esc_var = tk.BooleanVar(self, value=True)
+        # GCV-38: the remote CLI-ESC the box last took over from a link with handshake; None: no such link shown
+        # (the box was reset). Edges of the link sync the box, not the count of events (x10: rows skipped)
+        self._esc_seen = None
 
         # KOORDINATION>PRP-49 (DEV-GUI 22.12.): the page of the side frame was 340-420 px high, ~150 px fit
         # (fit rule: no scrolling, else inner tabs). Lights and state text in one row, the buttons in two
@@ -305,7 +308,12 @@ class PRP_ControlFrame(ttk.Frame):
         state_cfg_to_send.update(dict(cli_esc=cli_esc))
         state_cfg_to_send.update(self._get_extra_state_updates())
         state_cfg_to_send.update(state_cfg)
-        if not prp.send_remote_state_update(state_cfg_to_send):
+        # GCV-38: the box writes only over the value it showed (as cfg.patch GCV-13): another remote value in the
+        # core now -> conflict, nothing sent, the next read shows the box again
+        expect = None if self._esc_seen is None else dict(cli_esc=self._esc_seen)
+        if self._esc_seen is None:
+            state_cfg_to_send.pop('cli_esc', None)      # no link shown: the box holds no value of the remote
+        if not state_cfg_to_send or not prp.send_remote_state_update(state_cfg_to_send, expect=expect):
             return
         self._mark_cmd_pending()
         self._change_btn_states('cmd_send')
@@ -376,6 +384,7 @@ class PRP_ControlFrame(ttk.Frame):
     def refresh(self, sync_vars=False):
         prp = self._get_prp()
         if prp is None:
+            self._link_gone()
             self._set_state_text('prpa_ctl_st_none_short')    # full sentence: tooltip of the state text
             self._change_btn_states('rsp_stop')
             self._status_frame.set_icon_alarm_state('pending', False)
@@ -389,6 +398,14 @@ class PRP_ControlFrame(ttk.Frame):
         self._change_btn_states()
         self._update_gui_vars_fm_rem_state(sync_vars=sync_vars)
         return True
+
+    def _link_gone(self):
+        """ GCV-38: no link with handshake shown any more - the box goes back to off (as the remote's state of a
+        link that ended), at the edge, whichever event or row showed it; the next handshake takes it over again """
+        if self._esc_seen is None:
+            return
+        self._esc_seen = None
+        self._prp_cli_esc_var.set(False)
 
     def _change_btn_states(self, opt=''):
         self._change_btn_states_inner(opt)
@@ -514,6 +531,7 @@ class PRP_ControlFrame(ttk.Frame):
             handshake_pending = prp.is_handshake_pending
 
             if handshake_pending is None:
+                self._link_gone()
                 self._set_state_text('prpa_ctl_st_hs_error')
                 self._status_frame.set_icon_state_cfg('handshake', 'handshake_error')
                 self._status_frame.set_icon_alarm_state('handshake', True)
@@ -523,6 +541,7 @@ class PRP_ControlFrame(ttk.Frame):
                 return
 
             if not handshake_stat or handshake_pending:
+                self._link_gone()
                 self._set_state_text('prpa_ctl_st_hs_running' if handshake_pending else 'prpa_ctl_st_no_hs')
                 self._status_frame.set_icon_state_cfg('handshake', 'init')
                 self._status_frame.set_icon_alarm_state('handshake', True)
@@ -545,12 +564,14 @@ class PRP_ControlFrame(ttk.Frame):
                                      'prpa_ctl_st_login' if login_ok else 'prpa_ctl_st_no_login',
                                      *(['prpa_ctl_st_mon'] if mon_active else []),
                                      *(['prpa_ctl_st_esc'] if cli_esc_active else []))
-                if sync_vars:
-                    self._prp_cli_esc_var.set(remote_states.get('cli_esc', False))
+                if sync_vars or self._esc_seen is None:       # GCV-38: also at the edge to a handshake
+                    self._esc_seen = bool(remote_states.get('cli_esc', False))
+                    self._prp_cli_esc_var.set(self._esc_seen)
                     if self._on_remote_states is not None:
                         self._on_remote_states(remote_states)
                 return
 
+        self._link_gone()
         self._change_btn_states('rsp_stop')
         self._set_state_text('prpa_ctl_st_none')
         self._status_frame.set_icon_alarm_state('pending', False)

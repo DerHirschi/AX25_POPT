@@ -1,0 +1,38 @@
+# PoPT CLI help (msgcenter, en) - lines <= 79, see data/help/README.txt
+@short Message center: folders, row menu, hold, charset Auto
+@see BBS_WINDOW, BBS_SETTINGS, SIGNATURES, ATTACHMENTS
+Menu PMS/BBS > "Message center". The same locally and in the remote GUI.
+Folders:
+  My mail        Inbox, Important, Bulletins, Drafts, Templates,
+                 Outbox (waiting), Sent, Archive, Trash.
+  BBS administration (admin only) All personal, All bulletins, the
+                 forward queue with its partners and Held (hold). In
+                 Drafts, Outbox, Sent and Templates the column "Size"
+                 shows the size of the mail.
+Row menu (right click in the mail list):
+  "Save mail …", "Save as template" (needs an own PMS call), "Mark all as
+  read" (asks first). "Copy BID" and "Copy sender address" (full address,
+  e.g. MD2ABC@MD2BBB.#HH.DEU.EU) to the clipboard of the computer you sit
+  at; in every folder.
+Hold by hand (button "Hold" and row menu, BBS administration only, admin):
+  Works only while a forward of the mail is still open. The open forwards
+  to all partners leave the queue, the ones sent already stay. The mail
+  waits in "Held (hold)" with the reason "by hand"; the hold log of the
+  BBS window names the forwards "out of the queue". Release or discard as
+  for every held mail; after the release the mail is routed again. While
+  a forward runs, the menu shows "Hold (forward running – try again
+  later)" greyed out, without an open forward "Hold (no open forward)".
+  Every hold is in the BBS log, the hold log and the audit.
+Charset "Auto" (default) of PR mails:
+  Reading    found per mail: valid UTF-8 = UTF-8, umlauts only in their
+             Latin-1 form = Latin-1 (cp1252 with €), else CP437. Plain
+             ASCII needs no decision.
+  Writing    the choice at the bottom right shows "Auto (…)" with the
+             charset of the mail. Order: the charset of the addressee set
+             by hand (user DB), for a reply that of the mail, the one
+             found for the addressee, else UTF-8. New addressee = set
+             again.
+  Your own   a charset you pick holds for this mail, also when the
+             addressee changes; "Auto (…)" switches back. The user DB
+             does not change.
+  Bulletins stay as before: a reply in the charset of the mail, else UTF-8.

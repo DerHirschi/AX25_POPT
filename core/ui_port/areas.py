@@ -26,6 +26,7 @@ AREA_MODULES = (
     'schedule.sched_ui_port',                # DEV-AX25 (Fern-S2 C, GUI Q12): next planned run
     'ax25.ax25_ports.mcast_ui_port',         # DEV-AX25 (Fern-S2 F): MCast server
     'ax25.ax25_ports.dama_ui_port',          # DEV-AX25 (Fern-S2, GUI-2 g): DAMA window, MH window
+    'core.ui_port.history',                 # DEV-Core (A12 / PRIO 169): qso/mon history, pre.get / pre.set
     'core.security.security_ui_port',       # DEV-Security: security.lines (system schema, SECURITY-117)
     'core.security.security_ui_window',     # DEV-Security (R63): the security window (window, cfg, archive ...)
     'core.security.security_ui_cmd',        # DEV-Security (R63 C): the security window's commands (ban, cfg_set ...)
@@ -37,6 +38,7 @@ AREA_MODULES = (
     'UserDB.addressbook_ui_port',            # DEV-UserDB (R62b): addressbook.* (message center address book)
     'UserDB.userdb_sync_ui_port',            # DEV-UserDB (PRIO 91): udbsync.* (UDS1 partners, keys, previews)
     'UserDB.rights_ui_port',                 # DEV-Rechte: rights levels (rights.level_*, rights.report)
+    'mqtt_client.mqtt_ui_port',              # DEV-Web (R83 MQTT install): mqtt.paho (paho-mqtt there? pip line)
     'core.wizard.wizard_ui_port',       # DEV-Plan-Wizard: wizard.apply, wizard.apply_result (Fern-S2)
     'prp.prp_ui_port',                       # DEV-PRP (PRP-57): prp.chan, prp.stations
     'prp.prp_ui_port_admin',                 # DEV-PRP (R56 2a): admin jobs, cache, live log
@@ -50,6 +52,8 @@ AREA_MODULES = (
     'core.tnc_emu_ui_port',                  # DEV-Config (R58): port.tnc_env (TNC2 emulator settings)
     'core.tnc_term_ui_port',                 # DEV-TNC (R62b): tncterm.* (TNC terminal window)
     'core.telnet_ui_port',                   # DEV-Config (R59, CONFIG-95 F3): telnet.access_log
+    'core.cmdlog_ui_port',                   # DEV-GUI (PRIO 184 rest c): cmdlog.page, event cmd_log
+    'core.text_variant_ui_port',             # DEV-GUI (PRIO 184 rest b1): text.variants, text.variant_set
     'core.notify.notify_ui_port',            # DEV-Config (R59, CONFIG-95 F4): notify.report_preview; R61 status, test; R62b popup_take
     'core.map.map_ui_port',                  # DEV-Config (R59, CONFIG-95 F5): map.tile_source
     'core.mesh_ui_port',                     # DEV-Config (R59, CONFIG-93): mesh.library
@@ -68,6 +72,7 @@ AREA_MODULES = (
     'core.boxmail.boxmail_ui_port',          # DEV-BBS (R62b BBS-146): box mail lists of the core's hub
     'core.netgraph.netgraph_ui_port',        # DEV-Core (PRIO 101): net.graph/route/nr_route/station, net.version
     'cli.guestbook_ui_port',                 # DEV-GUI-2 (R82, GUI-2-160): guestbook.entries / guestbook.delete
+    'core.new_conn_ui_port',                 # DEV-GUI-2 (R83 user bug): newconn.* the connect dialog's lists
 )
 
 _loaded = {}
