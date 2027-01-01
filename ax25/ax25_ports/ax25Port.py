@@ -1539,21 +1539,31 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                                           f"Call: {ax25_frame.from_call.call}")
                             self._refuse_new_conn(ax25_frame, digi_call)
                             return True
-                    with AX25Port._conn_table_lock(self):
-                        other = self.connections.get(uid)
+                    if not AX25Port._conn_reserve(self, uid):
+                        # CORE-339: an outgoing link to this address was set up meanwhile (routing link, core
+                        # thread) - never a second link object. It is in the table: the SABM is its answer (AX.25
+                        # SABM collision); it is still being built: the SABM is dropped, the peer repeats it after
+                        # T1 and then reaches it. Outside the table lock (KOORDINATION>CORE-340)
+                        if app_binder is not None:
+                            app_binder.attach_failed()
+                        other = self.connections.get(uid) or self.connections.get(reverse_uid(uid))
                         if other is not None:
-                            # CORE-339: an outgoing link to this address was set up meanwhile (routing link, core
-                            # thread): the SABM is its answer (AX.25 SABM collision) - never a second link object
-                            if app_binder is not None:
-                                app_binder.attach_failed()
                             other.handle_rx(ax25_frame=ax25_frame)
-                            return True
-                        try:
-                            self.connections[uid] = AX25Conn(ax25_frame, port=self, stat_cfg_alias_of=alias_of)
-                        except ConnectionError:
-                            if app_binder is not None:
-                                app_binder.attach_failed()      # slot and channel back (review R19f TNC-S2)
-                            return False
+                        else:
+                            logger.info(f"Port {self.port_id}: SABM of {uid} while our link to it is being built: "
+                                        f"dropped, the peer repeats it")
+                        return True
+                    try:
+                        conn = AX25Conn(ax25_frame, port=self, stat_cfg_alias_of=alias_of)
+                    except ConnectionError:
+                        AX25Port._conn_unreserve(self, uid)
+                        if app_binder is not None:
+                            app_binder.attach_failed()      # slot and channel back (review R19f TNC-S2)
+                        return False
+                    except BaseException:
+                        AX25Port._conn_unreserve(self, uid)
+                        raise
+                    AX25Port._conn_enter(self, uid, conn)
                     dup = duplicate_digi(ax25_frame.via_calls)
                     if dup:
                         # R41 3d: accepted (the peer chose the path, we answer on it), said once per link. The
@@ -2778,28 +2788,10 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             logger.warning(f"Port {self.port_id}: new_connection via_calls {ax25_frame.via_calls}")
             return False
 
-        with AX25Port._conn_table_lock(self):
-            return AX25Port._new_connection_in_table(self, ax25_frame, stat_cfg_fallback)
-
-    def _conn_table_lock(self):
-        """ CORE-339 (flake core328, ws2): the check 'address free' and the entry in self.connections of a new link
-        are one step, for an outgoing link (core thread: routing, CLI) and an incoming one (port thread). Before,
-        the 0.5 s of building the AX25Conn lay between them: the routing link of B to A overwrote the link A had
-        just set up to B - two L2 links, the routing of B on the dead one, A's frames piled up. Re-entrant (an
-        incoming link may set up an outgoing one while it is built); made on first use (stand-in ports) """
-        lock = self.__dict__.get('_conn_tab_lock')
-        if lock is None:
-            lock = self.__dict__.setdefault('_conn_tab_lock', threading.RLock())
-        return lock
-
-    def _new_connection_in_table(self, ax25_frame, stat_cfg_fallback: str = ''):
-        """ the part of _new_connection under _conn_table_lock: a free address (next SSID of an own call), the
-        link object and its entry """
         own_call = AX25Port._is_own_station_call(ax25_frame.from_call.call)
         while True:
-            if ax25_frame.addr_uid not in self.connections.keys() and \
-                    reverse_uid(ax25_frame.addr_uid) not in self.connections.keys() and \
-                    (ax25_frame.from_call.call_str != ax25_frame.to_call.call_str):
+            if ax25_frame.from_call.call_str != ax25_frame.to_call.call_str and \
+                    AX25Port._conn_reserve(self, ax25_frame.addr_uid):
                 break
             if not own_call:
                 # R46 L1 (BEFUND_DIGI_L2_R46 B6): the call is not ours but the caller's (digi, connect on from
@@ -2827,15 +2819,53 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         #     conn = AX25Conn(ax25_frame, rx=False, port=self)
         # except AX25ConnectionERROR:
         #     return False
+        uid = ax25_frame.addr_uid
         try:
             conn = AX25Conn(ax25_frame, rx=False, port=self, stat_cfg_fallback=stat_cfg_fallback)
         except ConnectionError:
+            AX25Port._conn_unreserve(self, uid)
             logger.error(f"Port {self.port_id}: new_connection no station config for {ax25_frame.from_call.call_str}")
             return False
+        except BaseException:
+            AX25Port._conn_unreserve(self, uid)
+            raise
         # conn.digi_call = digi_call
         # conn.cli.change_cli_state(1)
-        self.connections[ax25_frame.addr_uid] = conn
+        AX25Port._conn_enter(self, uid, conn)
         return conn
+
+    # CORE-339 (flake core328, ws2): a new link's address is reserved before its AX25Conn is built and entered
+    # after it. Before, the check 'address free' came before the build (0.5 s under load) and the entry after it:
+    # the routing link of B to A (core thread) overwrote the link A had just set up to B (port thread) - two L2
+    # links for one address, B's routing on the dead one. The lock guards only these dict / set steps, nothing
+    # is built, sent or called under it (KOORDINATION>CORE-340: no deadlock with the connection manager's
+    # channel lock or the routing engine). Stand-in ports of tests get lock and set on first use.
+    def _conn_tab(self):
+        lock = self.__dict__.get('_conn_tab_lock')
+        if lock is None:
+            lock = self.__dict__.setdefault('_conn_tab_lock', threading.Lock())
+        return lock, self.__dict__.setdefault('_conn_building', set())
+
+    def _conn_reserve(self, uid) -> bool:
+        """ True: the address (either direction) has no link and none is being built - it is reserved now """
+        lock, building = AX25Port._conn_tab(self)
+        back = reverse_uid(uid)
+        with lock:
+            if uid in building or back in building or uid in self.connections or back in self.connections:
+                return False
+            building.add(uid)
+            return True
+
+    def _conn_unreserve(self, uid):
+        lock, building = AX25Port._conn_tab(self)
+        with lock:
+            building.discard(uid)
+
+    def _conn_enter(self, uid, conn):
+        lock, building = AX25Port._conn_tab(self)
+        with lock:
+            self.connections[uid] = conn
+            building.discard(uid)
 
     def del_connections(self, conn):
         self._popt_handler.connection_manager.del_link(conn.uid)
