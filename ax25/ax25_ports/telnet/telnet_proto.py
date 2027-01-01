@@ -13,10 +13,15 @@ Pure functions and small state machines, no sockets, no PoPT imports.
 * encode_output  – PoPT/AX.25 text (CR line ends) -> telnet (CR LF, IAC doubled); binary: IAC doubled only.
 """
 
+import logging
 import re
 import time
 
 _EOL = re.compile(rb'\r\n|\n\r|\r|\n')     # as fnc/line_end (no PoPT imports here)
+_log = logging.getLogger('PoPT')            # the logger of cfg/logger_config by its name (no PoPT import)
+# TN83-1 (KOORDINATION>CORE-335): refused DOs answered per option in REFUSE_WINDOW_S at most, then quiet (ping-pong)
+REFUSE_MAX = 3
+REFUSE_WINDOW_S = 10.0
 IAC = 255
 DONT = 254
 DO = 253
@@ -82,8 +87,11 @@ class TelnetDecoder:
         self._offered = set()
         # last answer per (direction, option) – answer each change only once (RFC 854 loop rule)
         self._answered = {}
-        # TN83-1: options whose DO was refused with a WONT of ours already; a server change (offer) clears it
+        # TN83-1: options whose DO was refused with a WONT and no DONT came since (a repeated DO: no answer);
+        # a DONT of the client or a change of the server (offer) clears it
         self._refused = set()
+        self._refuse_times = {}         # option -> times of the WONTs to its DOs (REFUSE_MAX in REFUSE_WINDOW_S)
+        self._refuse_quiet = set()      # options over the limit (one log line each)
         self.seen_iac = False           # client speaks telnet (not a raw TCP client)
         # RFC 856, each direction on its own; only after the login (allow_binary), never in the login dialog
         self.binary_allowed = False
@@ -200,15 +208,17 @@ class TelnetDecoder:
             key = ('do', opt)
             reply = WILL if (cmd == DO and opt in self._offered) else WONT
             if cmd == DO and reply == WONT:
-                # TN83-1: a DO is a request, refused with WONT also when the server's own last word was WONT
-                # (after the login DO ECHO got no answer: the server had taken ECHO back itself). Once per option
-                # until the server changes it again (offer): a client flipping DO/DONT gets no answer per flip
-                # (hardening, test_option_ping_pong_bounded)
+                # TN83-1 (RFC 854, KOORDINATION>CORE-335): a DO is a request, refused with WONT also when the
+                # server's own last word was WONT (after the login DO ECHO got no answer: the server had taken ECHO
+                # back itself), and a DO after a DONT is a new one. Only the same DO again, with no DONT between,
+                # gets no answer. Against ping-pong at most REFUSE_MAX answers per option in REFUSE_WINDOW_S
                 if opt in self._refused:
                     return b''
                 self._refused.add(opt)
                 self._answered[key] = WONT
-                return iac_cmd(WONT, opt)
+                return iac_cmd(WONT, opt) if self._refuse_allowed(opt) else b''
+            if cmd == DONT:
+                self._refused.discard(opt)
         else:
             key = ('will', opt)
             reply = DONT        # the server never wants the client to do an option
@@ -216,6 +226,21 @@ class TelnetDecoder:
             return b''
         self._answered[key] = reply
         return iac_cmd(reply, opt)
+
+
+    def _refuse_allowed(self, opt: int) -> bool:
+        now = self._clock()
+        times = [t for t in self._refuse_times.get(opt, ()) if now - t < REFUSE_WINDOW_S]
+        if len(times) >= REFUSE_MAX:
+            if opt not in self._refuse_quiet:
+                self._refuse_quiet.add(opt)
+                _log.info(f'Telnet: client flips option {opt} (DO/DONT): no more answers for {REFUSE_WINDOW_S:.0f} s')
+            self._refuse_times[opt] = times
+            return False
+        self._refuse_quiet.discard(opt)
+        times.append(now)
+        self._refuse_times[opt] = times
+        return True
 
 
 class LineEditor:

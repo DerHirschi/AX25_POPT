@@ -68,9 +68,10 @@ Code: `ax25/ax25_ports/telnet/telnet_proto.py` (`TelnetDecoder.feed`, `_negotiat
 | `0xFF` + other command (NOP, GA, IP, BRK, DM) | ignored |
 
 - **Options:** the server refuses everything: DO → WONT, WILL → DONT. A DO is refused also when the server's own
-  last word on that option was WONT (after the login: DO ECHO → WONT ECHO, TN83-1). A refused DO is answered once
-  per option until the server changes that option itself again (the end of the hidden password): a client flipping
-  DO/DONT gets no answer per flip (hardening); a DONT to an option that is off gets none. Exceptions:
+  last word on that option was WONT (after the login: DO ECHO → WONT ECHO, TN83-1). A DO after a DONT is a new
+  request (RFC 854) and gets its WONT again; only the same DO repeated with no DONT between gets no second answer.
+  Against ping-pong at most 3 refusals per option in 10 s, then no answer for that option and one log line
+  (hardening, CORE-335); a DONT to an option that is off gets none. Exceptions:
   - ECHO (`0x01`) and SGA (`0x03`) when the server offered them itself (only with `echo_off`, see 3.2);
   - TRANSMIT-BINARY (`0x00`, RFC 856) **after the login** (R42, test/r42-telnet-login-hunt 69af72cd): DO BINARY → WILL BINARY (server to client
     binary), WILL BINARY → DO BINARY (client to server binary). Each direction switches on its own; WONT/DONT
@@ -137,25 +138,31 @@ Code: `telnet_login.py`, `telnet_server.py`. Always with CR LF.
 
 Code: `telnet/telnet_charset.py` (`LinkCharset`, `link_charset`), called in `AX25Conn._link_crone`.
 
-The Telnet client is taken for a UTF-8 terminal (`CLIENT`, fixed in R83). When the user connects onward from the
-node (the link of the user's connection to a station on another port), the station's data were passed on as they
-came; a node or box sending CP437 or Latin-1 lost every umlaut at the client. Now, per link:
+The Telnet client is taken for a terminal in the charset set for the user: the value PoPT's own CLI uses for him
+(UM, ENC, the user DB entry, or a finding of the session, GCV-55), read when the link starts (`client_charset`).
+Only without one it is UTF-8 (`CLIENT`; a new Telnet station gets UTF-8 anyway, GCV-91). TN83-6 (R83,
+KOORDINATION>CORE-335): first it was fixed to UTF-8, and a CP437 or Latin-1 user got UTF-8 behind the node. When
+the user connects onward from the node (the link of the user's connection to a station on another port), the
+station's data were passed on as they came; a node or box in another charset than the user's lost every umlaut at
+the client. Now, per link:
 
 - Station → client: the data are sorted by `fnc/charset_detect.CharsetDetect` (the same rule as GCV-55/64: UTF-8,
-  CP437 or Latin-1, only on a clear finding). Found CP437 or Latin-1: the text goes to the client in UTF-8, the
-  frame of the finding included. The finding stays for the rest of the link; later ASCII changes nothing.
-- Client → station: the input (UTF-8) goes to the station in its found charset; a character it does not have
-  becomes `?`. Input that is no UTF-8 goes as it is. A UTF-8 character cut by the chunk border waits for its rest.
+  CP437 or Latin-1, only on a clear finding). Found a charset other than the client's: the text goes to the client
+  in the client's charset, the frame of the finding included. The finding stays for the rest of the link; later
+  ASCII changes nothing.
+- Client → station: the input (in the client's charset) goes to the station in its found charset; a character it
+  does not have becomes `?`. Input that is not in the client's charset goes as it is. Nothing is lost (TN83-8): a
+  UTF-8 character cut by the chunk border waits for its rest and goes on with the next data, converted, or as it
+  is when the rest does not fit (a Latin-1 `ä` 0xE4 at the end of a frame before `xyz`), also before a binary head.
   Within one round the station's way is handled first, so its finding holds for the input of the same round.
-- Nothing found yet, UTF-8 found, or not clear (a mixture): both ways unchanged, as before.
+- Nothing found yet, the client's own charset found, or not clear (a mixture): both ways unchanged, as before.
 - Text only. Unchanged for the rest of the link once one of these is seen: TRANSMIT-BINARY of the session (2.2),
   a file transfer (`ft_obj`), a pipe or a BBS forward on either connection, or a head in the data of either
   direction: `#BIN#` (AutoBIN), `#DIDADIT#`, YAPP `ENQ SOH`, ` go_7+.` (7PLUS), `//COMP 1`, `//COMP ON`, `#HUF:`.
   A head cut by the chunk border counts too. Better no change than a wrong one.
 - A new link gets a new detection. Both ends on a Telnet port, or none: no conversion.
-- The charset of the client itself is not set per port in R83 (proposal R84: an option of the Telnet port,
-  Auto/UTF-8/CP437/Latin-1). PoPT's own CLI texts go to the user in the charset of the user DB entry, as before
-  (new Telnet stations UTF-8, GCV-91).
+- The client's charset is not set per port (proposal R84: an option of the Telnet port, Auto/UTF-8/CP437/Latin-1);
+  it is the user's setting, as for PoPT's own CLI texts.
 
 Tests: `tests/test_telnet_charset_core325.py` (unit, the link pair, wire over the real Telnet port).
 
@@ -487,6 +494,7 @@ There is no version on the wire. Version "1" is the state since the merge into a
 | 1 | 2026-12-22 | brute-force brake per callsign and IP before the password check (two new texts), fail-closed with `LOCAL_BRAKE_SEC`; TCP keepalive; server loop survives errors and is restarted by the port; session takeover with `takeover_same_ip` (feature/telnet-r4, merged in R39). The wire format is unchanged | 1 |
 | 1 | 2026-12-22 (R42) | TRANSMIT-BINARY after the login, PRP only with BINARY both ways; `full` and S9 (no failed attempt, dialogue goes on); relogin waits for its callsign; virtual station: 10 lines per frame, new login waits for the old link | 1 |
 | 1 | 2027-01-01 (R83) | after the hidden password WONT SGA too (CORE-323); charset of an onward link: CP437 / Latin-1 of the station to UTF-8 and back (CORE-325, 2.3a). The option order and the text bytes change, the framing not | 1 |
+| 1 | 2027-01-01 (R83) | the client's charset of an onward link is the user's setting, nothing lost at a frame border (TN83-6/8, 2.3a); a DO after a DONT is answered again, at most 3 per option in 10 s (TN83-1, 2.2) | 1 |
 
 ## 8. Compatibility with FBB, TNN and BPQ
 

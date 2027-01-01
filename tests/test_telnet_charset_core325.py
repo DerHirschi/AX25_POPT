@@ -15,7 +15,7 @@ import time
 import unittest
 from types import SimpleNamespace
 
-from ax25.ax25_ports.telnet.telnet_charset import LinkCharset, link_charset
+from ax25.ax25_ports.telnet.telnet_charset import LinkCharset, client_charset, link_charset
 from classes.CLbuffers import ByteArrayBuffer
 from log_assert import assert_no_logs
 from test_telnet_port import Client, TestTelnetEndToEnd
@@ -90,6 +90,67 @@ class TestLinkCharset(unittest.TestCase):
         lc.down(CP437_TEXT.encode('cp437'))
         self.assertEqual(lc.up(b'Gr\xfc\xdfe\r'), b'Gr\xfc\xdfe\r')
         self.assertEqual(lc.up(BACK.encode('utf-8')), BACK.encode('cp437'), 'the next line is UTF-8 again')
+
+
+class TestClientCharset(unittest.TestCase):
+    """ TN83-6 (KOORDINATION>CORE-335, regression by CORE-325): the client is in the charset set for the user (UM /
+        user DB, the value of PoPT's own CLI), UTF-8 only without one; the same charset both ends: no conversion """
+
+    def test_the_users_setting(self):
+        cli = SimpleNamespace(cli_encoding=('LATIN_1', 'ignore'))
+        ent = SimpleNamespace(Encoding='CP437')
+        self.assertEqual(client_charset(SimpleNamespace(cli=cli, user_db_ent=ent)), 'LATIN_1', 'the CLI value first')
+        self.assertEqual(client_charset(SimpleNamespace(cli=None, user_db_ent=ent)), 'CP437', 'else the entry')
+        self.assertEqual(client_charset(SimpleNamespace()), 'UTF-8', 'none: UTF-8')
+
+    def test_same_charset_unchanged(self):
+        for enc, codec in (('CP437', 'cp437'), ('LATIN_1', 'latin-1')):
+            lc = LinkCharset(client=enc)
+            self.assertEqual(lc.down(CP437_TEXT.encode(codec)), CP437_TEXT.encode(codec), enc)
+            self.assertEqual(lc.up(BACK.encode(codec)), BACK.encode(codec), enc)
+
+    def test_other_charsets_converted(self):
+        lc = LinkCharset(client='CP437')
+        self.assertEqual(lc.down(CP437_TEXT.encode('latin-1')), CP437_TEXT.encode('cp437'))
+        self.assertEqual(lc.up(BACK.encode('cp437')), BACK.encode('latin-1'))
+        lc = LinkCharset(client='LATIN_1')
+        self.assertEqual(lc.down(CP437_TEXT.encode('utf-8')), CP437_TEXT.encode('latin-1'), 'UTF-8 station')
+        self.assertEqual(lc.up(BACK.encode('latin-1')), BACK.encode('utf-8'))
+
+    def test_cp437_user_over_the_link(self):
+        tn, st = pair(cli=SimpleNamespace(cli_encoding=('CP437', 'ignore')))
+        st.LINK_rx_buff.buffer_write(CP437_TEXT.encode('cp437'))
+        tn.LINK_rx_buff.buffer_write(BACK.encode('cp437'))
+        crone(tn)
+        self.assertEqual(bytes(tn.tx_buf_rawData.buffer_flush()), CP437_TEXT.encode('cp437'))
+        self.assertEqual(bytes(st.tx_buf_rawData.buffer_flush()), BACK.encode('cp437'))
+
+
+class TestNothingLost(unittest.TestCase):
+    """ TN83-8: a lead byte of no UTF-8 character at the frame border goes on, as all input not in the charset """
+
+    def found(self):
+        lc = LinkCharset()
+        lc.down(CP437_TEXT.encode('cp437'))
+        return lc
+
+    def test_lead_byte_at_the_border(self):
+        for pos in range(1, 6):
+            lc = self.found()
+            line = b'A' * pos + b'\xe4' + b'xyz\r'
+            got = lc.up(line[:pos + 1]) + lc.up(line[pos + 1:])
+            self.assertEqual(got, b'A' * pos + b'\xe4xyz\r', pos)
+
+    def test_lone_lead_byte_at_the_end_comes_with_the_next_line(self):
+        lc = self.found()
+        self.assertEqual(lc.up(b'Gr\xc3'), b'Gr')
+        self.assertEqual(lc.up(b'\r'), b'\xc3\r', 'the next data do not fit: both as they are')
+
+    def test_waiting_byte_before_a_binary_head(self):
+        lc = self.found()
+        self.assertEqual(lc.up(b'ab\xc3'), b'ab')
+        self.assertEqual(lc.up(b'#BIN#12#|3#x\r'), b'\xc3#BIN#12#|3#x\r')
+        self.assertFalse(lc.active)
 
 
 def _conn(kind, call='MD5BOX', **kw):
@@ -170,7 +231,7 @@ class TestWire(unittest.TestCase):
             time.sleep(0.01)
         return cond()
 
-    def linked(self, binary=False):
+    def linked(self, binary=False, um='UTF-8'):
         client = Client(self.port.server.local_addr)
         self.addCleanup(client.close)
         client.read_until(b'Call: ')
@@ -181,6 +242,8 @@ class TestWire(unittest.TestCase):
             self.assertIsNotNone(client.read_until(bytes((255, 251, 0))))
             self.assertTrue(self.wait(lambda: self.port.prp_transparent(CALL)))
         conn = self.port.connections['%s:MD1NOD' % CALL]
+        if um:                              # TN83-6: the user's charset (as UM sets it in the CLI)
+            conn.cli.set_cli_encoding((um, 'ignore'))
         station = _conn('AXIP')
         station.LINK_Connection = conn
         conn.cli_remote = False             # the user types at the other end of the link (no node CLI now)
@@ -213,6 +276,18 @@ class TestWire(unittest.TestCase):
             self.assertIn('\u00e4ndern f\u00fcr'.encode('utf-8'), got)
             client.send(BACK.encode('utf-8') + b'\n')
             want = BACK.encode('latin-1')
+            self.assertTrue(self.wait(lambda: want in bytes(st.tx_buf_rawData._buffer)), st.tx_buf_rawData._buffer)
+
+    def test_cp437_user_cp437_station_unchanged(self):
+        """ TN83-6: a CP437 user (UM) behind the node gets the CP437 station as it is, and his input too """
+        with assert_no_logs(self, 'PoPT', level='WARNING'):
+            client, st = self.linked(um='CP437')
+            self.from_station(st, CP437_TEXT.encode('cp437') + 'MD5BOX Kanäle>'.encode('cp437'))
+            got = client.read_until('Kanäle>'.encode('cp437'))
+            self.assertIsNotNone(got, 'CP437 as the station sent it')
+            self.assertIn('nächste'.encode('cp437'), got)
+            client.send(BACK.encode('cp437') + b'\n')
+            want = BACK.encode('cp437')
             self.assertTrue(self.wait(lambda: want in bytes(st.tx_buf_rawData._buffer)), st.tx_buf_rawData._buffer)
 
     def test_binary_mode_unchanged(self):

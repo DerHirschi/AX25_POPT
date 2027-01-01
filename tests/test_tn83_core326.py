@@ -63,9 +63,26 @@ class TestDoEcho(unittest.TestCase):
         self.assertEqual(dec.feed(bytes((IAC, DO, OPT_ECHO)))[1], bytes((IAC, WONT, OPT_ECHO)))
         self.assertEqual(dec.feed(bytes((IAC, DO, OPT_ECHO)))[1], b'', 'the same DO again: no loop')
         self.assertEqual(dec.feed(bytes((IAC, DONT, OPT_ECHO)))[1], b'')
-        self.assertEqual(dec.feed(bytes((IAC, DO, OPT_ECHO)))[1], b'', 'DO / DONT flips: no answer per flip')
+        # CORE-335 (decision TN83-1): a DO after a DONT is a new request (RFC 854) and gets its WONT
+        self.assertEqual(dec.feed(bytes((IAC, DO, OPT_ECHO)))[1], bytes((IAC, WONT, OPT_ECHO)), 'DO after DONT')
+        self.assertEqual(dec.feed(bytes((IAC, DO, OPT_ECHO)))[1], b'', 'the same DO again: no loop')
         dec.offer(OPT_ECHO, False)          # a change of the server: the next DO is refused again
         self.assertEqual(dec.feed(bytes((IAC, DO, OPT_ECHO)))[1], bytes((IAC, WONT, OPT_ECHO)))
+
+    def test_flips_bounded_per_option_and_time(self):
+        """ CORE-335: against ping-pong REFUSE_MAX answers per option in REFUSE_WINDOW_S, then quiet with one log
+            line; after the window a DO is answered again; another option has its own budget """
+        from ax25.ax25_ports.telnet.telnet_proto import REFUSE_MAX, REFUSE_WINDOW_S
+        now = [100.0]
+        dec = TelnetDecoder(clock=lambda: now[0])
+        flip = bytes((IAC, DO, OPT_ECHO, IAC, DONT, OPT_ECHO))
+        with self.assertLogs('PoPT', level='INFO') as logs:
+            answers = b''.join(dec.feed(flip)[1] for _ in range(50))
+        self.assertEqual(answers, bytes((IAC, WONT, OPT_ECHO)) * REFUSE_MAX)
+        self.assertEqual(len([r for r in logs.records if 'flips option' in r.getMessage()]), 1)
+        self.assertEqual(dec.feed(bytes((IAC, DO, TTYPE)))[1], bytes((IAC, WONT, TTYPE)), 'own budget')
+        now[0] += REFUSE_WINDOW_S + 0.1
+        self.assertEqual(dec.feed(flip)[1], bytes((IAC, WONT, OPT_ECHO)), 'after the window: answered again')
 
     def test_dont_after_our_wont_unanswered(self):
         dec = self.after_login()

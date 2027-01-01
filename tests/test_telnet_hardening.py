@@ -49,7 +49,9 @@ class TestDecoderFuzz(unittest.TestCase):
         answer = b''
         for _ in range(1000):
             answer += dec.feed(bytes((IAC, DO, 24, IAC, DONT, 24, IAC, WILL, 31, IAC, WONT, 31)))[1]
-        self.assertLessEqual(len(answer), 6)
+        # CORE-335 (TN83-1): a DO after a DONT is a new request (RFC 854); against ping-pong REFUSE_MAX answers per
+        # option in REFUSE_WINDOW_S (telnet_proto), not one per flip: 3 WONT 24 + 1 DONT 31
+        self.assertLessEqual(len(answer), (3 + 1) * 3)
 
     def test_all_256_options_once(self):
         dec = TelnetDecoder()
