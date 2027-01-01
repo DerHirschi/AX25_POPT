@@ -1095,8 +1095,21 @@ class BBSConnection:
                                     f"given up (EL)")
         self._bbs.ack_next_fwd_q(fwd_id, 'EL')
         self._bbs.send_sysop_msg(topic=spn('bbs_spn_t_error_mail'),
-                                 msg=spn('bbs_spn_later', bid, fwd_id, self._dest_bbs_call, count, int(hours)))
+                                 msg=spn('bbs_spn_later', bid, fwd_id, self._dest_bbs_call, count,
+                                         *self._later_run_text(fwd_id, count, hours)))
         return True
+
+    def _later_run_text(self, fwd_id: str, count: int, hours: float) -> tuple:
+        """ R83-1 C12: (answers of this run, local time of its first one) for the sysop mail - the count in all
+            comes from the column try (kept over months), the hours only from this run: 'since 0 h' with 953 """
+        try:
+            run, since = self._bbs.fwd_later_run(fwd_id)
+            run, since = int(run), float(since)
+        except (AttributeError, TypeError, ValueError):
+            run, since = 0, 0.0
+        if since <= 0:
+            run, since = count, time.time() - hours * 3600
+        return run, time.strftime('%Y-%m-%d %H:%M', time.localtime(since))
 
     def _wait_f_accept_msg(self):
         # 5
