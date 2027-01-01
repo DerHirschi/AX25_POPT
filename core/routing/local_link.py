@@ -222,13 +222,18 @@ def connect_outgoing(engine, own_call: str, channel: int = 1, port_id: int = -1,
     why = ''
     if find_station(stations, own) is None:
         why = f'{own or "-"} is no station of this PoPT'
-    elif own == node['call']:
-        why = 'box and node are the same station' if to_node else 'caller and target are the same station'
+    elif own == node['call'] and to_node:
+        why = 'box and node are the same station'
     elif not node['enabled']:
         why = 'switched off'
     elif node['cli'] in NO_TARGET_CLI:
         why = f"no CLI ({node['cli'] or '-'})"
-    elif not to_node and _pair_running(popt, own, node['call']):
+    if not why and not to_node and own == node['call']:
+        # R83-1 C6 (KOORDINATION>CORE-346): the GUI connects a station to itself (Local (internal), same call as
+        # sender) - as the node connect back (B4): the sender takes the next free SSID of the call, one address
+        # pair is never both ends. Before: refused as 'caller and target are the same station'
+        own = _other_ssid(own, stations)
+    if not why and not to_node and _pair_running(popt, own, node['call']):
         why = 'busy, already linked'
     if why:
         what = '(outgoing)' if to_node else '(local connect)'

@@ -33,15 +33,19 @@ STATIONS = [
 
 class TestModel(unittest.TestCase):
 
-    def test_targets_all_but_own_marked(self):
+    def test_targets_all_marked(self):
+        """ R83-1 C6: the own station is a target too (before: left out) """
         rows = nl.local_targets(freeze(STATIONS), 'MD1XYZ', '(no CLI)', '(off)')
-        self.assertEqual(rows, [('BBS:MD2BOX', 'MD2BOX'), ('MD3NOC (no CLI)', 'MD3NOC'), ('MD4OFF (off)', 'MD4OFF')])
-        self.assertEqual([c for _l, c in nl.local_targets(STATIONS, 'md2box', '', '')], ['MD1XYZ', 'MD3NOC', 'MD4OFF'])
+        self.assertEqual(rows, [('MD1XYZ', 'MD1XYZ'), ('BBS:MD2BOX', 'MD2BOX'), ('MD3NOC (no CLI)', 'MD3NOC'),
+                                ('MD4OFF (off)', 'MD4OFF')])
+        self.assertEqual([c for _l, c in nl.local_targets(STATIONS, 'md2box', '', '')],
+                         ['MD1XYZ', 'MD2BOX', 'MD3NOC', 'MD4OFF'])
 
     def test_first_target_and_own_calls(self):
         self.assertEqual(nl.first_target(freeze(STATIONS), 'MD1XYZ'), 'MD2BOX')
         self.assertEqual(nl.first_target(STATIONS, 'MD2BOX'), 'MD1XYZ')
         self.assertIsNone(nl.first_target(STATIONS[2:], 'MD1XYZ'))
+        self.assertEqual(nl.first_target(STATIONS[:1], 'MD1XYZ'), 'MD1XYZ')     # R83-1 C6: only itself
         self.assertEqual(nl.own_calls(freeze(STATIONS)), ['MD1XYZ', 'MD2BOX', 'MD3NOC', 'MD4OFF'])
         self.assertEqual(nl.own_calls(None), [])
 
@@ -128,17 +132,28 @@ class TestDialog(unittest.TestCase):
         self.assertEqual(str(win._call_txt_inp.cget('state')), 'readonly')
         self.assertEqual(win._own_call_var.get(), 'MD1XYZ')
         labels = list(win._call_txt_inp.cget('values'))
-        self.assertEqual(len(labels), 3)
-        self.assertEqual(labels[0], 'BBS:MD2BOX')
+        self.assertEqual(len(labels), 4)
+        self.assertEqual(labels[:2], ['MD1XYZ', 'BBS:MD2BOX'])          # R83-1 C6: the own station is a target
         self.assertIn('MD3NOC (keine CLI)', labels)
         self.assertIn('MD4OFF (aus)', labels)
-        self.assertEqual(win._call_txt_inp_var.get(), 'BBS:MD2BOX')
-        # another own call: the list follows, the own one is never a destination
+        self.assertEqual(win._call_txt_inp_var.get(), 'BBS:MD2BOX')     # another station first
+        # another own call: the list stays (every own station), the chosen destination too
         win._own_call_var.set('MD2BOX')
         labels = list(win._call_txt_inp.cget('values'))
-        self.assertNotIn('BBS:MD2BOX', labels)
+        self.assertIn('BBS:MD2BOX', labels)
         self.assertIn('MD1XYZ', labels)
-        self.assertEqual(win._call_txt_inp_var.get(), 'MD1XYZ')
+        self.assertEqual(win._call_txt_inp_var.get(), 'BBS:MD2BOX')
+
+    def test_local_own_call_is_the_sysop_call(self):
+        """ R83-1 C6 (KOORDINATION>CORE-346): the preselected own call of a local connect is the sysop call """
+        win = self.open()
+        win._sysop = 'MD2BOX'
+        win._set_local()
+        self.assertEqual(win._own_call_var.get(), 'MD2BOX')
+        win._leave_local()
+        win._sysop = 'MD9NON'                                           # no own station: the first one
+        win._set_local()
+        self.assertEqual(win._own_call_var.get(), 'MD1XYZ')
 
     def test_local_connect_command_and_history(self):
         win = self.open()
@@ -166,15 +181,15 @@ class TestDialog(unittest.TestCase):
         self.assertEqual(self.qso, [('*** Failure with MD3NOC', 2)])
         self.assertEqual(self.root.connect_history, {})
 
-    def test_no_target_no_command(self):
+    def test_only_station_connects_to_itself(self):
+        """ R83-1 C6: one own station only - it is the target itself (before: no target, no command) """
         self.ui.queries['local_stations'] = [STATIONS[0]]
         win = self.open()
         win._set_local()
-        self.assertEqual(list(win._call_txt_inp.cget('values') or ()), [])
+        self.assertEqual(list(win._call_txt_inp.cget('values') or ()), ['MD1XYZ'])
         win._process_new_conn_win()
-        self.assertEqual(self.ui.calls_named('chan.connect'), [])
-        self.assertEqual(len(self.qso), 1)
-        self.assertIn('Keine andere eigene Station', self.qso[0][0])
+        self.assertEqual(self.ui.calls_named('chan.connect'), [
+            {'ch_id': 2, 'dest_call': 'MD1XYZ', 'own_call': 'MD1XYZ', 'via': [], 'port_id': -1, 'local': True}])
 
     def test_back_to_a_port(self):
         win = self.open()

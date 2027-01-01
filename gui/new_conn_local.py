@@ -30,14 +30,15 @@ def own_calls(stations) -> list:
 
 
 def local_targets(stations, own_call: str, no_cli: str, off: str) -> list:
-    """ [(label, call)] of the stations a local connect from own_call may name: all but own_call itself.
+    """ [(label, call)] of the stations a local connect from own_call may name: all of them. R83-1 C6
+    (KOORDINATION>CORE-346): the chosen own station too - the core connects it to itself with the next free SSID
+    of the call as sender (core/routing/local_link.connect_outgoing); before it was left out.
     Not reachable ones keep their place and get a mark: off (switched off) or no_cli (no CLI). """
-    own = str(own_call or '').upper()
     out = []
     for st in stations or ():
         st = st or {}
         call = str(st.get('call', '') or '').upper()
-        if not call or call == own:
+        if not call:
             continue
         label = station_label(st)
         if not st.get('enabled', True):
@@ -49,13 +50,17 @@ def local_targets(stations, own_call: str, no_cli: str, off: str) -> list:
 
 
 def first_target(stations, own_call: str):
-    """ the call of the first station a local connect from own_call can reach, else None """
+    """ the call of the first station a local connect from own_call can reach - another one first, else the own
+    station itself (R83-1 C6), else None """
     own = str(own_call or '').upper()
+    itself = None
     for st in stations or ():
         call = str((st or {}).get('call', '') or '').upper()
-        if call and call != own and st.get('target', False) and st.get('enabled', True):
-            return call
-    return None
+        if call and st.get('target', False) and st.get('enabled', True):
+            if call != own:
+                return call
+            itself = call
+    return itself
 
 
 def hist_key(dest_call: str, word: str) -> str:

@@ -844,8 +844,9 @@ class NewConnWin(PoPTToplevel):
             self._ssid_frame.pack_forget()
             self._local_ssid_frame.pack(side=tk.LEFT, padx=(8, 0), before=self._ch_id_frame)
         self._filling = True
-        self._fill_menu(self._own_call_dd_men, self._own_call_var,
-                        local_bases(nl.own_calls(self._local_stations)) or [''])
+        bases = local_bases(nl.own_calls(self._local_stations)) or ['']
+        self._fill_menu(self._own_call_dd_men, self._own_call_var, bases)
+        self._own_call_var.set(default_own_call(bases, self._sysop) or bases[0])   # R83-1 C6: the sysop call
         self._fill_local_ssids()
         self._filling = False
         self._fill_local_targets()
