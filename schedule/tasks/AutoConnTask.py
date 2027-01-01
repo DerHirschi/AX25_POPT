@@ -16,6 +16,7 @@ from fnc.line_end import to_cr
 _OWN_FAIL = re.compile(rb'^\s*(?:\*\*\*\s*|[A-Za-z0-9#_\-]{1,9}(?::[A-Za-z0-9#_\-]{1,9})?\}\s*)?'
                        rb'(?:failed\s+to\s+connect|link\s+busy|disconnected(?:\s+fm\b|\s*$))', re.I)
 SCRIPT_LINE_MAX = 512
+SCRIPT_NOTE_MAX = 80        # R83-1 C4: received text in the log of a step that ran out
 
 
 def is_script_fail(line: bytes) -> bool:
@@ -35,8 +36,12 @@ class ScriptCLI(NoneCLI):
         self.watch = False
         self.fail_line = b''
         self._script_buf = b''
+        self.last_text = b''
 
     def cli_exec(self, inp=b''):
+        if getattr(self, 'watch', False):
+            # R83-1 B2 / C4: what came last during the step, for the log of a step that runs out
+            self.last_text = (getattr(self, 'last_text', b'') + bytes(inp or b''))[-SCRIPT_LINE_MAX:]
         if getattr(self, 'watch', False) and not getattr(self, 'fail_line', b''):
             self._script_watch(bytes(inp or b''))
         return super().cli_exec(inp)
@@ -52,7 +57,7 @@ class ScriptCLI(NoneCLI):
                 return
 
     def start_watch(self):
-        self.watch, self.fail_line, self._script_buf = True, b'', b''
+        self.watch, self.fail_line, self._script_buf, self.last_text = True, b'', b'', b''
 
     def stop_watch(self):
         self.watch, self._script_buf = False, b''
@@ -78,6 +83,15 @@ def via_node_script(dest_call: str, port_id=None, via_calls=None) -> list:
         # fwd_connect.command_target reads no trailing port, so the exact call (SSID) is announced by the step
         step.update(cmd='C ' + ' '.join(words), expect=dest)
     return [step]
+
+
+def _last_text_note(cli) -> str:
+    """ R83-1 C4: the text received last during the step that ran out, short and printable only (a challenge or
+        other secret of the peer never in full: at most the last SCRIPT_NOTE_MAX characters) """
+    raw = bytes(getattr(cli, 'last_text', b'') or b'')
+    text = ''.join(ch if 32 <= ord(ch) < 127 else ' ' for ch in raw.decode('latin-1'))
+    text = ' '.join(text.split())[-SCRIPT_NOTE_MAX:]
+    return f", last received: '{text}'" if text else ', nothing received'
 
 
 class AutoConnTask:
@@ -298,7 +312,7 @@ class AutoConnTask:
                     if time.monotonic() < self._conn_script_w_timer:
                         return
                     conn_dest_call = self._get_call()
-                    if dest_call == conn_dest_call or wait:
+                    if self._at_call(dest_call) or wait:
                         self._conn_script_to      = time.monotonic() + self._conn_script_to_param
                         self._conn_script_i      += 1
                         self._conn_script_w_state = False
@@ -306,7 +320,7 @@ class AutoConnTask:
                         if callable(stop):
                             stop()
                         if self._conn_script_i == len(self._conf.get('conn_script', [])):
-                            if str(self._conf.get('dest_call') or '').split('-')[0] != conn_dest_call:
+                            if not self._at_call(self._conf.get('dest_call')):
                                 # KOORDINATION>BBS-243 c (live 2.127.97): the script ended elsewhere (e.g. still at
                                 # the own node) - no forward with that station, a failed try like a node answer
                                 self._script_failed(f"script ended at {conn_dest_call}, not at the partner")
@@ -316,7 +330,21 @@ class AutoConnTask:
                         return
 
             if time.monotonic() > self._conn_script_to:
-                self._script_failed(f"no answer within {int(self._conn_script_to_param // 60)} min (t_o_script)")
+                self._script_failed(f"no answer within {int(self._conn_script_to_param // 60)} min (t_o_script)"
+                                    + _last_text_note(getattr(self._connection, 'cli', None)))
+
+    def _at_call(self, dest_call) -> bool:
+        """ R83-1 B2: the link is at the step's destination. With an SSID ('MD5BBS-7') the call exactly, without
+            one the base call (any SSID). Before: the base call of the link against the step's call as written - a
+            step with SSID never matched, the script waited until t_o_script and failed """
+        want = str(dest_call or '').strip().upper()
+        if not want:
+            return False
+        full = str(getattr(self._connection, 'to_call_str', '') or '').upper()
+        base, _, ssid = want.partition('-')
+        if ssid and ssid != '0':
+            return full == want
+        return full.split('-')[0] == base
 
     def _script_failed(self, why: str):
         """ KOORDINATION>BBS-84: a script step did not come off (node failure answer or step timeout): disconnect
