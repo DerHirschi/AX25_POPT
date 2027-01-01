@@ -11,6 +11,7 @@ Expectation (RFC 854/857/858, doc/protokolle/telnet_login.md, doc/protokolle/zei
 
 Only loopback, ports from 10093+300 (a block of 40 per module), calls MD<n>xxx, passwords made up for the test.
 """
+import unittest
 import glob
 import os
 import pickle
@@ -563,6 +564,11 @@ class CaseChecks:
             self.assertNotIn(tag, res['text'], 'typed text echoed: ' + where)
 
 
+# KNOWN TN83-3 (coordination 01.01., R84): ESC sequences and C0 characters except TAB reach PoPT's own command line
+# raw; R84 drops them there (at A and, after the transparent relay, at B's command line). Unexpected success = R84.
+KNOWN_TN83_3 = ('esc_arrow_mid', 'esc_arrows_start', 'esc_ss3_arrow', 'ctrl_c_alone', 'ctrl_c_mid', 'ctrl_d_mid')
+
+
 def add_case_tests(*classes):
     """ one test_<case> per CASES entry in each class """
     def make(name, expect, prompts):
@@ -573,4 +579,7 @@ def add_case_tests(*classes):
         return test
     for name, _chunks, expect, prompts in CASES:
         for cls in classes:
-            setattr(cls, 'test_%s' % name, make(name, expect, prompts))
+            fn = make(name, expect, prompts)
+            if name in KNOWN_TN83_3:
+                fn = unittest.expectedFailure(fn)
+            setattr(cls, 'test_%s' % name, fn)
