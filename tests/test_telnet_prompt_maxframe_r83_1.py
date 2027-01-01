@@ -124,6 +124,28 @@ class TestAx25Unchanged(unittest.TestCase):
             self.assertTrue(re.search(r' - Pac-Len: 128 =-$', out), out)
             self.assertEqual(sv.replace_StringVARS('Max-Frame: $parmMaxFrame', port=None, user_db=object()), '')
 
+    def test_free_sysop_text_never_dash(self):
+        """ KOORDINATION>CORE-357: the live C-text is the sysop's - other labels go too, a free text gets 'n/a' """
+        from cli import StringVARS as sv
+        telnet = SimpleNamespace(port_kind='TELNET', popt_handler=None)
+        ax25 = SimpleNamespace(port_kind='KISSSER', popt_handler=None)
+        conn = SimpleNamespace(parm_MaxFrame=3, parm_MaxFrameAuto=False, parm_PacLen=128, own_port=telnet)
+        cases = (('PL $parmPacLen - MaxFrame: $parmMaxFrame', 'PL 128'),
+                 ('PL $parmPacLen - max frame $parmMaxFrame', 'PL 128'),
+                 ('PL $parmPacLen  Frames=$parmMaxFrame!', 'PL 128!'),
+                 ('PL $parmPacLen, Rahmen: $parmMaxFrame', 'PL 128, Rahmen: n/a'),
+                 ('$parmMaxFrameX $parmMaxFrame', '$parmMaxFrameX n/a'))
+        with mock.patch.object(sv, 'sensor_lookup', return_value=lambda name: None), \
+                mock.patch.object(sv.POPT_CFG, 'get_1wire_sensor_cfg', return_value={}):
+            for text, want in cases:
+                with self.subTest(text=text):
+                    out = sv.replace_StringVARS(text, connection=conn, user_db=object())
+                    self.assertEqual(out, want)
+                    self.assertNotIn(' -', out.replace(' - ', ''))
+            conn.own_port = ax25
+            self.assertEqual(sv.replace_StringVARS('Rahmen: $parmMaxFrame', connection=conn, user_db=object()),
+                             'Rahmen: 3')
+
 
 if __name__ == '__main__':
     unittest.main()
