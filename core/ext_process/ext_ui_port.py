@@ -56,6 +56,7 @@ Tk-free, Python >= 3.8.
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -611,11 +612,32 @@ def _audio_scan() -> _AudioScan:
     return _AUDIO.get('scan') or _AUDIO.setdefault('scan', _AudioScan())
 
 
+def _kill_tree(proc):
+    """ the tool and every process it started (CORE-322, Win VM): on Windows the venv python is a launcher, the real
+        program runs as its child and kept the output pipe open after proc.kill() - the query hung until it ended.
+        Windows: taskkill /T over the tree; POSIX: the own session of the tool (start_new_session) """
+    if os.name == 'nt':
+        try:
+            subprocess.run(['taskkill', '/F', '/T', '/PID', str(proc.pid)], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, timeout=5, shell=False)
+        except (OSError, subprocess.SubprocessError) as ex:
+            logger.warning(f"ext.dw_audio: taskkill failed: {type(ex).__name__}")
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            pass                            # gone already, or no group of its own
+    if proc.poll() is None:
+        proc.kill()
+
+
 def _bounded_run(argv, **_kw):
     """ subprocess.run for list_audio_devices: fixed options, no shell, time limit. At most AUDIO_OUT_MAX bytes are
         read (SECURITY-296 KANN): a tool that prints more or does not end in time is killed. """
+    kw = {'creationflags': getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0x00000200)} if os.name == 'nt' \
+        else {'start_new_session': True}
     proc = subprocess.Popen(list(argv), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
-                            shell=False)
+                            shell=False, **kw)
     got = []
     reader = threading.Thread(target=lambda: got.append(proc.stdout.read(AUDIO_OUT_MAX)), name='DwAudioRead',
                               daemon=True)
@@ -630,10 +652,13 @@ def _bounded_run(argv, **_kw):
             pass                            # more output than read, or slow to end: killed below
     finally:
         if proc.poll() is None:
-            proc.kill()
+            _kill_tree(proc)
             proc.wait()
         reader.join(1.0)
-        proc.stdout.close()
+        if not reader.is_alive():
+            proc.stdout.close()
+        # else: a process outside the tree still holds the pipe; closing it would wait for the blocked read
+        # (Windows). The daemon reader ends with that process, the pipe with the reader (CORE-322)
     out = got[0] if got else b''
     return subprocess.CompletedProcess(list(argv), proc.returncode,
                                        stdout=b'\n'.join(out.splitlines()[:AUDIO_LINES_MAX]))

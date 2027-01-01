@@ -224,6 +224,28 @@ class TestDwAudio(unittest.TestCase):
                 ext_ui_port._bounded_run([sys.executable, '-c', 'import time; time.sleep(30)'])
         self.assertLess(time.monotonic() - t0, 5)
 
+    def test_time_limit_ends_the_whole_tree(self):
+        """ CORE-322 (Win VM): a tool that started a child of its own (the venv python on Windows is such a
+            launcher) - after the time limit the child is gone too and the call does not wait for it """
+        from test_direwolf_setup import _alive
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        pidfile = os.path.join(tmp.name, 'child.pid')
+        code = ('import subprocess, sys, time; '
+                'c = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"]); '
+                'open(sys.argv[1], "w").write(str(c.pid)); time.sleep(30)')
+        with mock.patch.object(ext_ui_port, 'AUDIO_TIMEOUT_S', 1.5):
+            t0 = time.monotonic()
+            with self.assertRaises(subprocess.TimeoutExpired):
+                ext_ui_port._bounded_run([sys.executable, '-c', code, pidfile])
+        self.assertLess(time.monotonic() - t0, 8)
+        with open(pidfile) as f:
+            child = int(f.read())
+        end = time.monotonic() + 5
+        while _alive(child) and time.monotonic() < end:
+            time.sleep(0.1)
+        self.assertFalse(_alive(child), 'the child of the tool still runs after the time limit')
+
     def test_one_at_a_time_and_cached(self):
         calls = []
         gate = threading.Event()
