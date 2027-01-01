@@ -36,6 +36,7 @@ PORT_LOW = 10093 + 540      # own block (the hunt modules use 10093+300 ff.)
 
 @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux test hosts (POSIX signals)')
 class TestConnectedLineFirstOverL4(unittest.TestCase):
+    maxDiff = None              # CORE-336: all parts of a red run in the report
 
     def setUp(self):
         self.env = dict(os.environ, PYTHONPATH=REPO, PYTHONDONTWRITEBYTECODE='1', DISPLAY='')
@@ -96,6 +97,20 @@ class TestConnectedLineFirstOverL4(unittest.TestCase):
         user.send(USER_PW)
         user.read_until(PROMPT % NODE_A)
         return user
+
+    def session(self, user, procs, closed, where) -> TelnetUser:
+        """ KOORDINATION>CORE-336: A's node CLI still answers on this telnet session - else (2.127.101: the bye at B
+            ends the user's whole telnet session after 'Reconnected') note it and log in again, so the rounds and
+            the cancelled setup still run and show their own picture """
+        start = len(user.text)
+        try:
+            user.send('TI')
+            user.read_until(PROMPT % NODE_A, 15, start)
+            return user
+        except (AssertionError, OSError) as ex:
+            closed.append((where, str(ex).splitlines()[0][:80]))
+        user.close()
+        return self.login(procs)
 
     def connect_b(self, user) -> str:
         """ 'C TNB' until it goes over L4 (routing knows B); -> the text from 'Interlink setup' to B's prompt """
@@ -162,19 +177,28 @@ class TestConnectedLineFirstOverL4(unittest.TestCase):
         self.setup_node(self.b, NODE_B, ALIAS_B, self.axip_b, NODE_A, self.axip_a)
         procs = [self.start(self.a, 'a'), self.start(self.b, 'b')]
         user = self.login(procs)
-        late = []
+        late, closed = [], []
         for n in range(ROUNDS):
+            user = self.session(user, procs, closed, 'round %d' % n)
             text = self.connect_b(user)
             if not LINE_FIRST.match(text):
                 late.append((n, text[:400]))
             start = len(user.text)
             user.send('B')                  # bye at B: back at A's node
             user.read_until(PROMPT % NODE_A, 60, start)
-        self.cancelled_setup(user, procs[1][0])
+        user = self.session(user, procs, closed, 'before the cancelled setup')
+        try:
+            self.cancelled_setup(user, procs[1][0])
+            cancel = ''
+        except AssertionError as ex:        # CORE-336: reported with the other parts, not in their place
+            cancel = str(ex)[:600]
         user.close()
         logs = [self.stop(*p) for p in procs]
-        self.assertEqual(late, [], 'Connected line late in %d of %d rounds, first: %r' % (len(late), ROUNDS,
-                                                                                         late[:1]))
+        found = dict(late=['%d of %d rounds' % (len(late), ROUNDS)] + late[:1] if late else [], closed=closed,
+                     cancelled_setup=cancel)
+        self.assertEqual(found, dict(late=[], closed=[], cancelled_setup=''),
+                         'late: Connected line after the peer text; closed: telnet session gone after the bye at'
+                         ' B; cancelled_setup: B\'s late answer reached the user after the cancel')
         for name, text in zip(('A', 'B'), logs):
             self.assertNotIn('Traceback', text, name)
             self.assertRegex(text, r'Logbook: PoPT_[0-9.]+ beendet', name)
