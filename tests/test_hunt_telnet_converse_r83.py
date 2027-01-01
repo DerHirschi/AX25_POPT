@@ -112,13 +112,15 @@ class TestConverseLatin1(ConverseBase):
 
 class TestConverseLines(ConverseBase):
 
-    def test_pasted_paragraph_keeps_empty_lines(self):
+    # Coordination 01.01. (TN83-9 is wanted): Converse sends no empty line to the channel (like TNN and conversd,
+    # an empty line to all is noise), pasted paragraphs too. The lines around them arrive whole and in order.
+    def test_pasted_paragraph_drops_empty_lines(self):
         msgs, raw = self.say(0, b'eins\r\rdrei\r\r\rsechs\r')
-        self.assertEqual(msgs, [b'eins', b'', b'drei', b'', b'', b'sechs'], 'empty lines of the paste: %r' % raw)
+        self.assertEqual(msgs, [b'eins', b'drei', b'sechs'], 'paste with empty lines: %r' % raw)
 
-    def test_pasted_paragraph_crlf(self):
+    def test_pasted_paragraph_crlf_drops_empty_lines(self):
         msgs, raw = self.say(0, b'eins\r\n\r\ndrei\r\n')
-        self.assertEqual(msgs, [b'eins', b'', b'drei'], 'empty line of a CR LF paste: %r' % raw)
+        self.assertEqual(msgs, [b'eins', b'drei'], 'CR LF paste with an empty line: %r' % raw)
 
     def test_line_ends_one_each(self):
         msgs, raw = self.say(0, b'e1\r' + b'e2\r\n' + b'e3\r\x00' + b'e4\n\r' + b'e5\n' + b'ende\r')
