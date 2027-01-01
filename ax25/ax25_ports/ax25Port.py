@@ -697,10 +697,16 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         self._dama_m_rx(ax25_frame)
         # Monitor / MH / Port-Statistic
         # self._gui_monitor(ax25frame=ax25_frame, tx=False)
-        isUI = False
+        isUI = aprs_sent = False
         if ax25_frame.ctl_byte.flag == 'UI':
-            self._rx_UI_handler(ax25_frame=ax25_frame)  # just APRS-IGATE
+            aprs_sent = self._rx_UI_handler(ax25_frame=ax25_frame)  # just APRS-IGATE
             isUI = True
+        elif ax25_frame.via_calls and AX25Port._own_echo(self, ax25_frame):
+            # DG83-1/2 (KOORDINATION>CORE-337, digipeater.md 3): our own repeat heard back - never a new link, a
+            # connect of an own station, a second digi link or a frame of a link (an echo of the L3 digi's frames
+            # to A was taken by A's link: REJ, the data hung)
+            AX25Port.digi_count(self, 'echo')
+            return True
         if not ax25_frame.is_digipeated and ax25_frame.via_calls:
             if not isUI and self._rx_routing_digi(ax25_frame):
                 # FlexNet / local routing: frame via our node call (TNN istomev())
@@ -711,6 +717,10 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                     return True
             if isUI and self._rx_ui_gateway(ax25_frame):
                 # UI gateway ALIAS-n (TNN gateway_ui, PRIO 9 L3 (2))
+                return True
+            if aprs_sent:
+                # DG83-7 (KOORDINATION>CORE-337): the APRS digi repeated this UI already (e.g. our call as the next
+                # element) - the L2 digi of the same call does not send it a second time
                 return True
             if self._rx_digi_handler(ax25_frame=ax25_frame):
                 # DIGI
@@ -866,11 +876,11 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             self._rx_mail_beacon(ax25_frame_conf)
         aprs_ais = self._popt_handler.get_aprs_ais()
         if hasattr(aprs_ais, 'aprs_ax25frame_rx'):
-            aprs_ais.aprs_ax25frame_rx(
+            # True: the APRS digi repeated the frame (DG83-7)
+            return aprs_ais.aprs_ax25frame_rx(
                 port_id=self.port_id,
                 ax25frame_conf=ax25_frame_conf
-            )
-            return False
+            ) is True
         return False
 
     def _rx_conn_handler(self, ax25_frame):
@@ -1628,6 +1638,33 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
 
     ########################################################
     # DIGI
+    def _own_echo(self, ax25_frame) -> bool:
+        """ digipeater.md 3.1: a path entry with the H bit set that is one of our digi calls (station, alias, digi
+            SSID; the same rules as the choice of the digi in _rx_managed_digi): we repeated this frame, it is heard
+            back (another port of the channel, a foreign digi, full duplex, an AXIP loop). Never raises """
+        try:
+            digi_conf = dict(POPT_CFG.get_digi_CFG() or {})
+            if not digi_conf:
+                return False
+            alias_of = AX25Port._digi_alias_map(digi_conf)
+            alias_base_of = AX25Port._digi_alias_base_map(digi_conf)
+            for call in ax25_frame.via_calls:
+                if not getattr(call, 'c_bit', False):
+                    continue
+                station = AX25Port._digi_station_of(digi_conf, alias_of, call, alias_base_of)
+                cfg = digi_conf.get(station) if station else None
+                if not isinstance(cfg, dict) or not cfg.get('digi_enabled', False):
+                    continue
+                by_base = call.call_str not in digi_conf and not alias_of.get(call.call_str) and \
+                    station == call.call and call.call_str != call.call
+                if by_base and not AX25Port._digi_ssid_ours(self, cfg, call):
+                    continue
+                return True
+        except Exception as ex:     # noqa: BLE001  the frame goes its normal way
+            log_throttled(logger, logging.ERROR, ('digi_echo', self.port_id),
+                          self._logTag + f"DIGI echo check failed: {type(ex).__name__} {ex}")
+        return False
+
     def _rx_digi_handler(self, ax25_frame):
         if not POPT_CFG.get_digi_CFG():
             return False
@@ -1950,7 +1987,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         (SABM served by the digi of another port, NETROM-103 F1),
         no_port (no sending port), ui_mh_drop (UI with the rule 'mh', ui_mh_rx_port off), busy (onward
         address in use, R46 L3); collision_ssid (onward link under another SSID of ours, R47); answer (own DM
-        answers sent via send_digi_frame, GUI>AX25-11); local (delivered to a station of this instance, NETROM-106).
+        answers sent via send_digi_frame, GUI>AX25-11); local (delivered to a station of this instance, NETROM-106);
+        echo (our own repeat heard back, not taken, DG83-1/2).
         In digi_snapshot()['frames']. """
         frames = self.__dict__.setdefault('_digi_frames', {})
         frames[key] = frames.get(key, 0) + 1
