@@ -522,7 +522,8 @@ class TestMainWindowCommands(Base):
     def test_all_local_only(self):
         from core.ui_port import actions
         names = [n for n, c in COMMANDS.items() if c.fnc.__module__ == actions.__name__]
-        self.assertEqual(len(names), 17)        # R67: chan.set_courtesy; R69 S4: gui.own_password_set (net only)
+        self.assertEqual(len(names), 18)        # R67: chan.set_courtesy; R69 S4: gui.own_password_set (net only)
+        #                                         R83-1 B6: chan.set_encoding (local only)
         net = {'gui.own_password_set',          # PRIO 108: the QSO commands (below admin: core/ui_port/net_chan.py)
                'chan.send', 'chan.disconnect', 'chan.disconnect_all', 'chan.linkholder', 'chan.cli_remote'}
         for name in names:

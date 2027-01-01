@@ -248,15 +248,16 @@ def _chan_linkholder(core, client, ch_id, on, interval_min, text, uid='', gen=0)
         events.publish('channel_changed', what='status')        # the window's status line (as before)
 
 
-@command('chan.set_encoding', role='operator', local_only=False,
+@command('chan.set_encoding', role='operator', local_only=True,
          args={'ch_id': int, 'encoding': str, 'uid': (str, ''), 'gen': (int, 0)}, with_client=True)
 def _chan_set_encoding(core, client, ch_id, encoding, uid='', gen=0):
     """ R83-1 B6 (KOORDINATION>CORE-346): the text encoding of the running connection, chosen by hand in the
         status bar - at once for the QSO window, sending, the link holder and the CLI, also without a UserDB
         entry, before the automatic finding (GCV-55: it never changes it). A UserDB entry keeps it as before
         (encoding_src 'manual'; not a volatile guest entry, not an only claimed call). Only a display / text
-        setting of that link: from the net as chan.linkholder (commands.check_writable); uid / gen: only that
-        connection """
+        setting of that link, local only like the link setters (no new net name without DEV-Security; a remote
+        admin reaches it by S4, net_admin.refusal - a remote operator not); check_writable as chan.linkholder;
+        uid / gen: only that connection """
     from cfg.constant import ENCODINGS
     if encoding not in ENCODINGS:
         raise ValueError(f'unknown encoding {encoding!r}')

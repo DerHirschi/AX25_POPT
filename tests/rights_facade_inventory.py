@@ -185,7 +185,7 @@ INVENTORY = {
     'chan.priv_login': 'C:admin:admin+step_up_if',
     'chan.send': 'C:operator:net',
     'chan.set_courtesy': 'C:operator:local',
-    'chan.set_encoding': 'C:operator:net',
+    'chan.set_encoding': 'C:operator:local',
     'chan.set_maxframe': 'C:operator:local',
     'chan.set_paclen': 'C:operator:local',
     'chan.set_rnr': 'C:operator:net',

@@ -1434,7 +1434,7 @@ class DefaultCLI(object):
 
             # R82 (2.5): a peer with A switches the channel's ANSI display on (event peer_ansi, local and remote GUI)
             announce_peer_ansi(self._connection, getattr(self._port_handler, 'ui_events', None))
-            if self.stat_identifier.txt_encoding is not None and not is_manual(self._connection):
+            if self.stat_identifier.txt_encoding is not None and not is_manual(getattr(self, '_connection', None)):
                 # GCV-55: the digit is a hint - never over a hand value (R83-1 B6: also the channel's), and a
                 # finding of the text wins
                 src = str(getattr(self._user_db_ent, 'encoding_src', '') or '')
@@ -2336,7 +2336,7 @@ class DefaultCLI(object):
             class default) or the call is only claimed. Unclear: nothing changes. A change goes as a short note to
             the main window. Never raises: the command runs anyway. """
         try:
-            if self._charset_detect.done or is_manual(self._connection):
+            if self._charset_detect.done or is_manual(getattr(self, '_connection', None)):
                 return                  # R83-1 B6: a hand choice of the channel: no automatic change
             found = self._charset_detect.feed(data)
             if found is None:

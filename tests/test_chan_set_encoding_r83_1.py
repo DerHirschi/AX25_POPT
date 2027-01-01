@@ -3,8 +3,8 @@ R83-1 B6 (KOORDINATION>CORE-346): the charset chosen by hand in the status bar m
 connection at once - QSO window (channel_states 'encoding'), sending (chan.send), link holder, CLI - also without a
 UserDB entry, and before the automatic finding (GCV-55). Before: the status bar wrote userdb.set_encoding only
 (local only, only with an entry); the running link kept its charset, without an entry nothing happened.
-Now chan.set_encoding (operator, local and net as chan.linkholder) keeps it on the connection (charset_manual).
-Harness of tests/test_net_chan_prio108 (net rights). Calls MD<n>xxx.
+Now chan.set_encoding (operator, local only like the link setters; a remote admin by S4) keeps it on the connection
+(charset_manual). Harness of tests/test_net_chan_prio108 (net rights). Calls MD<n>xxx.
 """
 import re
 import unittest
@@ -15,7 +15,6 @@ import cli  # noqa: F401  # Must be imported before UserDB/cfg to avoid circular
 from core.ui_port import actions as A
 from core.ui_port import commands as C
 from core.ui_port.chan_port import state_row
-from core.ui_port.jobs import JobFailed
 import test_net_chan_prio108 as P
 
 
@@ -83,18 +82,22 @@ class TestRunningConnection(P.Base):
 
 
 class TestRemote(P.Base):
-    def test_net_operator_own_channel_yes_foreign_no(self):
-        _set(self.core, self.op, 1, 'LATIN_1', uid='u1')
-        self.assertEqual(state_row(self.conns[1])['encoding'], 'LATIN_1')
-        with self.assertRaisesRegex(JobFailed, f'^{re.escape("chan.set_encoding")}: {C.WRITE_DENIED}$'):
-            _set(self.core, self.op, 3, 'LATIN_1')
-        self.assertEqual(getattr(self.conns[3], 'charset_manual', ''), '')
+    ARGS = {'ch_id': 3, 'encoding': 'UTF-8'}
+
+    def test_net_operator_refused_admin_may(self):
+        """ local only (no new net name without DEV-Security): a remote operator is refused before anything runs,
+            a remote admin reaches it (S4, net_admin.refusal) """
+        from core.ui_port import net_admin
+        with self.assertRaisesRegex(C.CommandRefused, re.escape(net_admin.LOCAL_TEXT)):
+            C.check('net', 'operator', 'chan.set_encoding', dict(self.ARGS))
+        cmd, _args = C.check('net', 'admin', 'chan.set_encoding', dict(self.ARGS))
+        self.assertIs(cmd, C.COMMANDS['chan.set_encoding'])
 
     def test_net_admin_and_declared(self):
         _set(self.core, self.admin, 3, 'UTF-8', uid='u3')
         self.assertEqual(state_row(self.conns[3])['encoding'], 'UTF-8')
         cmd = C.COMMANDS['chan.set_encoding']
-        self.assertEqual((cmd.role, cmd.local_only), ('operator', False))
+        self.assertEqual((cmd.role, cmd.local_only), ('operator', True))
         self.assertEqual((cmd.args.get('uid'), cmd.args.get('gen')), ((str, ''), (int, 0)))
         from gui.guiMain.chan_refusal import CONN_BOUND
         self.assertIn('chan.set_encoding', CONN_BOUND)
