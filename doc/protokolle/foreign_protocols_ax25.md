@@ -197,7 +197,11 @@ the link up again. PoPT does not, because copies of a UA are real on AXIP: up to
 call again (SABM) and the next copy took the link as a new session and cleared the user's send buffer (Testwache
 AX-D3; decision DEV-Koordination). Two SABM that cross (both call at once): PoPT answers the peer's SABM with UA and
 takes the link at once (2.0 2.4.3.5.2; the 2.2 SDL stays in "awaiting connection" until the UA to its own SABM -
-the same result, the peer has our UA); the peer's UA to ours then comes in S5 and is ignored. Up to round 41 PoPT took the link without a UA (AX-S1). Code: `ax25_L3_StateTab.py` `DefaultStat._rx_UA`,
+the same result, the peer has our UA); the peer's UA to ours then comes in S5 and is ignored. Up to round 41 PoPT took the link without a UA (AX-S1).
+SABM and SABME that cross (R83, AX83-3): modulo 8, the smaller one both can do. The side that sent SABME answers
+the peer's SABM with UA and runs modulo 8; the side that sent SABM leaves the peer's SABME unanswered and waits
+for the UA to its SABM. Two SABME that cross: UA, modulo 128 on both sides. Up to R83 each side took the other's
+command with its own modulus (one side 8, the other 128): the link was up on both sides, nothing passed. Code: `ax25_L3_StateTab.py` `DefaultStat._rx_UA`,
 `S2Aufbau._rx_SABM`, `DefaultStat._ack_stop_t1`, `_busy_poll`, `_n2_reset`; `ax25Connection.py`
 `process_I_frame`. Tests: `tests/test_proto_ax25_spec20.py`, `tests/test_proto_ax25_disturb.py` (DEV-Testwache),
 `tests/test_ax25_r41b.py`.

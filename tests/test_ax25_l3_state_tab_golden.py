@@ -188,7 +188,9 @@ class TestStateTabGolden(unittest.TestCase):
         # (AX-S2); N2 polls end in a link reset that keeps the data
         for st in ('06', '07', '08', '12', '16'):
             self.assertEqual(snap[f'S{st} a rx UA pf=1 cmd=0'], '-')
-        self.assertTrue(snap['S02 a rx SABM pf=1 cmd=1'].startswith('send_UA(True) '), snap['S02 a rx SABM pf=1 cmd=1'])
+        # AX83-3 (CORE-343): a SABM that crosses our SABME is answered with UA, the link modulo 8 (set_modulo first)
+        self.assertRegex(snap['S02 a rx SABM pf=1 cmd=1'],
+                         r'^(set_modulo\(8\) )?send_UA\(True\) .*accept_connection ->5')
         self.assertNotIn('set_T1(stop=True)', snap['S05 a rx RR pf=0 cmd=0'])
         self.assertEqual(snap['S05 a rx REJ pf=0 cmd=0'], 'delUNACK resend_unACK_buf')
         self.assertEqual(snap['S09 a cron t1'], 'send_RR(cmd_bit=True,pf_bit=True) set_T1 ->12 n2=1')

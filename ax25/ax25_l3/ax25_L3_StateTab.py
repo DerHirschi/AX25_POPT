@@ -556,6 +556,27 @@ class S2Aufbau(DefaultStat):  # INIT TX
         # R41b (AX-S1, AX.25 2.0 2.4.3.5.2): both called at once - answer the peer's SABM with UA and take the link
         # (the peer's UA to ours then comes in S5 and is ignored). Before: the link was taken without a UA, the
         # peer kept calling until its T1
+        if getattr(self._ax25conn, '_eax_sent', False):
+            # AX83-3 (KOORDINATION>CORE-343): we called with SABME, the peer with SABM at once - modulo 8, the
+            # smaller one both can do. The peer leaves our SABME unanswered (_rx_SABME below), our link runs
+            # on its SABM. Before: we took the link modulo 8 by chance, the peer modulo 128 - nothing passed
+            self._ax25conn.set_modulo(8)
+        self._ax25conn.send_UA(self._pf)
+        self._accept()
+
+    def _rx_SABME(self):
+        if not self._eax_accepted() or self._own_reset():
+            super()._rx_SABME()
+            return
+        if not getattr(self._ax25conn, '_eax_sent', False):
+            # AX83-3: we called with SABM, the peer with SABME at once - no UA to it (that would make the peer
+            # modulo 128 while it takes our SABM modulo 8): it answers our SABM with UA (_rx_SABM above) and the
+            # link is modulo 8 on both sides
+            logger.debug(f"Conn {getattr(self._ax25conn, 'uid', '')}: SABME while our SABM is open: "
+                         f"not answered, modulo 8")
+            return
+        # both called with SABME at once: UA, modulo 128 on both sides (R41b as for SABM / SABM)
+        self._ax25conn.set_modulo(128)
         self._ax25conn.send_UA(self._pf)
         self._accept()
 
