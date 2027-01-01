@@ -193,7 +193,10 @@ class LocalLinkSession(NetRomL4Session):
             self._send_gui_QSO_tx(data)
         self.tx_pack_count += 1
         if self._has_prp:
-            self._prp_raw_out.buffer_write(data)     # C8: _prp_cron sends it, never into a PRP frame
+            # C8: text and queued PRP frames go in order, at once - a local link has no send window, and a CLI
+            # clear_tx_buff ('C <call>' at the node) must not eat text already sent (the greeting, P115)
+            self._prp_raw_out.buffer_write(data)
+            self._prp_to_wire(PRP_PARTS_AT_END)
             return True
         self.tx_byte_count += len(data)
         wire._wire_rx.buffer_write(data)
