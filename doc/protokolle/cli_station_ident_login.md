@@ -116,11 +116,13 @@ own name, QTH and locator. The values are not checked and can be forged, like an
 
 ### 2.5 ANSI on the line (R82)
 
-Code: `fnc/ansi_strip.py` (`AnsiStrip`, `conn_text_out`, `peer_shows_ansi`, `announce_peer_ansi`; Tk-free), the send path
-`AX25Conn.send_data` and its NET/ROM L4 counterpart, `schedule/tasks/BeaconTask.py`, `cli/cliStationIdent.py`
-(reads `A`), the user DB field `ansi` (DEV-UserDB). The filter works on the bytes that go out and knows only the
-7-bit ESC forms: in the station's encoding 0x80-0x9f are characters (CP437 letters, UTF-8 continuation bytes),
-not C1 controls. The QSO window's decoder (`gui/gui_classes/ansi_model.py`, text, also C1) stays for display.
+Code: `fnc/ansi_strip.py` (`AnsiStrip`, `conn_text_out`, `peer_shows_ansi`, `announce_peer_ansi`; Tk-free), the
+send path `AX25Conn.send_data` (radio, Telnet, Telnet guest), its NET/ROM L4 counterpart and the local link
+(`LocalLinkSession.send_data`, R83-2 D4; before, the own node's texts over a local link went out unfiltered),
+`schedule/tasks/BeaconTask.py`, `cli/cliStationIdent.py` (reads `A`), the user DB field `ansi` (DEV-UserDB).
+The filter works on the bytes that go out and knows only the 7-bit ESC forms: in the station's encoding
+0x80-0x9f are characters (CP437 letters, UTF-8 continuation bytes), not C1 controls. The QSO window's decoder
+(`gui/gui_classes/ansi_model.py`, text, also C1) stays for display.
 
 Receiving: PoPT shows ANSI in the QSO window of a channel if that channel's display switch is on. There is no
 global switch. The switch turns on by itself when the peer shows ANSI: user DB `ansi` = `yes` (at the connect), or
