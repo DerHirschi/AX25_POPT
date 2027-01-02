@@ -248,7 +248,8 @@ class PoPTSchedule_Tasker:
     def _sync_planner(self):
         """ the queue changed (insert, delete, reinit, also from other threads under the lock): the planner
         takes the entries again. Compared by the identity of the queue tasks, so every change is seen. """
-        key = tuple(id(t) for t in self._tasks_snapshot())
+        # R83-1 C18: with the on/off of each task - a beacon switched off in its own settings is an entry 'off'
+        key = tuple((id(t), self._task_on(t[1])) for t in self._tasks_snapshot())
         if key != self._synced:
             self._synced = key
             self.planner.refresh(PLANNER_SOURCE)
@@ -268,9 +269,23 @@ class PoPTSchedule_Tasker:
                 eid=eid, kind=_KINDS.get(typ, KIND_BEACON), title=self._task_name(conf),
                 target=self._task_target(typ, conf),
                 port_ids=tuple(p for p in (ports or []) if p is not None),
-                rule=_QueueRule(sched), action=self._make_action(task), conf=[id(sched), id(conf)]))
+                rule=_QueueRule(sched), action=self._make_action(task), conf=[id(sched), id(conf)],
+                enabled=self._task_on(conf)))
         self._eids = eids
         return specs
+
+    @staticmethod
+    def _task_on(conf) -> bool:
+        """ R83-1 C18 (user 02.01.): a beacon switched off in its own settings (is_enabled / be_enabled, the same
+            keys its start function asks) is an entry 'off' of the planner: no run, no date, state 'off'. Before it
+            stayed 'active' with the date it had when it was switched off ('since 11 h'), its history said
+            'skipped / disabled' once. The global beacon switch stays a gate (its own reason). Other tasks: on """
+        typ = conf.get('task_typ', '')
+        if typ == TASK_TYP_BEACON:
+            return bool(conf.get('is_enabled', False))
+        if typ == TASK_TYP_APRS_BEACON:
+            return bool(conf.get('be_enabled', False))
+        return True
 
     @staticmethod
     def _eid_of(typ, conf) -> str:
