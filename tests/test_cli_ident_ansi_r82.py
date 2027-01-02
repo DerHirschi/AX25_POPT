@@ -177,7 +177,9 @@ class TestIdent(unittest.TestCase):
 
 
 def _conn(ident='', ansi='auto', stored='', **kw):
+    # R83-2 D5: the own station sends ANSI here ('send ANSI' on); off is the factory value (test_station_ansi_r83_2)
     c = SimpleNamespace(to_call_str='MD2AAA', is_link=False, pipe=None, bbs_connection=None,
+                        _stat_cfg={'stat_parm_ansi': True},
                         cli=SimpleNamespace(stat_identifier=SimpleNamespace(id_str=ident) if ident else None),
                         user_db_ent=SimpleNamespace(ansi=ansi, software_str=stored), notes=[])
     c._send_gui_QSO_sysMsg = c.notes.append

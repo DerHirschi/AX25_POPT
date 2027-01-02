@@ -55,7 +55,8 @@ class OversizePart(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(len(frames), 1)                        # only the NAK went out
         self.assertLessEqual(len(frames[0]), PRP_USERDB_SYNC_WIRE_MAX)
         self.assertEqual(self.ha.link_state('MD2BBB'), {'state': session.IDLE, 'link': True, 'error': 'nak:size',
-                                                        'own': 'MD1AAA', 'next_full': 0, 'peer_full': 0})
+                                                        'own': 'MD1AAA', 'next_full': 0, 'peer_full': 0,
+                                                        'login': True})      # R83-2 D3
         self.assertEqual(self.hb.link_state('MD1AAA')['error'], 'send')
         self.assertEqual(self.ha.reviews(), [])
 

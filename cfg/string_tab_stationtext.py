@@ -7,6 +7,31 @@ placeholders ({}) and the technical terms (C-Text, TNN, HH:MM). A key missing in
 """
 
 _DE_EN = {
+    # R83-2 D5 (user 02.01.): switch 'send ANSI' of the own station and the CLI command ANSI (fnc/ansi_strip)
+    'stx_ansi_send': ('ANSI senden', 'Send ANSI'),
+    'stx_ansi_send_tip': ('An: ANSI-Farben an Gegenstellen, die ANSI zeigen (A im {..}). Aus: an niemanden, außer '
+                          'die User-DB der Station sagt "an". Die User-DB und der Befehl ANSI gehen vor.',
+                          'On: ANSI colours to peers that show ANSI (A in their {..}). Off: to nobody, unless the '
+                          'user DB of the station says "on". The user DB and the command ANSI come first.'),
+    # R83-2 D4 (user 02.01.): per text, \033[ / \x1b[ / \e[ go out as ESC [ only with this switch (ASCII art)
+    'stx_ansi_text': ('ANSI', 'ANSI'),
+    'stx_ansi_text_tip': ('An: \\033[ , \\x1b[ und \\e[ in diesem Text gehen als ESC [ raus (ANSI-Farben). Aus: der '
+                          'Text geht Zeichen für Zeichen raus, wie er hier steht (ASCII-Art bleibt heil).',
+                          'On: \\033[ , \\x1b[ and \\e[ in this text go out as ESC [ (ANSI colours). Off: the text '
+                          'goes out character for character as it stands here (ASCII art stays whole).'),
+    'cli_ansi_cmd': ('ANSI-Farben an dich: ANSI ON / OFF / AUTO', 'ANSI colours to you: ANSI ON / OFF / AUTO'),
+    'cli_ansi_state': ('ANSI an dich: {} - jetzt: {}', 'ANSI to you: {} - now: {}'),
+    'cli_ansi_on': ('an', 'on'),
+    'cli_ansi_off': ('aus', 'off'),
+    'cli_ansi_auto': ('wie die Station (AUTO)', 'as the station (AUTO)'),
+    'cli_ansi_session': ('nur für diese Verbindung', 'for this connection only'),
+    'cli_ansi_probe': ('ANSI-Test: grün fett', 'ANSI test: green bold'),
+    'cli_ansi_hint': ('Siehst du jetzt Zeichen wie ESC[ oder [1;32m? Dann hat dein Terminal kein ANSI.',
+                      'Do you see characters like ESC[ or [1;32m now? Then your terminal has no ANSI.'),
+    'cli_ansi_question': ('Behalten mit J oder Y - jede andere Eingabe schaltet ANSI wieder aus.',
+                          'Keep it with J or Y - any other input switches ANSI off again.'),
+    'cli_ansi_kept': ('ANSI an dich: an - gespeichert.', 'ANSI to you: on - stored.'),
+    'cli_ansi_back': ('ANSI wieder wie vorher, nichts gespeichert.', 'ANSI back as before, nothing stored.'),
     # S5: CLI SCHED (planner, SKIZZE_SCHEDULER 5.2); the other planner texts are the pl_ keys of DEV-Scheduler
     'cli_sched_usage': ('SCHED [N|H] [n] [Art], SCHED I|T|S|R <Nr> - siehe HELP SCHED',
                         'SCHED [N|H] [n] [kind], SCHED I|T|S|R <nr> - see HELP SCHED'),
@@ -191,10 +216,110 @@ _DE_EN = {
                     'automation come first. No GUI, no AFK. "-" = off.'),
     'stx_err_afk_variant': ('AFK: Variante fehlt', 'AFK: variant missing'),
     'stx_err_afk_min': ('AFK: {}–{} min', 'AFK: {}–{} min'),
+    # R83-2 D6: the text preview window (gui/text_preview) and its button on the station page
+    'stx_preview_btn': ('Vorschau', 'Preview'),
+    'stx_preview_tip': ('Zeigt den Text, wie er hinausginge: Textvariablen mit Beispielwerten, bei Haken ANSI '
+                        'mit Farben wie im QSO-Fenster.',
+                        'Shows the text as it would go out: text variables with example values, with the switch '
+                        'ANSI in colour like the QSO window.'),
+    'tpv_title': ('Vorschau', 'Preview'),
+    'tpv_plain': ('wie Station ohne ANSI', 'as a station without ANSI'),
+    'tpv_wide': ('{} Zeile(n) breiter als {} Spalten', '{} line(s) wider than {} columns'),
 }
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
 _TR = {
+    'stx_ansi_send': ('ANSI verzenden', 'Envoyer ANSI', 'Posílat ANSI', 'Wysyłaj ANSI', 'Enviar ANSI',
+                      'Invia ANSI', 'Слать ANSI', 'Слати ANSI', 'Enviar ANSI'),
+    'stx_ansi_send_tip': (
+        'Aan: ANSI-kleuren naar stations die ANSI tonen (A in hun {..}). Uit: naar niemand, tenzij de '
+        'gebruikersdatabase van het station "aan" zegt. De gebruikersdatabase en het commando ANSI gaan voor.',
+        'Activé : couleurs ANSI vers les stations qui affichent ANSI (A dans leur {..}). Désactivé : vers '
+        'personne, sauf si la base usagers de la station dit « activé ». La base usagers et la commande ANSI '
+        'priment.',
+        'Zap.: barvy ANSI stanicím, které ANSI zobrazují (A v jejich {..}). Vyp.: nikomu, pokud databáze '
+        'uživatelů stanice neříká „zap.“. Databáze uživatelů a příkaz ANSI mají přednost.',
+        'Wł.: kolory ANSI do stacji, które pokazują ANSI (A w ich {..}). Wył.: do nikogo, chyba że baza '
+        'użytkowników stacji mówi „wł.”. Baza użytkowników i polecenie ANSI mają pierwszeństwo.',
+        'Ligado: cores ANSI para estações que mostram ANSI (A no seu {..}). Desligado: para ninguém, exceto se '
+        'a base de utilizadores da estação disser "ligado". A base de utilizadores e o comando ANSI têm '
+        'prioridade.',
+        'Attivo: colori ANSI alle stazioni che mostrano ANSI (A nel loro {..}). Spento: a nessuno, salvo che '
+        'il database utenti della stazione dica «attivo». Il database utenti e il comando ANSI hanno la '
+        'precedenza.',
+        'Вкл.: цвета ANSI станциям, которые показывают ANSI (A в их {..}). Выкл.: никому, если база '
+        'пользователей станции не говорит «вкл.». База пользователей и команда ANSI важнее.',
+        'Увімк.: кольори ANSI станціям, що показують ANSI (A у їхньому {..}). Вимк.: нікому, якщо база '
+        'користувачів станції не каже «увімк.». База користувачів і команда ANSI важливіші.',
+        'Activado: colores ANSI a estaciones que muestran ANSI (A en su {..}). Desactivado: a nadie, salvo que '
+        'la base de usuarios de la estación diga «activado». La base de usuarios y el comando ANSI tienen '
+        'prioridad.'),
+    'stx_ansi_text_tip': (
+        'Aan: \\033[ , \\x1b[ en \\e[ in deze tekst gaan als ESC [ uit (ANSI-kleuren). Uit: de tekst gaat teken '
+        'voor teken uit zoals hij hier staat (ASCII-art blijft heel).',
+        'Activé : \\033[ , \\x1b[ et \\e[ dans ce texte partent comme ESC [ (couleurs ANSI). Désactivé : le texte '
+        'part caractère par caractère tel qu\'il est ici (l\'art ASCII reste intact).',
+        'Zap.: \\033[ , \\x1b[ a \\e[ v tomto textu odejdou jako ESC [ (barvy ANSI). Vyp.: text odejde znak po '
+        'znaku, jak tu stojí (ASCII art zůstane celý).',
+        'Wł.: \\033[ , \\x1b[ i \\e[ w tym tekście wychodzą jako ESC [ (kolory ANSI). Wył.: tekst wychodzi znak po '
+        'znaku, tak jak tu stoi (ASCII art zostaje cały).',
+        'Ligado: \\033[ , \\x1b[ e \\e[ neste texto saem como ESC [ (cores ANSI). Desligado: o texto sai carácter '
+        'a carácter como está aqui (a arte ASCII fica inteira).',
+        'Attivo: \\033[ , \\x1b[ e \\e[ in questo testo escono come ESC [ (colori ANSI). Spento: il testo esce '
+        'carattere per carattere come sta qui (l\'ASCII art resta intera).',
+        'Вкл.: \\033[ , \\x1b[ и \\e[ в этом тексте уходят как ESC [ (цвета ANSI). Выкл.: текст уходит символ за '
+        'символом, как он здесь записан (ASCII-арт остаётся целым).',
+        'Увімк.: \\033[ , \\x1b[ і \\e[ у цьому тексті йдуть як ESC [ (кольори ANSI). Вимк.: текст іде символ за '
+        'символом, як він тут записаний (ASCII-арт лишається цілим).',
+        'Activado: \\033[ , \\x1b[ y \\e[ en este texto salen como ESC [ (colores ANSI). Desactivado: el texto '
+        'sale carácter a carácter como está aquí (el arte ASCII queda entero).'),
+    'cli_ansi_cmd': ('ANSI-kleuren naar jou: ANSI ON / OFF / AUTO', 'Couleurs ANSI vers toi : ANSI ON / OFF / AUTO',
+                     'Barvy ANSI tobě: ANSI ON / OFF / AUTO', 'Kolory ANSI do ciebie: ANSI ON / OFF / AUTO',
+                     'Cores ANSI para ti: ANSI ON / OFF / AUTO', 'Colori ANSI a te: ANSI ON / OFF / AUTO',
+                     'Цвета ANSI тебе: ANSI ON / OFF / AUTO', 'Кольори ANSI тобі: ANSI ON / OFF / AUTO',
+                     'Colores ANSI para ti: ANSI ON / OFF / AUTO'),
+    'cli_ansi_state': ('ANSI naar jou: {} - nu: {}', 'ANSI vers toi : {} - maintenant : {}', 'ANSI tobě: {} - nyní: {}',
+                       'ANSI do ciebie: {} - teraz: {}', 'ANSI para ti: {} - agora: {}', 'ANSI a te: {} - ora: {}',
+                       'ANSI тебе: {} - сейчас: {}', 'ANSI тобі: {} - зараз: {}', 'ANSI para ti: {} - ahora: {}'),
+    'cli_ansi_on': ('aan', 'activé', 'zap.', 'wł.', 'ligado', 'attivo', 'вкл.', 'увімк.', 'activado'),
+    'cli_ansi_off': ('uit', 'désactivé', 'vyp.', 'wył.', 'desligado', 'spento', 'выкл.', 'вимк.', 'desactivado'),
+    'cli_ansi_auto': ('zoals het station (AUTO)', 'comme la station (AUTO)', 'jako stanice (AUTO)',
+                      'jak stacja (AUTO)', 'como a estação (AUTO)', 'come la stazione (AUTO)', 'как станция (AUTO)',
+                      'як станція (AUTO)', 'como la estación (AUTO)'),
+    'cli_ansi_session': ('alleen voor deze verbinding', 'pour cette connexion seulement', 'jen pro toto spojení',
+                         'tylko dla tego połączenia', 'só para esta ligação', 'solo per questa connessione',
+                         'только для этого соединения', 'лише для цього з’єднання', 'solo para esta conexión'),
+    'cli_ansi_probe': ('ANSI-test: groen vet', 'Test ANSI : vert gras', 'Test ANSI: zelená tučně',
+                       'Test ANSI: zielony pogrubiony', 'Teste ANSI: verde negrito', 'Test ANSI: verde grassetto',
+                       'Тест ANSI: зелёный жирный', 'Тест ANSI: зелений жирний', 'Prueba ANSI: verde negrita'),
+    'cli_ansi_hint': ('Zie je nu tekens als ESC[ of [1;32m? Dan heeft je terminal geen ANSI.',
+                      "Tu vois maintenant des caractères comme ESC[ ou [1;32m ? Alors ton terminal n'a pas d'ANSI.",
+                      'Vidíš teď znaky jako ESC[ nebo [1;32m? Pak tvůj terminál nemá ANSI.',
+                      'Widzisz teraz znaki jak ESC[ lub [1;32m? Wtedy twój terminal nie ma ANSI.',
+                      'Vês agora caracteres como ESC[ ou [1;32m? Então o teu terminal não tem ANSI.',
+                      'Vedi ora caratteri come ESC[ o [1;32m? Allora il tuo terminale non ha ANSI.',
+                      'Видишь сейчас символы вроде ESC[ или [1;32m? Значит, в терминале нет ANSI.',
+                      'Бачиш зараз символи на кшталт ESC[ або [1;32m? Тоді термінал не має ANSI.',
+                      '¿Ves ahora caracteres como ESC[ o [1;32m? Entonces tu terminal no tiene ANSI.'),
+    'cli_ansi_question': ('Houden met J of Y - elke andere invoer zet ANSI weer uit.',
+                          'Garder avec J ou Y - toute autre saisie désactive à nouveau l\'ANSI.',
+                          'Ponechat J nebo Y - jakýkoli jiný vstup ANSI zase vypne.',
+                          'Zachowaj przez J lub Y - każde inne wejście znów wyłącza ANSI.',
+                          'Manter com J ou Y - qualquer outra entrada desliga de novo o ANSI.',
+                          'Tenere con J o Y - ogni altro input spegne di nuovo ANSI.',
+                          'Оставить: J или Y - любой другой ввод снова выключит ANSI.',
+                          'Залишити: J або Y - будь-яке інше введення знову вимкне ANSI.',
+                          'Mantener con J o Y - cualquier otra entrada vuelve a apagar el ANSI.'),
+    'cli_ansi_kept': ('ANSI naar jou: aan - opgeslagen.', 'ANSI vers toi : activé - enregistré.',
+                      'ANSI tobě: zap. - uloženo.', 'ANSI do ciebie: wł. - zapisano.',
+                      'ANSI para ti: ligado - guardado.',
+                      'ANSI a te: attivo - salvato.', 'ANSI тебе: вкл. - сохранено.', 'ANSI тобі: увімк. - збережено.',
+                      'ANSI para ti: activado - guardado.'),
+    'cli_ansi_back': ('ANSI weer zoals eerst, niets opgeslagen.', "ANSI comme avant, rien d'enregistré.",
+                      'ANSI zase jako dřív, nic neuloženo.', 'ANSI jak wcześniej, nic nie zapisano.',
+                      'ANSI como antes, nada guardado.', 'ANSI come prima, niente salvato.',
+                      'ANSI как раньше, ничего не сохранено.', 'ANSI як раніше, нічого не збережено.',
+                      'ANSI como antes, nada guardado.'),
     'cli_sched_usage': ('SCHED [N|H] [n] [soort], SCHED I|T|S|R <nr> - zie HELP SCHED',
                         'SCHED [N|H] [n] [type], SCHED I|T|S|R <nr> - voir HELP SCHED',
                         'SCHED [N|H] [n] [druh], SCHED I|T|S|R <č> - viz HELP SCHED',
@@ -810,6 +935,36 @@ _TR = {
                             'AFK: нет варианта', 'AFK: немає варіанта', 'AFK: falta la variante'),
     'stx_err_afk_min': ('AFK: {}–{} min', 'AFK : {}–{} min', 'AFK: {}–{} min', 'AFK: {}–{} min', 'AFK: {}–{} min',
                         'AFK: {}–{} min', 'AFK: {}–{} мин', 'AFK: {}–{} хв', 'AFK: {}–{} min'),
+    'stx_preview_btn': ('Voorbeeld', 'Aperçu', 'Náhled', 'Podgląd', 'Pré-visualizar', 'Anteprima', 'Просмотр',
+                        'Перегляд', 'Vista previa'),
+    'stx_preview_tip': ('Toont de tekst zoals hij uitgaat: tekstvariabelen met voorbeeldwaarden, met vinkje ANSI '
+                        'in kleur zoals het QSO-venster.',
+                        'Montre le texte tel qu\'il partirait : variables avec des valeurs d\'exemple, avec la case '
+                        'ANSI en couleurs comme la fenêtre QSO.',
+                        'Ukáže text, jak by odešel: proměnné s ukázkovými hodnotami, se zaškrtnutím ANSI barevně '
+                        'jako okno QSO.',
+                        'Pokazuje tekst tak, jak zostałby wysłany: zmienne z przykładowymi wartościami, z '
+                        'zaznaczonym ANSI w kolorach jak okno QSO.',
+                        'Mostra o texto como sairia: variáveis com valores de exemplo, com a opção ANSI a cores '
+                        'como a janela QSO.',
+                        'Mostra il testo come uscirebbe: variabili con valori di esempio, con la casella ANSI a '
+                        'colori come la finestra QSO.',
+                        'Показывает текст, как он уйдёт: переменные с примерными значениями, с галочкой ANSI в '
+                        'цвете, как в окне QSO.',
+                        'Показує текст, як він піде: змінні з прикладами значень, з позначкою ANSI у кольорі, '
+                        'як у вікні QSO.',
+                        'Muestra el texto como saldría: variables con valores de ejemplo, con la casilla ANSI en '
+                        'color como la ventana QSO.'),
+    'tpv_title': ('Voorbeeld', 'Aperçu', 'Náhled', 'Podgląd', 'Pré-visualização', 'Anteprima', 'Просмотр',
+                  'Перегляд', 'Vista previa'),
+    'tpv_plain': ('als station zonder ANSI', 'comme une station sans ANSI', 'jako stanice bez ANSI',
+                  'jak stacja bez ANSI', 'como estação sem ANSI', 'come stazione senza ANSI', 'как станция без ANSI',
+                  'як станція без ANSI', 'como estación sin ANSI'),
+    'tpv_wide': ('{} regel(s) breder dan {} kolommen', '{} ligne(s) plus large(s) que {} colonnes',
+                 '{} řádků širších než {} sloupců', '{} wierszy szerszych niż {} kolumn',
+                 '{} linha(s) mais larga(s) que {} colunas', '{} righe più larghe di {} colonne',
+                 '{} строк шире {} столбцов', '{} рядків ширших за {} стовпців',
+                 '{} línea(s) más ancha(s) que {} columnas'),
 }
 
 

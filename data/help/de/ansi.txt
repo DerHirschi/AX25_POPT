@@ -1,0 +1,15 @@
+# PoPT CLI-Hilfe (ansi, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short ANSI-Farben an dich ein- oder ausschalten
+@syntax ANSI
+@syntax ANSI <ON|OFF|AUTO>
+@see LANG, ENCODER
+Ohne Angabe zeigt ANSI deine Einstellung und ob du gerade ANSI bekommst.
+ON: du bekommst ANSI-Farben. OFF: keine. AUTO: wie die Station es
+eingestellt hat ("ANSI senden") und nach deinem Programm ({..} mit A).
+Gespeichert wird es in deinem Eintrag der User-DB, als Gast nur für
+diese Verbindung.
+ANSI ON gilt erst nur zur Probe: farbige Zeile, Hinweis, Frage.
+Nur J oder Y behält es; jede andere Eingabe (sie läuft nicht als Befehl),
+keine Antwort oder Trennen stellt den Wert davor wieder her.
+Beispiel:
+  ANSI OFF

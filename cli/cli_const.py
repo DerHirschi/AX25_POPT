@@ -165,6 +165,7 @@ CLI_DEF_CMD_SYSOP = ['QUIT',
                       'COMP',
                       'BEACON',
                       'MAP',
+                      'ANSI',
                       ]
 
 CLI_DEF_CMD_NODE =['QUIT',
@@ -270,6 +271,7 @@ CLI_DEF_CMD_NODE =['QUIT',
                      'BEACON',
                      'PARAMETER',
                      'MAP',
+                     'ANSI',
                    ]
 
 CLI_DEF_CMD_BOX = ['QUIT',
@@ -356,6 +358,7 @@ CLI_DEF_CMD_BOX = ['QUIT',
                    'COMP',
                    'SHOUT',     # guestbook like the node (KOORDINATION>BBS-274)
                    'GUEST',
+                   'ANSI',
                    ]
 
 CLI_DEF_CMD_MCAST = ['QUIT',
@@ -416,6 +419,7 @@ CLI_DEF_CMD_MCAST = ['QUIT',
                               'TEL',
                               'BIRTHDAY',
                               'GEB',
+                              'ANSI',
                               ]
 
 
@@ -455,6 +459,7 @@ CLI_GUEST_CMDS = [
     'WEBCODE',
     # own session and own profile (R2a-2)
     'LANG', 'UMLAUT', 'ENCODER', 'OP', 'NAME', 'QTH', 'LOC', 'ZIP',
+    'ANSI',                     # R83-2 D5: like LANG (a guest's value for the session only, U3)
     'GAME', 'POKER',
 ]
 
@@ -501,4 +506,16 @@ CLI_RIGHTS_MIGRATION = (
     (21, 'no_login', ['MAP']),                      # station map (P159, DEV-Web): basic and extended
     (22, 'no_login', ['MAP'], ('guest', 'telnet_guest')),   # KOORDINATION>WEB-49 F2: guests like INFO/PORT
     (23, 'no_login', ['LT'], ('basic', 'extended', 'guest')),   # PRIO 163 (DEV-BBS): bulletins by theme, like LB
+    # R83-2 D2 (KOORDINATION>CORE-370, live 02.01.): a stored 'admin' with lists of its own (no 'all', an old rights
+    # editor save) never got the rights made later - the user DB sync was refused to a logged in admin. Only lists
+    # without 'all' get them (a list with 'all' has them already); nothing is removed; a notice tells the sysop
+    (24, 'with_login', ['userdb_sync', 'udb_get'], ('admin',)),     # PRIO 91: OPT 29 sync, UDB GET (function rights)
+    # the commands versions 1-23 gave 'basic' and 'extended' (an enumerated 'admin' got none of them)
+    (25, 'no_login', ['ABLN', 'ABTX', 'ALIAS', 'ALTER', 'BEACON', 'BIRTHDAY', 'CITY', 'COMP', 'CONVERS', 'CQ', 'FS',
+                      'GEB', 'GUEST', 'L', 'LOCATOR', 'LT', 'MAP', 'PARAMETER', 'PERSONAL', 'S', 'SHOUT', 'SI', 'STAT',
+                      'TALK', 'TEL', 'TIME', 'UDB', 'WEBCODE'], ('admin',)),
+    (26, 'no_login', ['ANSI']),                     # R83-2 D5 (user 02.01.): ANSI colours to oneself, like LANG
+    (27, 'no_login', ['ANSI'], ('guest', 'admin')),  # where LANG stands too (an 'admin' with 'all' is skipped)
 )
+# versions whose additions the sysop is told about (cfg_notices 'cfg_note_rights_added'), once, only if any
+CLI_RIGHTS_NOTICE = frozenset((24, 25))

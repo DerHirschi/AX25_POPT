@@ -20,6 +20,11 @@ of files read per connect.
 import re
 
 STAT_KEY = 'stat_parm_text_variants'
+# R83-2 D4 (user 02.01., ASCII art must never break): the texts whose notations \033[ / \x1b[ / \e[ go out as
+# ESC [ - per text a switch 'ANSI' in Settings > Station; stored in the station config as a list of text keys (the
+# file name without '<Call>.': 'ctx', 'utx', '<variant>.ctx' ...); missing / not listed = the text goes out as it is
+ANSI_TEXTS_KEY = 'stat_parm_ansi_texts'
+ANSI_TEXTS_MAX = 64
 TEXT_KINDS = ('ctx', 'btx', 'itx', 'litx', 'atx')
 PORT_NO_CTEXT = '-'
 PORT_MODES = ('replace', 'append')
@@ -157,3 +162,20 @@ def delete_station_text(call, kind, variant='') -> bool:
     except OSError:
         return False
     return True
+
+
+def ansi_text_key(call: str, file_name: str) -> str:
+    """ the key of a station text file for ANSI_TEXTS_KEY ('<Call>.<variant>.ctx' -> '<variant>.ctx'), '' if the
+    file is not one of this station's texts """
+    prefix = f'{call}.'
+    name = str(file_name or '')
+    return name[len(prefix):] if call and name.startswith(prefix) and len(name) > len(prefix) else ''
+
+
+def ansi_texts(stat_cfg) -> frozenset:
+    """ the text keys with the switch 'ANSI' on (station config); anything odd = none """
+    value = stat_cfg.get(ANSI_TEXTS_KEY) if isinstance(stat_cfg, dict) else None
+    if not isinstance(value, (list, tuple)):
+        return frozenset()
+    return frozenset(v for v in value[:ANSI_TEXTS_MAX] if isinstance(v, str) and 0 < len(v) <= 40
+                     and '/' not in v and '\\' not in v)

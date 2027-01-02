@@ -11,3 +11,9 @@ VAR AUTO or a restart. AUTO gives the choice back to schedule and port.
 Variants, schedule and ports are set in the station settings; the texts are
 files <call>.<variant>.ctx and so on.
 Only after the sysop login (SYS) or with the right station_text.
+ANSI colours in the texts: with the switch "ANSI" of the text, \033[ , \x1b[
+or \e[ (written so) go out as ESC [, e.g. \033[1;36m. Without it the text goes
+out character for character (ASCII art). Colours go only to stations with
+ANSI and only if the station has "Send ANSI" on (see ANSI).
+The button "Preview" of a text shows it as it would go out: variables with
+example values, with the switch in colour like the QSO window.

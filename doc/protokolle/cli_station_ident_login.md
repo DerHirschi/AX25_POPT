@@ -116,11 +116,13 @@ own name, QTH and locator. The values are not checked and can be forged, like an
 
 ### 2.5 ANSI on the line (R82)
 
-Code: `fnc/ansi_strip.py` (`AnsiStrip`, `conn_text_out`, `peer_shows_ansi`, `announce_peer_ansi`; Tk-free), the send path
-`AX25Conn.send_data` and its NET/ROM L4 counterpart, `schedule/tasks/BeaconTask.py`, `cli/cliStationIdent.py`
-(reads `A`), the user DB field `ansi` (DEV-UserDB). The filter works on the bytes that go out and knows only the
-7-bit ESC forms: in the station's encoding 0x80-0x9f are characters (CP437 letters, UTF-8 continuation bytes),
-not C1 controls. The QSO window's decoder (`gui/gui_classes/ansi_model.py`, text, also C1) stays for display.
+Code: `fnc/ansi_strip.py` (`AnsiStrip`, `conn_text_out`, `peer_shows_ansi`, `announce_peer_ansi`; Tk-free), the
+send path `AX25Conn.send_data` (radio, Telnet, Telnet guest), its NET/ROM L4 counterpart and the local link
+(`LocalLinkSession.send_data`, R83-2 D4; before, the own node's texts over a local link went out unfiltered),
+`schedule/tasks/BeaconTask.py`, `cli/cliStationIdent.py` (reads `A`), the user DB field `ansi` (DEV-UserDB).
+The filter works on the bytes that go out and knows only the 7-bit ESC forms: in the station's encoding
+0x80-0x9f are characters (CP437 letters, UTF-8 continuation bytes), not C1 controls. The QSO window's decoder
+(`gui/gui_classes/ansi_model.py`, text, also C1) stays for display.
 
 Receiving: PoPT shows ANSI in the QSO window of a channel if that channel's display switch is on. There is no
 global switch. The switch turns on by itself when the peer shows ANSI: user DB `ansi` = `yes` (at the connect), or
@@ -136,7 +138,28 @@ changes when the peer's `{…}` arrives after the C text):
 |---|---|
 | `yes` | always |
 | `no` | never |
-| `auto` (default) | its `{…}` of this connection has `A` from a PoPT name (§2.1); before that line came: the `software_str` last stored in the user DB for this call has it; neither: no |
+| `auto` (default) | the own station sends ANSI (below) and its `{…}` of this connection has `A` from a PoPT name (§2.1); before that line came: the `software_str` last stored in the user DB for this call has it; neither: no |
+
+Own station (R83-2 D5, user 02.01.): each own station has the switch "Send ANSI" (Settings > Station, the row
+above the text tabs; station config key `stat_parm_ansi`, bool, factory and missing = off). It decides only for
+`auto`: on = as the table, off = no ANSI. The station is the one the connection runs over (its `my_call`); a call
+without an own station entry (the borrowed config of a node or digi call, the L4 default) counts as off. The `A`
+in the own `{…}` stays always: it tells that PoPT can show ANSI, not that it sends it.
+
+The peer itself sets its user DB `ansi` with the command `ANSI` (like `LANG`): `ANSI` shows the value and what
+applies now, `ANSI ON` = `yes`, `ANSI OFF` = `no`, `ANSI AUTO` = `auto` (as the own station). A guest with a
+claimed call (U3) and a call without entry set it for this connection only (`fnc/ansi_strip.ANSI_SESSION_KEY`,
+read first by the filter). Rights like `LANG`: the default lists and `guest`, stored levels by
+`CLI_RIGHTS_MIGRATION` v26 (basic, extended) and v27 (guest, an enumerated admin). The sysop sets it in the user
+DB window: "station" (`auto`), "on", "off".
+
+`ANSI ON` is a try first (user 02.01., KOORDINATION>CORE-379/380): the value `yes` holds at once for this
+connection only (the session value, the filter follows it), then a short line in colour, the hint without ANSI
+(`cli_ansi_hint`: ESC[ visible = no ANSI) and the question (`cli_ansi_question`). The next input decides and never
+runs as a command: `J` or `Y` (any case) stores `yes` (`set_cli_ansi`, a guest for the session), anything else
+brings the value before back. No answer within `cliMain.ANSI_PROBE_S` (120 s) or a disconnect: back, nothing
+stored. In the converse the answer to `!ANSI ON` never goes into the channel. `ANSI OFF` / `ANSI AUTO` work at
+once, without a probe.
 
 A peer that does not show ANSI gets the text without ESC sequences:
 
@@ -163,7 +186,21 @@ A peer that does not show ANSI gets the text without ESC sequences:
   ` *** ANSI removed: <call> shows no ANSI` (once per connection, not per line).
 
 A foreign station (TNN, BPQ, FBB, LinPac …) sends no `A`: with `auto` it gets no ANSI; the sysop sets `yes` in
-its user DB entry if it shows ANSI.
+its user DB entry if it shows ANSI (or its user types `ANSI ON`).
+
+ESC written in a station text (R83-2 D4, `fnc/ansi_notation.py`): in the files of the station texts (C, bye,
+info, long info, news text and their variants, the unknown-command text `.utx`) the notations `\033[`, `\x1b[` /
+`\x1B[` and `\e[` - backslash and letters, as an editor keeps them - go out as `ESC [`, but only for a text whose
+switch "ANSI" is on (user 02.01., ASCII art must never break). Each text has its switch in Settings > Station,
+in the row of its byte counter; each text of each variant has its own beside the kind. Stored in the station
+config as the list `stat_parm_ansi_texts` of text keys - the file name without `<Call>.`: `ctx`, `btx`, `itx`,
+`litx`, `atx`, `utx`, `<variant>.<kind>` (`cfg/station_text_cfg.ANSI_TEXTS_KEY`); missing or not listed = off,
+the text goes out byte for byte as before. The user DB C text of a station has no switch and stays literal.
+Only before `[` (CSI), so a path like `C:\etc` stays; a real ESC stays; the stored text is not changed (the CLI
+converts what it loads, `cliMain.load_fm_file`). The filter above runs afterwards, so a peer without ANSI gets
+the whole sequence removed as with a real ESC. The preview of the station text tab shows the same text, with
+the switches of the form, a real ESC as `␛`. Pipe texts (`pipe_parm_c_text`) go over a pipe, which the filter
+never touches: they stay literal and have no switch.
 
 ## 3. Procedures
 

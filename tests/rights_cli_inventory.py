@@ -14,6 +14,7 @@ INVENTORY = {
     'ALIAS': 'basic+guest BOX,MCAST,NODE,SYSOP',
     'ALTER': 'basic BOX',
     'AMSGS': 'basic+guest BOX,MCAST,NODE,SYSOP',
+    'ANSI': 'basic+guest BOX,MCAST,NODE,SYSOP',
     'ARP': 'basic+guest+tguest NODE',
     'ATFIX': 'none BOX',
     'ATR': 'basic+guest BOX,MCAST,NODE,SYSOP',

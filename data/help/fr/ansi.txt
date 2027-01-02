@@ -1,0 +1,16 @@
+# Aide CLI PoPT (ansi, fr) - lignes <= 79, voir data/help/README.txt
+# AI-generated translation of en/ansi.txt (README.md, Supported languages)
+@short Activer ou désactiver les couleurs ANSI vers toi
+@syntax ANSI
+@syntax ANSI <ON|OFF|AUTO>
+@see LANG, ENCODER
+Sans argument, ANSI affiche ton réglage et si tu reçois ANSI maintenant.
+ON : tu reçois les couleurs ANSI. OFF : aucune. AUTO : selon le réglage
+de la station (« Envoyer ANSI ») et ton programme ({..} avec A).
+C'est enregistré dans ton entrée de la base usagers, en invité seulement
+pour cette connexion.
+ANSI ON n'est d'abord qu'un essai : ligne en couleur, indice, question.
+Seul J ou Y le garde ; toute autre saisie (non exécutée comme commande),
+pas de réponse ou une déconnexion remet la valeur d'avant.
+Exemple :
+  ANSI OFF

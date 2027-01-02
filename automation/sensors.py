@@ -31,6 +31,7 @@ import time
 from cfg import units
 from cfg.log_helpers import Throttle, log_throttled
 from cfg.logger_config import logger
+from fnc.text_vars import replace_vars  # noqa: F401  R83-2: the '$name' pass lives there (pure)
 
 # kinds and how they are shown
 TEMPERATURE = 'temperature'     # °C
@@ -174,33 +175,6 @@ def display_unit(kind: str, cfg=None) -> str:
 FIXED_NAMES = ('cpuTemp', 'load', 'memFree', 'diskFree', 'uptimeSys')
 # a sensor variable without a sensor (not there, not read yet) -> 'n/a', not the bare name in a beacon
 _MISSING_NAME = re.compile(r'^(?:sens\.[a-z0-9_-]+\.(?:temp|press|hum)|gpio\d+|' + '|'.join(FIXED_NAMES) + r')\Z')
-# a variable is the WHOLE name after '$' (review R19 S-A2): '$gpio1' must not eat '$gpio17'
-_VAR_TOKEN = re.compile(r'\$([A-Za-z0-9_][A-Za-z0-9_.\-]*)')
-
-
-def _cuts(token: str):
-    """ the whole token first, then shorter only at '.' or '-' ('$cpuTemp.' at the end of a sentence,
-    '$ver-1'); never inside a word ('$loadavg' is not '$load' + 'avg') """
-    yield len(token)
-    for idx in range(len(token) - 1, 0, -1):
-        if token[idx] in '.-':
-            yield idx
-
-
-def replace_vars(text: str, lookup) -> str:
-    """ ONE regex pass over the text: '$name' -> lookup(name) (str, None = not a variable, stays).
-    Replaced values are not scanned again (a value with '$' cannot pull in another variable). """
-    if '$' not in text:
-        return text
-
-    def _sub(match):
-        token = match.group(1)
-        for cut in _cuts(token):
-            val = lookup(token[:cut])
-            if val is not None:
-                return str(val) + token[cut:]
-        return match.group(0)
-    return _VAR_TOKEN.sub(_sub, text)
 
 
 def sensor_lookup(store: SensorStore = None, cfg=None):

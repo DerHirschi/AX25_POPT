@@ -1,0 +1,16 @@
+# Nápověda CLI PoPT (ansi, cz) - řádky <= 79, viz data/help/README.txt
+# AI-generated translation of en/ansi.txt (README.md, Supported languages)
+@short Zapnout nebo vypnout barvy ANSI pro tebe
+@syntax ANSI
+@syntax ANSI <ON|OFF|AUTO>
+@see LANG, ENCODER
+Bez parametru ANSI ukáže tvé nastavení a zda teď dostáváš ANSI.
+ON: dostáváš barvy ANSI. OFF: žádné. AUTO: podle nastavení stanice
+("Posílat ANSI") a podle tvého programu ({..} s A).
+Ukládá se do tvého záznamu v databázi uživatelů, jako host jen pro toto
+spojení.
+ANSI ON platí nejdřív jen na zkoušku: barevný řádek, nápověda, otázka.
+Jen J nebo Y to ponechá; jakýkoli jiný vstup (nespustí se jako příkaz),
+žádná odpověď nebo odpojení vrátí předchozí hodnotu.
+Příklad:
+  ANSI OFF

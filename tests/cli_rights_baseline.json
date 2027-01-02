@@ -8,6 +8,7 @@
   "ALIAS",
   "ALTER",
   "AMSGS",
+  "ANSI",
   "ARP",
   "ATR",
   "AXIP",
@@ -190,7 +191,8 @@
   "S",
   "COMP",
   "SHOUT",
-  "GUEST"
+  "GUEST",
+  "ANSI"
  ],
  "CONV": [],
  "IP": [
@@ -235,7 +237,8 @@
   "PERSONAL",
   "TEL",
   "BIRTHDAY",
-  "GEB"
+  "GEB",
+  "ANSI"
  ],
  "NODE": [
   "QUIT",
@@ -324,7 +327,8 @@
   "CQ",
   "BEACON",
   "PARAMETER",
-  "MAP"
+  "MAP",
+  "ANSI"
  ],
  "ROUTING": [
   "NODES",
@@ -397,6 +401,7 @@
   "GEB",
   "COMP",
   "BEACON",
-  "MAP"
+  "MAP",
+  "ANSI"
  ]
 }

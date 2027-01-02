@@ -187,18 +187,18 @@ class StatWindow(PoPTToplevel):
         self._period_btn = {}
         for name in PERIOD_NAMES:
             btn = ttk.Button(bar, text=s(f'stat_win_p_{name}'), width=5,
-                             command=lambda n=name: self._call(self.model.set_period, n))
+                             command=lambda n=name: self._call('set_period', n))
             btn.pack(side=tk.LEFT)
             self._period_btn[name] = btn
-        self._earlier_btn = ttk.Button(bar, text='◀', width=3, command=lambda: self._call(self.model.shift, -1))
+        self._earlier_btn = ttk.Button(bar, text='◀', width=3, command=lambda: self._call('shift', -1))
         self._earlier_btn.pack(side=tk.LEFT, padx=(8, 0))
         self._earlier_tip = Tooltip(self._earlier_btn, s('stat_win_earlier'))     # symbol only (gap audit K)
         self._range_lbl = ttk.Label(bar, text='', width=RANGE_WIDTH, anchor=tk.CENTER)
         self._range_lbl.pack(side=tk.LEFT)
-        self._later_btn = ttk.Button(bar, text='▶', width=3, command=lambda: self._call(self.model.shift, 1))
+        self._later_btn = ttk.Button(bar, text='▶', width=3, command=lambda: self._call('shift', 1))
         self._later_btn.pack(side=tk.LEFT)
         self._later_tip = Tooltip(self._later_btn, s('stat_win_later'))
-        self._back_btn = ttk.Button(bar, text=s('stat_win_back'), command=lambda: self._call(self.model.back))
+        self._back_btn = ttk.Button(bar, text=s('stat_win_back'), command=lambda: self._call('back'))
         self._back_btn.pack(side=tk.LEFT, padx=(8, 0))
         ttk.Button(bar, text=s('stat_win_reload'), command=self._reload).pack(side=tk.LEFT, padx=(4, 0))
 
@@ -208,7 +208,7 @@ class StatWindow(PoPTToplevel):
         self._res_var = tk.StringVar(self, value='auto')
         for res in RESOLUTIONS:
             ttk.Radiobutton(bar2, text=s(f'stat_win_r_{res}'), value=res, variable=self._res_var,
-                            command=lambda: self._call(self.model.set_resolution, self._res_var.get())).pack(
+                            command=lambda: self._call('set_resolution', self._res_var.get())).pack(
                 side=tk.LEFT, padx=2)
         ttk.Label(bar2, text=s('stat_win_compare')).pack(side=tk.LEFT, padx=(16, 2))
         self._cmp_names = [s(f'stat_win_c_{m or "off"}') for m in COMPARE_MODES]
@@ -216,7 +216,7 @@ class StatWindow(PoPTToplevel):
         self._cmp.current(0)
         self._cmp.pack(side=tk.LEFT)
         self._cmp.bind('<<ComboboxSelected>>',
-                       lambda _e: self._call(self.model.set_compare, COMPARE_MODES[self._cmp.current()]))
+                       lambda _e: self._call('set_compare', COMPARE_MODES[self._cmp.current()]))
 
         pane = ttk.PanedWindow(root, orient=tk.HORIZONTAL)
         pane.pack(fill=tk.BOTH, expand=True, padx=4)
@@ -252,11 +252,13 @@ class StatWindow(PoPTToplevel):
                 return
             self.after(RESET_RELOAD_MS, self._reload)       # the job runs in the core tasker
 
-    def _call(self, fnc, *args):
+    def _call(self, name: str, *args):
+        """ the model's method name(*args); without a model (no statistics source, e.g. a remote viewer) nothing -
+        R83-2 D7: by name, so a button never reads self.model.<x> before this check """
         if self.model is None:
             return
         try:
-            fnc(*args)
+            getattr(self.model, name)(*args)
         except ValueError as ex:
             logger.warning(f'Statistics window: {ex}')
 
@@ -565,7 +567,7 @@ class StatWindow(PoPTToplevel):
         self._widgets = {}
 
     def _zoom(self, start, end):
-        self._call(self.model.zoom, start, end)
+        self._call('zoom', start, end)
 
     def show_result(self, req, result):
         """ one answer of the hub into its panel; a panel that fails on odd data stays empty, the window lives """
@@ -673,7 +675,7 @@ class StatWindow(PoPTToplevel):
         # removed in destroy_win: a trace holds the window in a Tcl cycle Python never collects (B-0369)
         self._drop_search_traces()          # R46: one per visit of the audit view piled up until the window closed
         self._traces.append((self._search_var, self._search_var.trace_add(
-            'write', lambda *_a: self._call(self.model.set_event_filter, None, ..., self._search_var.get()))))
+            'write', lambda *_a: self._call('set_event_filter', None, ..., self._search_var.get()))))
         self._audit_tiles = KpiTiles(self.body, tr)
         self._audit_tiles.pack(fill=tk.X, padx=4)
         metrics = {sev: {'id': sev, 'title_key': f'stat_audit_sev_{sev}', 'unit': 'count', 'kind': 'counter'}
@@ -702,12 +704,12 @@ class StatWindow(PoPTToplevel):
         self._search_var._popt_audit_search = True
 
     def _audit_sev_toggled(self):
-        self._call(self.model.set_event_filter, [s for s, v in self._sev_vars.items() if v.get()])
+        self._call('set_event_filter', [s for s, v in self._sev_vars.items() if v.get()])
 
     def _audit_area_toggled(self):
         ids = [pid for pid, var in self._area_vars.items() if var.get()]
         all_or_none = not ids or len(ids) == len(self._area_vars)
-        self._call(self.model.set_event_filter, None, None if all_or_none else ids)
+        self._call('set_event_filter', None, None if all_or_none else ids)
 
     def _fill_area_menu(self, events):
         """ one entry per area with events (and every chosen one), 'all' first """
@@ -722,7 +724,7 @@ class StatWindow(PoPTToplevel):
         menu = self._area_menu
         menu.delete(0, tk.END)
         menu.add_command(label=tr('stat_audit_all_areas'),
-                         command=lambda: self._call(self.model.set_event_filter, None, None))
+                         command=lambda: self._call('set_event_filter', None, None))
         menu.add_separator()
         self._area_vars = {}
         for pid in ids:
@@ -745,7 +747,7 @@ class StatWindow(PoPTToplevel):
     def _audit_kind_chosen(self, _event=None):
         idx = self._kind_box.current()
         if 0 <= idx < len(self._kind_ids):
-            self._call(self.model.set_event_filter, None, ..., None, self._kind_ids[idx])
+            self._call('set_event_filter', None, ..., None, self._kind_ids[idx])
 
     def _call_actions(self) -> list:
         """ PRIO 67 stage 2: row menu on call columns - monitor filter 'only this call' and the station monitor
@@ -782,7 +784,7 @@ class StatWindow(PoPTToplevel):
             return
         area = next((a for a in self.model.nav() if a['id'] == pid), None)
         if area and area['available'] and area['views']:
-            self._call(self.model.select, pid)
+            self._call('select', pid)
 
     def _retention(self):
         """ retention of the port statistic (S2b, POPT_CFG 'stat_compaction') """
@@ -869,7 +871,7 @@ class StatWindow(PoPTToplevel):
         if (self.model.entities() is None and len(entities) > DEFAULT_ENTITIES
                 and layout not in self._ent_defaulted):
             self._ent_defaulted.add(layout)
-            self._call(self.model.set_entities, [e.id for e in entities[:DEFAULT_ENTITIES]])
+            self._call('set_entities', [e.id for e in entities[:DEFAULT_ENTITIES]])
         self._fill_entity_bar()
         labels = {e.id: e.label for e in entities}
         order = self._selected_entities() if self.model.entities() is not None else None
@@ -898,7 +900,7 @@ class StatWindow(PoPTToplevel):
                                    command=self._open_picker)
         self._ent_btn.pack(side=tk.LEFT)
         ttk.Button(bar, text=s('stat_win_all_entities'),
-                   command=lambda: self._call(self.model.set_entities, None)).pack(side=tk.LEFT, padx=(6, 0))
+                   command=lambda: self._call('set_entities', None)).pack(side=tk.LEFT, padx=(6, 0))
         labels = {e.id: e.label for e in self._entity_list}
         self._ent_summary = ttk.Label(bar, text=summary([labels[eid] for eid in chosen]), anchor=tk.W)
         self._ent_summary.pack(side=tk.LEFT, padx=(8, 0), fill=tk.X, expand=True)
@@ -917,9 +919,9 @@ class StatWindow(PoPTToplevel):
     def _apply_entities(self, ids):
         """ picker or table click: all chosen means no filter (as the 'All' button) """
         if not ids or len(ids) == len(self._entity_list):
-            self._call(self.model.set_entities, None)
+            self._call('set_entities', None)
         else:
-            self._call(self.model.set_entities, ids)
+            self._call('set_entities', ids)
 
     def _close_picker(self):
         if self._picker is not None:

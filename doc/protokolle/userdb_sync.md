@@ -257,6 +257,20 @@ A sends `UDS1 DATA …` unasked.
   sysop in the window and registers it (E4). Only registered, enabled partners get an answer or may offer; any
   other station gets `NAK … why=not-partner` (E5). With PRP the sysop login and the PRP right `userdb_sync` come
   first; without them the answer is `not-partner` too.
+  - No own reason on the wire for "no login" / "no right" (R83-2 D3): an older receiver takes an unsigned NAK
+    only as `not-partner` or `header` (USERDB-37), and the word would tell a station that is not logged in who
+    is a partner. The fetching side knows by itself whether it is logged in at the other station (PRP remote
+    `login_ok`): the transport tells the hub per link (`set_login`; `link_state` and `udbsync.link` field
+    `login`: true / false / null = not known). With `login` false the window says "no PRP login at the other
+    station"; otherwise "not known as partner or no right `userdb_sync` there", with the own call at the link.
+  - The refusing side logs once a minute per link why a logged in partner has no right: the call at the link
+    (with SSID), its level and where the level comes from (own entry, base call, default level), the login
+    (R83-2 D2). An SSID call without own rights has the base call's (`_get_user_level`).
+  - The right `userdb_sync` comes with the level `admin` after the login ('all'). A stored `admin` with lists of
+    its own (no 'all', an older rights editor save) did not have it: CLI rights version 24 (`cli_const`,
+    `cfg/popt_config._migrate_cli_rights`) adds `userdb_sync` and `udb_get` to its `with_login` once, version 25 the
+    commands of versions 1–23 to its `no_login`. A list with 'all' gets nothing, nothing is removed, no other level
+    is touched; a WARNING and a config notice (`cfg_note_rights_added`) name what was added (R83-2 D2).
 - **Keys** (E1–E3): one HMAC key per partner, 16–32 bytes (32–64 hex characters). PoPT makes one on request
   (`udbsync.key_new`) and shows it **once**; the sysops exchange it outside the radio (phone, mail), never over
   UDS1. A key is never read back (only "set yes/no"), never logged, never in an export or cfg transfer.

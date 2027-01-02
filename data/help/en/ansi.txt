@@ -1,0 +1,14 @@
+# PoPT CLI help (ansi, en) - lines <= 79 chars, see data/help/README.txt
+@short Switch ANSI colours to you on or off
+@syntax ANSI
+@syntax ANSI <ON|OFF|AUTO>
+@see LANG, ENCODER
+Without an argument ANSI shows your setting and whether you get ANSI now.
+ON: you get ANSI colours. OFF: none. AUTO: as the station set it
+("send ANSI") and by your program ({..} with A).
+It is stored in your user DB entry, as a guest for this connection only.
+ANSI ON is only a try first: a line in colour, a hint, the question.
+Only J or Y keeps it; any other input (it does not run as a command),
+no answer or a disconnect brings the value before back.
+Example:
+  ANSI OFF

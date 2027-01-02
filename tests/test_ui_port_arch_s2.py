@@ -137,6 +137,12 @@ IMPORT_PURE = frozenset((
     'core.security.lines', 'core.security.port_allow', 'core.security.config', 'core.security.calls',  # is lazy,
     'core.security.own_calls', 'core.security.incoming',     # its value modules are pure (call_pattern: above)
     'core.security.traffic',            # R65: split_key of the traffic snapshot keys (monitor class: stdlib only)
+    # R83-2 (KOORDINATION nach1, S2): station settings and the text preview (gui/text_preview) show a text as it
+    # goes out - the same pure helpers as the CLI, in the remote GUI too: the ESC notations (re only), the '$name'
+    # pass (re only; the sensor store stays in automation.sensors) and the send filter. fnc.ansi_strip was a
+    # dependency only (R82, beacons): stdlib + fnc.station_id_fnc at import; its conn_* functions only read the
+    # connection handed in (the GUI has none) and load core.ui_port (the facade) lazily
+    'fnc.ansi_notation', 'fnc.text_vars', 'fnc.ansi_strip',
     'cli.station_text_rules', 'core.pipe_model',    # R61 CONFIG-100: station text rules, pipe checks (settings pages)
     'core.schema_model',                # P159 (WEB-49 F5): the system schema view model, stdlib only (gui.schema.model)
     'cfg.obj_attr',                     # R62b CONFIG-103: object <-> dict of its data (guiMain_ChVars)
@@ -247,7 +253,7 @@ IMPORT_PURE_DEPS = frozenset((
     'ax25aprs.aprs_route_provider',     # R82 B3: beacon_path/path_hops for aprs_beacon_limits (time, stat types)
     'ax25aprs.aprs_parse_safe',         # R82 BB-01/02: the one aprslib.parse() (aprslib, logger; no state)
     'bbs.bbs_mail_beacon',              # R60: RANGES of the MAIL beacon for cfg/schema/bbs.py (stdlib only)
-    'fnc.ansi_strip', 'fnc.station_id_fnc',   # R82 KOORDINATION>CORE-254: the beacons' ANSI filter (no state)
+    'fnc.station_id_fnc',               # R82 KOORDINATION>CORE-254: loaded by the beacons' ANSI filter (no state)
     'core.pipe.runtime',                # R61: loopback_client for core.pipe_model (pure at import, probe)
     'cfg.cfg_schema',                   # R62 CONFIG-102: the schema over all areas (probe: pure; no direct GUI import)
     'ax25.ax25_l2.ax25_xid', 'ax25aprs.aprs_is_override', 'fnc.crc_fnc', 'fnc.lzhuf',   # R63: loaded by

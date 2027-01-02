@@ -24,8 +24,13 @@ import re
 from datetime import datetime
 
 from cfg.station_text_cfg import (AFK_MIN_DEFAULT, AFK_MIN_RANGE, MAX_VARIANTS, MAX_WINDOWS, PORT_NO_CTEXT,
-                                  TEXT_KINDS, normalize_station_text_cfg, valid_variant)
+                                  TEXT_KINDS, ansi_text_key, normalize_station_text_cfg, valid_variant)
 import cli.station_text_rules as station_texts     # pure rules, no runtime state (R61)
+from fnc.ansi_notation import ansi_notation_to_esc
+from fnc.text_vars import replace_vars   # the CLI's '$name' pass (pure; not the sensor store)
+from cfg.constant import VER
+
+PREVIEW_ESC = '\u241b'       # R83-2 D4: an ESC in the preview (the text widget shows no ANSI)
 
 ALL_DAYS = list(range(7))
 _HHMM_RE = re.compile(r'^([01][0-9]|2[0-3]):[0-5][0-9]\Z')
@@ -187,10 +192,20 @@ def collect(form, call: str):
     return to_cfg(form), writes, deletes, []
 
 
+def ansi_keys(form, normal=()) -> list:
+    """ R83-2 D4: the text keys with the switch 'ANSI' on (cfg/station_text_cfg.ANSI_TEXTS_KEY): the normal tabs'
+    kinds (normal) and '<variant>.<kind>' of each variant of the form (its set 'ansi') """
+    keys = [k for k in normal]
+    for variant in form['variants']:
+        keys += [f"{variant['name']}.{k}" for k in TEXT_KINDS if k in variant.get('ansi', ())]
+    return keys
+
+
 def preview(form, call: str, kind: str, port_id, now: datetime = None, state: str = '',
-            normal_texts: dict = None):
+            normal_texts: dict = None, normal_ansi=()):
     """ (text, reason) as the CLI would choose it with the unsaved form: reason 'off', 'state:<v>',
-        'schedule:<v>', 'port:<v>' or 'normal'. normal_texts: {kind: text of the normal tabs}. """
+        'schedule:<v>', 'port:<v>' or 'normal'. normal_texts: {kind: text of the normal tabs}; normal_ansi: their
+        kinds with the switch 'ANSI' on (the variants' switches are in the form). """
     cfg = to_cfg(form)
     texts = {file_name(call, '', k): t for k, t in (normal_texts or {}).items()}
     for variant in form['variants']:
@@ -198,6 +213,36 @@ def preview(form, call: str, kind: str, port_id, now: datetime = None, state: st
             texts[file_name(call, variant['name'], k)] = text if text.strip() else ''
     now = now or datetime.now()
     state = state if state in names(form) else ''
-    text = station_texts.pick_text(cfg, call, kind, lambda name: texts.get(name, ''), port_id=port_id, now=now,
-                                   state_variant=state)
+    on = set(ansi_keys(form, normal_ansi))
+
+    def load(name):
+        # R83-2 D4: as the CLI sends it - with 'ANSI' on an ESC notation before '[' is ESC (shown as PREVIEW_ESC)
+        text = texts.get(name, '')
+        return ansi_notation_to_esc(text) if ansi_text_key(call, name) in on else text
+    text = station_texts.pick_text(cfg, call, kind, load, port_id=port_id, now=now, state_variant=state)
     return text, station_texts.choice(cfg, call, kind, port_id, now, state_variant=state)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# R83-2 D6 (user 02.01., KOORDINATION>CORE-377): the preview of one station text as it would go out - the variables of
+# cli/StringVARS with fixed example values (never real user data or calls), the ESC notations only with the text's
+# switch 'ANSI' (D4). The window is the reusable gui/text_preview (KOORDINATION>CORE-378).
+EXAMPLE_VARS = {
+    '$ver': VER, '$time': '12:34:56', '$uptime': '3d 04:05', '$date': '02.01.2027', '$channel': '1',
+    '$portNr': '0', '$destName': 'Beispiel', '$destCall': 'MD2XXX', '$lastConnDate': '01.01.2027',
+    '$lastConnTime': '18:30:00', '$distance': '42.5', '$connNr': '7', '$fwdPartner': 'MD3XXX',
+    '$shout': 'MD2XXX: Hallo',
+}
+
+
+def example_text(text: str, own_call: str = '', max_frame=0, pac_len=0, ansi: bool = False) -> str:
+    """ text with the example values of the variables ($ownCall = own_call, $parmMaxFrame / $parmPacLen the
+    station's values or 3 / 128 when 0) and - with ansi - ESC for the notations; an unknown $word stays """
+    values = dict(EXAMPLE_VARS)
+    values['$ownCall'] = str(own_call or 'MD1XXX')
+    values['$parmMaxFrame'] = str(max_frame or 3)
+    values['$parmPacLen'] = str(pac_len or 128)
+    text = str(text or '')
+    if ansi:
+        text = ansi_notation_to_esc(text)
+    return replace_vars(text, lambda name: values.get('$' + name))

@@ -1,6 +1,9 @@
 import logging
 import threading
 import time
+from cfg.station_text_cfg import ansi_text_key, ansi_texts
+from fnc.ansi_notation import ansi_notation_to_esc
+from fnc.ansi_strip import ANSI_SESSION_KEY
 from fnc.conn_charset import is_manual
 from fnc.charset_detect import CharsetDetect, decide, sid_may_set, SRC_SID, norm as charset_norm, \
     may_change as charset_may_change
@@ -242,6 +245,8 @@ def known_station_why(call: str, user_entries=(), popt_cfg=None, node_call: str 
     return ''
 
 
+ANSI_PROBE_S = 120         # R83-2 D5: the ANSI probe without an answer: the value before comes back
+
 class DefaultCLI(object):
     cli_name      = ''  # DON'T CHANGE!
     service_cli   = True
@@ -331,6 +336,7 @@ class DefaultCLI(object):
         logger.debug(self._logTag + "Init")
         stat_cfg: dict              = connection.get_stat_cfg
         self._stat_cfg_index_call   = stat_cfg.get('stat_parm_Call', 'NOCALL')
+        self._ansi_texts            = ansi_texts(stat_cfg)      # R83-2 D4: texts whose \033[ ... go out as ESC [
         self._prompt_tpl            = cli_prompt.normalize_prompt(stat_cfg.get(cli_prompt.PROMPT_KEY, ''))
 
         self._connection            = connection
@@ -663,6 +669,72 @@ class DefaultCLI(object):
             self._session_lang = int(lang_id)       # no entry: this session only
             return
         self._user_db_ent.Language    = int(lang_id)
+
+    ################
+    # ANSI colours to this station (command ANSI, R83-2 D5): user DB 'ansi' auto / yes / no
+    @property
+    def cli_ansi(self) -> str:
+        session = self._connection.__dict__.get(ANSI_SESSION_KEY)
+        if session is not None:
+            return session
+        return str(getattr(self._user_db_ent, 'ansi', 'auto') or 'auto')
+
+    def set_cli_ansi(self, mode: str) -> bool:
+        """ True: stored in the user DB entry; False: for this connection only (U3: a guest's claimed call, or
+        no entry) - the send filter (fnc/ansi_strip) reads that value first """
+        if self.call_unproven() or self._user_db_ent is None:
+            self._connection.__dict__[ANSI_SESSION_KEY] = str(mode)
+            return False
+        self._user_db_ent.ansi = str(mode)
+        self._connection.__dict__.pop(ANSI_SESSION_KEY, None)
+        return True
+
+    # R83-2 D5 (user 02.01., KOORDINATION>CORE-379/380): ANSI ON only for a try - the value holds at once for this
+    # connection only (the session value, read first by the send filter), then a line in colour and the question
+    # without ANSI; the next input decides: J / Y stores it (set_cli_ansi), any other input (never run as a command),
+    # ANSI_PROBE_S without an answer or the disconnect brings the value before back, nothing stored
+    def start_ansi_probe(self):
+        conn = self._connection.__dict__
+        if '_ansi_probe' not in conn:
+            conn['_ansi_probe'] = (conn.get(ANSI_SESSION_KEY), time.monotonic())
+        else:
+            conn['_ansi_probe'] = (conn['_ansi_probe'][0], time.monotonic())
+        conn[ANSI_SESSION_KEY] = 'yes'
+
+    def ansi_probe_open(self) -> bool:
+        return '_ansi_probe' in self._connection.__dict__
+
+    def _ansi_probe_back(self):
+        before, _t0 = self._connection.__dict__.pop('_ansi_probe')
+        if before is None:
+            self._connection.__dict__.pop(ANSI_SESSION_KEY, None)
+        else:
+            self._connection.__dict__[ANSI_SESSION_KEY] = before
+
+    def ansi_probe_line(self, line: bytes) -> bool:
+        """ True: the line was the answer to the ANSI probe (handled, never a command) """
+        if not self.ansi_probe_open():
+            return False
+        word = bytes(line or b'').strip().decode('ascii', 'ignore').upper()
+        if word in ('J', 'Y'):
+            self._connection.__dict__.pop('_ansi_probe')
+            self._connection.__dict__.pop(ANSI_SESSION_KEY, None)
+            stored = self.set_cli_ansi('yes')
+            text = self._getTabStr_CLI('cli_ansi_kept')
+            if not stored:
+                text += f' ({self._getTabStr_CLI("cli_ansi_session")})'
+        else:
+            self._ansi_probe_back()
+            text = self._getTabStr_CLI('cli_ansi_back')
+        self.send_output(f'\r # {text}\r' + self.get_ts_prompt(), env_vars=False)
+        return True
+
+    def _ansi_probe_cron(self):
+        probe = self._connection.__dict__.get('_ansi_probe')
+        if probe is not None and time.monotonic() - probe[1] > ANSI_PROBE_S:
+            self._ansi_probe_back()
+            self.send_output(f'\r # {self._getTabStr_CLI("cli_ansi_back")}\r' + self.get_ts_prompt(),
+                             env_vars=False)
 
     ################
     # Paging (OP): lines per page, 0 = off
@@ -1104,6 +1176,10 @@ class DefaultCLI(object):
                  filename
         out = get_str_fm_file(file_n)
         if out:
+            # R83-2 D4: "\033[" / "\x1b[" / "\e[" written in the file go out as ESC [ (the file stays as it is) -
+            # only for a text with the switch 'ANSI' on; else byte for byte as before (ASCII art)
+            if ansi_text_key(self._stat_cfg_index_call, filename) in getattr(self, '_ansi_texts', ()):
+                out = ansi_notation_to_esc(out)
             return zeilenumbruch_lines(out)
         return ''
 
@@ -2370,6 +2446,7 @@ class DefaultCLI(object):
 
     def cli_cron(self):
         """ Global Crone Tasks """
+        self._ansi_probe_cron()
         if not self._connection.is_link:
             self.cli_state_crone()
         self._game_cmds.cron()
@@ -2477,6 +2554,9 @@ class DefaultCLI(object):
         # print("CMD-Handler S1")
         # if not self.stat_identifier:
         self._software_identifier()
+        if self.ansi_probe_line(self._raw_input):          # R83-2 D5: the answer to ANSI ON, never a command
+            self._last_line = b''
+            return ''
         if not self.prefix and self._is_outgoing():
             # B-0564 (KOORDINATION>CORE-127): on a link we called, a CLI without prefix (NODE, BOX ...) takes the
             # other side's lines as text, like TNN or a terminal: its prompt, C-text or 'Invalid command' are no

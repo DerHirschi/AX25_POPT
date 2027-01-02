@@ -1501,6 +1501,11 @@ _DE_EN_NOTE = {
         'Änderungen nach einem Neustart weg.',
         'Settings NOT saved: {} ({}). Disk full or no write permission? Unless fixed, the changes are gone after '
         'a restart.'),
+    'cfg_note_rights_added': (      # R83-2 D2: level, rights
+        'Rechte: Die Stufe „{}“ hatte eine eigene Liste ohne die später hinzugekommenen Rechte {} – ergänzt. '
+        'Prüfen im Rechte-Level-Editor.',
+        'Rights: the level "{}" had a list of its own without the rights made later {} – added. Check them in '
+        'the rights level editor.'),
 }
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP - translated by an AI agent, placeholders kept
 _TR_NOTE = {
@@ -1581,6 +1586,25 @@ _TR_NOTE = {
         'зникнуть після перезапуску.',
         'Ajustes NO guardados: {} ({}). ¿Disco lleno o sin permiso de escritura? Sin solución, los cambios se '
         'pierden tras reiniciar.'),
+    'cfg_note_rights_added': (
+        'Rechten: het niveau "{}" had een eigen lijst zonder de later toegevoegde rechten {} – aangevuld. '
+        'Controleer ze in de Rechtenniveau Editor.',
+        'Droits : le niveau « {} » avait sa propre liste sans les droits ajoutés plus tard {} – complétée. '
+        'À vérifier dans l\'Éditeur de niveau de droits.',
+        'Práva: úroveň „{}“ měla vlastní seznam bez později přidaných práv {} – doplněno. '
+        'Zkontrolujte v Editoru úrovně práv.',
+        'Prawa: poziom „{}” miał własną listę bez później dodanych praw {} – uzupełniono. '
+        'Sprawdź w Edytorze poziomu praw.',
+        'Direitos: o nível "{}" tinha uma lista própria sem os direitos criados depois {} – completada. '
+        'Verifique no Editor de nível de direitos.',
+        'Diritti: il livello "{}" aveva una lista propria senza i diritti aggiunti dopo {} – completata. '
+        'Controllare nell\'Editor Livello Diritti.',
+        'Права: у уровня «{}» был свой список без добавленных позже прав {} – дополнен. '
+        'Проверьте в Редакторе уровней прав.',
+        'Права: рівень «{}» мав власний список без доданих пізніше прав {} – доповнено. '
+        'Перевірте в Редакторі рівнів прав.',
+        'Derechos: el nivel "{}" tenía una lista propia sin los derechos creados después {} – completada. '
+        'Revíselo en el Editor de niveles de derechos.'),
 }
 
 

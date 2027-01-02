@@ -309,6 +309,7 @@ class _Conn:
         self.pipe = None
         self.bbs_connection = None
         self.notes = []
+        self._stat_cfg = {'stat_parm_ansi': True}     # R83-2 D5: the own station sends ANSI (factory: off)
         self.__dict__.update(kw)
 
     def _send_gui_QSO_sysMsg(self, text):

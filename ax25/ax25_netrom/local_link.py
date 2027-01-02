@@ -20,6 +20,7 @@ from ax25.ax25_l3.fwd_connect import (alias_hop_is_own, answer_by_alias, fwd_sta
                                       target_matches, known_alias_call)
 from ax25.ax25_netrom.l4_session import NetRomL4Session
 from cfg.logger_config import logger
+from fnc.ansi_strip import conn_text_out
 
 
 PRP_PARTS_PER_CRON = 64     # C8: PRP payloads moved onto the wire per cron (a local link has no send window)
@@ -98,6 +99,8 @@ class LocalLinkSession(NetRomL4Session):
             self.rx_buf_rawData = bytearray()
             self.rx_buf_last_data = bytearray()
             logger.info(f'{self._log_ctx()} onward connect {old} -> {self.to_call_str}')
+            from ax25.ax25_l3.ax25Connection import renew_prp
+            renew_prp(self, old)            # R83-2 D1: PRP talks to the partner now, not to the node
 
     # R83-1 C8 (KOORDINATION>CORE-349/355): PRP over a local link as over a NET/ROM circuit (NetRomL4Session._init_prp,
     # PRP phase 7). The _DummyPRP here came with the interlink itself (53fbc874c) - no security reason was given, it
@@ -171,6 +174,12 @@ class LocalLinkSession(NetRomL4Session):
         wire = self._wire
         if wire is None or self._wire_end:
             return False
+        if not file_trans:
+            # R83-2 D4: no ESC sequences to a peer that shows no ANSI, as NetRomL4Session / AX25Conn (spec 2.5) - the
+            # node's texts went out unfiltered over a local link and reached a user without ANSI through its uplink
+            data = conn_text_out(self, data)
+            if not data:
+                return True
         self._link_holder_reset()
         if self.onward_detect:
             fwd = fwd_state(self)

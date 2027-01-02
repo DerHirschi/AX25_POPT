@@ -9,7 +9,9 @@ decoder (gui/gui_classes/ansi_model, which reads text), it never touches them.
     AnsiStrip().feed(data) -> bytes      one per connection: a sequence cut between two texts is held (PENDING_MAX)
                                          and removed with its rest; .removed tells whether a feed dropped anything
     strip_ansi_bytes(data, utf8) -> bytes   one text on its own (beacons): a sequence cut off at its end goes too
-    peer_shows_ansi(user_ansi, ident, stored)   the decision of 2.5 (user DB 'ansi', this link's ID, software_str)
+    peer_shows_ansi(user_ansi, ident, stored, station)   the decision of 2.5 (user DB 'ansi', this link's ID,
+                                         software_str, the own station's switch 'send ANSI' - R83-2 D5)
+    own_station_sends_ansi(conn)         that switch of the own station the connection runs over (factory: off)
     announce_peer_ansi(conn, events)     once per link: event peer_ansi when the peer has A or user DB 'yes'
 
 With utf8=True (the station's user DB Encoding is UTF-8) the C1 controls as UTF-8 (C2 80..C2 9F) go too
@@ -29,6 +31,9 @@ BEL = 0x07
 PENDING_MAX = 64        # an unfinished sequence held between two texts; longer: dropped, the rest is text again
 SW_IDS = ('PoPT', 'PoPTNode', 'PoPT-Conv')      # = cfg.constant.COMP_OFFER_SW_IDS (A only from these, like C)
 ANSI_VALUES = ('auto', 'yes', 'no')
+# R83-2 D5 (user 02.01.): switch 'send ANSI' of each own station (its station config, settings > station); on = auto
+# as before (A in the peer's {..} / stored software_str), off or missing = no ANSI unless the user DB says 'yes'
+STAT_ANSI_KEY = 'stat_parm_ansi'
 
 _NORMAL, _ESC, _CSI, _STR, _STR_ESC, _C2 = range(6)
 _STR_INTRO = (ord(']'), ord('P'), ord('X'), ord('^'), ord('_'))
@@ -151,17 +156,49 @@ def _ident_has_a(ident) -> bool:
     return software in SW_IDS and 'A' in str(flags)
 
 
-def peer_shows_ansi(user_ansi, ident=None, stored='') -> bool:
-    """ 2.5: user DB 'ansi' yes -> True, no -> False; auto (also unknown values): the {..} of this link if it
-    came (ident: its id string), else the software_str stored in the user DB; neither: False """
+def peer_shows_ansi(user_ansi, ident=None, stored='', station: bool = True) -> bool:
+    """ 2.5: user DB 'ansi' yes -> True, no -> False; auto (also unknown values): off when the own station does
+    not send ANSI (station, D5), else the {..} of this link if it came (ident: its id string), else the
+    software_str stored in the user DB; neither: False """
     value = str(user_ansi or 'auto').strip().lower()
     if value == 'yes':
         return True
-    if value == 'no':
+    if value == 'no' or not station:
         return False
     if ident:
         return _ident_has_a(ident)
     return _ident_has_a(stored)
+
+
+ANSI_SESSION_KEY = '_ansi_session'    # the CLI command ANSI of a guest / a call without entry: this connection only
+
+
+def _user_ansi(conn, ue) -> str:
+    """ the user DB 'ansi' of the peer - for this connection the value its ANSI command set if it is not stored """
+    session = conn.__dict__.get(ANSI_SESSION_KEY)
+    return session if session is not None else getattr(ue, 'ansi', 'auto')
+
+
+def conn_shows_ansi(conn) -> bool:
+    """ the decision of 2.5 for this connection (user DB / ANSI command, the peer's {..} or software_str, the own
+    station's switch); never raises: any error is False (fail closed) """
+    try:
+        ue = getattr(conn, 'user_db_ent', None)
+        return peer_shows_ansi(_user_ansi(conn, ue), _peer_ident(conn), getattr(ue, 'software_str', ''),
+                               own_station_sends_ansi(conn))
+    except Exception:   # noqa: BLE001  a broken stub or entry: no ANSI
+        return False
+
+
+def own_station_sends_ansi(conn) -> bool:
+    """ D5: the switch 'send ANSI' of the own station this connection runs over (its station config, my_call).
+    A call without an own station entry (the borrowed config of a node/digi call, the L4 default) and a missing
+    or odd value: off. """
+    d = conn.__dict__
+    if d.get('_stat_cfg_borrowed'):
+        return False
+    cfg = d.get('_stat_cfg')
+    return isinstance(cfg, dict) and cfg.get(STAT_ANSI_KEY) is True
 
 
 def _peer_ident(conn) -> str:
@@ -189,7 +226,8 @@ def conn_text_out(conn, data) -> bytes:
         ue = getattr(conn, 'user_db_ent', None)
         if filt is None and ESC not in data and not (_utf8(ue) and b'\xc2' in data):
             return data                                 # the common case: nothing to look at
-        if peer_shows_ansi(getattr(ue, 'ansi', 'auto'), _peer_ident(conn), getattr(ue, 'software_str', '')):
+        if peer_shows_ansi(_user_ansi(conn, ue), _peer_ident(conn), getattr(ue, 'software_str', ''),
+                           own_station_sends_ansi(conn)):
             d.pop('_ansi_strip', None)
             return data
         if filt is None or filt._utf8 != _utf8(ue):

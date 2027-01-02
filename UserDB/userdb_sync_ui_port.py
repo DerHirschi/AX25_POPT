@@ -108,6 +108,12 @@ def _own_at_link(hub, call) -> str:
     return own if uds1.valid_call(own) else ''
 
 
+def _login_there(hub, call):
+    """ R83-2 D3: True/False = we are / are not logged in at the partner (PRP), None = not known """
+    login = hub.link_state(call).get('login')
+    return login if isinstance(login, bool) else None
+
+
 def _soft_call(value) -> str:
     """ the normalized call, '' if it is none (queries answer empty instead of failing; SECURITY>USERDB-31) """
     from UserDB.sync.keys import KeyError_, norm_call
@@ -118,7 +124,7 @@ def _soft_call(value) -> str:
 
 
 NO_LINK = {'partner': '', 'enabled': False, 'cap': '', 'key_set': False, 'key_expected': False, 'link': False,
-           'state': 'idle', 'error': '', 'own': '', 'cursor': 0, 'next_full': 0, 'peer_full': 0}
+           'state': 'idle', 'error': '', 'own': '', 'cursor': 0, 'next_full': 0, 'peer_full': 0, 'login': None}
 
 
 @query('udbsync.link', role='admin', local_only=True, args={'call': str})
@@ -135,7 +141,8 @@ def _link(core, call):
             'state': str(row['state']), 'error': row['error'], 'cursor': row['cursor'],
             'own': _own_at_link(hub, call),      # R83-1 B8: the own call at the link, for the not-partner text
             'next_full': row['next_full'],       # unix time of the next full fetch, 0 = now (Nachtest B1)
-            'peer_full': int(hub.link_state(call).get('peer_full') or 0)}   # the partner's, from NAK rate (R66 H1)
+            'peer_full': int(hub.link_state(call).get('peer_full') or 0),   # the partner's, from NAK rate (R66 H1)
+            'login': _login_there(hub, call)}    # R83-2 D3: our PRP login there (None = unknown)
 
 
 @command('udbsync.partner_set', role='admin', local_only=True,

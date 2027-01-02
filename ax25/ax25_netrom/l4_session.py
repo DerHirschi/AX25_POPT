@@ -256,6 +256,10 @@ class NetRomL4Session:
             logger.warning(f'NetRomL4Session: PRP not available: {ex}')
             return _DummyPRP()
 
+    def _new_prp(self):
+        """ R83-2 D1: a new PRP instance for the partner called now (ax25Connection.renew_prp) """
+        return self._init_prp()
+
     @property
     def _has_prp(self):
         return not isinstance(self._prp_remote, _DummyPRP) and not self.is_link

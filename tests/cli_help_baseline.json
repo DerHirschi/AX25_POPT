@@ -46,6 +46,7 @@
    "LANG",
    "UMLAUT",
    "ENCODER",
+   "ANSI",
    "HELP",
    "?",
    "GAME",
@@ -74,7 +75,7 @@
    "ALTER",
    "WEBCODE"
   ],
-  "help": "\r=== Help ===\r-- General --\r ?         BELL      BYE       COMP      HELP      QUIT\r-- Node / connect --\r ALIAS     CH        CONV      LCSTATUS  USER\r-- MH / heard --\r PATH\r-- Statistics --\r BWSTAT    CHIST     CSTAT     PSTAT     RTT\r-- Info --\r INFO      LINFO     NEWS      POPT      VERSION\r-- User data --\r EMAIL     LOC       NAME      PRMAIL    QTH       UDB       WEB       ZIP\r-- APRS --\r ABLN      ABTX      ACHAT     ACLEAR    AMSGS     WX\r-- CLI settings --\r ENCODER   LANG      OP        UMLAUT\r-- Games --\r GAME      POKER\r-- BBS / mail --\r ALTER     FWDINFO   K         KM        L         L<        L>        L@\r LB        LL        LM        LN        LT        MR        R         S\r SB        SP        SR\r-- Sysop --\r LOGOUT    SYS\r HELP <cmd> = details, HELP ALL = all with text, HELP INDEX = topics\r\r",
+  "help": "\r=== Help ===\r-- General --\r ?         BELL      BYE       COMP      HELP      QUIT\r-- Node / connect --\r ALIAS     CH        CONV      LCSTATUS  USER\r-- MH / heard --\r PATH\r-- Statistics --\r BWSTAT    CHIST     CSTAT     PSTAT     RTT\r-- Info --\r INFO      LINFO     NEWS      POPT      VERSION\r-- User data --\r EMAIL     LOC       NAME      PRMAIL    QTH       UDB       WEB       ZIP\r-- APRS --\r ABLN      ABTX      ACHAT     ACLEAR    AMSGS     WX\r-- CLI settings --\r ANSI      ENCODER   LANG      OP        UMLAUT\r-- Games --\r GAME      POKER\r-- BBS / mail --\r ALTER     FWDINFO   K         KM        L         L<        L>        L@\r LB        LL        LM        LN        LT        MR        R         S\r SB        SP        SR\r-- Sysop --\r LOGOUT    SYS\r HELP <cmd> = details, HELP ALL = all with text, HELP INDEX = topics\r\r",
   "resolve_basic": {
    "?": "?",
    "?X": "\r # The system does not know this command !\r",
@@ -110,6 +111,10 @@
    "AMSG": "AMSGS",
    "AMSGS": "AMSGS",
    "AMSGSX": "\r # The system does not know this command !\r",
+   "AN": "ANSI",
+   "ANS": "ANSI",
+   "ANSI": "ANSI",
+   "ANSIX": "\r # The system does not know this command !\r",
    "AT": "\r # The system does not know this command !\r",
    "ATF": "\r # The system does not know this command !\r",
    "ATFI": "\r # The system does not know this command !\r",
@@ -532,6 +537,10 @@
    "AMSG": "AMSGS",
    "AMSGS": "AMSGS",
    "AMSGSX": "\r # The system does not know this command !\r",
+   "AN": "ANSI",
+   "ANS": "ANSI",
+   "ANSI": "ANSI",
+   "ANSIX": "\r # The system does not know this command !\r",
    "AT": "\r # The system does not know this command !\r",
    "ATF": "\r # The system does not know this command !\r",
    "ATFI": "\r # The system does not know this command !\r",
@@ -919,7 +928,7 @@
    "ZIP": "ZIP",
    "ZIPX": "\r # The system does not know this command !\r"
   },
-  "shelp": "\r # ? ABLN ABTX ACHAT ACLEAR ALIAS ALTER AMSGS BELL BWSTAT BYE \r # CH CHIST COMP CONV CSTAT EMAIL ENCODER FWDINFO GAME HELP \r # INFO K KM L L< L> L@ LANG LB LCSTATUS LINFO LL LM LN \r # LOC LOGOUT LT MR NAME NEWS OP PATH POKER POPT PRMAIL PSTAT \r # QTH QUIT R RTT S SB SP SR SYS UDB UMLAUT USER VERSION \r # WEB WX ZIP \r\r",
+  "shelp": "\r # ? ABLN ABTX ACHAT ACLEAR ALIAS ALTER AMSGS ANSI BELL BWSTAT \r # BYE CH CHIST COMP CONV CSTAT EMAIL ENCODER FWDINFO GAME \r # HELP INFO K KM L L< L> L@ LANG LB LCSTATUS LINFO LL LM \r # LN LOC LOGOUT LT MR NAME NEWS OP PATH POKER POPT PRMAIL \r # PSTAT QTH QUIT R RTT S SB SP SR SYS UDB UMLAUT USER VERSION \r # WEB WX ZIP \r\r",
   "table": [
    [
     "QUIT",
@@ -1238,6 +1247,12 @@
     3,
     false,
     "Set text encoding with ENC <opt>"
+   ],
+   [
+    "ANSI",
+    4,
+    false,
+    "ANSI colours to you: ANSI ON / OFF / AUTO"
    ],
    [
     "HELP",
@@ -1604,17 +1619,18 @@
    "LANG",
    "UMLAUT",
    "ENCODER",
+   "ANSI",
    "HELP",
    "?",
    "CHLIST",
    "CHINFO",
    "SETAXIP"
   ],
-  "help": "\r=== Help ===\r-- General --\r ?        BELL     BYE      HELP     QUIT\r-- Node / connect --\r USER\r-- Info --\r INFO     LINFO    NEWS     POPT     VERSION\r-- User data --\r EMAIL    LOC      NAME     PRMAIL   QTH      UDB      WEB      ZIP\r-- CLI settings --\r ENCODER  LANG     OP       UMLAUT\r-- Multicast --\r CH       CHINFO   CHLIST   SETAXIP\r HELP <cmd> = details, HELP ALL = all with text, HELP INDEX = topics\r\r",
+  "help": "\r=== Help ===\r-- General --\r ?        BELL     BYE      HELP     QUIT\r-- Node / connect --\r USER\r-- Info --\r INFO     LINFO    NEWS     POPT     VERSION\r-- User data --\r EMAIL    LOC      NAME     PRMAIL   QTH      UDB      WEB      ZIP\r-- CLI settings --\r ANSI     ENCODER  LANG     OP       UMLAUT\r-- Multicast --\r CH       CHINFO   CHLIST   SETAXIP\r HELP <cmd> = details, HELP ALL = all with text, HELP INDEX = topics\r\r",
   "resolve_basic": {
    "?": "?",
    "?X": "\r # The system does not know this command !\r",
-   "A": "\r # The system does not know this command !\r",
+   "A": "ANSI",
    "AB": "\r # The system does not know this command !\r",
    "ABL": "\r # The system does not know this command !\r",
    "ABLN": "\r # The system does not know this command !\r",
@@ -1642,6 +1658,10 @@
    "AMSG": "\r # The system does not know this command !\r",
    "AMSGS": "\r # The system does not know this command !\r",
    "AMSGSX": "\r # The system does not know this command !\r",
+   "AN": "ANSI",
+   "ANS": "ANSI",
+   "ANSI": "ANSI",
+   "ANSIX": "\r # The system does not know this command !\r",
    "AT": "\r # The system does not know this command !\r",
    "ATR": "\r # The system does not know this command !\r",
    "ATRX": "\r # The system does not know this command !\r",
@@ -1963,7 +1983,7 @@
   "resolve_full": {
    "?": "?",
    "?X": "\r # The system does not know this command !\r",
-   "A": "\r # The system does not know this command !\r",
+   "A": "ANSI",
    "AB": "\r # The system does not know this command !\r",
    "ABL": "\r # The system does not know this command !\r",
    "ABLN": "\r # The system does not know this command !\r",
@@ -1991,6 +2011,10 @@
    "AMSG": "\r # The system does not know this command !\r",
    "AMSGS": "\r # The system does not know this command !\r",
    "AMSGSX": "\r # The system does not know this command !\r",
+   "AN": "ANSI",
+   "ANS": "ANSI",
+   "ANSI": "ANSI",
+   "ANSIX": "\r # The system does not know this command !\r",
    "AT": "\r # The system does not know this command !\r",
    "ATR": "\r # The system does not know this command !\r",
    "ATRX": "\r # The system does not know this command !\r",
@@ -2309,7 +2333,7 @@
    "ZIP": "ZIP",
    "ZIPX": "\r # The system does not know this command !\r"
   },
-  "shelp": "\r # ? BELL BYE CH CHINFO CHLIST EMAIL ENCODER HELP INFO LANG \r # LINFO LOC NAME NEWS OP POPT PRMAIL QTH QUIT SETAXIP UDB \r # UMLAUT USER VERSION WEB ZIP \r\r",
+  "shelp": "\r # ? ANSI BELL BYE CH CHINFO CHLIST EMAIL ENCODER HELP INFO \r # LANG LINFO LOC NAME NEWS OP POPT PRMAIL QTH QUIT SETAXIP \r # UDB UMLAUT USER VERSION WEB ZIP \r\r",
   "table": [
    [
     "QUIT",
@@ -2630,6 +2654,12 @@
     "Set text encoding with ENC <opt>"
    ],
    [
+    "ANSI",
+    4,
+    false,
+    "ANSI colours to you: ANSI ON / OFF / AUTO"
+   ],
+   [
     "HELP",
     1,
     false,
@@ -2836,6 +2866,7 @@
    "LANG",
    "UMLAUT",
    "ENCODER",
+   "ANSI",
    "HELP",
    "?",
    "GAME",
@@ -2884,11 +2915,11 @@
    "DAMA",
    "TNLOG"
   ],
-  "help": "\r=== Help ===\r-- General --\r ?         BELL      BYE       COMP      ECHO      HELP      QUIT\r-- Node / connect --\r ALIAS     BEACON    C!        CH        CONNECT   CONV      CQ        LCSTATUS\r MONITOR   PORT      TALK      TIME      USER\r-- MH / heard --\r AXIP      DXLIST    LMH       MH        PATH\r-- Statistics --\r BWSTAT    CHIST     CSTAT     PSTAT     RTT       STAT\r-- Info --\r FS        INFO      LINFO     MAP       NEWS      POPT      VERSION\r-- User data --\r EMAIL     LOC       NAME      PRMAIL    QTH       UDB       WEB       ZIP\r-- APRS --\r ABLN      ABTX      ACHAT     ACLEAR    AMSGS     ATR       WX\r-- CLI settings --\r ENCODER   LANG      OP        UMLAUT\r-- Games --\r GAME      POKER\r-- Routing (NET/ROM, FlexNet) --\r DEST      L3MHEARD  L4PARMS   LINKS     NODES     PARMS     ROUTES    ROUTING\r-- IP --\r ARP       IPADDR    IPROUTE   IPSTAT    KERNELIF  PING\r-- Sysop --\r AUDIT     DAMA      DEBUG     DUMP      DXMODE    EXTPROC   FT        GPIO\r LOGOUT    MESH      PIPE      RULE      SCHED     SEC       SYS       TEXT\r TNLOG     WEBUSER\r HELP <cmd> = details, HELP ALL = all with text, HELP INDEX = topics\r\r",
+  "help": "\r=== Help ===\r-- General --\r ?         BELL      BYE       COMP      ECHO      HELP      QUIT\r-- Node / connect --\r ALIAS     BEACON    C!        CH        CONNECT   CONV      CQ        LCSTATUS\r MONITOR   PORT      TALK      TIME      USER\r-- MH / heard --\r AXIP      DXLIST    LMH       MH        PATH\r-- Statistics --\r BWSTAT    CHIST     CSTAT     PSTAT     RTT       STAT\r-- Info --\r FS        INFO      LINFO     MAP       NEWS      POPT      VERSION\r-- User data --\r EMAIL     LOC       NAME      PRMAIL    QTH       UDB       WEB       ZIP\r-- APRS --\r ABLN      ABTX      ACHAT     ACLEAR    AMSGS     ATR       WX\r-- CLI settings --\r ANSI      ENCODER   LANG      OP        UMLAUT\r-- Games --\r GAME      POKER\r-- Routing (NET/ROM, FlexNet) --\r DEST      L3MHEARD  L4PARMS   LINKS     NODES     PARMS     ROUTES    ROUTING\r-- IP --\r ARP       IPADDR    IPROUTE   IPSTAT    KERNELIF  PING\r-- Sysop --\r AUDIT     DAMA      DEBUG     DUMP      DXMODE    EXTPROC   FT        GPIO\r LOGOUT    MESH      PIPE      RULE      SCHED     SEC       SYS       TEXT\r TNLOG     WEBUSER\r HELP <cmd> = details, HELP ALL = all with text, HELP INDEX = topics\r\r",
   "resolve_basic": {
    "?": "?",
    "?X": "\r # Invalid command. Try HELP.\r",
-   "A": "\r # The system does not know this command !\r # AXIP ATR ACHAT AMSGS ACLEAR ALIAS ABLN ABTX ARP ?\r",
+   "A": "\r # The system does not know this command !\r # AXIP ATR ACHAT AMSGS ACLEAR ANSI ALIAS ABLN ABTX ARP ?\r",
    "AB": "\r # The system does not know this command !\r # ABLN ABTX ?\r",
    "ABL": "ABLN",
    "ABLN": "ABLN",
@@ -2916,6 +2947,10 @@
    "AMSG": "AMSGS",
    "AMSGS": "AMSGS",
    "AMSGSX": "\r # Invalid command. Try HELP.\r",
+   "AN": "ANSI",
+   "ANS": "ANSI",
+   "ANSI": "ANSI",
+   "ANSIX": "\r # Invalid command. Try HELP.\r",
    "AR": "ARP",
    "ARP": "ARP",
    "ARPX": "\r # Invalid command. Try HELP.\r",
@@ -3355,7 +3390,7 @@
   "resolve_full": {
    "?": "?",
    "?X": "\r # Invalid command. Try HELP.\r",
-   "A": "\r # The system does not know this command !\r # AXIP ATR ACHAT AMSGS ACLEAR ALIAS AUDIT ABLN ABTX ARP ?\r",
+   "A": "\r # The system does not know this command !\r # AXIP ATR ACHAT AMSGS ACLEAR ANSI ALIAS AUDIT ABLN ABTX ARP ?\r",
    "AB": "\r # The system does not know this command !\r # ABLN ABTX ?\r",
    "ABL": "ABLN",
    "ABLN": "ABLN",
@@ -3383,6 +3418,10 @@
    "AMSG": "AMSGS",
    "AMSGS": "AMSGS",
    "AMSGSX": "\r # Invalid command. Try HELP.\r",
+   "AN": "ANSI",
+   "ANS": "ANSI",
+   "ANSI": "ANSI",
+   "ANSIX": "\r # Invalid command. Try HELP.\r",
    "AR": "ARP",
    "ARP": "ARP",
    "ARPX": "\r # Invalid command. Try HELP.\r",
@@ -3819,7 +3858,7 @@
    "ZIP": "ZIP",
    "ZIPX": "\r # Invalid command. Try HELP.\r"
   },
-  "shelp": "\r # ? ABLN ABTX ACHAT ACLEAR ALIAS AMSGS ARP ATR AUDIT AXIP BEACON \r # BELL BWSTAT BYE C! CH CHIST COMP CONNECT CONV CQ CSTAT \r # DAMA DEBUG DEST DUMP DXLIST DXMODE ECHO EMAIL ENCODER \r # EXTPROC FS FT GAME GPIO HELP INFO IPADDR IPROUTE IPSTAT \r # KERNELIF L3MHEARD L4PARMS LANG LCSTATUS LINFO LINKS LMH \r # LOC LOGOUT MAP MESH MH MONITOR NAME NEWS NODES OP PARMS \r # PATH PING PIPE POKER POPT PORT PRMAIL PSTAT QTH QUIT \r # ROUTES ROUTING RTT RULE SCHED SEC STAT SYS TALK TEXT TIME \r # TNLOG UDB UMLAUT USER VERSION WEB WEBUSER WX ZIP \r\r",
+  "shelp": "\r # ? ABLN ABTX ACHAT ACLEAR ALIAS AMSGS ANSI ARP ATR AUDIT AXIP \r # BEACON BELL BWSTAT BYE C! CH CHIST COMP CONNECT CONV \r # CQ CSTAT DAMA DEBUG DEST DUMP DXLIST DXMODE ECHO EMAIL \r # ENCODER EXTPROC FS FT GAME GPIO HELP INFO IPADDR IPROUTE \r # IPSTAT KERNELIF L3MHEARD L4PARMS LANG LCSTATUS LINFO LINKS \r # LMH LOC LOGOUT MAP MESH MH MONITOR NAME NEWS NODES OP \r # PARMS PATH PING PIPE POKER POPT PORT PRMAIL PSTAT QTH \r # QUIT ROUTES ROUTING RTT RULE SCHED SEC STAT SYS TALK TEXT \r # TIME TNLOG UDB UMLAUT USER VERSION WEB WEBUSER WX ZIP \r # \r\r",
   "table": [
    [
     "QUIT",
@@ -4138,6 +4177,12 @@
     3,
     false,
     "Set text encoding with ENC <opt>"
+   ],
+   [
+    "ANSI",
+    4,
+    false,
+    "ANSI colours to you: ANSI ON / OFF / AUTO"
    ],
    [
     "HELP",
@@ -4492,6 +4537,7 @@
    "LANG",
    "UMLAUT",
    "ENCODER",
+   "ANSI",
    "HELP",
    "?",
    "GAME",
@@ -4503,11 +4549,11 @@
    "BEACON",
    "MAP"
   ],
-  "help": "\r=== Help ===\r-- General --\r //?         //BELL      //BYE       //COMP      //ECHO      //HELP\r //QUIT\r-- Node / connect --\r //ALIAS     //BEACON    //C!        //CH        //CONNECT   //CONV\r //LCSTATUS  //MONITOR   //PORT      //USER\r-- MH / heard --\r //AXIP      //DXLIST    //LMH       //MH        //PATH\r-- Statistics --\r //BWSTAT    //CHIST     //CSTAT     //PSTAT     //RTT\r-- Info --\r //FS        //INFO      //LINFO     //MAP       //NEWS      //POPT\r //VERSION\r-- User data --\r //EMAIL     //LOC       //NAME      //PRMAIL    //QTH       //UDB\r //WEB       //ZIP\r-- APRS --\r //ATR       //WX\r-- CLI settings --\r //ENCODER   //LANG      //UMLAUT\r-- Games --\r //GAME      //POKER\r-- Sysop --\r //LOGOUT    //SYS\r //HELP <cmd> = details, //HELP ALL = all with text, //HELP INDEX = topics\r\r",
+  "help": "\r=== Help ===\r-- General --\r //?         //BELL      //BYE       //COMP      //ECHO      //HELP\r //QUIT\r-- Node / connect --\r //ALIAS     //BEACON    //C!        //CH        //CONNECT   //CONV\r //LCSTATUS  //MONITOR   //PORT      //USER\r-- MH / heard --\r //AXIP      //DXLIST    //LMH       //MH        //PATH\r-- Statistics --\r //BWSTAT    //CHIST     //CSTAT     //PSTAT     //RTT\r-- Info --\r //FS        //INFO      //LINFO     //MAP       //NEWS      //POPT\r //VERSION\r-- User data --\r //EMAIL     //LOC       //NAME      //PRMAIL    //QTH       //UDB\r //WEB       //ZIP\r-- APRS --\r //ATR       //WX\r-- CLI settings --\r //ANSI      //ENCODER   //LANG      //UMLAUT\r-- Games --\r //GAME      //POKER\r-- Sysop --\r //LOGOUT    //SYS\r //HELP <cmd> = details, //HELP ALL = all with text, //HELP INDEX = topics\r\r",
   "resolve_basic": {
    "?": "?",
    "?X": "\r # The system does not know this command !\r",
-   "A": "\r # The system does not know this command !\r # AXIP ATR ALIAS ?\r",
+   "A": "\r # The system does not know this command !\r # AXIP ATR ANSI ALIAS ?\r",
    "AB": "\r # The system does not know this command !\r",
    "ABL": "\r # The system does not know this command !\r",
    "ABLN": "\r # The system does not know this command !\r",
@@ -4535,6 +4581,10 @@
    "AMSG": "\r # The system does not know this command !\r",
    "AMSGS": "\r # The system does not know this command !\r",
    "AMSGSX": "\r # The system does not know this command !\r",
+   "AN": "ANSI",
+   "ANS": "ANSI",
+   "ANSI": "ANSI",
+   "ANSIX": "\r # The system does not know this command !\r",
    "AT": "ATR",
    "ATR": "ATR",
    "ATRX": "\r # The system does not know this command !\r",
@@ -4838,7 +4888,7 @@
   "resolve_full": {
    "?": "?",
    "?X": "\r # The system does not know this command !\r",
-   "A": "\r # The system does not know this command !\r # AXIP ATR ALIAS ?\r",
+   "A": "\r # The system does not know this command !\r # AXIP ATR ANSI ALIAS ?\r",
    "AB": "\r # The system does not know this command !\r",
    "ABL": "\r # The system does not know this command !\r",
    "ABLN": "\r # The system does not know this command !\r",
@@ -4866,6 +4916,10 @@
    "AMSG": "\r # The system does not know this command !\r",
    "AMSGS": "\r # The system does not know this command !\r",
    "AMSGSX": "\r # The system does not know this command !\r",
+   "AN": "ANSI",
+   "ANS": "ANSI",
+   "ANSI": "ANSI",
+   "ANSIX": "\r # The system does not know this command !\r",
    "AT": "ATR",
    "ATR": "ATR",
    "ATRX": "\r # The system does not know this command !\r",
@@ -5166,7 +5220,7 @@
    "ZIP": "ZIP",
    "ZIPX": "\r # The system does not know this command !\r"
   },
-  "shelp": "\r # ? ALIAS ATR AXIP BEACON BELL BWSTAT BYE C! CH CHIST COMP \r # CONNECT CONV CSTAT DXLIST ECHO EMAIL ENCODER FS GAME HELP \r # INFO LANG LCSTATUS LINFO LMH LOC LOGOUT MAP MH MONITOR \r # NAME NEWS PATH POKER POPT PORT PRMAIL PSTAT QTH QUIT RTT \r # SYS UDB UMLAUT USER VERSION WEB WX ZIP \r\r",
+  "shelp": "\r # ? ALIAS ANSI ATR AXIP BEACON BELL BWSTAT BYE C! CH CHIST \r # COMP CONNECT CONV CSTAT DXLIST ECHO EMAIL ENCODER FS GAME \r # HELP INFO LANG LCSTATUS LINFO LMH LOC LOGOUT MAP MH MONITOR \r # NAME NEWS PATH POKER POPT PORT PRMAIL PSTAT QTH QUIT \r # RTT SYS UDB UMLAUT USER VERSION WEB WX ZIP \r\r",
   "table": [
    [
     "QUIT",
@@ -5479,6 +5533,12 @@
     3,
     false,
     "Set text encoding with ENC <opt>"
+   ],
+   [
+    "ANSI",
+    4,
+    false,
+    "ANSI colours to you: ANSI ON / OFF / AUTO"
    ],
    [
     "HELP",

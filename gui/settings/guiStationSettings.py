@@ -18,9 +18,10 @@ from cfg.popt_config import POPT_CFG
 from gui.settings import core_link
 from gui.settings.cfg_write import cfg_tx, mirror_of
 from gui.gui_classes.guiCL_text_keep import replace_keeping_cursor
-from cfg.station_text_cfg import STAT_KEY as STATION_TEXT_KEY
+from cfg.station_text_cfg import STAT_KEY as STATION_TEXT_KEY, ANSI_TEXTS_KEY, ansi_texts
 import cli.cli_prompt as cli_prompt
 import cli.cli_winstop as cli_winstop
+from fnc.ansi_strip import STAT_ANSI_KEY
 from fnc.ax25_fnc import validate_ax25Call
 from fnc.str_fnc import zeilenumbruch_lines, get_strTab, format_number
 from gui.guiMsgBoxes import AskMsg, call_vali_warning
@@ -30,8 +31,14 @@ from gui.gui_classes.guiCL_info import info_icon
 from gui.gui_classes.guiCL_popup import popup_menu
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings.guiStationTextTab import StationTextTab
+from gui.settings import station_text_model as M
+from gui.text_preview import open_text_preview
 from gui import fonts
 from gui.settings import remote_fields
+
+
+# R83-2 D4: the text tabs with the switch 'ANSI' (keys of cfg/station_text_cfg.ANSI_TEXTS_KEY)
+NORMAL_TEXT_KINDS = ('ctx', 'btx', 'itx', 'litx', 'atx', 'utx')
 
 
 class StatSetTab:
@@ -92,6 +99,12 @@ class StatSetTab:
         self._ws_vars = {k: tk.BooleanVar(self.own_tab, value=v) for k, v in ws_cfg.items()}
         self._prompt_var       = tk.StringVar(
             self.own_tab, value=self._new_station_setting.get(cli_prompt.PROMPT_KEY, '') or cli_prompt.PROMPT_POPT)
+        # R83-2 D5 (user 02.01.): send ANSI from this station (on = by the peer's A, off / missing = none)
+        self._ansi_var = tk.BooleanVar(self.own_tab, value=self._new_station_setting.get(STAT_ANSI_KEY) is True)
+        # R83-2 D4: per text the switch 'ANSI' (\033[ ... go out as ESC [), off = the text as it is (ASCII art)
+        self._ansi_on = ansi_texts(self._new_station_setting)
+        self._ansi_text_vars = {kind: tk.BooleanVar(self.own_tab, value=kind in self._ansi_on)
+                                for kind in NORMAL_TEXT_KINDS}
         # Bytes Counter
         self._c_text_count_var  = tk.StringVar(self.own_tab, value="--- Bytes")
         self._b_text_count_var  = tk.StringVar(self.own_tab, value="--- Bytes")
@@ -202,6 +215,10 @@ class StatSetTab:
         self._prompt.pack(side='left')
         # the variables behind ⓘ: as a label the row was 37 px too wide at 1280x720 with DejaVu Sans (user 22.12.)
         info_icon(prompt_f, cli_prompt.VARIABLES).pack(side='left', padx=5)
+        # R83-2 D5: the switch 'send ANSI' of this station above the text tabs, its long text as tooltip
+        self._ansi_check = ttk.Checkbutton(l_frame, text=self._getTabStr('stx_ansi_send'), variable=self._ansi_var)
+        self._ansi_check.pack(side='left', padx=(10, 0))
+        Tooltip(self._ansi_check, lambda: self._getTabStr('stx_ansi_send_tip'))
 
         # ========================================================================================
         # ========================================================================================
@@ -223,7 +240,7 @@ class StatSetTab:
         self._c_text_ent.insert(tk.END, c_text)
         # Byte Counter
         # packed first (below the text): the text gives up rows when the tab is short, not the counter
-        ttk.Label(c_text_frame, textvariable=self._c_text_count_var).pack(anchor='w', side='bottom', before=self._c_text_ent)
+        self._text_foot(c_text_frame, self._c_text_count_var, 'ctx', self._c_text_ent)
         self._update_bytes_counter(self._c_text_count_var, c_text)
 
         # ########################################################################################
@@ -240,7 +257,7 @@ class StatSetTab:
         self._bye_text_ent.insert(tk.END, b_text)
         # Byte Counter
         # packed first (below the text): the text gives up rows when the tab is short, not the counter
-        ttk.Label(b_text_frame, textvariable=self._b_text_count_var).pack(anchor='w', side='bottom', before=self._bye_text_ent)
+        self._text_foot(b_text_frame, self._b_text_count_var, 'btx', self._bye_text_ent)
         self._update_bytes_counter(self._b_text_count_var, b_text)
         # ########################################################################################
         # ========================================================================================
@@ -256,7 +273,7 @@ class StatSetTab:
         self._info_text_ent.insert(tk.END, i_text)
         # Byte Counter
         # packed first (below the text): the text gives up rows when the tab is short, not the counter
-        ttk.Label(i_text_frame, textvariable=self._i_text_count_var).pack(anchor='w', side='bottom', before=self._info_text_ent)
+        self._text_foot(i_text_frame, self._i_text_count_var, 'itx', self._info_text_ent)
         self._update_bytes_counter(self._i_text_count_var, i_text)
         # ########################################################################################
         # ========================================================================================
@@ -272,7 +289,7 @@ class StatSetTab:
         self._long_info_text_ent.insert(tk.END, li_text)
         # Byte Counter
         # packed first (below the text): the text gives up rows when the tab is short, not the counter
-        ttk.Label(li_text_frame, textvariable=self._li_text_count_var).pack(anchor='w', side='bottom', before=self._long_info_text_ent)
+        self._text_foot(li_text_frame, self._li_text_count_var, 'litx', self._long_info_text_ent)
         self._update_bytes_counter(self._li_text_count_var, li_text)
         # ########################################################################################
         # ========================================================================================
@@ -288,7 +305,7 @@ class StatSetTab:
         self._akt_info_text_ent.insert(tk.END, a_text)
         # Byte Counter
         # packed first (below the text): the text gives up rows when the tab is short, not the counter
-        ttk.Label(a_text_frame, textvariable=self._a_text_count_var).pack(anchor='w', side='bottom', before=self._akt_info_text_ent)
+        self._text_foot(a_text_frame, self._a_text_count_var, 'atx', self._akt_info_text_ent)
         self._update_bytes_counter(self._a_text_count_var, a_text)
         # ########################################################################################
         # ========================================================================================
@@ -303,6 +320,7 @@ class StatSetTab:
         self._unknown_text_ent.configure(width=80, height=8)
         self._unknown_text_ent.pack()
         self._unknown_text_ent.insert(tk.END, u_text)
+        self._text_foot(u_text_frame, None, 'utx', None)
         # ########################################################################################
         # ========================================================================================
         # Pipe Tab
@@ -498,7 +516,9 @@ class StatSetTab:
         # PRIO 52 P52-4: text variants per port / schedule (gui/settings/guiStationTextTab.py)
         self.text_variant_tab = StationTextTab(
             self._textTab, self._stat_call, mirror_of(self).get_station_text_cfg(self._stat_call),
-            self._load_fm_file, self._station_ports(), normal_texts=self._normal_texts)
+            self._load_fm_file, self._station_ports(), normal_texts=self._normal_texts, ansi_on=self._ansi_on,
+            normal_ansi=lambda: [k for k in NORMAL_TEXT_KINDS if self._ansi_text_vars[k].get()],
+            example_vars=self.example_vars)
         self._textTab.add(self.text_variant_tab, text=self._getTabStr('st_tab_variants'))
         self._textTab.add(tab_pipe,         text='Pipe')
         self._textTab.add(tab_colors,       text=self._getTabStr('st_tab_colors'))
@@ -596,6 +616,57 @@ class StatSetTab:
         if answer.get('skipped'):
             logger.warning(f"Station settings: texts of {self._stat_call} too long, not shown: {answer['skipped']}")
         return dict(answer.get('texts') or {})
+
+    def _text_foot(self, frame, count_var, kind: str, text_widget):
+        """ the row below a text: its byte counter (if any) and the switch 'ANSI' of the text (R83-2 D4); packed
+        first (below the text): the text gives up rows when the tab is short, not this row """
+        row = ttk.Frame(frame)
+        if text_widget is not None:
+            row.pack(anchor='w', side='bottom', fill='x', before=text_widget)
+        else:
+            row.pack(anchor='w', fill='x', pady=(4, 0))
+        if count_var is not None:
+            ttk.Label(row, textvariable=count_var).pack(side='left')
+        button = ttk.Button(row, text=self._getTabStr('stx_preview_btn'), command=lambda: self.open_preview(kind))
+        button.pack(side='right')
+        Tooltip(button, lambda: self._getTabStr('stx_preview_tip'))
+        setattr(self, f'_preview_btn_{kind}', button)
+        check = ttk.Checkbutton(row, text=self._getTabStr('stx_ansi_text'), variable=self._ansi_text_vars[kind])
+        check.pack(side='right', padx=(0, 8))
+        Tooltip(check, lambda: self._getTabStr('stx_ansi_text_tip'))
+        setattr(self, f'_ansi_check_{kind}', check)
+        return row
+
+    def _kind_text(self, kind: str) -> str:
+        widget = {'ctx': self._c_text_ent, 'btx': self._bye_text_ent, 'itx': self._info_text_ent,
+                  'litx': self._long_info_text_ent, 'atx': self._akt_info_text_ent,
+                  'utx': self._unknown_text_ent}[kind]
+        return widget.get('1.0', 'end-1c')
+
+    def example_vars(self, ansi: bool):
+        """ R83-2 D6: text -> text with the example values (this station's call, Max-Pac, Pac-Len as entered) """
+        def _num(var):
+            try:
+                return int(var.get())
+            except (ValueError, TypeError, tk.TclError):
+                return 0
+        call, max_frame, pac_len = self.call_var.get().upper(), _num(self._max_pac_var), _num(self._len_pac_var)
+        return lambda text: M.example_text(text, call, max_frame, pac_len, ansi=ansi)
+
+    def open_preview(self, kind: str):
+        """ R83-2 D6: the preview window (gui/text_preview) of a normal text as it would go out, from the
+        entered values (the remote GUI too: nothing asked from the core) """
+        ansi = bool(self._ansi_text_vars[kind].get())
+        tab = {'ctx': 'st_tab_c', 'btx': 'st_tab_q', 'itx': 'st_tab_i', 'litx': 'st_tab_li', 'atx': 'st_tab_news',
+               'utx': 'st_tab_unknown'}[kind]
+        title = f"{self._getTabStr('tpv_title')}: {self.call_var.get().upper()} - {self._getTabStr(tab)}"
+        return open_text_preview(self.own_tab, self._kind_text(kind), ansi=ansi, variables=self.example_vars(ansi),
+                                 title=title, tr=self._getTabStr)
+
+    def _ansi_text_list(self) -> list:
+        """ the stored form of the switches: normal kinds, then '<variant>.<kind>' of the variants tab """
+        normal = [k for k in NORMAL_TEXT_KINDS if self._ansi_text_vars[k].get()]
+        return self.text_variant_tab.ansi_keys(normal)
 
     def _load_fm_file(self, filename: str):
         return self._texts.get(filename)
@@ -935,6 +1006,12 @@ class StatSetTab:
         self._new_station_setting['stat_parm_cli']              = str(cli_key)
         self._new_station_setting['stat_parm_PacLen']           = int(var_paclen)
         self._new_station_setting['stat_parm_MaxFrame']         = int(var_maxpac)
+        self._new_station_setting[STAT_ANSI_KEY]                = bool(self._ansi_var.get())     # R83-2 D5
+        ansi_list = self._ansi_text_list()                      # R83-2 D4: stored only when a switch is on
+        if ansi_list:
+            self._new_station_setting[ANSI_TEXTS_KEY] = ansi_list
+        else:
+            self._new_station_setting.pop(ANSI_TEXTS_KEY, None)
         self._new_station_setting['stat_parm_qso_col_text_tx']  = str(self._qso_fg_tx)
         self._new_station_setting['stat_parm_qso_col_text_rx']  = str(self._qso_fg_rx)
         self._new_station_setting['stat_parm_qso_col_bg']       = str(self._qso_bg_tx)

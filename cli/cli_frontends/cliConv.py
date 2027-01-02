@@ -19,6 +19,7 @@ NODE_CMDS_OK = frozenset((
     'PORT', 'LCSTATUS', 'MH', 'LMH', 'AXIP', 'DXLIST', 'CHIST', 'ATR', 'PATH', 'PSTAT', 'BWSTAT', 'CSTAT', 'WX',
     'INFO', 'LINFO', 'NEWS', 'POPT', 'VERSION', 'HELP', '?', 'USER', 'UDB', 'NAME', 'QTH', 'LOC', 'ZIP', 'CITY',
     'LOCATOR', 'WEB', 'EMAIL', 'PRMAIL', 'PERSONAL', 'TEL', 'BIRTHDAY', 'GEB', 'SI', 'LANG', 'UMLAUT', 'ENCODER',
+    'ANSI',         # R83-2 D5: like LANG
     'NODES', 'DEST', 'ROUTES', 'LINKS', 'L3MHEARD', 'TIME', 'STAT', 'CH', 'RTT', 'BELL', 'AMSGS', 'FS', 'MESH',
     'IPROUTE', 'ARP', 'IPADDR', 'IPSTAT',
 ))
@@ -193,6 +194,9 @@ class ConverseCLI(DefaultCLI):
                 # /quit switched back to the previous CLI: the rest of the frame belongs to it
                 self._connection.cli.cli_exec(b'\r'.join(lines[i:]) + b'\r')
                 break
+            prev = self._prev_cli
+            if prev is not None and prev.ansi_probe_line(line) is True:
+                continue            # R83-2 D5: the answer to !ANSI ON - never into the channel, never a command
             if line.startswith(NODE_PREFIX):
                 self._node_line(line[len(NODE_PREFIX):])
             else:
