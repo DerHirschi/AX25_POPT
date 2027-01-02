@@ -1,7 +1,12 @@
 from cfg.constant import LANG_IND, STATION_ID_ENCODING
 from cli.cli_help.registry import CliCmd
 from cli.cli_modulBase import CliModulBase
+from fnc.ansi_strip import ANSI_SESSION_KEY, conn_shows_ansi
 from fnc.str_fnc import find_decoding
+
+# command ANSI (R83-2 D5): argument -> user DB 'ansi' (UserDB/userdb_fields.ANSI_MODES)
+ANSI_ARGS = {'ON': 'yes', 'OFF': 'no', 'AUTO': 'auto'}
+_ANSI_WORDS = {'yes': 'cli_ansi_on', 'no': 'cli_ansi_off', 'auto': 'cli_ansi_auto'}
 
 
 class CliCmdCliCFG(CliModulBase):
@@ -11,6 +16,7 @@ class CliCmdCliCFG(CliModulBase):
         CliCmd('LANG',    4, 'cmd_lang',   short_key='cli_change_language', area='cli'),
         CliCmd('UMLAUT',  2, 'cmd_umlaut', short_key='auto_text_encoding', area='cli'),
         CliCmd('ENCODER', 3, 'cmd_enc',    short_key='cli_text_encoding_cmd_help', area='cli'),
+        CliCmd('ANSI',    4, 'cmd_ansi',   short_key='cli_ansi_cmd', area='cli'),     # R83-2 D5, like LANG
     )
 
     def __init__(self, cli_main):
@@ -39,6 +45,22 @@ class CliCmdCliCFG(CliModulBase):
             return f'\r # {self._getTabStr_CLI("cli_lang_set")}\r'
         return (f'\r # {self._getTabStr_CLI("cli_no_lang_param")}'
                 f'\r # {" ".join(list(LANG_IND.keys()))}\r\r')
+
+    # ==== ANSI colours to the user (ANSI), R83-2 D5: ON / OFF / AUTO (= the own station's switch 'send ANSI')
+    def cmd_ansi(self):
+        self._decode_param()
+        if self._parameter:
+            mode = ANSI_ARGS.get(str(self._parameter[0]).strip().upper())
+            if mode is None:
+                return f'\r # {self._getTabStr_CLI("cli_ansi_cmd")}\r'
+            self._cliMain.set_cli_ansi(mode)
+        mode = self._cliMain.cli_ansi
+        now = 'yes' if conn_shows_ansi(self._connection) else 'no'
+        line = self._getTabStr_CLI('cli_ansi_state').format(
+            self._getTabStr_CLI(_ANSI_WORDS.get(mode, 'cli_ansi_auto')), self._getTabStr_CLI(_ANSI_WORDS[now]))
+        if self._connection.__dict__.get(ANSI_SESSION_KEY) is not None:     # a guest / no entry: not stored
+            line += f' ({self._getTabStr_CLI("cli_ansi_session")})'
+        return f'\r # {line}\r # {self._getTabStr_CLI("cli_ansi_cmd")}\r'
 
     # ==== Umlaute / Encoder Erkennung (UM)
     def cmd_umlaut(self):

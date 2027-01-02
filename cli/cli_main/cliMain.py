@@ -1,7 +1,9 @@
 import logging
 import threading
 import time
+from cfg.station_text_cfg import ansi_text_key, ansi_texts
 from fnc.ansi_notation import ansi_notation_to_esc
+from fnc.ansi_strip import ANSI_SESSION_KEY
 from fnc.conn_charset import is_manual
 from fnc.charset_detect import CharsetDetect, decide, sid_may_set, SRC_SID, norm as charset_norm, \
     may_change as charset_may_change
@@ -332,6 +334,7 @@ class DefaultCLI(object):
         logger.debug(self._logTag + "Init")
         stat_cfg: dict              = connection.get_stat_cfg
         self._stat_cfg_index_call   = stat_cfg.get('stat_parm_Call', 'NOCALL')
+        self._ansi_texts            = ansi_texts(stat_cfg)      # R83-2 D4: texts whose \033[ ... go out as ESC [
         self._prompt_tpl            = cli_prompt.normalize_prompt(stat_cfg.get(cli_prompt.PROMPT_KEY, ''))
 
         self._connection            = connection
@@ -353,7 +356,7 @@ class DefaultCLI(object):
             self._encoding            = self._user_db_ent.Encoding, 'ignore'
             self._stat_identifier_str = self._user_db_ent.software_str
             if self._user_db_ent.CText:
-                self._c_text          = ansi_notation_to_esc(str(self._user_db_ent.CText))     # R83-2 D4
+                self._c_text          = str(self._user_db_ent.CText)
         # PRIO 52 (TNN send_ctext): no C-text on a port switched off for it ('-'), and none on a
         # converse host link; the station ident still goes out (PRP handshake)
         if self._c_text and self._ctext_suppressed():
@@ -664,6 +667,25 @@ class DefaultCLI(object):
             self._session_lang = int(lang_id)       # no entry: this session only
             return
         self._user_db_ent.Language    = int(lang_id)
+
+    ################
+    # ANSI colours to this station (command ANSI, R83-2 D5): user DB 'ansi' auto / yes / no
+    @property
+    def cli_ansi(self) -> str:
+        session = self._connection.__dict__.get(ANSI_SESSION_KEY)
+        if session is not None:
+            return session
+        return str(getattr(self._user_db_ent, 'ansi', 'auto') or 'auto')
+
+    def set_cli_ansi(self, mode: str) -> bool:
+        """ True: stored in the user DB entry; False: for this connection only (U3: a guest's claimed call, or
+        no entry) - the send filter (fnc/ansi_strip) reads that value first """
+        if self.call_unproven() or self._user_db_ent is None:
+            self._connection.__dict__[ANSI_SESSION_KEY] = str(mode)
+            return False
+        self._user_db_ent.ansi = str(mode)
+        self._connection.__dict__.pop(ANSI_SESSION_KEY, None)
+        return True
 
     ################
     # Paging (OP): lines per page, 0 = off
@@ -1105,8 +1127,11 @@ class DefaultCLI(object):
                  filename
         out = get_str_fm_file(file_n)
         if out:
-            # R83-2 D4: "\033[" / "\x1b[" / "\e[" written in the file go out as ESC [ (the file stays as it is)
-            return zeilenumbruch_lines(ansi_notation_to_esc(out))
+            # R83-2 D4: "\033[" / "\x1b[" / "\e[" written in the file go out as ESC [ (the file stays as it is) -
+            # only for a text with the switch 'ANSI' on; else byte for byte as before (ASCII art)
+            if ansi_text_key(self._stat_cfg_index_call, filename) in getattr(self, '_ansi_texts', ()):
+                out = ansi_notation_to_esc(out)
+            return zeilenumbruch_lines(out)
         return ''
 
     # B6/Z2 (gap audit R42): system profile of the remote station decides the login forms

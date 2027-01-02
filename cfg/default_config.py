@@ -29,6 +29,7 @@ def getNew_station_cfg():
         # Optional Parameter. Overrides Port Parameter
         stat_parm_PacLen=0,  # Max Pac len
         stat_parm_MaxFrame=0,  # Max (I) Frames
+        stat_parm_ansi=False,  # R83-2 D5: send ANSI (on = by the peer's A / user DB, fnc/ansi_strip), factory off
         stat_parm_qso_col_text_tx=DEF_STAT_QSO_TX_COL,
         stat_parm_qso_col_bg=DEF_STAT_QSO_BG_COL,
         stat_parm_qso_col_text_rx=DEF_STAT_QSO_RX_COL,

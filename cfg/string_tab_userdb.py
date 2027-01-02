@@ -2094,12 +2094,14 @@ STR_TABLE_USERDB = {
         'Nicht zurückgesetzt: {}', 'Not reset: {}', 'Niet hersteld: {}', 'Non réinitialisé : {}',
         'Neobnoveno: {}', 'Nie zresetowano: {}', 'Não reposto: {}', 'Non reimpostato: {}', 'Не сброшено: {}',
         'Не скинуто: {}', 'No restablecido: {}'),
-    # USERDB-139: does the station show ANSI (auto = by its software / SID)
+    # USERDB-139: ANSI colours to the station; R83-2 D5 (user 02.01.): auto = as the switch 'send ANSI' of the own
+    # station the connection runs over (then by its software / SID), on / off override it
     'udb_ansi_auto': (
-        'automatisch', 'automatic', 'automatisch', 'automatique', 'automaticky', 'automatycznie', 'automático',
-        'automatico', 'автоматически', 'автоматично', 'automático'),
-    'udb_ansi_yes': ('ja', 'yes', 'ja', 'oui', 'ano', 'tak', 'sim', 'sì', 'да', 'так', 'sí'),
-    'udb_ansi_no': ('nein', 'no', 'nee', 'non', 'ne', 'nie', 'não', 'no', 'нет', 'ні', 'no'),
+        'Station', 'station', 'station', 'station', 'stanice', 'stacja', 'estação', 'stazione', 'станция',
+        'станція', 'estación'),
+    'udb_ansi_yes': ('an', 'on', 'aan', 'activé', 'zap.', 'wł.', 'ligado', 'attivo', 'вкл.', 'увімк.', 'activado'),
+    'udb_ansi_no': ('aus', 'off', 'uit', 'désactivé', 'vyp.', 'wył.', 'desligado', 'spento', 'выкл.', 'вимк.',
+                    'desactivado'),
     'udb_heard_reported': (
         'Von Sync-Partner gehört: {}',
         'Heard by a sync partner: {}',

@@ -24,7 +24,7 @@ import re
 from datetime import datetime
 
 from cfg.station_text_cfg import (AFK_MIN_DEFAULT, AFK_MIN_RANGE, MAX_VARIANTS, MAX_WINDOWS, PORT_NO_CTEXT,
-                                  TEXT_KINDS, normalize_station_text_cfg, valid_variant)
+                                  TEXT_KINDS, ansi_text_key, normalize_station_text_cfg, valid_variant)
 import cli.station_text_rules as station_texts     # pure rules, no runtime state (R61)
 from fnc.ansi_notation import ansi_notation_to_esc
 
@@ -190,10 +190,20 @@ def collect(form, call: str):
     return to_cfg(form), writes, deletes, []
 
 
+def ansi_keys(form, normal=()) -> list:
+    """ R83-2 D4: the text keys with the switch 'ANSI' on (cfg/station_text_cfg.ANSI_TEXTS_KEY): the normal tabs'
+    kinds (normal) and '<variant>.<kind>' of each variant of the form (its set 'ansi') """
+    keys = [k for k in normal]
+    for variant in form['variants']:
+        keys += [f"{variant['name']}.{k}" for k in TEXT_KINDS if k in variant.get('ansi', ())]
+    return keys
+
+
 def preview(form, call: str, kind: str, port_id, now: datetime = None, state: str = '',
-            normal_texts: dict = None):
+            normal_texts: dict = None, normal_ansi=()):
     """ (text, reason) as the CLI would choose it with the unsaved form: reason 'off', 'state:<v>',
-        'schedule:<v>', 'port:<v>' or 'normal'. normal_texts: {kind: text of the normal tabs}. """
+        'schedule:<v>', 'port:<v>' or 'normal'. normal_texts: {kind: text of the normal tabs}; normal_ansi: their
+        kinds with the switch 'ANSI' on (the variants' switches are in the form). """
     cfg = to_cfg(form)
     texts = {file_name(call, '', k): t for k, t in (normal_texts or {}).items()}
     for variant in form['variants']:
@@ -201,7 +211,11 @@ def preview(form, call: str, kind: str, port_id, now: datetime = None, state: st
             texts[file_name(call, variant['name'], k)] = text if text.strip() else ''
     now = now or datetime.now()
     state = state if state in names(form) else ''
-    text = station_texts.pick_text(cfg, call, kind, lambda name: texts.get(name, ''), port_id=port_id, now=now,
-                                   state_variant=state)
-    # R83-2 D4: as the CLI sends it - an ESC notation before '[' is ESC (the window shows ESC as PREVIEW_ESC)
-    return ansi_notation_to_esc(text), station_texts.choice(cfg, call, kind, port_id, now, state_variant=state)
+    on = set(ansi_keys(form, normal_ansi))
+
+    def load(name):
+        # R83-2 D4: as the CLI sends it - with 'ANSI' on an ESC notation before '[' is ESC (shown as PREVIEW_ESC)
+        text = texts.get(name, '')
+        return ansi_notation_to_esc(text) if ansi_text_key(call, name) in on else text
+    text = station_texts.pick_text(cfg, call, kind, load, port_id=port_id, now=now, state_variant=state)
+    return text, station_texts.choice(cfg, call, kind, port_id, now, state_variant=state)

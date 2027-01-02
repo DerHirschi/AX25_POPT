@@ -50,7 +50,7 @@ class AdminEnumTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(admin['with_login'], OLD_FUNCTIONS + ['userdb_sync', 'udb_get'])     # order kept, added
         for cmd in V25:
             self.assertIn(cmd, admin['no_login'])
-        self.assertEqual(cfg.get_CFG_by_key('cli_rights'), 25)
+        self.assertEqual(cfg.get_CFG_by_key('cli_rights'), cli_const.CLI_RIGHTS_MIGRATION[-1][0])
         self.assertEqual([k for k, _a in notes], ['cfg_note_rights_added', 'cfg_note_rights_added'])
         self.assertEqual(notes[0][1], ('admin', 'userdb_sync, udb_get'))
         self.assertEqual(notes[1][1][0], 'admin')
@@ -89,7 +89,7 @@ class AdminEnumTest(TmpDataDirMixin, unittest.TestCase):
     def test_fresh_config_admin_stays_all(self):
         cfg, notes = self.start()
         self.assertEqual(cfg.right_level_tab['admin'], {'no_login': ['all'], 'with_login': ['all']})
-        self.assertEqual(cfg.get_CFG_by_key('cli_rights'), 25)
+        self.assertEqual(cfg.get_CFG_by_key('cli_rights'), cli_const.CLI_RIGHTS_MIGRATION[-1][0])
         self.assertEqual(notes, [])
 
     def test_logged_in_admin_may_sync_after_the_migration(self):

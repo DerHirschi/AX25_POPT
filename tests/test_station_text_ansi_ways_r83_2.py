@@ -86,9 +86,10 @@ class TestWays(unittest.TestCase):
 
 
 class TestLocalLink(unittest.TestCase):
-    def pair(self, ansi='auto', stored=''):
+    def pair(self, ansi='auto', stored='', station=True):
         _eng, a, b = ll._local_pair()
         b.user_db_ent = SimpleNamespace(ansi=ansi, Encoding='UTF-8', software_str=stored)
+        b._stat_cfg = dict(b._stat_cfg, stat_parm_ansi=station)    # R83-2 D5: the own station's 'send ANSI'
         b.cli = SimpleNamespace(stat_identifier=None)
         return a, b, ll._wire_bytes(b)
 

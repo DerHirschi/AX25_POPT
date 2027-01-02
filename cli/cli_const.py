@@ -165,6 +165,7 @@ CLI_DEF_CMD_SYSOP = ['QUIT',
                       'COMP',
                       'BEACON',
                       'MAP',
+                      'ANSI',
                       ]
 
 CLI_DEF_CMD_NODE =['QUIT',
@@ -270,6 +271,7 @@ CLI_DEF_CMD_NODE =['QUIT',
                      'BEACON',
                      'PARAMETER',
                      'MAP',
+                     'ANSI',
                    ]
 
 CLI_DEF_CMD_BOX = ['QUIT',
@@ -356,6 +358,7 @@ CLI_DEF_CMD_BOX = ['QUIT',
                    'COMP',
                    'SHOUT',     # guestbook like the node (KOORDINATION>BBS-274)
                    'GUEST',
+                   'ANSI',
                    ]
 
 CLI_DEF_CMD_MCAST = ['QUIT',
@@ -416,6 +419,7 @@ CLI_DEF_CMD_MCAST = ['QUIT',
                               'TEL',
                               'BIRTHDAY',
                               'GEB',
+                              'ANSI',
                               ]
 
 
@@ -455,6 +459,7 @@ CLI_GUEST_CMDS = [
     'WEBCODE',
     # own session and own profile (R2a-2)
     'LANG', 'UMLAUT', 'ENCODER', 'OP', 'NAME', 'QTH', 'LOC', 'ZIP',
+    'ANSI',                     # R83-2 D5: like LANG (a guest's value for the session only, U3)
     'GAME', 'POKER',
 ]
 
@@ -509,6 +514,8 @@ CLI_RIGHTS_MIGRATION = (
     (25, 'no_login', ['ABLN', 'ABTX', 'ALIAS', 'ALTER', 'BEACON', 'BIRTHDAY', 'CITY', 'COMP', 'CONVERS', 'CQ', 'FS',
                       'GEB', 'GUEST', 'L', 'LOCATOR', 'LT', 'MAP', 'PARAMETER', 'PERSONAL', 'S', 'SHOUT', 'SI', 'STAT',
                       'TALK', 'TEL', 'TIME', 'UDB', 'WEBCODE'], ('admin',)),
+    (26, 'no_login', ['ANSI']),                     # R83-2 D5 (user 02.01.): ANSI colours to oneself, like LANG
+    (27, 'no_login', ['ANSI'], ('guest', 'admin')),  # where LANG stands too (an 'admin' with 'all' is skipped)
 )
 # versions whose additions the sysop is told about (cfg_notices 'cfg_note_rights_added'), once, only if any
 CLI_RIGHTS_NOTICE = frozenset((24, 25))

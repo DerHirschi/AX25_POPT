@@ -7,6 +7,24 @@ placeholders ({}) and the technical terms (C-Text, TNN, HH:MM). A key missing in
 """
 
 _DE_EN = {
+    # R83-2 D5 (user 02.01.): switch 'send ANSI' of the own station and the CLI command ANSI (fnc/ansi_strip)
+    'stx_ansi_send': ('ANSI senden', 'Send ANSI'),
+    'stx_ansi_send_tip': ('An: ANSI-Farben an Gegenstellen, die ANSI zeigen (A im {..}). Aus: an niemanden, außer '
+                          'die User-DB der Station sagt "an". Die User-DB und der Befehl ANSI gehen vor.',
+                          'On: ANSI colours to peers that show ANSI (A in their {..}). Off: to nobody, unless the '
+                          'user DB of the station says "on". The user DB and the command ANSI come first.'),
+    # R83-2 D4 (user 02.01.): per text, \033[ / \x1b[ / \e[ go out as ESC [ only with this switch (ASCII art)
+    'stx_ansi_text': ('ANSI', 'ANSI'),
+    'stx_ansi_text_tip': ('An: \\033[ , \\x1b[ und \\e[ in diesem Text gehen als ESC [ raus (ANSI-Farben). Aus: der '
+                          'Text geht Zeichen für Zeichen raus, wie er hier steht (ASCII-Art bleibt heil).',
+                          'On: \\033[ , \\x1b[ and \\e[ in this text go out as ESC [ (ANSI colours). Off: the text '
+                          'goes out character for character as it stands here (ASCII art stays whole).'),
+    'cli_ansi_cmd': ('ANSI-Farben an dich: ANSI ON / OFF / AUTO', 'ANSI colours to you: ANSI ON / OFF / AUTO'),
+    'cli_ansi_state': ('ANSI an dich: {} - jetzt: {}', 'ANSI to you: {} - now: {}'),
+    'cli_ansi_on': ('an', 'on'),
+    'cli_ansi_off': ('aus', 'off'),
+    'cli_ansi_auto': ('wie die Station (AUTO)', 'as the station (AUTO)'),
+    'cli_ansi_session': ('nur für diese Verbindung', 'for this connection only'),
     # S5: CLI SCHED (planner, SKIZZE_SCHEDULER 5.2); the other planner texts are the pl_ keys of DEV-Scheduler
     'cli_sched_usage': ('SCHED [N|H] [n] [Art], SCHED I|T|S|R <Nr> - siehe HELP SCHED',
                         'SCHED [N|H] [n] [kind], SCHED I|T|S|R <nr> - see HELP SCHED'),
@@ -195,6 +213,66 @@ _DE_EN = {
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
 _TR = {
+    'stx_ansi_send': ('ANSI verzenden', 'Envoyer ANSI', 'Posílat ANSI', 'Wysyłaj ANSI', 'Enviar ANSI',
+                      'Invia ANSI', 'Слать ANSI', 'Слати ANSI', 'Enviar ANSI'),
+    'stx_ansi_send_tip': (
+        'Aan: ANSI-kleuren naar stations die ANSI tonen (A in hun {..}). Uit: naar niemand, tenzij de '
+        'gebruikersdatabase van het station "aan" zegt. De gebruikersdatabase en het commando ANSI gaan voor.',
+        'Activé : couleurs ANSI vers les stations qui affichent ANSI (A dans leur {..}). Désactivé : vers '
+        'personne, sauf si la base usagers de la station dit « activé ». La base usagers et la commande ANSI '
+        'priment.',
+        'Zap.: barvy ANSI stanicím, které ANSI zobrazují (A v jejich {..}). Vyp.: nikomu, pokud databáze '
+        'uživatelů stanice neříká „zap.“. Databáze uživatelů a příkaz ANSI mají přednost.',
+        'Wł.: kolory ANSI do stacji, które pokazują ANSI (A w ich {..}). Wył.: do nikogo, chyba że baza '
+        'użytkowników stacji mówi „wł.”. Baza użytkowników i polecenie ANSI mają pierwszeństwo.',
+        'Ligado: cores ANSI para estações que mostram ANSI (A no seu {..}). Desligado: para ninguém, exceto se '
+        'a base de utilizadores da estação disser "ligado". A base de utilizadores e o comando ANSI têm '
+        'prioridade.',
+        'Attivo: colori ANSI alle stazioni che mostrano ANSI (A nel loro {..}). Spento: a nessuno, salvo che '
+        'il database utenti della stazione dica «attivo». Il database utenti e il comando ANSI hanno la '
+        'precedenza.',
+        'Вкл.: цвета ANSI станциям, которые показывают ANSI (A в их {..}). Выкл.: никому, если база '
+        'пользователей станции не говорит «вкл.». База пользователей и команда ANSI важнее.',
+        'Увімк.: кольори ANSI станціям, що показують ANSI (A у їхньому {..}). Вимк.: нікому, якщо база '
+        'користувачів станції не каже «увімк.». База користувачів і команда ANSI важливіші.',
+        'Activado: colores ANSI a estaciones que muestran ANSI (A en su {..}). Desactivado: a nadie, salvo que '
+        'la base de usuarios de la estación diga «activado». La base de usuarios y el comando ANSI tienen '
+        'prioridad.'),
+    'stx_ansi_text_tip': (
+        'Aan: \\033[ , \\x1b[ en \\e[ in deze tekst gaan als ESC [ uit (ANSI-kleuren). Uit: de tekst gaat teken '
+        'voor teken uit zoals hij hier staat (ASCII-art blijft heel).',
+        'Activé : \\033[ , \\x1b[ et \\e[ dans ce texte partent comme ESC [ (couleurs ANSI). Désactivé : le texte '
+        'part caractère par caractère tel qu\'il est ici (l\'art ASCII reste intact).',
+        'Zap.: \\033[ , \\x1b[ a \\e[ v tomto textu odejdou jako ESC [ (barvy ANSI). Vyp.: text odejde znak po '
+        'znaku, jak tu stojí (ASCII art zůstane celý).',
+        'Wł.: \\033[ , \\x1b[ i \\e[ w tym tekście wychodzą jako ESC [ (kolory ANSI). Wył.: tekst wychodzi znak po '
+        'znaku, tak jak tu stoi (ASCII art zostaje cały).',
+        'Ligado: \\033[ , \\x1b[ e \\e[ neste texto saem como ESC [ (cores ANSI). Desligado: o texto sai carácter '
+        'a carácter como está aqui (a arte ASCII fica inteira).',
+        'Attivo: \\033[ , \\x1b[ e \\e[ in questo testo escono come ESC [ (colori ANSI). Spento: il testo esce '
+        'carattere per carattere come sta qui (l\'ASCII art resta intera).',
+        'Вкл.: \\033[ , \\x1b[ и \\e[ в этом тексте уходят как ESC [ (цвета ANSI). Выкл.: текст уходит символ за '
+        'символом, как он здесь записан (ASCII-арт остаётся целым).',
+        'Увімк.: \\033[ , \\x1b[ і \\e[ у цьому тексті йдуть як ESC [ (кольори ANSI). Вимк.: текст іде символ за '
+        'символом, як він тут записаний (ASCII-арт лишається цілим).',
+        'Activado: \\033[ , \\x1b[ y \\e[ en este texto salen como ESC [ (colores ANSI). Desactivado: el texto '
+        'sale carácter a carácter como está aquí (el arte ASCII queda entero).'),
+    'cli_ansi_cmd': ('ANSI-kleuren naar jou: ANSI ON / OFF / AUTO', 'Couleurs ANSI vers toi : ANSI ON / OFF / AUTO',
+                     'Barvy ANSI tobě: ANSI ON / OFF / AUTO', 'Kolory ANSI do ciebie: ANSI ON / OFF / AUTO',
+                     'Cores ANSI para ti: ANSI ON / OFF / AUTO', 'Colori ANSI a te: ANSI ON / OFF / AUTO',
+                     'Цвета ANSI тебе: ANSI ON / OFF / AUTO', 'Кольори ANSI тобі: ANSI ON / OFF / AUTO',
+                     'Colores ANSI para ti: ANSI ON / OFF / AUTO'),
+    'cli_ansi_state': ('ANSI naar jou: {} - nu: {}', 'ANSI vers toi : {} - maintenant : {}', 'ANSI tobě: {} - nyní: {}',
+                       'ANSI do ciebie: {} - teraz: {}', 'ANSI para ti: {} - agora: {}', 'ANSI a te: {} - ora: {}',
+                       'ANSI тебе: {} - сейчас: {}', 'ANSI тобі: {} - зараз: {}', 'ANSI para ti: {} - ahora: {}'),
+    'cli_ansi_on': ('aan', 'activé', 'zap.', 'wł.', 'ligado', 'attivo', 'вкл.', 'увімк.', 'activado'),
+    'cli_ansi_off': ('uit', 'désactivé', 'vyp.', 'wył.', 'desligado', 'spento', 'выкл.', 'вимк.', 'desactivado'),
+    'cli_ansi_auto': ('zoals het station (AUTO)', 'comme la station (AUTO)', 'jako stanice (AUTO)',
+                      'jak stacja (AUTO)', 'como a estação (AUTO)', 'come la stazione (AUTO)', 'как станция (AUTO)',
+                      'як станція (AUTO)', 'como la estación (AUTO)'),
+    'cli_ansi_session': ('alleen voor deze verbinding', 'pour cette connexion seulement', 'jen pro toto spojení',
+                         'tylko dla tego połączenia', 'só para esta ligação', 'solo per questa connessione',
+                         'только для этого соединения', 'лише для цього з’єднання', 'solo para esta conexión'),
     'cli_sched_usage': ('SCHED [N|H] [n] [soort], SCHED I|T|S|R <nr> - zie HELP SCHED',
                         'SCHED [N|H] [n] [type], SCHED I|T|S|R <nr> - voir HELP SCHED',
                         'SCHED [N|H] [n] [druh], SCHED I|T|S|R <č> - viz HELP SCHED',

@@ -18,6 +18,7 @@ from fnc.str_fnc import get_strTab
 from gui.gui_classes.guiCL_ask import ask_string
 from gui.gui_classes.guiCL_info import info_icon
 from gui.gui_classes.guiCL_scrollframe import ScrollFrame
+from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings import station_text_model as M
 from gui.settings.port_settings.common import show_state
 from gui import fonts
@@ -26,13 +27,19 @@ KIND_KEYS = {'ctx': 'c_text', 'btx': 'q_text', 'itx': 'i_text', 'litx': 'li_text
 
 
 class StationTextTab(ttk.Frame):
-    def __init__(self, master, call: str, text_cfg: dict, load, ports, normal_texts=None):
-        """ load(file name) -> str or None; ports [(port_id, name)]; normal_texts() -> {kind: text} """
+    def __init__(self, master, call: str, text_cfg: dict, load, ports, normal_texts=None, ansi_on=(),
+                 normal_ansi=None):
+        """ load(file name) -> str or None; ports [(port_id, name)]; normal_texts() -> {kind: text};
+        R83-2 D4: ansi_on the stored text keys with the switch 'ANSI' on, normal_ansi() -> the normal tabs' kinds
+        with it on (for the preview) """
         ttk.Frame.__init__(self, master)
         self._lang = POPT_CFG.get_guiCFG_language()
         self._call = call
         self._normal_texts = normal_texts or (lambda: {})
+        self._normal_ansi = normal_ansi or (lambda: ())
         self.form = M.form_from_cfg(text_cfg, load, call)
+        for variant in self.form['variants']:          # the switch 'ANSI' of each variant text (R83-2 D4)
+            variant['ansi'] = {k for k in TEXT_KINDS if f"{variant['name']}.{k}" in set(ansi_on)}
         self._ports = list(ports)
         for port_id in sorted(self.form['ports']):
             if port_id not in [p for p, _ in self._ports]:
@@ -90,6 +97,11 @@ class StationTextTab(ttk.Frame):
                                       values=[self._kind_label(k) for k in TEXT_KINDS])
         self._kind_box.pack(side='left', padx=5)
         self._kind_box.bind('<<ComboboxSelected>>', lambda e: self._select_kind())
+        # R83-2 D4: the switch 'ANSI' of the shown variant text (each variant and kind on its own)
+        self._ansi_var = tk.BooleanVar(self, value=False)
+        self._ansi_check = ttk.Checkbutton(top, text=self._t('stx_ansi_text'), variable=self._ansi_var)
+        self._ansi_check.pack(side='left', padx=(10, 0))
+        Tooltip(self._ansi_check, lambda: self._t('stx_ansi_text_tip'))
         self._editor = tk.Text(right, width=60, height=12, wrap='none', undo=True, font=fonts.mono(right, 12))
         self._editor.grid(row=1, column=0, sticky='nsew', pady=5)
         self._editor_hint = ttk.Label(right, text=self._t('stx_empty_hint'), wraplength=520)
@@ -101,6 +113,11 @@ class StationTextTab(ttk.Frame):
         for variant in self.form['variants']:
             if variant['name'] == self._cur_variant:
                 variant['texts'][self._cur_kind] = self._editor.get('1.0', 'end-1c')
+                on = variant.setdefault('ansi', set())
+                if self._ansi_var.get():
+                    on.add(self._cur_kind)
+                else:
+                    on.discard(self._cur_kind)
 
     def _load_editor(self):
         self._editor.configure(state='normal')
@@ -109,7 +126,11 @@ class StationTextTab(ttk.Frame):
         if variant is None:
             self._editor.insert('1.0', self._t('stx_no_variant'))
             self._editor.configure(state='disabled')
+            self._ansi_var.set(False)
+            self._ansi_check.state(['disabled'])
             return
+        self._ansi_check.state(['!disabled'])
+        self._ansi_var.set(self._cur_kind in variant.get('ansi', ()))
         self._editor.insert('1.0', variant['texts'].get(self._cur_kind, ''))
         self._editor.edit_reset()
 
@@ -414,7 +435,8 @@ class StationTextTab(ttk.Frame):
         labels = [self._kind_label(k) for k in TEXT_KINDS]
         kind = TEXT_KINDS[labels.index(self._prev_kind.get())] if self._prev_kind.get() in labels else 'ctx'
         state = self._prev_state.get() if self._prev_state.get() in M.names(self.form) else ''
-        text, reason = M.preview(self.form, self._call, kind, port_id, now, state, self._normal_texts())
+        text, reason = M.preview(self.form, self._call, kind, port_id, now, state, self._normal_texts(),
+                                 self._normal_ansi())
         word, _sep, variant = reason.partition(':')
         sentence = self._t(f'stx_reason_{word}').format(variant)
         show_state(self._prev_reason, 'off' if word == 'off' else 'up', sentence)
@@ -425,6 +447,11 @@ class StationTextTab(ttk.Frame):
         return text, reason
 
     # ------------------------------------------------------------------ station window
+    def ansi_keys(self, normal=()) -> list:
+        """ R83-2 D4: the text keys with the switch 'ANSI' on - normal (the normal tabs' kinds) and the variants """
+        self._store_editor()
+        return M.ansi_keys(self.form, normal)
+
     def errors(self) -> list:
         self._store_editor()
         self._sync_ports_schedule()

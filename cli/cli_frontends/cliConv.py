@@ -19,6 +19,7 @@ NODE_CMDS_OK = frozenset((
     'PORT', 'LCSTATUS', 'MH', 'LMH', 'AXIP', 'DXLIST', 'CHIST', 'ATR', 'PATH', 'PSTAT', 'BWSTAT', 'CSTAT', 'WX',
     'INFO', 'LINFO', 'NEWS', 'POPT', 'VERSION', 'HELP', '?', 'USER', 'UDB', 'NAME', 'QTH', 'LOC', 'ZIP', 'CITY',
     'LOCATOR', 'WEB', 'EMAIL', 'PRMAIL', 'PERSONAL', 'TEL', 'BIRTHDAY', 'GEB', 'SI', 'LANG', 'UMLAUT', 'ENCODER',
+    'ANSI',         # R83-2 D5: like LANG
     'NODES', 'DEST', 'ROUTES', 'LINKS', 'L3MHEARD', 'TIME', 'STAT', 'CH', 'RTT', 'BELL', 'AMSGS', 'FS', 'MESH',
     'IPROUTE', 'ARP', 'IPADDR', 'IPSTAT',
 ))

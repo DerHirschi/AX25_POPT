@@ -1,0 +1,13 @@
+# Справка CLI PoPT (ansi, ru) - строки <= 79, см. data/help/README.txt
+# AI-generated translation of en/ansi.txt (README.md, Supported languages)
+@short Включить или выключить цвета ANSI для тебя
+@syntax ANSI
+@syntax ANSI <ON|OFF|AUTO>
+@see LANG, ENCODER
+Без параметра ANSI показывает твою настройку и получаешь ли ты ANSI сейчас.
+ON: ты получаешь цвета ANSI. OFF: никаких. AUTO: как настроила станция
+("Слать ANSI") и по твоей программе ({..} с A).
+Сохраняется в твоей записи базы пользователей, у гостя только для этого
+соединения.
+Пример:
+  ANSI OFF

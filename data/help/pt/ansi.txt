@@ -1,0 +1,13 @@
+# Ajuda CLI PoPT (ansi, pt) - linhas <= 79, ver data/help/README.txt
+# AI-generated translation of en/ansi.txt (README.md, Supported languages)
+@short Ligar ou desligar as cores ANSI para ti
+@syntax ANSI
+@syntax ANSI <ON|OFF|AUTO>
+@see LANG, ENCODER
+Sem argumento, ANSI mostra a tua definição e se recebes ANSI agora.
+ON: recebes cores ANSI. OFF: nenhuma. AUTO: como a estação definiu
+("Enviar ANSI") e conforme o teu programa ({..} com A).
+Fica guardado na tua entrada da base de utilizadores, como convidado só
+para esta ligação.
+Exemplo:
+  ANSI OFF

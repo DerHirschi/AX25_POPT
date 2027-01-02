@@ -1,0 +1,13 @@
+# Aiuto CLI PoPT (ansi, it) - righe <= 79, vedi data/help/README.txt
+# AI-generated translation of en/ansi.txt (README.md, Supported languages)
+@short Attivare o spegnere i colori ANSI verso di te
+@syntax ANSI
+@syntax ANSI <ON|OFF|AUTO>
+@see LANG, ENCODER
+Senza argomento ANSI mostra la tua impostazione e se ricevi ANSI adesso.
+ON: ricevi i colori ANSI. OFF: nessuno. AUTO: come ha impostato la
+stazione ("Invia ANSI") e secondo il tuo programma ({..} con A).
+Viene salvato nella tua voce del database utenti, come ospite solo per
+questa connessione.
+Esempio:
+  ANSI OFF

@@ -138,7 +138,20 @@ changes when the peer's `{…}` arrives after the C text):
 |---|---|
 | `yes` | always |
 | `no` | never |
-| `auto` (default) | its `{…}` of this connection has `A` from a PoPT name (§2.1); before that line came: the `software_str` last stored in the user DB for this call has it; neither: no |
+| `auto` (default) | the own station sends ANSI (below) and its `{…}` of this connection has `A` from a PoPT name (§2.1); before that line came: the `software_str` last stored in the user DB for this call has it; neither: no |
+
+Own station (R83-2 D5, user 02.01.): each own station has the switch "Send ANSI" (Settings > Station, the row
+above the text tabs; station config key `stat_parm_ansi`, bool, factory and missing = off). It decides only for
+`auto`: on = as the table, off = no ANSI. The station is the one the connection runs over (its `my_call`); a call
+without an own station entry (the borrowed config of a node or digi call, the L4 default) counts as off. The `A`
+in the own `{…}` stays always: it tells that PoPT can show ANSI, not that it sends it.
+
+The peer itself sets its user DB `ansi` with the command `ANSI` (like `LANG`): `ANSI` shows the value and what
+applies now, `ANSI ON` = `yes`, `ANSI OFF` = `no`, `ANSI AUTO` = `auto` (as the own station). A guest with a
+claimed call (U3) and a call without entry set it for this connection only (`fnc/ansi_strip.ANSI_SESSION_KEY`,
+read first by the filter). Rights like `LANG`: the default lists and `guest`, stored levels by
+`CLI_RIGHTS_MIGRATION` v26 (basic, extended) and v27 (guest, an enumerated admin). The sysop sets it in the user
+DB window: "station" (`auto`), "on", "off".
 
 A peer that does not show ANSI gets the text without ESC sequences:
 
@@ -165,15 +178,21 @@ A peer that does not show ANSI gets the text without ESC sequences:
   ` *** ANSI removed: <call> shows no ANSI` (once per connection, not per line).
 
 A foreign station (TNN, BPQ, FBB, LinPac …) sends no `A`: with `auto` it gets no ANSI; the sysop sets `yes` in
-its user DB entry if it shows ANSI.
+its user DB entry if it shows ANSI (or its user types `ANSI ON`).
 
 ESC written in a station text (R83-2 D4, `fnc/ansi_notation.py`): in the files of the station texts (C, bye,
-info, long info, news text and their variants, the unknown-command text `.utx`) and in the user DB C text of a
-station, the notations `\033[`, `\x1b[` / `\x1B[` and `\e[` - backslash and letters, as an editor keeps them -
-go out as `ESC [`. Only before `[` (CSI), so a path like `C:\etc` stays; a real ESC stays; the stored text is
-not changed (the CLI converts what it loads, `cliMain.load_fm_file`). The filter above runs afterwards, so a
-peer without ANSI gets the whole sequence removed as with a real ESC. The preview of the station text tab shows
-the same text, a real ESC as `␛`.
+info, long info, news text and their variants, the unknown-command text `.utx`) the notations `\033[`, `\x1b[` /
+`\x1B[` and `\e[` - backslash and letters, as an editor keeps them - go out as `ESC [`, but only for a text whose
+switch "ANSI" is on (user 02.01., ASCII art must never break). Each text has its switch in Settings > Station,
+in the row of its byte counter; each text of each variant has its own beside the kind. Stored in the station
+config as the list `stat_parm_ansi_texts` of text keys - the file name without `<Call>.`: `ctx`, `btx`, `itx`,
+`litx`, `atx`, `utx`, `<variant>.<kind>` (`cfg/station_text_cfg.ANSI_TEXTS_KEY`); missing or not listed = off,
+the text goes out byte for byte as before. The user DB C text of a station has no switch and stays literal.
+Only before `[` (CSI), so a path like `C:\etc` stays; a real ESC stays; the stored text is not changed (the CLI
+converts what it loads, `cliMain.load_fm_file`). The filter above runs afterwards, so a peer without ANSI gets
+the whole sequence removed as with a real ESC. The preview of the station text tab shows the same text, with
+the switches of the form, a real ESC as `␛`. Pipe texts (`pipe_parm_c_text`) go over a pipe, which the filter
+never touches: they stay literal and have no switch.
 
 ## 3. Procedures
 
