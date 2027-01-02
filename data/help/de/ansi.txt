@@ -8,5 +8,8 @@ ON: du bekommst ANSI-Farben. OFF: keine. AUTO: wie die Station es
 eingestellt hat ("ANSI senden") und nach deinem Programm ({..} mit A).
 Gespeichert wird es in deinem Eintrag der User-DB, als Gast nur für
 diese Verbindung.
+ANSI ON gilt erst nur zur Probe: farbige Zeile, Hinweis, Frage.
+Nur J oder Y behält es; jede andere Eingabe (sie läuft nicht als Befehl),
+keine Antwort oder Trennen stellt den Wert davor wieder her.
 Beispiel:
   ANSI OFF

@@ -153,6 +153,14 @@ read first by the filter). Rights like `LANG`: the default lists and `guest`, st
 `CLI_RIGHTS_MIGRATION` v26 (basic, extended) and v27 (guest, an enumerated admin). The sysop sets it in the user
 DB window: "station" (`auto`), "on", "off".
 
+`ANSI ON` is a try first (user 02.01., KOORDINATION>CORE-379/380): the value `yes` holds at once for this
+connection only (the session value, the filter follows it), then a short line in colour, the hint without ANSI
+(`cli_ansi_hint`: ESC[ visible = no ANSI) and the question (`cli_ansi_question`). The next input decides and never
+runs as a command: `J` or `Y` (any case) stores `yes` (`set_cli_ansi`, a guest for the session), anything else
+brings the value before back. No answer within `cliMain.ANSI_PROBE_S` (120 s) or a disconnect: back, nothing
+stored. In the converse the answer to `!ANSI ON` never goes into the channel. `ANSI OFF` / `ANSI AUTO` work at
+once, without a probe.
+
 A peer that does not show ANSI gets the text without ESC sequences:
 
 - removed: CSI `ESC [` parameters … final byte (colours, cursor), OSC `ESC ]` … BEL or `ESC \`, the other

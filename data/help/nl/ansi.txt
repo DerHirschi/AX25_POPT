@@ -9,5 +9,8 @@ ON: je krijgt ANSI-kleuren. OFF: geen. AUTO: zoals het station het heeft
 ingesteld ("ANSI verzenden") en volgens je programma ({..} met A).
 Het wordt opgeslagen in je item van de gebruikersdatabase, als gast
 alleen voor deze verbinding.
+ANSI ON geldt eerst alleen als test: gekleurde regel, hint, vraag.
+Alleen J of Y houdt het; elke andere invoer (die niet als opdracht loopt),
+geen antwoord of verbreken zet de vorige waarde terug.
 Voorbeeld:
   ANSI OFF

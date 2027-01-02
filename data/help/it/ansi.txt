@@ -9,5 +9,8 @@ ON: ricevi i colori ANSI. OFF: nessuno. AUTO: come ha impostato la
 stazione ("Invia ANSI") e secondo il tuo programma ({..} con A).
 Viene salvato nella tua voce del database utenti, come ospite solo per
 questa connessione.
+ANSI ON vale prima solo come prova: riga a colori, suggerimento, domanda.
+Solo J o Y lo tiene; ogni altro input (non eseguito come comando),
+nessuna risposta o la disconnessione riporta il valore di prima.
 Esempio:
   ANSI OFF

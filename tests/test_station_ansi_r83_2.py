@@ -118,6 +118,8 @@ class TestCommand(unittest.TestCase):
     def test_on_off_auto_stored(self):
         for arg, want in ((b'OFF', 'no'), (b'on', 'yes'), (b'AUTO', 'auto')):
             out = self.run_line(b'ANSI ' + arg)
+            if arg == b'on':
+                out = self.run_line(b'j')                   # ON is kept only with J / Y (CORE-380)
             self.assertEqual(self.ue.ansi, want, out)
             self.assertNotIn('connection only', out)
         self.assertNotIn(an.ANSI_SESSION_KEY, self.conn.__dict__)
@@ -129,6 +131,108 @@ class TestCommand(unittest.TestCase):
         self.assertEqual(self.ue.ansi, 'no')
         self.ue.ansi = 'yes'
         self.assertIn('ANSI to you: on - now: on', self.run_line(b'ANSI'))
+
+    # CORE-380 (user 02.01.): ANSI ON only for a try - probe in colour, question without ANSI, J / Y keeps it
+    def on(self):
+        self.conn.__dict__['_stat_cfg'] = {an.STAT_ANSI_KEY: False}
+        self.ue.ansi = 'no'
+        self.assertFalse(an.conn_shows_ansi(self.conn))
+        return self.run_line(b'ANSI ON')
+
+    def test_on_probe_then_question_without_ansi(self):
+        out = self.on()
+        probe = out.index('\x1b[1;32mANSI test: green bold\x1b[0m')
+        hint = out.index('Do you see characters like ESC[ or [1;32m now? Then your terminal has no ANSI.')
+        question = out.index('Keep it with J or Y - any other input switches ANSI off again.')
+        self.assertLess(probe, hint)                                # probe, hint, question (CORE-379 + 380)
+        self.assertLess(hint, question)
+        self.assertNotIn('\x1b', out[hint:])
+        self.assertEqual(out.count('\x1b'), 2)
+        self.assertNotIn('\x1b', out[question:])
+        self.assertEqual(self.ue.ansi, 'no')                       # nothing stored yet
+        self.assertTrue(an.conn_shows_ansi(self.conn))              # the filter follows the value on try
+        self.assertEqual(an.conn_text_out(self.conn, TXT), TXT)
+
+    def test_j_and_y_store(self):
+        for answer in (b'J', b'y', b' Y '):
+            self.on()
+            out = self.run_line(answer)
+            self.assertIn('ANSI to you: on - stored.', out)
+            self.assertEqual(self.ue.ansi, 'yes', answer)
+            self.assertNotIn(an.ANSI_SESSION_KEY, self.conn.__dict__)
+            self.assertFalse(self.c.ansi_probe_open())
+            self.assertTrue(an.conn_shows_ansi(self.conn))
+
+    def test_other_input_goes_back_and_never_runs(self):
+        for answer in (b'N', b'', b'JA', b'ANSI OFF', b'MH', b'BYE'):
+            self.on()
+            out = self.run_line(answer)
+            self.assertIn('ANSI back as before, nothing stored.', out, answer)
+            self.assertEqual(self.ue.ansi, 'no', answer)
+            self.assertNotIn(an.ANSI_SESSION_KEY, self.conn.__dict__)
+            self.assertFalse(an.conn_shows_ansi(self.conn))
+            self.assertNotIn('ANSI to you:', out)                   # ANSI OFF did not run
+            self.assertNotEqual(self.c._crone_state_index, 100)    # BYE did not run
+            self.assertEqual(self.run_line(b'ANSI').count('ANSI to you: off'), 1)   # the next line runs again
+
+    def test_no_answer_and_disconnect_store_nothing(self):
+        self.on()
+        self.c._ansi_probe_cron()                                   # within ANSI_PROBE_S: still open
+        self.assertTrue(self.c.ansi_probe_open())
+        before, _t0 = self.conn.__dict__['_ansi_probe']
+        self.conn.__dict__['_ansi_probe'] = (before, _t0 - 10 ** 4)
+        self.sent.clear()
+        self.c._ansi_probe_cron()
+        self.assertIn('ANSI back as before', b''.join(self.sent).decode())
+        self.assertFalse(an.conn_shows_ansi(self.conn))
+        self.on()                                                   # a disconnect: the connection goes, the entry
+        self.assertEqual(self.ue.ansi, 'no')                        # was never written
+
+    def test_guest_keeps_for_the_session(self):
+        self.c.call_unproven = lambda: True
+        self.conn.__dict__[an.ANSI_SESSION_KEY] = 'no'
+        self.on()
+        out = self.run_line(b'n')
+        self.assertEqual(self.conn.__dict__[an.ANSI_SESSION_KEY], 'no')     # the guest's value before
+        self.run_line(b'ANSI ON')
+        out = self.run_line(b'y')
+        self.assertIn('for this connection only', out)
+        self.assertEqual(self.conn.__dict__[an.ANSI_SESSION_KEY], 'yes')
+        self.assertEqual(self.ue.ansi, 'no')
+
+    def test_converse_answer_never_into_the_channel(self):
+        from unittest import mock
+        from cli.cli_frontends.cliConv import ConverseCLI
+        cv = ConverseCLI.__new__(ConverseCLI)
+        cv.__dict__.update(_left=False, _raw_input=b'j\r', _connection=SimpleNamespace(), _line_buf=b'')
+        cv._connection.cli = cv
+        cv._prev_cli = mock.MagicMock()
+        cv._prev_cli.ansi_probe_line.return_value = True
+        cv._get_lines = lambda raw: [b'j']
+        cv._engine_cmd = mock.MagicMock()
+        cv._s1()
+        cv._prev_cli.ansi_probe_line.assert_called_once_with(b'j')
+        cv._engine_cmd.assert_not_called()
+
+    def test_no_probe_without_on(self):
+        for line in (b'ANSI OFF', b'ANSI AUTO', b'ANSI', b'ANSI MAYBE'):
+            self.ue.ansi = 'yes' if line == b'ANSI' else 'auto'
+            out = self.run_line(line)
+            self.assertNotIn('\x1b', out, line)
+            self.assertNotIn('ANSI test', out, line)
+            self.assertFalse(self.c.ansi_probe_open())
+
+    def test_texts_in_every_language(self):
+        from fnc.str_fnc import get_strTab
+        for lang in range(11):
+            texts = [get_strTab(k, lang) for k in ('cli_ansi_question', 'cli_ansi_probe', 'cli_ansi_kept',
+                                                   'cli_ansi_back', 'cli_ansi_hint')]
+            self.assertIn('J', texts[0], lang)
+            self.assertIn('Y', texts[0], lang)
+            self.assertIn('ESC[', texts[4], lang)
+            self.assertNotIn('\x1b', ''.join(texts), lang)
+        for key in ('cli_ansi_question', 'cli_ansi_probe', 'cli_ansi_hint'):
+            self.assertEqual(len({get_strTab(key, lang) for lang in range(11)}), 11, key)
 
     def test_bad_argument_gives_the_usage(self):
         out = self.run_line(b'ANSI MAYBE')

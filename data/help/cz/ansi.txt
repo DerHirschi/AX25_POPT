@@ -9,5 +9,8 @@ ON: dostáváš barvy ANSI. OFF: žádné. AUTO: podle nastavení stanice
 ("Posílat ANSI") a podle tvého programu ({..} s A).
 Ukládá se do tvého záznamu v databázi uživatelů, jako host jen pro toto
 spojení.
+ANSI ON platí nejdřív jen na zkoušku: barevný řádek, nápověda, otázka.
+Jen J nebo Y to ponechá; jakýkoli jiný vstup (nespustí se jako příkaz),
+žádná odpověď nebo odpojení vrátí předchozí hodnotu.
 Příklad:
   ANSI OFF

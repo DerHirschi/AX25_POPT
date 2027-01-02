@@ -194,6 +194,9 @@ class ConverseCLI(DefaultCLI):
                 # /quit switched back to the previous CLI: the rest of the frame belongs to it
                 self._connection.cli.cli_exec(b'\r'.join(lines[i:]) + b'\r')
                 break
+            prev = self._prev_cli
+            if prev is not None and prev.ansi_probe_line(line) is True:
+                continue            # R83-2 D5: the answer to !ANSI ON - never into the channel, never a command
             if line.startswith(NODE_PREFIX):
                 self._node_line(line[len(NODE_PREFIX):])
             else:

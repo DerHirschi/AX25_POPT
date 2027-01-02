@@ -5,6 +5,7 @@ from fnc.ansi_strip import ANSI_SESSION_KEY, conn_shows_ansi
 from fnc.str_fnc import find_decoding
 
 # command ANSI (R83-2 D5): argument -> user DB 'ansi' (UserDB/userdb_fields.ANSI_MODES)
+ANSI_PROBE_ON, ANSI_PROBE_OFF = '\x1b[1;32m', '\x1b[0m'      # the probe after ANSI ON: green, bold
 ANSI_ARGS = {'ON': 'yes', 'OFF': 'no', 'AUTO': 'auto'}
 _ANSI_WORDS = {'yes': 'cli_ansi_on', 'no': 'cli_ansi_off', 'auto': 'cli_ansi_auto'}
 
@@ -53,6 +54,13 @@ class CliCmdCliCFG(CliModulBase):
             mode = ANSI_ARGS.get(str(self._parameter[0]).strip().upper())
             if mode is None:
                 return f'\r # {self._getTabStr_CLI("cli_ansi_cmd")}\r'
+            if mode == 'yes':
+                # R83-2 D5 (user 02.01., KOORDINATION>CORE-379/380): only for a try - the probe in colour, the hint
+                # and the question without ANSI; the next input decides (cliMain.ansi_probe_line)
+                self._cliMain.start_ansi_probe()
+                return (f'\r # {ANSI_PROBE_ON}{self._getTabStr_CLI("cli_ansi_probe")}{ANSI_PROBE_OFF}'
+                        f'\r # {self._getTabStr_CLI("cli_ansi_hint")}'
+                        f'\r # {self._getTabStr_CLI("cli_ansi_question")}\r')
             self._cliMain.set_cli_ansi(mode)
         mode = self._cliMain.cli_ansi
         now = 'yes' if conn_shows_ansi(self._connection) else 'no'

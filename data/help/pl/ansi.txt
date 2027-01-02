@@ -9,5 +9,8 @@ ON: dostajesz kolory ANSI. OFF: żadnych. AUTO: jak ustawiła stacja
 ("Wysyłaj ANSI") i według twojego programu ({..} z A).
 Zapisuje się w twoim wpisie bazy użytkowników, jako gość tylko dla tego
 połączenia.
+ANSI ON najpierw działa tylko na próbę: kolorowy wiersz, wskazówka, pytanie.
+Tylko J lub Y to zachowuje; każde inne wejście (nie jest poleceniem),
+brak odpowiedzi lub rozłączenie przywraca poprzednią wartość.
 Przykład:
   ANSI OFF
