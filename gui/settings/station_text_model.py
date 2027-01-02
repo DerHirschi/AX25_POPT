@@ -27,7 +27,7 @@ from cfg.station_text_cfg import (AFK_MIN_DEFAULT, AFK_MIN_RANGE, MAX_VARIANTS, 
                                   TEXT_KINDS, ansi_text_key, normalize_station_text_cfg, valid_variant)
 import cli.station_text_rules as station_texts     # pure rules, no runtime state (R61)
 from fnc.ansi_notation import ansi_notation_to_esc
-from automation.sensors import replace_vars
+from fnc.text_vars import replace_vars   # the CLI's '$name' pass (pure; not the sensor store)
 from cfg.constant import VER
 
 PREVIEW_ESC = '\u241b'       # R83-2 D4: an ESC in the preview (the text widget shows no ANSI)
