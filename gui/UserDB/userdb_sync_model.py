@@ -193,7 +193,9 @@ class SyncModel:
             # the partner said when (NAK rate w=): its brake holds also after a delta went through (U2)
             peer_at = time.strftime('%H:%M', time.localtime(peer_full))
         if error and not (error == 'nak:rate' and peer_at):
-            parts.append(self.error_text(error))
+            text = self.error_text(error)
+            if text != self.message or self.message_ok:
+                parts.append(text)      # R83-2 D3: not twice - the status line shows it already (red)
         if peer_at:
             parts.append(self._tr('sync_win_peer_full').format(peer_at))
         if next_full:

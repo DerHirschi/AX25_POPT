@@ -111,6 +111,19 @@ class TestWindowCause(Env):
         self.assertIs(self.hs.link_state(BOX)['login'], True)
 
 
+class TestHeadNotTwice(unittest.TestCase):
+    def test_head_leaves_out_what_the_status_line_shows(self):
+        from gui.UserDB.userdb_sync_model import SyncModel
+        m = SyncModel(SimpleNamespace(query=lambda *a, **k: None, call=lambda *a, **k: 0), BOX, _de)
+        m.link = {'partner': BOX, 'link': True, 'error': 'nak:not-partner', 'own': AT_LINK, 'login': False}
+        text = m.error_text('nak:not-partner')
+        self.assertIn(text, m.header())                         # no message: the head names the error
+        m._say(text, ok=False)
+        self.assertNotIn(text, m.header())                      # the status line shows it (red)
+        m._say('anders', ok=True)
+        self.assertIn(text, m.header())
+
+
 class TestHubLogin(Env):
     def test_unknown_without_link(self):
         self.assertIsNone(self.hs.link_state(BOX)['login'])

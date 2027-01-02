@@ -20,7 +20,7 @@ from gui.guiToplevelBase import PoPTToplevel
 from gui.guiMain.ui_access import core_query, core_call_result, core_call_reveal, remote
 
 MANAGER_ATTR = 'userdb_sync_win'
-SIZE = (920, 560)               # fits 1280x720 (tests/test_userdb_sync_window)
+SIZE = (980, 600)               # fits 1280x720 (tests/test_userdb_sync_window); R83-2: +10 % fonts
 LIST_WIDTH = {'call': 100, 'on': 50, 'cap': 50, 'key': 120, 'link': 60, 'state': 120, 'fetch': 115,
               'offer': 115, 'reviews': 70}
 COL_WIDTH = {'sel': 34, 'call': 100, 'field': 110, 'value': 220, 'old': 200, 'src': 60, 'action': 120}
@@ -47,7 +47,8 @@ class UserDBSyncWindow(PoPTToplevel):
         self._port = port if port is not None else facade_port(root_win)
         tr = self._getTabStr
         self._list = None
-        self._status = ttk.Label(self, anchor='w')
+        # R83-2 D3: long refusal texts wrap instead of widening the window
+        self._status = ttk.Label(self, anchor='w', justify='left', wraplength=SIZE[0] - 30)
         self._status.pack(side='bottom', fill='x', padx=10, pady=(0, 8))
         self._pv = pv = ttk.Frame(self)             # one partner (navigation, no tab bar: Koordination 25.12.)
         self._lv = ttk.Frame(self)                  # the partner list
