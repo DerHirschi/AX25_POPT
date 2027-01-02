@@ -109,6 +109,11 @@ class TestRightLists(unittest.TestCase):
             if len(entry) > 3:                      # optional levels (Audit T1: guest)
                 self.assertTrue(entry[3] and not isinstance(entry[3], str), entry)
             self.assertIn(key, ('no_login', 'with_login'))
+            if key == 'with_login' and entry[0] == 24:
+                # R83-2 D2: function rights for an enumerated 'admin' (PRP / CLI function rights), no commands
+                from prp.prp_const import PRP_FNC_TAB
+                self.assertLessEqual(set(cmds), set(PRP_FNC_TAB) | set(K.CLI_FUNCTION_RIGHTS))
+                continue
             self.assertLessEqual(set(cmds), known)
             if key == 'no_login':
                 self.assertLessEqual(set(cmds), set(K.CLI_DEF_CMD_ALL))

@@ -495,7 +495,9 @@ class Main_CFG:
         append-only. The optional 4th element names the levels (default basic and extended; T1, CLI>CONFIG-13:
         ('guest',)); a level missing in the stored table is not created. Each version is applied once (key 'cli_rights'): only missing commands are
         added, so a command the sysop removed later stays removed. The routing and security
-        migrations above stay as they are. """
+        migrations above stay as they are.
+        R83-2 D2: a list with 'all' gets nothing (it has everything already: 'all' after the login, the 'basic'
+        list without). The versions in CLI_RIGHTS_NOTICE tell the sysop what was added (log + cfg notice). """
         from cli import cli_const
         table = getattr(cli_const, 'CLI_RIGHTS_MIGRATION', ())
         try:
@@ -514,12 +516,31 @@ class Main_CFG:
                 continue
             cmds = [str(cmd) for cmd in cmds]
             levels = [level for level in levels if level in ('basic', 'extended') or level in self.right_level_tab]
+            levels = [level for level in levels if not self._level_has_all(level, key)]
             for level in levels:
+                added = self._missing_in_level(level, key, cmds)
                 self.merge_into_right_level_tab(level, key, cmds)
+                if added and version in getattr(cli_const, 'CLI_RIGHTS_NOTICE', ()):
+                    logger.warning(f"Main CFG: rights v{version}: level '{level}' had a list of its own without "
+                                   f"{', '.join(added)} (made later) - added ({key})")
+                    cfg_notices.add('cfg_note_rights_added', level, ', '.join(added))
             logger.info(f"Main CFG: CLI rights v{version}: {', '.join(cmds)} added to the levels "
                         f"{', '.join(levels) or '(none stored)'} ({key})")
             done = version
         self._config['cli_rights'] = done
+
+    def _level_has_all(self, level: str, key: str) -> bool:
+        """ R83-2 D2: the stored list of the level holds 'all' (then nothing is added to it) """
+        rights = self.right_level_tab.get(level)
+        items = rights.get(key) if isinstance(rights, dict) else None
+        return isinstance(items, list) and 'all' in items
+
+    def _missing_in_level(self, level: str, key: str, items) -> list:
+        """ the items the stored list of the level does not hold yet (a missing list: all of them) """
+        rights = self.right_level_tab.get(level)
+        have = rights.get(key) if isinstance(rights, dict) else None
+        have = have if isinstance(have, list) else []
+        return [item for item in items if item not in have]
 
     def _normalize_routing_cfg(self):
         """ Routing config schema v2 (incl. migration of the old WIP 'netrom' block) """
