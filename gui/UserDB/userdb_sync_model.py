@@ -203,7 +203,9 @@ class SyncModel:
     def error_text(self, code: str) -> str:
         """ the hub's link error (timeout, signature, nak:<why>, ...) as a sentence; unknown ones as they are.
             R83-1 B8: the facade cuts the error to 20 characters (ERROR_MAX) - 'nak:not-partner:unsigned' comes
-            as 'nak:not-partner:unsi': any start of ':unsigned' counts; not-partner names the own call at the link """
+            as 'nak:not-partner:unsi': any start of ':unsigned' counts; not-partner names the own call at the link.
+            R83-2 D3: not-partner also means 'no login or no right userdb_sync there' (spec 5): without our login
+            there (link 'login' False) that is said, else the text names partner and right """
         parts = code.split(':')
         unsigned = False
         if code.startswith('nak:') and len(parts) >= 3:
@@ -214,7 +216,11 @@ class SyncModel:
         why = code.split(':', 1)[-1] if code.startswith('nak:') else code
         key = 'sync_win_err_' + why.replace('-', '_')
         own = str(self.link.get('own') or '') if isinstance(self.link, Mapping) else ''
-        if why == 'not-partner' and own:
+        login = self.link.get('login') if isinstance(self.link, Mapping) else None
+        if why == 'not-partner' and own and login is False:
+            # R83-2 D3: we are not logged in there - the partner takes our fetch and offer only with the login
+            text = self._tr('sync_win_err_not_logged_in').format(own)
+        elif why == 'not-partner' and own:
             text = self._tr('sync_win_err_not_partner_own').format(own)
         else:
             text = self._tr(key)

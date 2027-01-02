@@ -1870,18 +1870,40 @@ STR_TABLE_USERDB = {
         'інший бік не знає нас як партнера (або немає входу PRP із правом)',
         'el otro lado no nos conoce como socio (o falta el login PRP con el derecho)',
     ),
-    'sync_win_err_not_partner_own': (        # R83-1 B8: with the own call at the link
-        'Gegenstation kennt dich nicht als Partner (dein Call am Link: {})',
-        'the other station does not know you as partner (your call at the link: {})',
-        'het tegenstation kent je niet als partner (je call op de link: {})',
-        "la station distante ne te connaît pas comme partenaire (ton indicatif sur le link : {})",
-        'protistanice tě nezná jako partnera (tvá značka na linku: {})',
-        'stacja po drugiej stronie nie zna cię jako partnera (twój znak na linku: {})',
-        'a estação remota não te conhece como parceiro (o teu indicativo no link: {})',
-        "la stazione remota non ti conosce come partner (il tuo nominativo sul link: {})",
-        'удалённая станция не знает тебя как партнёра (твой позывной на линке: {})',
-        'віддалена станція не знає тебе як партнера (твій позивний на лінку: {})',
-        'la estación remota no te conoce como socio (tu indicativo en el link: {})',
+    'sync_win_err_not_partner_own': (        # R83-1 B8: with the own call at the link; R83-2 D3: or the right
+        'Gegenstation kennt dich nicht als Partner oder dir fehlt dort das Recht userdb_sync (dein Call am Link: {})',
+        'the other station does not know you as partner or you lack the right userdb_sync there '
+        '(your call at the link: {})',
+        'het tegenstation kent je niet als partner of je mist daar het recht userdb_sync (je call op de link: {})',
+        "la station distante ne te connaît pas comme partenaire ou il te manque le droit userdb_sync "
+        "(ton indicatif sur le link : {})",
+        'protistanice tě nezná jako partnera nebo ti tam chybí právo userdb_sync (tvá značka na linku: {})',
+        'stacja po drugiej stronie nie zna cię jako partnera lub brak ci tam prawa userdb_sync '
+        '(twój znak na linku: {})',
+        'a estação remota não te conhece como parceiro ou falta-te lá o direito userdb_sync '
+        '(o teu indicativo no link: {})',
+        "la stazione remota non ti conosce come partner o ti manca lì il diritto userdb_sync "
+        "(il tuo nominativo sul link: {})",
+        'удалённая станция не знает тебя как партнёра или у тебя там нет права userdb_sync '
+        '(твой позывной на линке: {})',
+        'віддалена станція не знає тебе як партнера або в тебе там немає права userdb_sync '
+        '(твій позивний на лінку: {})',
+        'la estación remota no te conoce como socio o te falta allí el derecho userdb_sync '
+        '(tu indicativo en el link: {})',
+    ),
+    'sync_win_err_not_logged_in': (          # R83-2 D3: NAK not-partner while we are not logged in there
+        'kein PRP-Login bei der Gegenstation – Abruf und Angebot brauchen ihn (dein Call am Link: {})',
+        'no PRP login at the other station – fetch and offer need it (your call at the link: {})',
+        'geen PRP-login bij het tegenstation – ophalen en aanbieden hebben hem nodig (je call op de link: {})',
+        "pas de login PRP sur la station distante – la récupération et l'offre en ont besoin "
+        "(ton indicatif sur le link : {})",
+        'chybí PRP login u protistanice – stažení i nabídka ho potřebují (tvá značka na linku: {})',
+        'brak logowania PRP w stacji po drugiej stronie – pobieranie i oferta go wymagają (twój znak na linku: {})',
+        'sem login PRP na estação remota – a obtenção e a oferta precisam dele (o teu indicativo no link: {})',
+        "nessun login PRP sulla stazione remota – recupero e offerta ne hanno bisogno (il tuo nominativo sul link: {})",
+        'нет входа PRP на удалённой станции – он нужен для запроса и предложения (твой позывной на линке: {})',
+        'немає входу PRP на віддаленій станції – він потрібен для запиту й пропозиції (твій позивний на лінку: {})',
+        'sin login PRP en la estación remota – la obtención y la oferta lo necesitan (tu indicativo en el link: {})',
     ),
     'sync_win_err_stale': (
         'Uhrzeit weicht mehr als einen Tag ab – Uhren prüfen',

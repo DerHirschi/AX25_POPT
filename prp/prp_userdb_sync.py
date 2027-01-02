@@ -138,11 +138,32 @@ class PRPUserDBSync:
 
     def _peer_right(self) -> bool:
         try:
-            return self._prp_root.prp_rights.is_function_allowed(self._partner(), PRP_FNC_USERDB_SYNC) is True
+            allowed = self._prp_root.prp_rights.is_function_allowed(self._partner(), PRP_FNC_USERDB_SYNC) is True
         except Exception as ex:     # fail closed (B-0318)
             log_throttled(logger, logging.WARNING, ('prp_uds_right', type(ex).__name__),
                           f"PRP [{self._uid()}]: right {PRP_FNC_USERDB_SYNC} unreadable, refused: {ex!r}")
             return False
+        if not allowed:
+            self._log_right_refused()
+        return allowed
+
+    def _log_right_refused(self):
+        """ R83-2 D2: why the logged in partner has no right userdb_sync here - the call checked (the call at the
+            link), its level and where it comes from (own entry, base call, default), the login. No secret. """
+        call = self._partner()
+        try:
+            rights = self._prp_root.prp_rights
+            level, custom = rights._get_user_level(call)
+            base, entry = rights._rights_entries(call)
+            source = 'own entry' if entry is not None and entry is not base and getattr(entry, 'rights', None) \
+                else ('base call' if getattr(base, 'rights', None) else 'default level')
+            auth = self._prp_root.prp_auth.is_authenticated(call) is True
+            why = f"level {'custom' if custom else level} ({source}), PRP login {'yes' if auth else 'no'}"
+        except Exception as ex:     # the refusal stands; only the reason is not known
+            why = f"reason unreadable ({type(ex).__name__})"
+        log_throttled(logger, logging.WARNING, ('prp_uds_right_refused', self._uid()),
+                      f"PRP [{self._uid()}]: user DB sync refused for {call}: "
+                      f"right {PRP_FNC_USERDB_SYNC} missing - {why}")
 
     def link_ok(self) -> bool:
         """ OPT 29 may run on this link now: peer version and a PRP login in either direction """
@@ -241,6 +262,7 @@ class PRPUserDBSync:
             elif self._linked and (not up or self._linked != self._partner()):
                 self._set_link(False)
             if self._linked:
+                self._tell_login()
                 now = self._clock()
                 if now - self._last_tick >= HUB_TICK_S:
                     self._last_tick = now
@@ -251,6 +273,13 @@ class PRPUserDBSync:
         except Exception as ex:     # never stop the PRP tasker
             log_throttled(logger, logging.WARNING, ('prp_uds_task', self._uid()),
                           f"PRP [{self._uid()}]: user DB sync task failed: {ex!r}")
+
+    def _tell_login(self):
+        """ R83-2 D3: the hub learns whether we are logged in at the partner (the window's not-partner text) """
+        hub = self._hub()
+        tell = getattr(hub, 'set_login', None)
+        if callable(tell):
+            tell(self._linked, self._we_logged_in())
 
     def close(self):
         """ link closed or logout: nothing half received is applied (hub.link_down). Never raises. """

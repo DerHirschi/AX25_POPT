@@ -97,6 +97,7 @@ class _Link:
         self.z3 = False                 # the partner knows z=3 (PRP handshake, spec 2.4); off after NAK dictionary
         self.z3_full_prev = None        # (last_served_full before, monotonic when) of our last full z=3 answer (Z1)
         self.last_error = ''
+        self.login_there = None         # R83-2 D3: our PRP login at the partner (None = not told, no PRP link)
 
 
 class SyncHub:
@@ -273,6 +274,7 @@ class SyncHub:
             link = self._link(partner)
             if send is None:
                 link.send, link.own_call, link.z3, link.z3_full_prev = None, '', False, None
+                link.login_there = None
                 link.dict_nak = None    # a new link negotiates z=3 anew: its NAK throttle starts anew (TW-193)
                 self._abort(link, 'link')
                 link.offer_collector.reset()
@@ -288,6 +290,18 @@ class SyncHub:
 
     def link_down(self, partner):
         self.set_link(partner, None)
+
+    def set_login(self, partner, logged_in: bool):
+        """ R83-2 D3: the transport tells whether we are logged in at the partner (PRP remote login_ok) - the
+            partner takes our fetch and offer only then; with it the window tells 'not logged in there' from 'no
+            partner or no right there' (both come as NAK not-partner, no new reason on the wire). Link up only. """
+        partner = self._norm(partner)
+        if not partner:
+            return
+        with self._lock:
+            link = self._links.get(partner)
+            if link is not None and link.send is not None:
+                link.login_there = logged_in is True
 
     def has_link(self, partner) -> bool:
         partner = self._norm(partner)
@@ -731,9 +745,11 @@ class SyncHub:
         with self._lock:
             link = self._links.get(partner)
             if link is None:
-                return {'state': IDLE, 'link': False, 'error': '', 'own': '', 'next_full': 0, 'peer_full': 0}
+                return {'state': IDLE, 'link': False, 'error': '', 'own': '', 'next_full': 0, 'peer_full': 0,
+                        'login': None}
             wait = link.last_full + FULL_EVERY_S - self._clock()
             return {'state': link.state, 'link': bool(link.send and link.own_call), 'error': link.last_error,
                     'own': link.own_call if link.send else '',     # R83-1 B8: the own call at the link (text)
                     'next_full': int(link.last_full + FULL_EVERY_S) if 0 < wait <= FULL_EVERY_S else 0,
-                    'peer_full': int(link.peer_full) if link.peer_full > self._clock() else 0}
+                    'peer_full': int(link.peer_full) if link.peer_full > self._clock() else 0,
+                    'login': link.login_there if link.send else None}     # R83-2 D3: our login at the partner
