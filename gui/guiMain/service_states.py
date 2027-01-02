@@ -242,6 +242,15 @@ def rgui_level(rg: dict) -> str:
     return 'busy' if rg.get('n') else 'on'
 
 
+def pre_note_wanted(local: bool, rg) -> bool:
+    """ R83-1 C16 (user 02.01.): the pre-text 'too long to share' line only where the text is shared - always in
+        the remote GUI, in the local window only while the remote GUI access is on (icon green or orange); off,
+        grey or not known yet: no line (it took the height of the input field for nothing) """
+    if not local:
+        return True
+    return rgui_level(rg if isinstance(rg, dict) else {}) != 'off'
+
+
 def _rgui_since(since) -> str:
     if since is None:
         return ''

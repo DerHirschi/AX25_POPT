@@ -1105,6 +1105,19 @@ class PoPT_GUI_Main(GuiAlarmMixin):
     def pre_note(self, ch_id, length):
         self._pre_txt_frame.pre_note(ch_id, length)
 
+    def pre_note_wanted(self) -> bool:
+        """ R83-1 C16: the 'too long to share' line only where sharing is on (service_states.pre_note_wanted) """
+        from gui.guiMain.service_states import pre_note_wanted
+        alarm = getattr(self, 'Alarm_Frame', None)
+        local = getattr(alarm, '_rgui_local_win', True)
+        return pre_note_wanted(local, getattr(alarm, '_rgui', None))
+
+    def pre_note_refresh(self):
+        """ R83-1 C16: the remote GUI access went on or off - the lines of the channel shown again """
+        frame = getattr(self, '_pre_txt_frame', None)
+        if frame is not None:
+            frame.show_hint_of(self.channel_index)
+
     def pre_focused(self, ch_id) -> bool:
         return self._pre_txt_frame.pre_focused(ch_id)
 

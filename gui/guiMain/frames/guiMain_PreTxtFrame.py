@@ -320,7 +320,10 @@ class PreTxtFrame(ttk.Frame):
         """ the 'too long to share' line for the channel shown; length None: away """
         if int(self._gui_root.channel_index or 0) != int(ch_id or 0):
             return
-        if length is None:
+        wanted = getattr(self._gui_root, 'pre_note_wanted', None)
+        if length is None or (callable(wanted) and not wanted()):
+            # R83-1 C16: locally without remote GUI access nothing is shared - no line (pre_share keeps the reason,
+            # show_hint_of brings it back when the access comes on)
             if self._note_lbl.winfo_manager():
                 self._note_lbl.pack_forget()
             return

@@ -709,8 +709,17 @@ class AlarmIconFrame(tk.Frame):
         status line in the local window when the count changes. Tk calls only when it changed """
         if self._rgui == rg:
             return
+        was = rgui_level(self._rgui) if isinstance(self._rgui, dict) else 'off'
         self._rgui = rg
         level = rgui_level(rg)
+        if (was == 'off') != (level == 'off'):
+            # R83-1 C16: the pre-text 'too long to share' line follows the access (shown only while it is on)
+            refresh = getattr(getattr(self, '_main_gui', None), 'pre_note_refresh', None)
+            if callable(refresh):
+                try:
+                    refresh()
+                except tk.TclError:
+                    pass        # the input frame is gone (shutdown): nothing to show the line in
         frame = self._status_frame
         frame.set_icon_state_cfg('rgui', 'busy' if level == 'busy' else STAT_FRAME_DEF_STAT_KEY)
         frame.set_icon_state('rgui', level != 'off')
