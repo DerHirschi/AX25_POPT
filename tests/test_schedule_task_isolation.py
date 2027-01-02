@@ -40,7 +40,8 @@ def make_tasker():
 
 
 def beacon(own):
-    return {'task_typ': TASK_TYP_BEACON, 'own_call': own, 'dest_call': 'BEACON', 'port_id': 1}
+    # R83-1 C18: switched on, as every beacon of the settings (an entry 'off' is not run by the planner)
+    return {'task_typ': TASK_TYP_BEACON, 'own_call': own, 'dest_call': 'BEACON', 'port_id': 1, 'is_enabled': True}
 
 
 class TaskIsolationTest(unittest.TestCase):
