@@ -537,9 +537,12 @@ class TestStateRows(unittest.TestCase):
         ConnStatusBar._set_stat_typ(bar)
         ConnStatusBar._change_txt_encoding(bar)
         ConnStatusBar._change_txt_encoding(bar, enc='LATIN-1')
-        self.assertEqual(root.ui_client.calls, [('userdb.set_typ', {'call': 'MD2ABC', 'typ': 'BBS'}),
-                                                ('userdb.set_encoding', {'call': 'MD2ABC', 'encoding': 'CP437'}),
-                                                ('userdb.set_encoding', {'call': 'MD2ABC', 'encoding': 'LATIN-1'})])
+        # R83-1 B6: the charset choice goes to the running connection (chan.set_encoding, the core keeps it in the
+        # UserDB entry as before); 'gen' is the client's channel generation, not part of the choice
+        calls = [(name, {k: v for k, v in args.items() if k != 'gen'}) for name, args in root.ui_client.calls]
+        self.assertEqual(calls, [('userdb.set_typ', {'call': 'MD2ABC', 'typ': 'BBS'}),
+                                 ('chan.set_encoding', {'ch_id': 2, 'encoding': 'CP437'}),
+                                 ('chan.set_encoding', {'ch_id': 2, 'encoding': 'LATIN-1'})])
         conns[2].user_db_ent = None                         # no UserDB entry: nothing, as before
         ConnStatusBar._set_stat_typ(bar)
         self.assertEqual(len(root.ui_client.calls), 3)
