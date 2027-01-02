@@ -99,6 +99,8 @@ class LocalLinkSession(NetRomL4Session):
             self.rx_buf_rawData = bytearray()
             self.rx_buf_last_data = bytearray()
             logger.info(f'{self._log_ctx()} onward connect {old} -> {self.to_call_str}')
+            from ax25.ax25_l3.ax25Connection import renew_prp
+            renew_prp(self, old)            # R83-2 D1: PRP talks to the partner now, not to the node
 
     # R83-1 C8 (KOORDINATION>CORE-349/355): PRP over a local link as over a NET/ROM circuit (NetRomL4Session._init_prp,
     # PRP phase 7). The _DummyPRP here came with the interlink itself (53fbc874c) - no security reason was given, it

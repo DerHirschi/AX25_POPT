@@ -474,6 +474,32 @@ def _onward_line(conn, fwd, line: bytes, now: float) -> bool:
     return True
 
 
+def renew_prp(conn, old_call: str) -> bool:
+    """ R83-2 D1 (user 02.01.): the link went on from the node to its next hop - PRP now talks to that station.
+        The PRP instance was built for the node (its call for the PRP password, the auto login right, the auth
+        call and the admin client call): the login over 'Interlink > node > NET/ROM > station' looked up the node's
+        password ('no PRP password for <node>') and never went out. A new instance for the new call, the old one
+        closed as at the end of a link (its GUI jobs end: a new PRP instance number, prp_ui_port). AX.25, NET/ROM
+        and local sessions alike (_new_prp); a link without real PRP (stand-ins, _DummyPRP) stays as it is """
+    old = conn.__dict__.get('_prp_remote')
+    new = getattr(conn, '_new_prp', None)
+    call = str(getattr(conn, 'to_call_str', '') or '')
+    if old is None or not callable(new) or not isinstance(getattr(old, 'to_call_str', None), str):
+        return False
+    if old.to_call_str == call:
+        return False
+    close = getattr(old, 'close', None)
+    if callable(close):
+        try:
+            close()
+        except Exception as ex:     # noqa: BLE001 - the new instance is built anyway
+            logger.warning(f"Conn {getattr(conn, 'uid', '')}: closing the PRP of {safe_text(old_call)} failed: "
+                           f"{ex!r}")
+    conn._prp_remote = new()
+    logger.info(f"Conn {getattr(conn, 'uid', '')}: PRP now for {safe_text(call)} (was {safe_text(old.to_call_str)})")
+    return True
+
+
 def _onward_change(conn, fwd, tmp_line: str, call: str, alias: str, unproven: bool, reconnect: bool, typed: bool,
                    now: float):
     uid = getattr(conn, 'uid', '')
@@ -501,6 +527,7 @@ def _onward_change(conn, fwd, tmp_line: str, call: str, alias: str, unproven: bo
     conn.rx_buf_rawData = bytearray()
     conn._set_user_db_ent()
     #conn._set_packet_param()
+    renew_prp(conn, old_call)       # R83-2 D1: before the CLI, whose identity check starts the handshake
     conn._reinit_cli()
     # Security SOLL 2 (SECURITY>CORE-32): an unproven call is marked in the logbook
     book_line = f"{safe_text(tmp_line, 120)} (unbestätigt)"     # call_by_line: always (CORE>RECHTE-5)
@@ -772,21 +799,7 @@ class AX25Conn:
         self.cli = NoneCLI(self)
         self.cli_type = ''
         """ Pipe CFG """""" PoPT Remote Protocol (PRP) """
-        if self.is_incoming_conn:
-            uid = str(reverse_uid(self.uid))
-            remote_uid = str(self.uid)
-        else:
-            uid = str(self.uid)
-            remote_uid = str(reverse_uid(self.uid))
-
-        to_call_str = str(self.to_call_str)
-        prp_config = dict(
-            uid=uid,
-            remote_uid=remote_uid,
-            to_call_str=to_call_str,
-            conn_typ='ax25_l3'
-        )
-        self._prp_remote = PRPremote(self._popt_handler, prp_config, self)
+        self._prp_remote = self._new_prp()
         #self._prp_remote        = init_prpAX25L3(self._popt_handler, self)
         """"""
         pipe_cfg = POPT_CFG.get_conn_pipe_CFG(call=str(self.my_call_str),
@@ -2401,6 +2414,18 @@ class AX25Conn:
 
     #############################
     # CLI Stuff
+    def _new_prp(self):
+        """ the PRP instance for the partner called now (to_call_str): at the start, and again when the link went on
+            from the node to its next hop (renew_prp, R83-2 D1) """
+        if self.is_incoming_conn:
+            uid = str(reverse_uid(self.uid))
+            remote_uid = str(self.uid)
+        else:
+            uid = str(self.uid)
+            remote_uid = str(reverse_uid(self.uid))
+        prp_config = dict(uid=uid, remote_uid=remote_uid, to_call_str=str(self.to_call_str), conn_typ='ax25_l3')
+        return PRPremote(self._popt_handler, prp_config, self)
+
     def _init_cli(self):
         del self.cli
         cli_key = self._stat_cfg.get('stat_parm_cli', getNew_station_cfg().get('stat_parm_cli', CLI_TYP_NO_CLI))
