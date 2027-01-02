@@ -289,7 +289,7 @@ def _text_preview(gui):
     win = _tm(gui).open_settings_window('all_sett')
     win.show_tab('stat_settings')
     page = win.page('stat_settings')
-    tab = next(iter(page._tab_list.values()), None)
+    tab = next(iter(page._tab_list), None)                 # StationSettingsWin: a list of StatSetTab
     return tab.open_preview('ctx') if tab is not None else None
 
 
