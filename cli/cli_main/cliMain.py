@@ -1,6 +1,7 @@
 import logging
 import threading
 import time
+from fnc.ansi_notation import ansi_notation_to_esc
 from fnc.conn_charset import is_manual
 from fnc.charset_detect import CharsetDetect, decide, sid_may_set, SRC_SID, norm as charset_norm, \
     may_change as charset_may_change
@@ -352,7 +353,7 @@ class DefaultCLI(object):
             self._encoding            = self._user_db_ent.Encoding, 'ignore'
             self._stat_identifier_str = self._user_db_ent.software_str
             if self._user_db_ent.CText:
-                self._c_text          = str(self._user_db_ent.CText)
+                self._c_text          = ansi_notation_to_esc(str(self._user_db_ent.CText))     # R83-2 D4
         # PRIO 52 (TNN send_ctext): no C-text on a port switched off for it ('-'), and none on a
         # converse host link; the station ident still goes out (PRP handshake)
         if self._c_text and self._ctext_suppressed():
@@ -1104,7 +1105,8 @@ class DefaultCLI(object):
                  filename
         out = get_str_fm_file(file_n)
         if out:
-            return zeilenumbruch_lines(out)
+            # R83-2 D4: "\033[" / "\x1b[" / "\e[" written in the file go out as ESC [ (the file stays as it is)
+            return zeilenumbruch_lines(ansi_notation_to_esc(out))
         return ''
 
     # B6/Z2 (gap audit R42): system profile of the remote station decides the login forms

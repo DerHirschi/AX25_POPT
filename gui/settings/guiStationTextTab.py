@@ -420,7 +420,7 @@ class StationTextTab(ttk.Frame):
         show_state(self._prev_reason, 'off' if word == 'off' else 'up', sentence)
         self._prev_text.configure(state='normal')
         self._prev_text.delete('1.0', 'end')
-        self._prev_text.insert('1.0', text if text else self._t('stx_prev_empty'))
+        self._prev_text.insert('1.0', text.replace('\x1b', M.PREVIEW_ESC) if text else self._t('stx_prev_empty'))
         self._prev_text.configure(state='disabled')
         return text, reason
 

@@ -26,6 +26,9 @@ from datetime import datetime
 from cfg.station_text_cfg import (AFK_MIN_DEFAULT, AFK_MIN_RANGE, MAX_VARIANTS, MAX_WINDOWS, PORT_NO_CTEXT,
                                   TEXT_KINDS, normalize_station_text_cfg, valid_variant)
 import cli.station_text_rules as station_texts     # pure rules, no runtime state (R61)
+from fnc.ansi_notation import ansi_notation_to_esc
+
+PREVIEW_ESC = '\u241b'       # R83-2 D4: an ESC in the preview (the text widget shows no ANSI)
 
 ALL_DAYS = list(range(7))
 _HHMM_RE = re.compile(r'^([01][0-9]|2[0-3]):[0-5][0-9]\Z')
@@ -200,4 +203,5 @@ def preview(form, call: str, kind: str, port_id, now: datetime = None, state: st
     state = state if state in names(form) else ''
     text = station_texts.pick_text(cfg, call, kind, lambda name: texts.get(name, ''), port_id=port_id, now=now,
                                    state_variant=state)
-    return text, station_texts.choice(cfg, call, kind, port_id, now, state_variant=state)
+    # R83-2 D4: as the CLI sends it - an ESC notation before '[' is ESC (the window shows ESC as PREVIEW_ESC)
+    return ansi_notation_to_esc(text), station_texts.choice(cfg, call, kind, port_id, now, state_variant=state)

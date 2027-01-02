@@ -165,6 +165,14 @@ A peer that does not show ANSI gets the text without ESC sequences:
 A foreign station (TNN, BPQ, FBB, LinPac …) sends no `A`: with `auto` it gets no ANSI; the sysop sets `yes` in
 its user DB entry if it shows ANSI.
 
+ESC written in a station text (R83-2 D4, `fnc/ansi_notation.py`): in the files of the station texts (C, bye,
+info, long info, news text and their variants, the unknown-command text `.utx`) and in the user DB C text of a
+station, the notations `\033[`, `\x1b[` / `\x1B[` and `\e[` - backslash and letters, as an editor keeps them -
+go out as `ESC [`. Only before `[` (CSI), so a path like `C:\etc` stays; a real ESC stays; the stored text is
+not changed (the CLI converts what it loads, `cliMain.load_fm_file`). The filter above runs afterwards, so a
+peer without ANSI gets the whole sequence removed as with a real ESC. The preview of the station text tab shows
+the same text, a real ESC as `␛`.
+
 ## 3. Procedures
 
 ### 3.1 Connect

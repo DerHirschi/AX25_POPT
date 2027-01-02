@@ -11,3 +11,5 @@ TEXT VAR AUTO oder ein Neustart. AUTO gibt die Wahl an Zeitplan und Port
 zurück. Varianten, Zeitplan und Ports stellt der Sysop in den Einstellungen
 der Station ein; die Texte sind Dateien <Call>.<Variante>.ctx usw.
 Nur nach dem Sysop-Login (SYS) oder mit dem Recht station_text.
+ANSI-Farben in den Texten: \033[ , \x1b[ oder \e[ (so geschrieben) gehen als
+ESC [ raus, z. B. \033[1;36m. Gegenstellen ohne ANSI bekommen sie entfernt.
