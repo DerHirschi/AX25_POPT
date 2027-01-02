@@ -847,6 +847,11 @@ class FileTransport(object):
             self.class_protocol.exec_abort()
             self._tx_abort_note()
             self.class_protocol.close_file()     # RX: an unfinished file stays '.part'
+        elif self.class_protocol is not None and self.class_protocol.head_out():
+            # F212-1: our head is out, the answer not in yet: the receiver may have said '#OK#' and waits for the
+            # data. Ending in silence left it waiting; '#ABORT#' ends it (the end follows the empty buffer)
+            self.class_protocol.exec_abort()
+            self.class_protocol.close_file()
         else:
             self.ft_end()
 
@@ -1616,6 +1621,10 @@ class DefaultMODE(object):
     def exec_abort(self):
         pass
 
+    def head_out(self) -> bool:
+        """ TX: our head went out and we wait for the receiver's answer (no data yet): an abort must tell it """
+        return False
+
     def exec_pause(self):
         pass
 
@@ -1729,6 +1738,9 @@ class AutoBinMODE(DefaultMODE):
     def mode_init(self):
         self.send_data(self.header_lead() + self.header)
         self.state = 2
+
+    def head_out(self) -> bool:
+        return self.ft_root.dir == 'TX' and self.state == 2
 
     def _mode_init_rx(self):
         header = self.header_line()

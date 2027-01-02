@@ -15,6 +15,7 @@ the row does not change every second because of a countdown. Tk-free (Python >= 
 import datetime
 
 from core.ui_port.queries import query, snapshot
+from fnc.conn_charset import conn_encoding
 
 STATES_REFRESH_S = 0.2
 
@@ -115,8 +116,8 @@ def state_row(conn) -> dict:
         'rtt_worst': round(_float(getattr(rtt, 'rtt_worst', 0)), 2),
         'conn_start': _epoch(getattr(conn, 'time_start', None)),
         'cli_remote': bool(getattr(conn, 'cli_remote', False)),
-        # GUI>KOORDINATION-301 (3): the text encoding of the station (UserDB; this snapshot is local only)
-        'encoding': str(getattr(getattr(conn, 'user_db_ent', None), 'Encoding', '') or ''),
+        # GUI>KOORDINATION-301 (3): the text encoding of the station (UserDB); R83-1 B6: the hand choice first
+        'encoding': conn_encoding(conn),
         'tx_buff': _int(getattr(conn, 'get_tx_buff_len', 0)),
         'tx_bytes': _int(getattr(conn, 'tx_byte_count', 0)), 'rx_bytes': _int(getattr(conn, 'rx_byte_count', 0)),
         'rnr': bool(getattr(conn, 'is_RNR', False)),

@@ -236,8 +236,9 @@ def parse_rx_mail(headers: dict, msg: bytes, log_tag: str):
         if bid != stamp_bid and bid and stamp_bid:
             BBS_LOG.debug(logTag + f"Stamp BID {stamp_bid!r} differs from the BID found {bid!r}")
             if bid in headers and stamp_bid in headers:
-                # R67 log levels (B3): the partner's header, not our fault - one WARNING
-                BBS_LOG.warning(logTag + f"Two BIDs found in MSG Header: bid: {bid} - stamp_bid: {stamp_bid}")
+                # R67 log levels (B3): the partner's header, not our fault; R83-1 C1 (KOORDINATION>CORE-358): INFO,
+                # PoPT handles it now (the proposal's BID counts, the other one marks the mail as known)
+                BBS_LOG.info(logTag + f"Two BIDs found in MSG Header: bid: {bid} - stamp_bid: {stamp_bid}")
                 BBS_LOG.debug(logTag + f"Path-Line: {path_line}")
                 BBS_LOG.debug(logTag + f"MSG: {msg}")
                 bid_found_e = True
@@ -278,8 +279,8 @@ def parse_rx_mail(headers: dict, msg: bytes, log_tag: str):
     ####################################
     # BID Checks
     if bid_found_e:
-        BBS_LOG.warning(logTag + "BID parsing Error")
-        BBS_LOG.warning(logTag + f"Unsure BID: {bid}")
+        BBS_LOG.info(logTag + "BID parsing Error")         # R83-1 C1: INFO, see 'Two BIDs found'
+        BBS_LOG.info(logTag + f"Unsure BID: {bid}")
         bid = list(headers.keys())[0]
         BBS_LOG.info(logTag + f"Fallback to next BID in FWD-Header: {bid} ")
 
@@ -361,7 +362,45 @@ def parse_rx_mail(headers: dict, msg: bytes, log_tag: str):
         headers[bid]['time']          = ''
     headers[bid]['subject']       = subject
     headers[bid]['bid']           = bid
+    headers[bid]['other_bids']    = other_bids(bid, path_data)
     return bid, path_data, from_address, msg
+
+
+def other_bids(bid: str, path_data) -> list:
+    """ R83-1 C1 (user, live 31.12.): explicit '$:' BIDs of the R: lines other than the BID of the mail - a box
+        gave the mail a BID of its own on the way, the mail is known by both. The BID of the proposal (FA/FB) is
+        the one that counts; the others only mark the mail as known. A BID built from a hop's own number (line
+        without '$:', R63) is no such BID. Upper case, each once. """
+    own, ret = str(bid or '').strip().upper(), []
+    for entry in path_data or ():
+        flagged = str((entry or {}).get('flagged_bid', '') or '').strip().upper()
+        if flagged and flagged != own and flagged not in ret:
+            ret.append(flagged)
+    return ret
+
+
+def known_other_bid(bbs, msg: dict) -> str:
+    """ R83-1 C1: the first other BID of the mail (other_bids) the box knows already, '' if none: then the mail is
+        here by that BID (stored, forwarded, or own) - a second copy would be stored twice and offered again,
+        a forward circle """
+    for other in (msg or {}).get('other_bids', ()) or ():
+        try:
+            if bbs.is_bid_in_db(other) == FWD_RESP_N_OK:
+                return other
+        except Exception:       # noqa: BLE001 - no DB: the mail is stored as before
+            logger.exception(f'BID check {other}')
+            return ''
+    return ''
+
+
+def note_other_bids(bbs, msg: dict):
+    """ R83-1 C1: the other BIDs of a stored mail stay known (PRIO 58a table): an offer of the same mail by one
+        of them gets '-' """
+    note = getattr(bbs, 'note_rx_bid', None)
+    if not callable(note):
+        return
+    for other in (msg or {}).get('other_bids', ()) or ():
+        note(other)
 
 
 def proposal_bbs(head_bbs: str, prop_bbs: str, log_tag: str = '') -> str:
@@ -747,21 +786,40 @@ class BBSConnection:
             if asked:
                 BBS_LOG.warning(self._logTag + 'Partner asks for a forward password, but S&F password '
                                                'is off for it')
+                self._fwd_pw_gui_warn('bbs_sfpw_off', asked[0])
             return b''
         answer = bbs_fwd_pw.make_answer(pw_type, password, self._sid_rest)
         if answer is None:
             if password == bbs_fwd_pw.ERR_NO_PW:
                 why = 'no BBS password for the partner in the UserDB'
+                if asked:
+                    self._fwd_pw_gui_warn('bbs_sfpw_nopw', asked[0])
             elif not asked:
                 why = 'the partner asked for none'
             elif asked[0] != pw_type:
                 why = f'the partner asks {asked[0]}, set is {pw_type}'
+                self._fwd_pw_gui_warn('bbs_sfpw_type', asked[0], pw_type)
             else:
                 why = 'position outside the password'
             BBS_LOG.warning(self._logTag + f'No forward password answer ({why})')
             return b''
         BBS_LOG.info(self._logTag + f'Forward password answered ({pw_type})')
         return b' ' + answer.encode('ASCII', 'ignore')
+
+    def _fwd_pw_gui_warn(self, key: str, *args):
+        """ R83-1 C4 (KOORDINATION>CORE-346): the partner sent an S&F password challenge and we do not answer it
+            (S&F password off or another type, no BBS password) - a line in the monitor of the GUI (local and
+            remote: core_api.sysmsg_to_gui), in its language; the forward then ends with the partner's
+            '*** pw failure'. Only types and the call, never a password or an answer. A hint: never raises """
+        try:
+            api = getattr(getattr(self._bbs, '_port_handler', None), 'api', None)
+            say = getattr(api, 'sysmsg_to_gui', None)
+            if callable(say):
+                from fnc.str_fnc import get_strTab
+                say(get_strTab(key, POPT_CFG.get_guiCFG_language()).format(self._dest_bbs_call, *args))
+        except Exception as ex:     # noqa: BLE001 - the monitor line is a hint only, the log line is written
+            log_throttled(BBS_LOG, logging.WARNING, ('fwd_pw_gui_warn', type(ex).__name__),
+                          self._logTag + f'Forward password: monitor line not shown ({type(ex).__name__})')
 
     def _fwd_pw_ok(self) -> bool:
         """ Called side: the partner's answer behind its SID. Fail closed when the S&F password is set
@@ -1076,8 +1134,21 @@ class BBSConnection:
                                     f"given up (EL)")
         self._bbs.ack_next_fwd_q(fwd_id, 'EL')
         self._bbs.send_sysop_msg(topic=spn('bbs_spn_t_error_mail'),
-                                 msg=spn('bbs_spn_later', bid, fwd_id, self._dest_bbs_call, count, int(hours)))
+                                 msg=spn('bbs_spn_later', bid, fwd_id, self._dest_bbs_call, count,
+                                         *self._later_run_text(fwd_id, count, hours)))
         return True
+
+    def _later_run_text(self, fwd_id: str, count: int, hours: float) -> tuple:
+        """ R83-1 C12: (answers of this run, local time of its first one) for the sysop mail - the count in all
+            comes from the column try (kept over months), the hours only from this run: 'since 0 h' with 953 """
+        try:
+            run, since = self._bbs.fwd_later_run(fwd_id)
+            run, since = int(run), float(since)
+        except (AttributeError, TypeError, ValueError):
+            run, since = 0, 0.0
+        if since <= 0:
+            run, since = count, time.time() - hours * 3600
+        return run, time.strftime('%Y-%m-%d %H:%M', time.localtime(since))
 
     def _wait_f_accept_msg(self):
         # 5
@@ -1865,6 +1936,16 @@ class BBSConnection:
             self._bbs.set_bbs_statistic(self._dest_bbs_call, 'mail_rx_rej', 1)
             del self._rx_msg_header[bid]
             return
+        # R83-1 C1: the same mail under another BID of its R: lines is here already - not stored twice, not offered
+        # on again (forward circle); its BID is known from now on, so the next offer by it gets '-'
+        known = known_other_bid(self._bbs, self._rx_msg_header[bid])
+        if known:
+            BBS_LOG.info(logTag + f"BID {bid}: same mail as the known BID {known} (R: lines), "
+                                     f"the copy of {self._dest_bbs_call} is not stored")
+            self._bbs.set_bbs_statistic(self._dest_bbs_call, 'mail_rx_rej', 1)
+            note_other_bids(self._bbs, {'other_bids': [bid]})
+            del self._rx_msg_header[bid]
+            return
         #########################
         # NETX S1 (bbs_netx.md 3.9.1): a PN to NETX@ / WP@ the own box goes to the service intake, never into
         # the mail tables; its BID is known like any received mail (a second offer gets '-')
@@ -2048,6 +2129,7 @@ class BBSConnection:
         try:
             if hasattr(self._bbs, 'note_rx_bid'):
                 self._bbs.note_rx_bid(bid)      # PRIO 58a: the BID stays known after the mail is gone
+                note_other_bids(self._bbs, self._rx_msg_header.get(bid, {}))    # R83-1 C1
             if hasattr(self._bbs, 'note_rx_mail'):
                 self._bbs.note_rx_mail(self._rx_msg_header.get(bid, {}))    # PRIO 88: 7plus parts (only looks)
             if hasattr(self._bbs, 'note_rx_footer'):

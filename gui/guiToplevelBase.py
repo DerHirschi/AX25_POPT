@@ -64,9 +64,30 @@ def apply_theme_background(root) -> str:
     try:
         root.configure(background=bg)
         root.option_add('*Toplevel.background', bg)
+        _theme_listboxes(root, bg)
     except tk.TclError:
         return ''
     return bg
+
+
+LIGHT_FIELD = '#ffffff'         # Tk's own list colours, for the themes that name no field colour (clam, alt, ...)
+LIGHT_TEXT = '#000000'
+
+
+def _theme_listboxes(root, bg: str) -> None:
+    """ R83-1 C17 (Mac fit, TX lock window): ttk does not style tk.Listbox - it stayed white in a dark theme
+        next to dark ttk fields. Every list made after this call gets the field colours of the theme (those of
+        ttk.Entry) and no light border. Always all three options, so a theme chosen later in the same Tk (the
+        first start wizard, the fit tests) leaves nothing of the one before. A list that chose its colours keeps
+        them (GUI-64 _theme_tk) """
+    style = ttk.Style(root)
+    field = str(style.lookup('TEntry', 'fieldbackground') or '')
+    text = str(style.lookup('TEntry', 'foreground') or style.lookup('TLabel', 'foreground') or '')
+    if not field:
+        field, text = LIGHT_FIELD, text or LIGHT_TEXT
+    root.option_add('*Listbox.background', field)
+    root.option_add('*Listbox.foreground', text or LIGHT_TEXT)
+    root.option_add('*Listbox.highlightBackground', bg)
 
 
 def _is_default(widget, option: str) -> bool:

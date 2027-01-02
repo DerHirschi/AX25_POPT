@@ -612,20 +612,23 @@ class GuiUtilities:
         # lambda event: print(f"{event.keysym} - {event.keycode}\n {type(event.keysym)} - {type(event.keycode)}
         #####################
         # F-TEXT
-        for seq in ftext_binds():               # F1-F12 on every platform (P10)
-            self._main_win.bind(seq, self._insert_ftext)
+        for seq in ftext_binds():               # F1-F12 on every platform (P10); R83-1 C7: Shift-F10 no menu
+            self._main_win.bind(seq, lambda event: (self._insert_ftext(event), 'break')[1])
         #####################
-        self._main_win.bind('<F1>',             lambda event: self._root_cl.switch_channel(1))
-        self._main_win.bind('<F2>',             lambda event: self._root_cl.switch_channel(2))
-        self._main_win.bind('<F3>',             lambda event: self._root_cl.switch_channel(3))
-        self._main_win.bind('<F4>',             lambda event: self._root_cl.switch_channel(4))
-        self._main_win.bind('<F5>',             lambda event: self._root_cl.switch_channel(5))
-        self._main_win.bind('<F6>',             lambda event: self._root_cl.switch_channel(6))
-        self._main_win.bind('<F7>',             lambda event: self._root_cl.switch_channel(7))
-        self._main_win.bind('<F8>',             lambda event: self._root_cl.switch_channel(8))
-        self._main_win.bind('<F9>',             lambda event: self._root_cl.switch_channel(9))
-        self._main_win.bind('<F10>',            lambda event: self._root_cl.switch_channel(10))
-        self._main_win.bind('<F12>',            lambda event: self._root_cl.switch_channel(0))
+        # R83-1 C7 (KOORDINATION>CORE-347/348): the channel keys end the key event ('break'). Tk's class 'all'
+        # binds F10 to the menu bar (tk::FirstMenu, X11 and Windows): F10 opened the top menu instead of
+        # channel 10. The window's own binding comes before 'all' in every widget's bindtags (input, QSO, ...)
+        self._main_win.bind('<F1>',             lambda event: self._channel_key(1))
+        self._main_win.bind('<F2>',             lambda event: self._channel_key(2))
+        self._main_win.bind('<F3>',             lambda event: self._channel_key(3))
+        self._main_win.bind('<F4>',             lambda event: self._channel_key(4))
+        self._main_win.bind('<F5>',             lambda event: self._channel_key(5))
+        self._main_win.bind('<F6>',             lambda event: self._channel_key(6))
+        self._main_win.bind('<F7>',             lambda event: self._channel_key(7))
+        self._main_win.bind('<F8>',             lambda event: self._channel_key(8))
+        self._main_win.bind('<F9>',             lambda event: self._channel_key(9))
+        self._main_win.bind('<F10>',            lambda event: self._channel_key(10))
+        self._main_win.bind('<F12>',            lambda event: self._channel_key(0))
         self._main_win.bind('<Return>',                 self._root_cl.snd_text)
         self._main_win.bind('<KeyRelease-Return>',      self._release_return)
         self._main_win.bind('<Shift-KeyPress-Return>',  self._shift_return)
@@ -656,6 +659,11 @@ class GuiUtilities:
 
     # ===================================
     # Keybindings - Helper
+    def _channel_key(self, ch: int):
+        """ F1-F10 / F12: the channel; 'break' - no other binding of the key (Tk 'all': F10 = menu bar) """
+        self._root_cl.switch_channel(ch)
+        return 'break'
+
     def _any_key(self, event: tk.Event):
         # Numpad Enter by its keysym (P10): keycode 104 is KP_Enter only on X11 - on Windows it is Numpad 8, which
         # sent the line instead of typing an 8. Windows reports Numpad Enter as 'Return' (the Return binding).

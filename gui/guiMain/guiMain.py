@@ -1105,6 +1105,19 @@ class PoPT_GUI_Main(GuiAlarmMixin):
     def pre_note(self, ch_id, length):
         self._pre_txt_frame.pre_note(ch_id, length)
 
+    def pre_note_wanted(self) -> bool:
+        """ R83-1 C16: the 'too long to share' line only where sharing is on (service_states.pre_note_wanted) """
+        from gui.guiMain.service_states import pre_note_wanted
+        alarm = getattr(self, 'Alarm_Frame', None)
+        local = getattr(alarm, '_rgui_local_win', True)
+        return pre_note_wanted(local, getattr(alarm, '_rgui', None))
+
+    def pre_note_refresh(self):
+        """ R83-1 C16: the remote GUI access went on or off - the lines of the channel shown again """
+        frame = getattr(self, '_pre_txt_frame', None)
+        if frame is not None:
+            frame.show_hint_of(self.channel_index)
+
     def pre_focused(self, ch_id) -> bool:
         return self._pre_txt_frame.pre_focused(ch_id)
 
@@ -1677,9 +1690,13 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         """ GCV-27 (ui_access, remote GUI): a snapshot fetched without waiting came with a new value - 'channels'
             draws the channel buttons and the status parts again (they read it at the status event, then the held
             old one). GCV-39 (CORE-502, x10): channel_states too - the button reads both; a late answer of it
-            (disconnect: channels v4, channel_states v6) was drawn at the next connection event only """
+            (disconnect: channels v4, channel_states v6) was drawn at the next connection event only. R83-1 B5
+            (KOORDINATION>CORE-346): the connect button too - it reads 'channels' and stayed one state behind
+            (Connect after a connect, Disconnect after the end) until the next event """
         if name in ('channels', 'channel_states'):
             self.ch_status_update()
+        if name == 'channels':
+            self.conn_btn_update()
 
     def ch_status_update(self):
         """ Triggerd when Connection Status has changed (Conn-accept, -end, -resset)"""

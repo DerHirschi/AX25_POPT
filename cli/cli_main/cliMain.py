@@ -1,10 +1,11 @@
 import logging
 import threading
 import time
+from fnc.conn_charset import is_manual
 from fnc.charset_detect import CharsetDetect, decide, sid_may_set, SRC_SID, norm as charset_norm, \
     may_change as charset_may_change
 from core.ui_port.actor import running
-from cli.cli_send import send_cli
+from cli.cli_send import send_cli, FRESH_LINE
 from cli.cli_commands.cli_cmd_tnn import TALK_MAX
 from collections import deque
 from datetime import datetime
@@ -1192,14 +1193,12 @@ class DefaultCLI(object):
             return False
         if not self._user_db_ent:
             return False
-        if not hasattr(self._user_db_ent, 'sys_pw_autologin'):
-            return False
-        if not self._user_db_ent.sys_pw_autologin:
-            return False
         # Only on our own outgoing connections (review R17b M3): a station with a faked call must
         # never get an answer to a challenge it chose (relay login / MD5 oracle).
         if not self._auto_login_allowed():
             return False
+        if not getattr(self._user_db_ent, 'sys_pw_autologin', False):
+            return self._bbs_sf_auto_login()
         self._sys_login = BaycomLogin(
             sys_pw_parm=self._user_db_ent.sys_pw_parm,
             sys_pw=self._user_db_ent.sys_pw,
@@ -1228,6 +1227,42 @@ class DefaultCLI(object):
             logger.info(f'{self._logTag}Auto login: own login command sent (old PoPT prompt allowed)')
         self.change_cli_state(6)
         return True
+
+    def _bbs_sf_auto_login(self) -> bool:
+        """ R83-1 C5 (KOORDINATION>CORE-346, decision of the coordination): the login question of a BBS (BayCom
+            positions or MD5, OpenBCM) on our own outgoing terminal connection is answered by itself ONLY if the
+            station is a forward partner with an S&F password type set (sf_pw_type, no new setting) and its BBS
+            password is in the UserDB - with that type and password, once, as the SYS auto login (state 6, own
+            prompt line of the called call only). No sysop right comes of it. The answer is never logged.
+            Called after the checks of _baycom_auto_login (own outgoing link to the chosen call, gate). """
+        try:
+            from bbs import bbs_fwd_pw
+            from bbs.bbs_fwd_partner import partner_cfg
+            bbs = self._port_handler.get_bbs()
+            if bbs is None or getattr(self._connection, 'bbs_connection', None):
+                return False        # a running forward answers in its SID line (bbs_fwd_connection)
+            cfg = partner_cfg(bbs.get_pms_cfg().get('fwd_bbs_cfg', {}), self._to_call_str) or {}
+            if not cfg:
+                return False
+            pw_type, password = bbs_fwd_pw.sf_pw_cfg(cfg, self._user_db, self._to_call)
+        except Exception as ex:     # noqa: BLE001  fail closed: no password goes out on an error
+            logger.warning(f'{self._logTag}BBS auto login: {type(ex).__name__}, no auto login')
+            return False
+        if pw_type == lp.PW_TYPE_OFF or not password or password == bbs_fwd_pw.ERR_NO_PW:
+            return False
+        self._sys_login = BaycomLogin(sys_pw=password, sys_pw_parm=[1, 0], pw_type=pw_type,
+                                      expected_call=self._to_call_str, login_vals=self._profile_login_values)
+        self._sys_login.attempts = 1
+        self._legacy_auto_until = None
+        self._bbs_pw_login = True
+        logger.info(f'{self._logTag}BBS auto login armed ({pw_type}): S&F password of the forward partner')
+        self.change_cli_state(6)
+        return True
+
+    def _auto_login_done(self):
+        """ state 6 succeeded: the SYS login gives the sysop right, the BBS login (C5) none """
+        if self.__dict__.pop('_bbs_pw_login', False) is not True:
+            self.sysop_priv = True
 
     def _legacy_auto_login_ok(self) -> bool:
         """ U-2 (SECURITY>CLI-25/26): the old PoPT prompt only with the switch of this entry (SSID exact),
@@ -1399,8 +1434,9 @@ class DefaultCLI(object):
 
             # R82 (2.5): a peer with A switches the channel's ANSI display on (event peer_ansi, local and remote GUI)
             announce_peer_ansi(self._connection, getattr(self._port_handler, 'ui_events', None))
-            if self.stat_identifier.txt_encoding is not None:
-                # GCV-55: the digit is a hint - never over a hand value, and a finding of the text wins
+            if self.stat_identifier.txt_encoding is not None and not is_manual(getattr(self, '_connection', None)):
+                # GCV-55: the digit is a hint - never over a hand value (R83-1 B6: also the channel's), and a
+                # finding of the text wins
                 src = str(getattr(self._user_db_ent, 'encoding_src', '') or '')
                 if self._user_db_ent is None or sid_may_set(src):
                     self._encoding = self.stat_identifier.txt_encoding, 'ignore'
@@ -2111,11 +2147,23 @@ class DefaultCLI(object):
         # the line ran at its CR, the LF starting the next frame is dropped (before: an empty line, e.g. one more
         # Return at the side stop, an empty title or line in a mail)
         data, self._rx_eol_open = eol_border(self.__dict__.get('_rx_eol_open'), inp)
+        self._telnet_line_mark(inp)
         if inp and not data:
             return
         self._charset_feed(data)
         self._feed_banner(data)
         self._exec_frame(data)
+
+    def _telnet_line_mark(self, inp):
+        """ R83-1 C10: on a Telnet port an input that ended with CR / LF - the client has moved to a new line
+            itself (cli_send.FRESH_LINE); AX.25 unchanged. Never raises """
+        try:
+            port = getattr(self._connection, 'own_port', None)
+            if str(getattr(port, 'port_kind', '') or '').upper() != 'TELNET' or not inp:
+                return
+            setattr(self._connection, FRESH_LINE, bytes(inp[-1:]) in (b'\r', b'\n'))
+        except (AttributeError, TypeError) as ex:     # a connection without the attributes: nothing changes
+            logger.debug(f'CLI: telnet line mark: {ex!r}')
 
     def _exec_frame(self, data: bytes):
         """ one frame (or the rest of one, GCV-78) to the CLI in its state now """
@@ -2288,8 +2336,8 @@ class DefaultCLI(object):
             class default) or the call is only claimed. Unclear: nothing changes. A change goes as a short note to
             the main window. Never raises: the command runs anyway. """
         try:
-            if self._charset_detect.done:
-                return
+            if self._charset_detect.done or is_manual(getattr(self, '_connection', None)):
+                return                  # R83-1 B6: a hand choice of the channel: no automatic change
             found = self._charset_detect.feed(data)
             if found is None:
                 return
@@ -2550,7 +2598,7 @@ class DefaultCLI(object):
             del self._sys_login
             self._sys_login = None
             # print("END")
-            self.sysop_priv = True
+            self._auto_login_done()
             self._gui_channel_status_change()
 
             self.change_cli_state(1)
@@ -2578,7 +2626,7 @@ class DefaultCLI(object):
             del self._sys_login
             self._sys_login = None
             # print("END")
-            self.sysop_priv = True
+            self._auto_login_done()
             self._gui_channel_status_change()
 
             self.change_cli_state(1)

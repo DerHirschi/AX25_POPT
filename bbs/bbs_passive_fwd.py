@@ -32,7 +32,8 @@ from bbs.bbs_constant import FWD_RESP_OK, FWD_RESP_HLD
 from bbs.bbs_hold import passive_reason, reason_log, reason_words
 from bbs.bbs_service_mail import service_kind
 from bbs.bbs_fnc import parse_forward_header, parse_fs_line, decode_fa_header
-from bbs.bbs_fwd_connection import MailSplitter, parse_rx_mail, rx_size, RX_ABS_MAX
+from bbs.bbs_fwd_connection import (MailSplitter, parse_rx_mail, rx_size, RX_ABS_MAX, known_other_bid,
+                                    note_other_bids)
 from bbs.bbs_fwd_pw import split_sid_line
 from bbs.bbs_fwd_w0rli import parse_send_cmd, parse_response, is_prompt
 from cfg.constant import KISSDEVICES
@@ -607,6 +608,9 @@ class PassiveForward:
             headers = {bid: prop}
             _bid, path_data, _from, _text = parse_rx_mail(headers, text, _LOG_TAG)
             msg = headers[bid]
+            if known_other_bid(bbs, msg):
+                _STATS.drop(DROP_HAVE, bid)     # R83-1 C1: here already under another BID of its R: lines
+                return
             cfg = getattr(bbs, '_pms_cfg', {}) or {}
             if service_kind(msg, str(cfg.get('user', '') or '')):
                 # bbs_netx.md 3.9.1: the service intake takes mails only from a partner's forward session
@@ -627,6 +631,7 @@ class PassiveForward:
             db.bbs_add_in_marks(bid, heard_marks(here.call, there.call))
             if hasattr(bbs, 'note_rx_bid'):
                 bbs.note_rx_bid(bid)
+                note_other_bids(bbs, msg)
             if hasattr(bbs, 'note_rx_mail'):
                 bbs.note_rx_mail(msg)       # PRIO 88: 7plus parts (held mails are skipped there)
             if hasattr(bbs, 'note_rx_path'):     # PRIO 58c: edges between the boxes only (it never reached us)

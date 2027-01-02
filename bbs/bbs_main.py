@@ -269,13 +269,18 @@ class BBS:
             BBS_LOG.info(self._logTag + "ReInit: Init Vars")
             self._build_fwd_port_vars()
             self._build_fwd_BBSq_vars()
+            # R83-1 B9 (user live 02.01., NETX 'send now' never went out, both boxes): the forward queue in memory
+            # is new and empty, but the DB rows it had loaded stay '$' (and 'SW'); pms_get_active_fwd_q loads only
+            # 'F' / 'S=' - so those mails were never offered again until a restart (which released them). No
+            # session runs here (checked above): release them as the start does and build the queue again.
+            self._db.bbs_outMsg_release_all_wait()
+            self._build_new_fwd_Q()
             self._pms_cfg_hasChanged = False
             self._self_loop_done = False         # R48: check the new partner entries again
             if not self._pms_cfg.get('enable_fwd', True):
                 BBS_LOG.info(self._logTag + "ReInit: FWD is disabled. BBS is in PMS Mode")
             BBS_LOG.info(self._logTag + 'ReInit: Auto Mail Tasks')
             self._reinit_scheduled_tasks()
-            #self._db.bbs_outMsg_release_all_wait()
             BBS_LOG.info(self._logTag + "ReInit: Done !")
             return True
         return False
@@ -4664,6 +4669,7 @@ class BBS:
         log_tag = self._logTag + f'ACK BBS-FWD-Next-Q({fwd_id})> '
         if flag != 'SW':
             self.__dict__.get('_fwd_later_c', {}).pop(fwd_id, None)    # R83: an answer other than later ends the count
+            self.__dict__.get('_fwd_later_before', {}).pop(fwd_id, None)
         res     = self._db.bbs_ack_fwdQ_by_FWD_ID(fwd_id, flag)
         if not res:
             BBS_LOG.error(log_tag + f"No result fm DB for fwd_id: {fwd_id} - res: {res}")
@@ -6554,8 +6560,19 @@ class BBS:
             except (AttributeError, TypeError, ValueError):
                 before = 0
             entry = counts[fwd_id] = [max(0, before), now]
+            self.__dict__.setdefault('_fwd_later_before', {})[fwd_id] = max(0, before)
         entry[0] += 1
         return entry[0], max(0.0, now - entry[1]) / 3600
+
+    def fwd_later_run(self, fwd_id: str) -> tuple:
+        """ R83-1 C12 (KOORDINATION>CORE-354): (answers of this run, unix time of its first one) of note_fwd_later -
+            the sysop mail tells them apart from the count in all (column try, live 953 over months); (0, 0.0)
+            without a count """
+        entry = self.__dict__.get('_fwd_later_c', {}).get(fwd_id)
+        if not entry:
+            return 0, 0.0
+        before = int(self.__dict__.get('_fwd_later_before', {}).get(fwd_id, 0) or 0)
+        return max(0, int(entry[0]) - before), float(entry[1])
 
     FWD_GIVEN_UP = ('EL', 'EO', 'EE')       # R83: the flags 'Offer again' takes back to 'F'
 
@@ -6572,6 +6589,7 @@ class BBS:
             the next build loads the row again ('F'). -> rows taken """
         for fwd_id, bid, call in rows or ():
             self.__dict__.get('_fwd_later_c', {}).pop(fwd_id, None)
+            self.__dict__.get('_fwd_later_before', {}).pop(fwd_id, None)
             self.__dict__.get('_fwd_offset_c', {}).pop(fwd_id, None)
             queue = self._fwd_BBS_q.get(call, {}).get('bbs_fwd_q', {})
             if (queue.get(bid) or {}).get('flag', '') in self.FWD_GIVEN_UP:

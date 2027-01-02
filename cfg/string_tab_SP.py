@@ -4,7 +4,7 @@
 # SP = Index 10
 
 STR_TABLE_SP = {
-    'default_ctext':                "\n-= Hola $destName, =-\n-= Bienvenido a $ownCall ($distance km), =-\n-= al Canal-Terminal $channel <> Puerto $portNr. =-\n-= Está es tu conexión Num. $connNr. =-\n-= $ver - Max-Frame: $parmMaxFrame - Pac-Len: $parmPacLen =-\n\n # Último loggin : $lastConnDate um: $lastConnTime\n\n",
+    'default_ctext':                "\n-= Hola $destName, =-\n-= Bienvenido a $ownCall ($distance km), =-\n-= al Canal-Terminal $channel <> Puerto $portNr. =-\n-= Está es tu conexión Num. $connNr. =-\n-= $ver - Max-Frame: $parmMaxFrame - Pac-Len: $parmPacLen =-\n\n # Último login: $lastConnDate a las: $lastConnTime\n\n",
     'default_btext':                '\n73 de $ownCall ...\n',
     'bbs_new_user_reg0':            'Por favor, elija el idioma.\r',
     'bbs_new_user_reg_confirm':     'Pulsa <Enter> para confirmar o reentrar al cambio.\r>',

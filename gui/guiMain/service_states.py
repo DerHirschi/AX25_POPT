@@ -94,15 +94,37 @@ def router_tip(health: dict, tr) -> str:
     return tip
 
 
-def web_active(service=None) -> bool:
+# R83-1 C13 (user 02.01.): the web cloud means the web areas only (web.service.AREAS) - the remote GUI listener
+# ('gui') has its own icon 'rgui'; counted here it made the cloud green with BBS web and system web off
+WEB_AREAS = ('bbs', 'sys')
+
+
+def web_running(service=None) -> list:
+    """ the web areas (WEB_AREAS) that run, in that order; [] without web package or status """
     if service is None:
         try:
             from web.service import get_web_service
         except ImportError:
-            return False
+            return []
         service = get_web_service()
     status = _call(service, 'status') or {}
-    return any(bool((area or {}).get('running')) for area in status.values())
+    if not isinstance(status, Mapping):
+        return []
+    return [area for area in WEB_AREAS if bool((status.get(area) or {}).get('running'))]
+
+
+def web_active(service=None) -> bool:
+    return bool(web_running(service))
+
+
+def web_tip(running, problems, tr) -> str:
+    """ tooltip of the web icon: base text, the areas that run, why a switched-on area does not (WEB-7) """
+    tip = tr('svc_icon_web')
+    if running:
+        tip += '\n' + tr('svc_icon_web_running').format(', '.join(running))
+    for area in sorted(problems or {}):
+        tip += '\n' + tr('svc_icon_web_problem').format(area, problems[area])
+    return tip
 
 
 def web_problems(service=None) -> Dict[str, str]:
@@ -218,6 +240,15 @@ def rgui_level(rg: dict) -> str:
     if not rg.get('known') or not rg.get('running'):
         return 'off'
     return 'busy' if rg.get('n') else 'on'
+
+
+def pre_note_wanted(local: bool, rg) -> bool:
+    """ R83-1 C16 (user 02.01.): the pre-text 'too long to share' line only where the text is shared - always in
+        the remote GUI, in the local window only while the remote GUI access is on (icon green or orange); off,
+        grey or not known yet: no line (it took the height of the input field for nothing) """
+    if not local:
+        return True
+    return rgui_level(rg if isinstance(rg, dict) else {}) != 'off'
 
 
 def _rgui_since(since) -> str:

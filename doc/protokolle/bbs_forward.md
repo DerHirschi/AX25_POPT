@@ -585,6 +585,12 @@ Trace reasons (text keys `bbs_rw_<reason>`):
 | after_pick | not looked at, an earlier partner matched |
 | bl_group | BL partner group: another member gets it |
 
+R83-1 C2 (TESTBBS-72): `rule_all` floods - while no partner has a distributor or topic rule, a bulletin goes to
+every partner with bulletin forward on that is not on its path, also one with `noConnect` (it gets it when it
+calls). One rule at any partner ends this: a partner without rules then gets no bulletins. Queue flag `F` -> `$`
+(`bbs_set_fwd_q_fwdActive`) means "taken into the active forward queue", set when the queue is built, without a
+session. Test: `tests/test_bbs_bl_flood_rule_all_r83_1.py`.
+
 `reroute(fwd_id, partner) -> (ok, key)`: one waiting entry to another partner, once. No fixed route (stage C).
 Checks in this order:
 

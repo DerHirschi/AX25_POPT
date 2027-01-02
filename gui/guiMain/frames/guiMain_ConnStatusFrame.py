@@ -13,6 +13,7 @@ from gui.guiMain.frames import status_next as sn
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.guiMain.frames.guiMain_ChBtnFrame import UNPROVEN_MARK, fit_text, unproven_tip
 from gui.guiMain.frames.qso_state import qso_state_text
+from gui.guiMain.chan_refusal import chan_call     # R83-1 B6: uid / gen of the connection shown (P151)
 from gui.guiMain.ui_access import channel_snap, core_call, core_query, core_query_async, mirror_of, snapshot
 from gui.gui_classes.guiCL_wrap import allow_switch
 
@@ -540,12 +541,16 @@ class ConnStatusBar(ttk.Frame):
             self._stat_info_typ_var.set('-----')
 
     def _change_txt_encoding(self, event=None, enc=''):
-        conn, has_entry = self._station_with_entry()
+        """ R83-1 B6 (KOORDINATION>CORE-346): the choice goes to the running connection (chan.set_encoding: QSO
+            window, sending, CLI at once, before the automatic finding; local and remote GUI), also without a
+            UserDB entry - the core keeps it in an entry as before. Before: only userdb.set_encoding (local only,
+            only with an entry), the running link kept its old charset """
+        conn, _has_entry = self._station_with_entry()
         if conn is not None:
-            if has_entry:
-                if not enc:
-                    enc = self._stat_info_encoding_var.get()
-                core_call(self._gui_root, 'userdb.set_encoding', call=conn['to_call'], encoding=enc)
+            if not enc:
+                enc = self._stat_info_encoding_var.get()
+            chan_call(self._gui_root, 'chan.set_encoding', ch_id=int(self._gui_root.channel_index or 0),
+                      encoding=enc)
         else:
             self._stat_info_encoding_var.set('UTF-8')
     # ================================

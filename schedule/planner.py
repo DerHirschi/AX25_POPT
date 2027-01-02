@@ -177,7 +177,7 @@ class _Entry:
         return self.rule.next_kind()
 
     def public(self, now: float) -> dict:
-        nxt = self.next_due()
+        nxt = self.next_due() if self.enabled else None     # R83-1 C18: an entry 'off' has no date (next_kind none)
         return dict(eid=self.eid, source=self.source, kind=self.kind, title=self.title, target=self.target,
                     port_ids=self.port_ids, mode=self.mode, enabled=self.enabled, next_due=nxt,
                     next_kind=self.next_kind(), in_s=(nxt - now) if nxt is not None else None,

@@ -635,7 +635,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 # R28 (TESTBBS>AX25-4): the first SABM of a new link to one of our calls waits for the UA as
                 # well. Before, it waited parm_TXD (0.4 s) = the T1 of TNN: every connect came twice
                 return bool(ctl.flag in ('SABM', 'SABME')
-                            and ax25_frame.to_call.call_str in POPT_CFG.get_stationCalls_fm_port(self.port_id))
+                            and AX25Port._own_station_for(self, ax25_frame.to_call))     # R83-1 B1: SSIDs too
             if conn.l3_state_id < 5:
                 return False
             if ctl.flag == 'I' and self._rx_netrom_ip_for_node(ax25_frame):
@@ -940,6 +940,34 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         conn.set_T1(stop=True)
         conn.change_l3_state(0)
         return True
+
+    def _own_station_for(self, to_call) -> str:
+        """ R83-1 B1: the own station that takes a frame addressed to to_call on this port, '' = none. Exact first (a
+            station call with this SSID). A station without SSID takes every SSID of its base call, except an SSID
+            another own entity names explicitly: an own station on any port, the node call, a digi SSID or alias of
+            an enabled digi. Before: only the exact call - a SABM to MD2STA-1 at station MD2STA went unanswered. """
+        call_str = str(getattr(to_call, 'call_str', '') or '').upper()
+        base = str(getattr(to_call, 'call', '') or '').upper()
+        stations = [str(c).upper() for c in (POPT_CFG.get_stationCalls_fm_port(self.port_id) or [])]
+        if call_str in stations:
+            return call_str
+        if not base or call_str == base or base not in stations:
+            return ''
+        if call_str in [str(c).upper() for c in (POPT_CFG.get_all_stationCalls() or [])]:
+            return ''
+        get_engine = getattr(getattr(self, '_popt_handler', None), 'get_routing_engine', None)
+        engine = get_engine() if callable(get_engine) else None
+        if engine is not None and str(getattr(engine, 'node_call', '') or '').upper() == call_str:
+            return ''
+        try:
+            own_digi = AX25Port._courtesy_own_digi(self)
+            if own_digi is not None and own_digi(call_str):
+                return ''
+        except Exception as ex:                  # fail closed: no wildcard when the digi claim cannot be read
+            log_throttled(logger, logging.WARNING, ('port_ssid_claim', getattr(self, 'port_id', None)),
+                          f"Port {getattr(self, 'port_id', '?')}: digi claim of {call_str} not readable: {ex!r}")
+            return ''
+        return base
 
     def _routing_alias_target(self, ax25_frame) -> str:
         """ Node call if the frame is addressed to the routing alias (any SSID, TNN istome()).
@@ -1490,7 +1518,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         # New Incoming Connection
         alias_of = ''
         if ax25_frame.to_call.call_str not in POPT_CFG.get_stationCalls_fm_port(self.port_id):
-            alias_of = self._routing_alias_target(ax25_frame)
+            # routing alias first, then (R83-1 B1) the own station without SSID for another SSID of its call
+            alias_of = self._routing_alias_target(ax25_frame) or AX25Port._own_station_for(self, ax25_frame.to_call)
         if ax25_frame.to_call.call_str in POPT_CFG.get_stationCalls_fm_port(self.port_id) or alias_of:
             block_state, entry = AX25Port._block_match(self, ax25_frame)
             if block_state in (1, 2):
@@ -1539,14 +1568,14 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                                           f"Call: {ax25_frame.from_call.call}")
                             self._refuse_new_conn(ax25_frame, digi_call)
                             return True
-                    if not AX25Port._conn_reserve(self, uid):
+                    if not AX25Port._conn_reserve(self, uid, both_ways=False):
                         # CORE-339: an outgoing link to this address was set up meanwhile (routing link, core
                         # thread) - never a second link object. It is in the table: the SABM is its answer (AX.25
                         # SABM collision); it is still being built: the SABM is dropped, the peer repeats it after
                         # T1 and then reaches it. Outside the table lock (KOORDINATION>CORE-340)
                         if app_binder is not None:
                             app_binder.attach_failed()
-                        other = self.connections.get(uid) or self.connections.get(reverse_uid(uid))
+                        other = self.connections.get(uid)      # R83-1 B3: never the reverse (self-connect)
                         if other is not None:
                             other.handle_rx(ax25_frame=ax25_frame)
                         else:
@@ -1706,7 +1735,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         if not target:
             return None
         stations = POPT_CFG.get_stationCalls_fm_port(self.port_id)
-        if target not in stations and not (hasattr(ax25_frame, 'to_call') and
+        own = AX25Port._own_station_for(self, ax25_frame.to_call) if hasattr(ax25_frame, 'to_call') else ''
+        if target not in stations and not own and not (hasattr(ax25_frame, 'to_call') and
                                            getattr(self, '_popt_handler', None) is not None and
                                            AX25Port._routing_alias_target(self, ax25_frame)):
             return None
@@ -2846,12 +2876,17 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             lock = self.__dict__.setdefault('_conn_tab_lock', threading.Lock())
         return lock, self.__dict__.setdefault('_conn_building', set())
 
-    def _conn_reserve(self, uid) -> bool:
-        """ True: the address (either direction) has no link and none is being built - it is reserved now """
+    def _conn_reserve(self, uid, both_ways=True) -> bool:
+        """ True: the address has no link and none is being built - it is reserved now. both_ways: the reverse
+            address counts as well (an outgoing link; its SSID loop as before). An incoming SABM checks its own
+            address only (R83-1 B3): an outgoing link and the peer's incoming one of the same pair share the uid
+            (CORE-339 race); the reverse uid is the other end of a self-connect (MD2AAA-2 > MD2AAA in one port),
+            which is a link of its own on its own channel """
         lock, building = AX25Port._conn_tab(self)
-        back = reverse_uid(uid)
+        back = reverse_uid(uid) if both_ways else None
         with lock:
-            if uid in building or back in building or uid in self.connections or back in self.connections:
+            if uid in building or uid in self.connections or (
+                    back is not None and (back in building or back in self.connections)):
                 return False
             building.add(uid)
             return True

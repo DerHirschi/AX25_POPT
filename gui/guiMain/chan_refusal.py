@@ -98,7 +98,8 @@ def _undo(undo):
 
 # P151 (DEV-Core): these go with uid / gen of the connection shown - the core refuses them once another
 # connection holds the channel (twin repair, move, reconnect), the text never reaches the wrong station
-CONN_BOUND = ('chan.send', 'chan.disconnect', 'chan.linkholder', 'chan.cli_remote')     # R78 F2: the last two
+CONN_BOUND = ('chan.send', 'chan.disconnect', 'chan.linkholder', 'chan.cli_remote',    # R78 F2: the last two
+              'chan.set_encoding')                                                  # R83-1 B6
 
 
 def chan_call(owner, name: str, /, undo=None, **args) -> int:

@@ -967,6 +967,7 @@ _DE_EN = {
                         '{}: now reachable over the network UNENCRYPTED. Passwords and contents travel in clear text. '
                         'Better use TLS or a reverse proxy.'),
     'svc_icon_web_problem': ('Nicht gestartet – {}: {}', 'Not started – {}: {}'),
+    'svc_icon_web_running': ('Läuft: {}', 'Running: {}'),     # R83-1 C13: the web areas that run (bbs, sys)
     'svc_router_links': ('Links oben: {} von {}', 'Links up: {} of {}'),
     'svc_router_not_running': (
         'Gelb: Routing ist an, aber der Router-Prozess steht',
@@ -4522,6 +4523,8 @@ _TR_MON = {
         'TLS або зворотний проксі.',
         '{}: ahora accesible en la red SIN CIFRAR. Contraseñas y contenidos van en texto claro. Mejor usar TLS o '
         'un proxy inverso.'),
+    'svc_icon_web_running': ('Actief: {}', 'En marche : {}', 'Běží: {}', 'Działa: {}', 'Em execução: {}',
+                             'In esecuzione: {}', 'Работает: {}', 'Працює: {}', 'En marcha: {}'),
     'svc_icon_web_problem': ('Niet gestart – {}: {}', 'Non démarré – {} : {}', 'Nespuštěno – {}: {}',
                              'Nie uruchomiono – {}: {}', 'Não iniciado – {}: {}', 'Non avviato – {}: {}',
                              'Не запущено – {}: {}', 'Не запущено – {}: {}', 'No iniciado – {}: {}'),

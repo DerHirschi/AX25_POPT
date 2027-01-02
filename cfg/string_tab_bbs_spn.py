@@ -547,36 +547,41 @@ SPN = {
         'MSG: {0}\rFWD-ID: {1}\r{2} pidió {3} veces reanudar este mail en un offset (la reanudación no está '
         'negociada). No se ofrece de nuevo (EO); envíelo de nuevo a mano si hace falta.'),
     # R83 user finding: '=' / no answer for one offer, too often or too long (bbs_forward.md 3.4.1)
+    # R83-1 C12: {3} the answers in all (column try, kept), {4} of them in this run since {5} (its first one)
     'bbs_spn_later': (
-        'MSG: {0}\rFWD-ID: {1}\r{2} antwortete {3} Mal mit \'=\' (später) oder gar nicht auf dieses Angebot, seit '
-        '{4} h. Sie wird nicht wieder angeboten (EL); im BBS-Fenster unter Warteschlange, Filter „given up“, mit '
-        '„Erneut anbieten“ wieder freigeben.',
-        'MSG: {0}\rFWD-ID: {1}\r{2} answered this offer {3} times with \'=\' (later) or not at all, for {4} h. '
-        'Not offered again (EL); release it in the BBS window under queue, filter "given up", with "Offer again".',
-        'MSG: {0}\rFWD-ID: {1}\r{2} antwoordde {3} keer met \'=\' (later) of helemaal niet op dit aanbod, sinds '
-        '{4} u. Niet opnieuw aangeboden (EL); vrijgeven in het BBS-venster onder wachtrij, filter "given up", met '
-        '"Opnieuw aanbieden".',
-        'MSG : {0}\rFWD-ID : {1}\r{2} a répondu {3} fois \'=\' (plus tard) ou pas du tout à cette offre, depuis '
-        '{4} h. Plus proposé (EL) ; à libérer dans la fenêtre BBS, file d\'attente, filtre « given up », avec '
-        '« Proposer à nouveau ».',
-        'MSG: {0}\rFWD-ID: {1}\r{2} odpověděl na tuto nabídku {3}krát \'=\' (později) nebo vůbec, už {4} h. Už '
-        'se nenabídne (EL); uvolněte ji v okně BBS ve frontě, filtr „given up“, tlačítkem „Nabídnout znovu“.',
-        'MSG: {0}\rFWD-ID: {1}\r{2} odpowiedział na tę ofertę {3} razy \'=\' (później) lub wcale, od {4} h. Nie '
-        'będzie ponownie oferowana (EL); zwolnij ją w oknie BBS w kolejce, filtr „given up”, przyciskiem '
-        '„Zaoferuj ponownie”.',
-        'MSG: {0}\rFWD-ID: {1}\r{2} respondeu {3} vezes \'=\' (mais tarde) ou nada a esta oferta, há {4} h. Não '
-        'é oferecido de novo (EL); liberte-o na janela BBS, na fila, filtro "given up", com "Oferecer de novo".',
-        'MSG: {0}\rFWD-ID: {1}\r{2} ha risposto {3} volte \'=\' (più tardi) o per niente a questa offerta, da '
-        '{4} h. Non viene più offerta (EL); liberala nella finestra BBS, coda, filtro "given up", con '
-        '"Offri di nuovo".',
-        'MSG: {0}\rFWD-ID: {1}\r{2} ответил на это предложение {3} раз \'=\' (позже) или не ответил вовсе, уже '
-        '{4} ч. Больше не предлагается (EL); освободите в окне BBS, очередь, фильтр «given up», кнопкой '
-        '«Предложить снова».',
-        'MSG: {0}\rFWD-ID: {1}\r{2} відповів на цю пропозицію {3} разів \'=\' (пізніше) або не відповів зовсім, '
-        'уже {4} год. Більше не пропонується (EL); звільніть у вікні BBS, черга, фільтр «given up», кнопкою '
-        '«Запропонувати знову».',
-        'MSG: {0}\rFWD-ID: {1}\r{2} respondió {3} veces \'=\' (más tarde) o nada a esta oferta, desde hace {4} h. '
-        'No se ofrece de nuevo (EL); libérelo en la ventana BBS, cola, filtro "given up", con "Ofrecer de nuevo".'),
+        "MSG: {0}\rFWD-ID: {1}\r{2} antwortete insgesamt {3} Mal mit '=' (später) oder gar nicht auf dieses "
+        'Angebot, davon {4} Mal seit {5}. Sie wird nicht wieder angeboten (EL); im BBS-Fenster unter '
+        'Warteschlange, Filter „given up“, mit „Erneut anbieten“ wieder freigeben.',
+        "MSG: {0}\rFWD-ID: {1}\r{2} answered this offer {3} times in all with '=' (later) or not at all, {4} of "
+        'them since {5}. Not offered again (EL); release it in the BBS window under queue, filter "given up", '
+        'with "Offer again".',
+        "MSG: {0}\rFWD-ID: {1}\r{2} antwoordde in totaal {3} keer met '=' (later) of helemaal niet op dit aanbod, "
+        'waarvan {4} keer sinds {5}. Niet opnieuw aangeboden (EL); vrijgeven in het BBS-venster onder wachtrij, '
+        'filter "given up", met "Opnieuw aanbieden".',
+        "MSG : {0}\rFWD-ID : {1}\r{2} a répondu en tout {3} fois '=' (plus tard) ou pas du tout à cette offre, "
+        "dont {4} fois depuis {5}. Plus proposé (EL) ; à libérer dans la fenêtre BBS, file d'attente, filtre « "
+        'given up », avec « Proposer à nouveau ».',
+        "MSG: {0}\rFWD-ID: {1}\r{2} odpověděl na tuto nabídku celkem {3}krát '=' (později) nebo vůbec, z toho "
+        '{4}krát od {5}. Už se nenabídne (EL); uvolněte ji v okně BBS ve frontě, filtr „given up“, tlačítkem '
+        '„Nabídnout znovu“.',
+        "MSG: {0}\rFWD-ID: {1}\r{2} odpowiedział na tę ofertę łącznie {3} razy '=' (później) lub wcale, z tego "
+        '{4} razy od {5}. Nie będzie ponownie oferowana (EL); zwolnij ją w oknie BBS w kolejce, filtr „given up”, '
+        'przyciskiem „Zaoferuj ponownie”.',
+        "MSG: {0}\rFWD-ID: {1}\r{2} respondeu no total {3} vezes '=' (mais tarde) ou nada a esta oferta, {4} "
+        'delas desde {5}. Não é oferecido de novo (EL); liberte-o na janela BBS, na fila, filtro "given up", com '
+        '"Oferecer de novo".',
+        "MSG: {0}\rFWD-ID: {1}\r{2} ha risposto in tutto {3} volte '=' (più tardi) o per niente a questa offerta, "
+        'di cui {4} dal {5}. Non viene più offerta (EL); liberala nella finestra BBS, coda, filtro "given up", '
+        'con "Offri di nuovo".',
+        "MSG: {0}\rFWD-ID: {1}\r{2} ответил на это предложение всего {3} раз '=' (позже) или не ответил вовсе, из "
+        'них {4} раз с {5}. Больше не предлагается (EL); освободите в окне BBS, очередь, фильтр «given up», '
+        'кнопкой «Предложить снова».',
+        "MSG: {0}\rFWD-ID: {1}\r{2} відповів на цю пропозицію загалом {3} разів '=' (пізніше) або не відповів "
+        'зовсім, з них {4} разів з {5}. Більше не пропонується (EL); звільніть у вікні BBS, черга, фільтр «given '
+        'up», кнопкою «Запропонувати знову».',
+        "MSG: {0}\rFWD-ID: {1}\r{2} respondió en total {3} veces '=' (más tarde) o nada a esta oferta, {4} de "
+        'ellas desde {5}. No se ofrece de nuevo (EL); libérelo en la ventana BBS, cola, filtro "given up", con '
+        '"Ofrecer de nuevo".'),
     'bbs_spn_held': (
         'MSG: {0}\rFWD-ID: {1}\rZurückgehalten von {2}', 'MSG: {0}\rFWD-ID: {1}\rHeld by {2}',
         'MSG: {0}\rFWD-ID: {1}\rVastgehouden door {2}', 'MSG : {0}\rFWD-ID : {1}\rRetenu par {2}',

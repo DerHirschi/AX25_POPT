@@ -64,7 +64,6 @@ class TestLocalConnect(Base):
     def test_refused(self):
         cases = (('MD8XYZ', BOX, 'is no station'),         # caller no own station
                  (TERM, 'MD8XYZ', 'no station of this PoPT'),
-                 (TERM, TERM, 'same station'),
                  (TERM, 'MD5OFF', 'switched off'),
                  (TERM, 'MD4NOC', 'no CLI'))
         for own, dest, why in cases:
@@ -75,6 +74,21 @@ class TestLocalConnect(Base):
                 self.assertTrue(text.startswith('***'), text)
                 self.assertIn(why, ''.join(logs.output))
         self.assertEqual(self.cm.l4_sessions, {})
+
+    def test_station_to_itself(self):
+        """ R83-1 C6 (KOORDINATION>CORE-346): the GUI connects a station to itself (Local (internal), the same
+            call as sender) - the sender takes the next free SSID of the call, the target is the station. Before:
+            refused as 'caller and target are the same station' """
+        uplink, err = self.local(own=TERM, dest=TERM)
+        self.assertEqual(err, '')
+        target = uplink._wire
+        self.assertEqual((uplink.my_call_str, uplink.to_call_str), (f'{TERM}-1', TERM))
+        self.assertEqual((target.my_call_str, target.to_call_str), (TERM, f'{TERM}-1'))
+        self.run_core()
+        self.assertIn(b'CTEXT MD3BBB', bytes(uplink.rx_buf_rawData))
+        again, text = self.local(own=TERM, dest=TERM)           # one link per pair, as before
+        self.assertIsNone(again)
+        self.assertTrue(text.startswith('***'), text)
 
     def test_one_link_per_pair(self):
         first, _ = self.local()

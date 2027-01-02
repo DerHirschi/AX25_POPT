@@ -11,7 +11,7 @@ from fnc.str_fnc import get_strTab
 from gui.guiMain.init_indicator import InitIndicator
 from gui.guiMain.service_states import RGUI_POLL_S, rgui_change_msg, rgui_level, rgui_of, rgui_tip
 from gui.guiMain.service_states import SERVICES, SERVICE_TIPS, router_health_of, router_tip, security_of, \
-    web_active, web_problems
+    web_active, web_problems, web_running, web_tip
 from gui.guiMain.incoming_mode import icon_unknown, tip_key
 from gui.guiMain.ui_access import core_call, core_query, core_query_async, snapshot
 from gui.routing.common import Tooltip
@@ -331,7 +331,7 @@ class AlarmIconFrame(tk.Frame):
         self._service_state = {}
         self._sec_level = None          # (level, open notices) last shown
         self._router_health = None      # (level, links up, links total, problem) last shown
-        self._web_problems = {}         # web areas on but not running -> reason (tooltip)
+        self._web_problems = None       # (problems, running areas) shown in the tooltip (WEB-7, C13)
         self._init_rgui(icon_tab['rgui'].icon)
 
         ##############################
@@ -639,7 +639,7 @@ class AlarmIconFrame(tk.Frame):
         health = self._router_read()
         self._service_state['router'] = health.get('level') != 'off'
         self.show_router_health(health)
-        self._show_web_problems(web_problems())
+        self._show_web_problems(web_problems(), self._web_running_read())
         self.show_security_level(*level)
         self.show_remote_lock(lock)
         self.rgui_tasker()
@@ -709,8 +709,17 @@ class AlarmIconFrame(tk.Frame):
         status line in the local window when the count changes. Tk calls only when it changed """
         if self._rgui == rg:
             return
+        was = rgui_level(self._rgui) if isinstance(self._rgui, dict) else 'off'
         self._rgui = rg
         level = rgui_level(rg)
+        if (was == 'off') != (level == 'off'):
+            # R83-1 C16: the pre-text 'too long to share' line follows the access (shown only while it is on)
+            refresh = getattr(getattr(self, '_main_gui', None), 'pre_note_refresh', None)
+            if callable(refresh):
+                try:
+                    refresh()
+                except tk.TclError:
+                    pass        # the input frame is gone (shutdown): nothing to show the line in
         frame = self._status_frame
         frame.set_icon_state_cfg('rgui', 'busy' if level == 'busy' else STAT_FRAME_DEF_STAT_KEY)
         frame.set_icon_state('rgui', level != 'off')
@@ -817,15 +826,21 @@ class AlarmIconFrame(tk.Frame):
             frame.set_icon_state('router', level != 'off')
         self._tips['router'].set_text(router_tip(health, self._tr))
 
-    def _show_web_problems(self, problems: dict):
-        """ KOORDINATION>WEB-7: why a switched-on web area does not run, in the icon's tooltip. """
-        if self._web_problems == problems:
+    @staticmethod
+    def _web_running_read() -> list:
+        try:
+            return web_running()
+        except Exception:       # the icon must never break the tasker
+            return []
+
+    def _show_web_problems(self, problems: dict, running=()):
+        """ KOORDINATION>WEB-7: why a switched-on web area does not run, in the icon's tooltip; R83-1 C13: and
+            which areas run """
+        state = (problems, tuple(running))
+        if self._web_problems == state:
             return
-        self._web_problems = problems
-        tip = self._tr(SERVICE_TIPS['web'])
-        for area in sorted(problems):
-            tip += '\n' + self._tr('svc_icon_web_problem').format(area, problems[area])
-        self._tips['web'].set_text(tip)
+        self._web_problems = state
+        self._tips['web'].set_text(web_tip(list(running), problems, self._tr))
 
     def show_security_level(self, level: str, notices: int):
         """ SECURITY>GUI-8: grey off, green ok, orange warn (open notices), red blinking alarm. Tk calls only

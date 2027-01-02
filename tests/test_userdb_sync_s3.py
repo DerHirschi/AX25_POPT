@@ -172,7 +172,7 @@ class TestHub(Base):
         self.assertEqual(self.a.hub.link_state('MD2BBB')['state'], 'receiving')
         self.a.hub.link_down('MD2BBB')
         self.assertEqual(self.a.hub.link_state('MD2BBB'), {'state': 'idle', 'link': False, 'error': 'link',
-                                                          'next_full': 0, 'peer_full': 0})
+                                                          'own': '', 'next_full': 0, 'peer_full': 0})
         self.assertEqual(self.a.hub.reviews(), [])
 
     def test_timeout(self):

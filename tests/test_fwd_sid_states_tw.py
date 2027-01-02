@@ -39,7 +39,7 @@ USERS = ('MD4UA', 'MD4UB', 'MD4UC')
 SF_PW = 'md3pw2718'                              # invented
 MD5_CH = r' \[(\d{10})\]'                         # 3.5: the MD5 challenge behind the own SID, same line
 KNOWN_PROMPT = ('208-BBS-1: the box sends CR, an empty line and the time stamped prompt "(HH:MM:SS) CALL>" '
-                'after its SID, bbs_forward.md 2.1 says "prompt = box-call > CR" (cliBOX._s0, get_ts_prompt)')
+                'after its SID, bbs_forward.md 2.1 says "prompt = box-call > CR" (cliBOX._s0) - fixed R83-1 C3')
 
 
 def _partner(call: str, extra: dict) -> dict:
@@ -78,8 +78,7 @@ class _SidStates(PairCase):
         self.assertNotIn('Tester', text, msg + ': greeting (C text) in the forward stream')
 
     # ---- own SID (2.1 / 2.2)
-    @unittest.expectedFailure      # KNOWN_PROMPT (208-BBS-1), reported, not fixed here
-    def test_partner_gets_sid_and_prompt_only(self):
+    def test_partner_gets_sid_and_prompt_only(self):      # 208-BBS-1 fixed in R83-1 C3
         s, head = self.partner_link('MD3FA')
         self.assertRegex(head, r'^' + sid_re('FMH') + PLAIN_PROMPT + r'$', head)
         s.disc()

@@ -77,8 +77,9 @@ class FacadeTest(BerlinTZ):
         self.assertEqual(rec.tasker.planner.history(1, eid='beacon:1:MD1XXX>BEACON')[0]['result'], P.OK)
 
     def test_f03_other_reasons(self):
-        for kw, reason in (({'is_enabled': False}, 'disabled'), ({'own_call': 'NOCALL'}, 'nocall'),
-                           ({'dest_call': ''}, 'no_dest')):
+        # R83-1 C18: a beacon switched off in its settings is an entry 'off' now, no 'disabled' record
+        # (tests/test_planner_beacon_off_r83_1.py)
+        for kw, reason in (({'own_call': 'NOCALL'}, 'nocall'), ({'dest_call': ''}, 'no_dest')):
             with self.subTest(reason):
                 rec = self.rec(FakeCfg([beacon('BEACON', new_cfg(intervall=10), **kw)]))
                 rec.run(700)

@@ -226,7 +226,8 @@ def conn_fields(conn) -> dict:
     """ A12 (KOORDINATION>CORE-267 Auflage 1, GUI>CORE-48): the other station, the own one and its text encoding,
     with every entry - the window colours and decodes an ended connection's lines as it did live """
     try:
-        enc = getattr(getattr(conn, 'user_db_ent', None), 'Encoding', '') or ''
+        from fnc.conn_charset import conn_encoding
+        enc = conn_encoding(conn)       # R83-1 B6: the hand choice first
         return {'call': str(getattr(conn, 'to_call_str', '') or '')[:200],
                 'my_call': str(getattr(conn, 'my_call_str', '') or '')[:200], 'enc': str(enc)[:200]}
     except Exception:       # noqa: BLE001  a half connection: the window takes its defaults

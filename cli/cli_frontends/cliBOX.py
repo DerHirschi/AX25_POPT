@@ -286,7 +286,9 @@ class BoxCLI(DefaultCLI):
 
             # == Senden (with the S&F password challenge of a forward partner, PRIO 19)
             ret = bbs_id_flag + self._fwd_pw_challenge() + '\r'
-            self.send_output(ret + self.get_ts_prompt(), env_vars=True)
+            # R83-1 C3 (208-BBS-1): bbs_forward.md 2.1 - the plain prompt "box-call>" CR right after the SID; the
+            # user prompt added CR, an empty line and a time stamp "(HH:MM:SS) CALL>" a partner does not expect
+            self.send_output(ret + f'{self._my_call_str}>\r', env_vars=True)
             # ====== No Remote Access = Disco ....
             if not self.rights_manager.is_remote_access_allowed(self._connection.to_call_str):
                 self._crone_state_index = 100  # Quit State

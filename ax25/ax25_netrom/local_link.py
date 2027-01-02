@@ -18,8 +18,12 @@ from classes.CLbuffers import ByteArrayBuffer
 from ax25.ax25_l3.fwd_connect import (alias_hop_is_own, answer_by_alias, fwd_state, is_end_answer, norm_call,
                                       parse_answer,
                                       target_matches, known_alias_call)
-from ax25.ax25_netrom.l4_session import NetRomL4Session, _DummyPRP
+from ax25.ax25_netrom.l4_session import NetRomL4Session
 from cfg.logger_config import logger
+
+
+PRP_PARTS_PER_CRON = 64     # C8: PRP payloads moved onto the wire per cron (a local link has no send window)
+PRP_PARTS_AT_END = 4096     # C8: at the end of the link the whole PRP send buffer goes (bounded, never a hang)
 
 
 class LocalLinkSession(NetRomL4Session):
@@ -95,8 +99,38 @@ class LocalLinkSession(NetRomL4Session):
             self.rx_buf_last_data = bytearray()
             logger.info(f'{self._log_ctx()} onward connect {old} -> {self.to_call_str}')
 
-    def _init_prp(self):
-        return _DummyPRP()                  # no remote maintenance (PRP) over a local link
+    # R83-1 C8 (KOORDINATION>CORE-349/355): PRP over a local link as over a NET/ROM circuit (NetRomL4Session._init_prp,
+    # PRP phase 7). The _DummyPRP here came with the interlink itself (53fbc874c) - no security reason was given, it
+    # was left out. Safe to lift: the PRP login, the rights (PRP rights of the call, admin only for the level admin,
+    # N54) and the signed admin requests are those of any incoming PoPT link; the node side only answers while it
+    # runs its CLI, a linked-on side (is_link) passes PRP frames through untouched (_has_prp) - so the sysop station
+    # reaches the foreign station end to end after the node connected on.
+    def _prp_cron(self):
+        """ PRP tasker, then the PRP send buffer (text and frames, in order) onto the wire """
+        self._prp_remote.tasker()
+        self._prp_to_wire(PRP_PARTS_PER_CRON)
+
+    def _prp_to_wire(self, parts: int):
+        prp = self._prp_remote
+        wire = self._wire
+        if wire is None or self._wire_end:
+            return
+        for _ in range(parts):
+            payload = prp.prp_tx_buffer.get_payload_fm_tx_buffer(int(self.parm_PacLen), raw_buf=self._prp_raw_out)
+            if not payload:
+                break
+            wire._wire_rx.buffer_write(bytes(payload))
+            self.tx_byte_count += len(payload)
+
+    def _prp_flush_plain(self):
+        """ the session became a link (node linked on): text left in the PRP send buffer goes as it is """
+        if self._has_prp or self._prp_raw_out.is_empty:
+            return
+        data = self._prp_raw_out.buffer_flush()
+        wire = self._wire
+        if data and wire is not None and not self._wire_end:
+            wire._wire_rx.buffer_write(bytes(data))
+            self.tx_byte_count += len(data)
 
     def _log_ctx(self) -> str:
         return f'Local link {self.my_call_str}>{self.to_call_str}:'
@@ -148,9 +182,22 @@ class LocalLinkSession(NetRomL4Session):
                 fwd.note_tx(data, time.time())     # a connect command of the script (fwd_connect)
         else:
             self._onward_tx(data, file_trans or from_cli)  # GCV-76: the operator's local connect to the node
+        if use_prp and self._has_prp and self._prp_remote.prp_tx_esc_cli(data):
+            if gui_echo:                    # CLI-ESC over PRP, as NetRomL4Session / AX25Conn (C8)
+                no_eol = data.endswith(b'\n') or data.endswith(b'\r')
+                self.send_gui_QSO_PRPstatus(data=self._prp_remote.get_cli_esc_sender_status(), tx=True,
+                                            no_eol=no_eol)
+                self._send_gui_QSO_tx(data)
+            return True
         if gui_echo:
             self._send_gui_QSO_tx(data)
         self.tx_pack_count += 1
+        if self._has_prp:
+            # C8: text and queued PRP frames go in order, at once - a local link has no send window, and a CLI
+            # clear_tx_buff ('C <call>' at the node) must not eat text already sent (the greeting, P115)
+            self._prp_raw_out.buffer_write(data)
+            self._prp_to_wire(PRP_PARTS_AT_END)
+            return True
         self.tx_byte_count += len(data)
         wire._wire_rx.buffer_write(data)
         return True
@@ -180,7 +227,8 @@ class LocalLinkSession(NetRomL4Session):
             logger.info(f'{self._log_ctx()} link to the partner ended at the node, closing')
             self.conn_disco()
             return
-        super().cron()          # linked partner -> send_data(), BBS forward
+        super().cron()          # linked partner -> send_data(), BBS forward, PRP (C8)
+        self._prp_flush_plain()
         if self._wire_end and not self._disconnected:
             self._other_side_ended(self._wire_end)
 
@@ -208,6 +256,11 @@ class LocalLinkSession(NetRomL4Session):
                 cm.del_link(self.uid)
         wire = self._wire
         if wire is not None and not wire._wire_end:
+            # C8: what waits in the PRP send buffer (the CLI's '73' before quit) goes onto the wire first
+            if self._has_prp:
+                self._prp_to_wire(PRP_PARTS_AT_END)
+            else:
+                self._prp_flush_plain()
             wire._wire_end = 'disc'
         logger.info(f'{self._log_ctx()} disconnected')
         self.on_netrom_disconnect('disc')
