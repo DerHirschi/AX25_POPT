@@ -71,6 +71,17 @@ def status_rows(status, tr, now: float = None) -> list:
     return rows[:ROWS_MAX]
 
 
+def status_mark(status) -> tuple:
+    """ R83-1 C15 (user 02.01.): what of bbs.fwdneg_status can bring a new draft - the runs (call, side, state)
+        and results (call, side, result, time); not the seconds of a run, they change every tick """
+    status = status if isinstance(status, dict) else {}
+    runs = tuple(sorted((str(r.get('call', '')), str(r.get('side', '')), str(r.get('state', '')))
+                        for r in status.get('running') or () if isinstance(r, dict)))
+    results = tuple(sorted((str(r.get('call', '')), str(r.get('side', '')), str(r.get('result', '')),
+                            str(r.get('time', ''))) for r in status.get('results') or () if isinstance(r, dict)))
+    return runs, results
+
+
 def transcript_lines(status, call: str, side: str) -> list:
     status = status if isinstance(status, dict) else {}
     for run in status.get('transcripts') or ():         # newest first

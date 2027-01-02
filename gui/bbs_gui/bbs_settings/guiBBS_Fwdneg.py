@@ -49,6 +49,7 @@ class BBSFwdnegDialog(tk.Toplevel):
         self._st_worker = None
         self._st_after = None
         self._drafts_stale = False      # F7: the partner tab was saved, taken drafts were dropped
+        self._st_mark = None            # C15: runs/results of the last status (fm.status_mark)
         self.title(tr('bbs_fwdneg_btn').rstrip(' .…'))
         self.transient(tab.winfo_toplevel())
         self.protocol('WM_DELETE_WINDOW', self.close)
@@ -172,6 +173,12 @@ class BBSFwdnegDialog(tk.Toplevel):
             return
         self._st_worker = None
         if res[0] == 'ok':
+            # R83-1 C15 (user 02.01.): a run that ended (or changed its state) may have left a new draft - read
+            # the drafts again then, not only when the window opens or the partner tab was saved
+            mark = fm.status_mark(res[1])
+            if self._st_mark is not None and mark != self._st_mark:
+                self._drafts_stale = True
+            self._st_mark = mark
             self._show_status(res[1])
             if self._drafts_stale and self._worker is None:
                 self._drafts_stale = False
