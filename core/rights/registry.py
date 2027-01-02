@@ -29,7 +29,7 @@ CLI_TAGS = {
     TAG_MAIL: ('LB', 'LT', 'LN', 'LM', 'LL', 'L<', 'L>', 'L@', 'R', 'FWDINFO', 'SP', 'SR', 'SB', 'K', 'KM', 'MR',
                'ALTER', 'PRMAIL', 'EMAIL', 'WEBCODE'),        # LT: PRIO 163, like LB (RECHTE>BBS-8)
     TAG_CONVERSE: ('CONV', 'CONVERS', 'L', 'H', 'U', 'CH', 'CHLIST', 'CHINFO', 'BELL', 'TALK'),  # TALK: to a user
-    TAG_PROFILE: ('LANG', 'UMLAUT', 'ENCODER', 'OP', 'NAME', 'QTH', 'LOC', 'ZIP'),
+    TAG_PROFILE: ('LANG', 'ANSI', 'UMLAUT', 'ENCODER', 'OP', 'NAME', 'QTH', 'LOC', 'ZIP'),     # ANSI: R83-2 like LANG
     TAG_USERINFO: ('USER', 'UDB', 'PATH', 'CSTAT', 'CHIST', 'LCSTATUS', 'RTT', 'ATR', 'KERNELIF'),
     TAG_ALIAS: ('ALIAS',),
     TAG_GAME: ('GAME', 'POKER'),
