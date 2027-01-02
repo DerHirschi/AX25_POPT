@@ -27,6 +27,8 @@ from cfg.station_text_cfg import (AFK_MIN_DEFAULT, AFK_MIN_RANGE, MAX_VARIANTS, 
                                   TEXT_KINDS, ansi_text_key, normalize_station_text_cfg, valid_variant)
 import cli.station_text_rules as station_texts     # pure rules, no runtime state (R61)
 from fnc.ansi_notation import ansi_notation_to_esc
+from automation.sensors import replace_vars
+from cfg.constant import VER
 
 PREVIEW_ESC = '\u241b'       # R83-2 D4: an ESC in the preview (the text widget shows no ANSI)
 
@@ -219,3 +221,28 @@ def preview(form, call: str, kind: str, port_id, now: datetime = None, state: st
         return ansi_notation_to_esc(text) if ansi_text_key(call, name) in on else text
     text = station_texts.pick_text(cfg, call, kind, load, port_id=port_id, now=now, state_variant=state)
     return text, station_texts.choice(cfg, call, kind, port_id, now, state_variant=state)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# R83-2 D6 (user 02.01., KOORDINATION>CORE-377): the preview of one station text as it would go out - the variables of
+# cli/StringVARS with fixed example values (never real user data or calls), the ESC notations only with the text's
+# switch 'ANSI' (D4). The window is the reusable gui/text_preview (KOORDINATION>CORE-378).
+EXAMPLE_VARS = {
+    '$ver': VER, '$time': '12:34:56', '$uptime': '3d 04:05', '$date': '02.01.2027', '$channel': '1',
+    '$portNr': '0', '$destName': 'Beispiel', '$destCall': 'MD2XXX', '$lastConnDate': '01.01.2027',
+    '$lastConnTime': '18:30:00', '$distance': '42.5', '$connNr': '7', '$fwdPartner': 'MD3XXX',
+    '$shout': 'MD2XXX: Hallo',
+}
+
+
+def example_text(text: str, own_call: str = '', max_frame=0, pac_len=0, ansi: bool = False) -> str:
+    """ text with the example values of the variables ($ownCall = own_call, $parmMaxFrame / $parmPacLen the
+    station's values or 3 / 128 when 0) and - with ansi - ESC for the notations; an unknown $word stays """
+    values = dict(EXAMPLE_VARS)
+    values['$ownCall'] = str(own_call or 'MD1XXX')
+    values['$parmMaxFrame'] = str(max_frame or 3)
+    values['$parmPacLen'] = str(pac_len or 128)
+    text = str(text or '')
+    if ansi:
+        text = ansi_notation_to_esc(text)
+    return replace_vars(text, lambda name: values.get('$' + name))

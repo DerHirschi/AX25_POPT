@@ -128,6 +128,14 @@ class TestRowFits(PageFitTest):
                             top.update()
                         row = tab._ansi_check.master                            # packed fill='x': its room
                         out.append((row.winfo_width() - row.winfo_reqwidth(), lang, width))
+                        # D6: the C text's row (counter, 'ANSI', 'Preview') and the variants tab's top row
+                        foot = tab._ansi_check_ctx.master
+                        out.append((foot.winfo_width() - foot.winfo_reqwidth(), lang, width, 'ctx row'))
+                        tab._textTab.select(tab.text_variant_tab)
+                        for _ in range(2):
+                            top.update()
+                        vrow = tab.text_variant_tab._preview_btn.master
+                        out.append((vrow.winfo_width() - vrow.winfo_reqwidth(), lang, width, 'variant row'))
                     top.destroy()
         return out
 
@@ -144,7 +152,7 @@ class TestRowFits(PageFitTest):
                 style.theme_use(theme)
                 for factor in (1.0, 1.1):
                     guiCL_fit.scale_fonts(self.root, factor)
-                    rows += [(rest, factor, theme, lang, width) for rest, lang, width in self.rests()]
+                    rows += [(r[0], factor, theme) + r[1:] for r in self.rests()]
                     for name, size in sizes.items():
                         tkfont.nametofont(name).configure(size=size)
         finally:

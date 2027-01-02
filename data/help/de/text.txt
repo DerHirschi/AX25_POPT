@@ -15,3 +15,5 @@ ANSI-Farben in den Texten: mit dem Haken "ANSI" am Text gehen \033[ , \x1b[
 oder \e[ (so geschrieben) als ESC [ raus, z. B. \033[1;36m. Ohne Haken geht
 der Text Zeichen für Zeichen raus (ASCII-Art). Farben gehen nur an Gegenstellen
 mit ANSI und nur, wenn die Station "ANSI senden" an hat (siehe ANSI).
+Der Knopf "Vorschau" am Text zeigt ihn, wie er rausginge: Variablen mit
+Beispielwerten, mit Haken in Farbe wie im QSO-Fenster.

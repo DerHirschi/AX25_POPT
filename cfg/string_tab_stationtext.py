@@ -209,6 +209,15 @@ _DE_EN = {
                     'automation come first. No GUI, no AFK. "-" = off.'),
     'stx_err_afk_variant': ('AFK: Variante fehlt', 'AFK: variant missing'),
     'stx_err_afk_min': ('AFK: {}–{} min', 'AFK: {}–{} min'),
+    # R83-2 D6: the text preview window (gui/text_preview) and its button on the station page
+    'stx_preview_btn': ('Vorschau', 'Preview'),
+    'stx_preview_tip': ('Zeigt den Text, wie er hinausginge: Textvariablen mit Beispielwerten, bei Haken ANSI '
+                        'mit Farben wie im QSO-Fenster.',
+                        'Shows the text as it would go out: text variables with example values, with the switch '
+                        'ANSI in colour like the QSO window.'),
+    'tpv_title': ('Vorschau', 'Preview'),
+    'tpv_plain': ('wie Station ohne ANSI', 'as a station without ANSI'),
+    'tpv_wide': ('{} Zeile(n) breiter als {} Spalten', '{} line(s) wider than {} columns'),
 }
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
@@ -888,6 +897,36 @@ _TR = {
                             'AFK: нет варианта', 'AFK: немає варіанта', 'AFK: falta la variante'),
     'stx_err_afk_min': ('AFK: {}–{} min', 'AFK : {}–{} min', 'AFK: {}–{} min', 'AFK: {}–{} min', 'AFK: {}–{} min',
                         'AFK: {}–{} min', 'AFK: {}–{} мин', 'AFK: {}–{} хв', 'AFK: {}–{} min'),
+    'stx_preview_btn': ('Voorbeeld', 'Aperçu', 'Náhled', 'Podgląd', 'Pré-visualizar', 'Anteprima', 'Просмотр',
+                        'Перегляд', 'Vista previa'),
+    'stx_preview_tip': ('Toont de tekst zoals hij uitgaat: tekstvariabelen met voorbeeldwaarden, met vinkje ANSI '
+                        'in kleur zoals het QSO-venster.',
+                        'Montre le texte tel qu\'il partirait : variables avec des valeurs d\'exemple, avec la case '
+                        'ANSI en couleurs comme la fenêtre QSO.',
+                        'Ukáže text, jak by odešel: proměnné s ukázkovými hodnotami, se zaškrtnutím ANSI barevně '
+                        'jako okno QSO.',
+                        'Pokazuje tekst tak, jak zostałby wysłany: zmienne z przykładowymi wartościami, z '
+                        'zaznaczonym ANSI w kolorach jak okno QSO.',
+                        'Mostra o texto como sairia: variáveis com valores de exemplo, com a opção ANSI a cores '
+                        'como a janela QSO.',
+                        'Mostra il testo come uscirebbe: variabili con valori di esempio, con la casella ANSI a '
+                        'colori come la finestra QSO.',
+                        'Показывает текст, как он уйдёт: переменные с примерными значениями, с галочкой ANSI в '
+                        'цвете, как в окне QSO.',
+                        'Показує текст, як він піде: змінні з прикладами значень, з позначкою ANSI у кольорі, '
+                        'як у вікні QSO.',
+                        'Muestra el texto como saldría: variables con valores de ejemplo, con la casilla ANSI en '
+                        'color como la ventana QSO.'),
+    'tpv_title': ('Voorbeeld', 'Aperçu', 'Náhled', 'Podgląd', 'Pré-visualização', 'Anteprima', 'Просмотр',
+                  'Перегляд', 'Vista previa'),
+    'tpv_plain': ('als station zonder ANSI', 'comme une station sans ANSI', 'jako stanice bez ANSI',
+                  'jak stacja bez ANSI', 'como estação sem ANSI', 'come stazione senza ANSI', 'как станция без ANSI',
+                  'як станція без ANSI', 'como estación sin ANSI'),
+    'tpv_wide': ('{} regel(s) breder dan {} kolommen', '{} ligne(s) plus large(s) que {} colonnes',
+                 '{} řádků širších než {} sloupců', '{} wierszy szerszych niż {} kolumn',
+                 '{} linha(s) mais larga(s) que {} colunas', '{} righe più larghe di {} colonne',
+                 '{} строк шире {} столбцов', '{} рядків ширших за {} стовпців',
+                 '{} línea(s) más ancha(s) que {} columnas'),
 }
 
 

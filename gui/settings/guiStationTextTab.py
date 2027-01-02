@@ -22,21 +22,23 @@ from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings import station_text_model as M
 from gui.settings.port_settings.common import show_state
 from gui import fonts
+from gui.text_preview import TextView, open_text_preview
 
 KIND_KEYS = {'ctx': 'c_text', 'btx': 'q_text', 'itx': 'i_text', 'litx': 'li_text', 'atx': 'news_text'}
 
 
 class StationTextTab(ttk.Frame):
     def __init__(self, master, call: str, text_cfg: dict, load, ports, normal_texts=None, ansi_on=(),
-                 normal_ansi=None):
+                 normal_ansi=None, example_vars=None):
         """ load(file name) -> str or None; ports [(port_id, name)]; normal_texts() -> {kind: text};
         R83-2 D4: ansi_on the stored text keys with the switch 'ANSI' on, normal_ansi() -> the normal tabs' kinds
-        with it on (for the preview) """
+        with it on (for the preview); D6: example_vars(ansi) -> (text -> text with the example values) """
         ttk.Frame.__init__(self, master)
         self._lang = POPT_CFG.get_guiCFG_language()
         self._call = call
         self._normal_texts = normal_texts or (lambda: {})
         self._normal_ansi = normal_ansi or (lambda: ())
+        self._example_vars = example_vars or (lambda ansi: (lambda text: M.example_text(text, call, ansi=ansi)))
         self.form = M.form_from_cfg(text_cfg, load, call)
         for variant in self.form['variants']:          # the switch 'ANSI' of each variant text (R83-2 D4)
             variant['ansi'] = {k for k in TEXT_KINDS if f"{variant['name']}.{k}" in set(ansi_on)}
@@ -102,6 +104,9 @@ class StationTextTab(ttk.Frame):
         self._ansi_check = ttk.Checkbutton(top, text=self._t('stx_ansi_text'), variable=self._ansi_var)
         self._ansi_check.pack(side='left', padx=(10, 0))
         Tooltip(self._ansi_check, lambda: self._t('stx_ansi_text_tip'))
+        self._preview_btn = ttk.Button(top, text=self._t('stx_preview_btn'), command=self.open_preview)
+        self._preview_btn.pack(side='left', padx=(10, 0))
+        Tooltip(self._preview_btn, lambda: self._t('stx_preview_tip'))
         self._editor = tk.Text(right, width=60, height=12, wrap='none', undo=True, font=fonts.mono(right, 12))
         self._editor.grid(row=1, column=0, sticky='nsew', pady=5)
         self._editor_hint = ttk.Label(right, text=self._t('stx_empty_hint'), wraplength=520)
@@ -128,8 +133,10 @@ class StationTextTab(ttk.Frame):
             self._editor.configure(state='disabled')
             self._ansi_var.set(False)
             self._ansi_check.state(['disabled'])
+            self._preview_btn.state(['disabled'])
             return
         self._ansi_check.state(['!disabled'])
+        self._preview_btn.state(['!disabled'])
         self._ansi_var.set(self._cur_kind in variant.get('ansi', ()))
         self._editor.insert('1.0', variant['texts'].get(self._cur_kind, ''))
         self._editor.edit_reset()
@@ -407,8 +414,10 @@ class StationTextTab(ttk.Frame):
         ttk.Label(btn, text=self._t('stx_prev_hint')).pack(side='left', padx=8)
         self._prev_reason = ttk.Label(frm, text='')
         self._prev_reason.grid(row=5, column=0, columnspan=2, sticky='w', padx=5)
-        self._prev_text = tk.Text(frm, width=60, height=10, wrap='none', state='disabled', font=fonts.mono(frm, 12))
-        self._prev_text.grid(row=6, column=0, columnspan=2, sticky='nsew', padx=5, pady=5)
+        # R83-2 D6: the text part of gui/text_preview (ANSI like the QSO window, example values of the variables)
+        self._prev_view = TextView(frm, width=60, height=10, size=12)
+        self._prev_text = self._prev_view.text
+        self._prev_view.grid(row=6, column=0, columnspan=2, sticky='nsew', padx=5, pady=5)
 
     def _refresh_preview_values(self):
         auto = f"– {self._t('stx_prev_auto')} –"
@@ -440,11 +449,26 @@ class StationTextTab(ttk.Frame):
         word, _sep, variant = reason.partition(':')
         sentence = self._t(f'stx_reason_{word}').format(variant)
         show_state(self._prev_reason, 'off' if word == 'off' else 'up', sentence)
-        self._prev_text.configure(state='normal')
-        self._prev_text.delete('1.0', 'end')
-        self._prev_text.insert('1.0', text.replace('\x1b', M.PREVIEW_ESC) if text else self._t('stx_prev_empty'))
-        self._prev_text.configure(state='disabled')
+        if text:
+            # ESC only with the text's switch 'ANSI' on (or in the stored bytes): shown in colour as it goes out
+            ansi = '\x1b' in text
+            self._prev_view.show(self._example_vars(False)(text), ansi=ansi)
+        else:
+            self._prev_view.show(self._t('stx_prev_empty'))
         return text, reason
+
+    def open_preview(self):
+        """ R83-2 D6: the preview window of the shown variant text (its switch 'ANSI', the example values) """
+        self._store_editor()
+        if self._cur_variant is None:
+            return None
+        variant = next((v for v in self.form['variants'] if v['name'] == self._cur_variant), None)
+        if variant is None:
+            return None
+        ansi = self._cur_kind in variant.get('ansi', ())
+        title = f"{self._t('tpv_title')}: {self._call} - {self._cur_variant} - {self._kind_label(self._cur_kind)}"
+        return open_text_preview(self, variant['texts'].get(self._cur_kind, ''), ansi=ansi,
+                                 variables=self._example_vars(ansi), title=title, tr=self._t)
 
     # ------------------------------------------------------------------ station window
     def ansi_keys(self, normal=()) -> list:

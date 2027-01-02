@@ -283,6 +283,16 @@ def _tnc_term_commands(gui):
     return win.open_commands().top if win is not None else None
 
 
+def _text_preview(gui):
+    """ R83-2 D6 (KOORDINATION>CORE-377/378): Settings > Station, the C text's button "Preview" - the window
+        gui/text_preview (computed from the shown values, no query of its own; the settings window stays) """
+    win = _tm(gui).open_settings_window('all_sett')
+    win.show_tab('stat_settings')
+    page = win.page('stat_settings')
+    tab = next(iter(page._tab_list.values()), None)
+    return tab.open_preview('ctx') if tab is not None else None
+
+
 def _guestbook(gui):
     """ KOORDINATION>GUI-2-160 (R82): Settings > General > Guestbook > 'Entries ...' - the dialog of
         guestbook.entries / guestbook.delete (the settings window stays, the driver closes only the dialog; until the
@@ -336,6 +346,7 @@ DIALOGS = {
     'bbs:swap': _bbs_swap,
     'bbs:netx': _bbs_netx,
     'window:guestbook_entries': _guestbook,
+    'window:text_preview': _text_preview,     # R83-2 D6: Settings > Station, 'Preview'
     'window:tnc_term_commands': _tnc_term_commands,
     'window:role_note': _role_note,         # GCV-31/36: RoleNoteWin
     'bbs:man_route': _bbs_man_route,        # B39: the fixed routes of the BBS window

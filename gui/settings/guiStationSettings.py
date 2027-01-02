@@ -31,6 +31,8 @@ from gui.gui_classes.guiCL_info import info_icon
 from gui.gui_classes.guiCL_popup import popup_menu
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings.guiStationTextTab import StationTextTab
+from gui.settings import station_text_model as M
+from gui.text_preview import open_text_preview
 from gui import fonts
 from gui.settings import remote_fields
 
@@ -515,7 +517,8 @@ class StatSetTab:
         self.text_variant_tab = StationTextTab(
             self._textTab, self._stat_call, mirror_of(self).get_station_text_cfg(self._stat_call),
             self._load_fm_file, self._station_ports(), normal_texts=self._normal_texts, ansi_on=self._ansi_on,
-            normal_ansi=lambda: [k for k in NORMAL_TEXT_KINDS if self._ansi_text_vars[k].get()])
+            normal_ansi=lambda: [k for k in NORMAL_TEXT_KINDS if self._ansi_text_vars[k].get()],
+            example_vars=self.example_vars)
         self._textTab.add(self.text_variant_tab, text=self._getTabStr('st_tab_variants'))
         self._textTab.add(tab_pipe,         text='Pipe')
         self._textTab.add(tab_colors,       text=self._getTabStr('st_tab_colors'))
@@ -624,11 +627,41 @@ class StatSetTab:
             row.pack(anchor='w', fill='x', pady=(4, 0))
         if count_var is not None:
             ttk.Label(row, textvariable=count_var).pack(side='left')
+        button = ttk.Button(row, text=self._getTabStr('stx_preview_btn'), command=lambda: self.open_preview(kind))
+        button.pack(side='right')
+        Tooltip(button, lambda: self._getTabStr('stx_preview_tip'))
+        setattr(self, f'_preview_btn_{kind}', button)
         check = ttk.Checkbutton(row, text=self._getTabStr('stx_ansi_text'), variable=self._ansi_text_vars[kind])
-        check.pack(side='right')
+        check.pack(side='right', padx=(0, 8))
         Tooltip(check, lambda: self._getTabStr('stx_ansi_text_tip'))
         setattr(self, f'_ansi_check_{kind}', check)
         return row
+
+    def _kind_text(self, kind: str) -> str:
+        widget = {'ctx': self._c_text_ent, 'btx': self._bye_text_ent, 'itx': self._info_text_ent,
+                  'litx': self._long_info_text_ent, 'atx': self._akt_info_text_ent,
+                  'utx': self._unknown_text_ent}[kind]
+        return widget.get('1.0', 'end-1c')
+
+    def example_vars(self, ansi: bool):
+        """ R83-2 D6: text -> text with the example values (this station's call, Max-Pac, Pac-Len as entered) """
+        def _num(var):
+            try:
+                return int(var.get())
+            except (ValueError, TypeError, tk.TclError):
+                return 0
+        call, max_frame, pac_len = self.call_var.get().upper(), _num(self._max_pac_var), _num(self._len_pac_var)
+        return lambda text: M.example_text(text, call, max_frame, pac_len, ansi=ansi)
+
+    def open_preview(self, kind: str):
+        """ R83-2 D6: the preview window (gui/text_preview) of a normal text as it would go out, from the
+        entered values (the remote GUI too: nothing asked from the core) """
+        ansi = bool(self._ansi_text_vars[kind].get())
+        tab = {'ctx': 'st_tab_c', 'btx': 'st_tab_q', 'itx': 'st_tab_i', 'litx': 'st_tab_li', 'atx': 'st_tab_news',
+               'utx': 'st_tab_unknown'}[kind]
+        title = f"{self._getTabStr('tpv_title')}: {self.call_var.get().upper()} - {self._getTabStr(tab)}"
+        return open_text_preview(self.own_tab, self._kind_text(kind), ansi=ansi, variables=self.example_vars(ansi),
+                                 title=title, tr=self._getTabStr)
 
     def _ansi_text_list(self) -> list:
         """ the stored form of the switches: normal kinds, then '<variant>.<kind>' of the variants tab """
